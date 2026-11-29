@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from contextlib import nullcontext
-from src.storage_migrator.runner import StorageManager
+from src.storage_migrator.runner import StorageManager, StorageProgress
 from src.storage_migrator.control import business_ready, control_root, wait_for_children
 from src.version import STORAGE_VERSION
 
@@ -771,13 +771,26 @@ class LauncherSupervisor:
         children: dict[str, ManagedChild] = {}
         config = self.config
         credential_broker: CredentialLeaseBroker | None = None
+        previous_storage_progress = None
+
+        def storage_progress(update: StorageProgress) -> None:
+            if previous_storage_progress is not None:
+                previous_storage_progress(update)
+            message = str(update)
+            self._publish(LauncherState.STARTING, message)
+            user_log("system", message)
+
         try:
             self._publish(LauncherState.STARTING, "正在初始化后端")
             _raise_if_stop_requested(self._stop_event)
             check_cancelled = lambda: _raise_if_stop_requested(self._stop_event)
             owner = (nullcontext(self.storage_manager) if self.storage_manager is not None
                      else StorageManager(config.data_root, config.profile,
+                                         progress=storage_progress,
                                          check_startup_cancelled=check_cancelled))
+            if self.storage_manager is not None:
+                previous_storage_progress = self.storage_manager.progress
+                self.storage_manager.progress = storage_progress
             with owner as storage_manager, storage_manager.startup_guard():
                 if self.storage_manager is not None:
                     # Desktop keeps its manager open between backend starts.
@@ -1012,6 +1025,8 @@ class LauncherSupervisor:
             )
             raise
         finally:
+            if self.storage_manager is not None and previous_storage_progress is not None:
+                self.storage_manager.progress = previous_storage_progress
             if clean_exit:
                 self._publish(LauncherState.STOPPED, "后端已停止")
             self._run_lock.release()

@@ -1195,7 +1195,8 @@ class DesktopWindow(QMainWindow):
         self.preparation_message.setTextFormat(Qt.TextFormat.PlainText)
         preparation_layout.addWidget(self.preparation_message)
         self.preparation_progress = QProgressBar()
-        self.preparation_progress.setRange(0, 0)
+        self.preparation_progress.setAccessibleName("当前阶段进度")
+        self.preparation_progress.setTextVisible(False)
         preparation_layout.addWidget(self.preparation_progress)
         preparation_layout.addStretch()
         if settings is None:
@@ -1218,7 +1219,9 @@ class DesktopWindow(QMainWindow):
         )
         self.setGeometry(geometry)
 
-    def show_storage_preparation(self, message: str, *, failed: bool = False) -> None:
+    def show_storage_preparation(
+        self, message: str, *, percent: int | None = None, failed: bool = False,
+    ) -> None:
         self._preparing = True
         self._preparation_failed = failed
         self.sidebar.setEnabled(False)
@@ -1227,6 +1230,11 @@ class DesktopWindow(QMainWindow):
         self.title_bar.title.setText("启动准备失败" if failed else "正在准备启动")
         self.preparation_title.setText("启动准备未完成" if failed else "正在准备启动")
         self.preparation_message.setText(message)
+        if percent is None:
+            self.preparation_progress.setRange(0, 0)
+        else:
+            self.preparation_progress.setRange(0, 100)
+            self.preparation_progress.setValue(percent)
         self.preparation_progress.setVisible(not failed)
         if self.stack.indexOf(self.preparation_page) < 0:
             self.stack.addWidget(self.preparation_page)

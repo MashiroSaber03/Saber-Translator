@@ -11,7 +11,7 @@ import pytest
 
 from src.version import STORAGE_VERSION, parse_version
 from src.backend_v2.storage.lifecycle import initialize_database, schema_smoke_test
-from src.storage_migrator.contracts import StorageError, contract_sql, read_identity, validate_schema
+from src.storage_migrator.contracts import StorageError, contract_sql, file_hash, read_identity, validate_schema
 from src.storage_migrator.control import DataRootLock, DataRootAlreadyLocked, business_ready, atomic_json, control_root, registered_process, wait_for_children
 from src.storage_migrator.registry import Migration, migration_chain
 from src.storage_migrator.runner import StorageManager, OWNER_FILE
@@ -298,8 +298,19 @@ def test_real_upgrade_commit_cleanup_and_user_backup(root):
     user_backup = root.parent / "my-backup"
     user_backup.mkdir()
     (user_backup / "keep").write_text("user backup")
-    with manager(root) as migration:
+    asset = root / "objects" / "asset.bin"
+    asset.write_bytes(b"saved asset")
+    with closing(sqlite3.connect(root / "saber.sqlite3")) as db, db:
+        db.execute("INSERT INTO assets(id, relative_path, mime_type, checksum, byte_size) VALUES (?, ?, ?, ?, ?)",
+                   ("fixture", "objects/asset.bin", "application/octet-stream", file_hash(asset), asset.stat().st_size))
+    updates = []
+    with manager(root, progress=updates.append) as migration:
         assert migration.prepare(initialize_database)["status"] == "awaiting_health"
+        for message in ("正在复制并校验数据文件", "正在校验存储 3.6.0（1/1） · 资源文件"):
+            values = [update.percent for update in updates if update.message == message and update.percent is not None]
+            assert values == sorted(set(values)) and values[0] == 0 and values[-1] == 100
+        assert any(update.message == "正在备份数据库" and update.percent == 100 for update in updates)
+        assert updates[-1].message == "数据已转换，等待后端启动验收"
         op, state = list(migration._operations())[0]
         assert read_identity(op / "backup")[0] == "3.5.1"
         assert read_identity(root)[0] == "3.6.0"
@@ -315,6 +326,8 @@ def test_real_upgrade_commit_cleanup_and_user_backup(root):
         assert not (root / OWNER_FILE).exists()
         assert (root / "objects" / "saved.txt").read_text(encoding="utf-8") == "已转换的成果"
         assert list(migration._operations())[0][1]["stage"] == "cleaned"
+        assert updates[-2].message == "正在清理存储升级备份"
+        assert updates[-1].message == "存储升级已完成"
     assert (user_backup / "keep").exists()
 
 
@@ -345,13 +358,16 @@ def test_recovery_at_persisted_boundaries(root, stage):
 
 
 def test_startup_failure_rolls_back(root):
-    with manager(root) as migration:
+    updates = []
+    with manager(root, progress=updates.append) as migration:
         migration.prepare(initialize_database)
         migration.before_start()
         migration.startup_failed()
         assert migration.rolled_back
         assert read_identity(root)[0] == "3.5.1"
         assert business_ready(root)
+        assert updates[-1].message == "已恢复原数据"
+        assert not any(update.message == "存储升级已完成" for update in updates)
 
 
 @pytest.mark.parametrize("stage", ["installed", "starting"])

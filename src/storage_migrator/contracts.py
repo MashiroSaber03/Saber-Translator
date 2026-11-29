@@ -6,6 +6,7 @@ import json
 from pathlib import Path
 import re
 import sqlite3
+from typing import Callable
 from urllib.parse import quote
 
 from src.version import parse_version
@@ -84,7 +85,7 @@ def contract_sql(version: str) -> str:
     return path.read_text(encoding="utf-8")
 
 
-def validate_schema(db: sqlite3.Connection, sql: str) -> None:
+def validate_schema(db: sqlite3.Connection, sql: str) -> dict:
     if db.execute("PRAGMA integrity_check").fetchone() != ("ok",):
         raise StorageError("SQLite integrity_check failed")
     if db.execute("PRAGMA foreign_key_check").fetchall():
@@ -101,6 +102,7 @@ def validate_schema(db: sqlite3.Connection, sql: str) -> None:
     changed = sorted(name for name in set(actual) & set(wanted) if actual[name] != wanted[name])
     if missing or unexpected or changed:
         raise StorageError(f"存储结构不匹配: missing={sorted(missing)}, unexpected={sorted(unexpected)}, changed={changed}")
+    return actual
 
 
 def file_hash(path: Path) -> str:
@@ -108,11 +110,14 @@ def file_hash(path: Path) -> str:
         return hashlib.file_digest(source, "sha256").hexdigest()
 
 
-def validate_data(root: Path, sql: str, *, files: bool = False) -> None:
+def validate_data(
+    root: Path, sql: str, *, files: bool = False,
+    asset_progress: Callable[[int, int], None] | None = None,
+) -> None:
     with closing(read_database(root / "saber.sqlite3")) as db:
         db.execute("BEGIN")
-        validate_schema(db, sql)
-        for table in schema_signature(db):
+        schema = validate_schema(db, sql)
+        for table in schema:
             quoted = '"' + table.replace('"', '""') + '"'
             columns = [row[1] for row in db.execute(f"PRAGMA table_info({quoted})") if row[1].endswith("_json") or row[1] == "runtime_log"]
             for column in columns:
@@ -122,10 +127,18 @@ def validate_data(root: Path, sql: str, *, files: bool = False) -> None:
                             raise ValueError("expected object or array")
                     except (ValueError, TypeError) as exc:
                         raise StorageError(f"无效 JSON: {table}.{column}") from exc
-        if files and "assets" in schema_signature(db):
-            for relative, checksum, size in db.execute("SELECT relative_path,checksum,byte_size FROM assets WHERE integrity_status='ok'"):
+        if files and "assets" in schema:
+            assets = "FROM assets WHERE integrity_status='ok'"
+            checked = total = 0
+            if asset_progress is not None:
+                total = db.execute(f"SELECT COALESCE(SUM(byte_size), 0) {assets}").fetchone()[0]
+                asset_progress(checked, total)
+            for relative, checksum, size in db.execute(f"SELECT relative_path,checksum,byte_size {assets}"):
                 path = root / relative
                 if not path.resolve().is_relative_to(root.resolve()) or path.is_symlink() or not path.is_file():
                     raise StorageError(f"资源文件缺失或路径无效: {relative}")
                 if path.stat().st_size != size or file_hash(path) != checksum:
                     raise StorageError(f"资源文件内容校验失败: {relative}")
+                if asset_progress is not None:
+                    checked += size
+                    asset_progress(checked, total)

@@ -53,6 +53,12 @@ def test_preparation_uses_main_window_without_loading_settings_or_hiding_on_clos
         assert window.isVisible()
         window.show_storage_preparation("正在复制数据")
         assert window.preparation_message.text() == "正在复制数据"
+        assert window.preparation_progress.maximum() == 0
+        window.show_storage_preparation("正在复制并校验数据文件（46%）", percent=46)
+        assert window.preparation_progress.maximum() == 100
+        assert window.preparation_progress.value() == 46
+        window.show_storage_preparation("正在转换存储至 3.5.8")
+        assert window.preparation_progress.maximum() == 0
         identity = window.winId()
         window.initialize_pages(DesktopSettings(port=60359), root)
         assert window.winId() == identity

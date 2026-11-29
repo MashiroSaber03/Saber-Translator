@@ -353,8 +353,15 @@ def test_350_upgrade_preserves_font_ids_page_references_and_bytes(tmp_path, disp
         db.execute("INSERT INTO books(id,title) VALUES ('book','book')")
         db.execute("INSERT INTO chapters(id,book_id,title,ordinal) VALUES ('chapter','book','chapter',1)")
         db.execute("INSERT INTO pages(id,chapter_id,ordinal,logical_source_path,default_font_id) VALUES ('page','chapter',1,'page.png',?)", (uploaded,))
-    with StorageManager(root, 'local') as manager:
-        assert manager.prepare(initialize_database)['status'] == 'awaiting_health'
+    updates = []
+    with StorageManager(root, 'local', progress=updates.append) as manager:
+        result = manager.prepare(initialize_database)
+        assert result['status'] == 'awaiting_health'
+        assert [update.message for update in updates
+                if update.message.startswith('正在校验存储 ') and ' · ' not in update.message] == [
+            f'正在校验存储 {version}（{index}/{len(result["steps"])}）'
+            for index, version in enumerate(result['steps'], 1)
+        ]
         assert read_identity(root)[0] == STORAGE_VERSION
         with closing(sqlite3.connect(root / 'saber.sqlite3')) as db:
             path, owner = db.execute('SELECT relative_path,owner_user_id FROM fonts WHERE id=?', (uploaded,)).fetchone()

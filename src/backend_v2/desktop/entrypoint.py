@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from src.storage_migrator.runner import StorageManager
+from src.storage_migrator.runner import StorageManager, StorageProgress
 from src.storage_migrator.control import control_root
 from src.backend_v2.storage.lifecycle import initialize_database
 from src.backend_v2.editor_runtime import ensure_editor_runtime
@@ -557,7 +557,7 @@ def _configure_windows_app_identity() -> None:
 class DesktopStoragePreparation(QObject):
     """Prepare off the GUI thread and retain the storage lock until desktop exit."""
 
-    progress = Signal(str)
+    progress = Signal(object)
     prepared = Signal(object, object)
     failed = Signal(str)
 
@@ -585,7 +585,8 @@ class DesktopStoragePreparation(QObject):
                     raise self._startup_error
         except Exception as error:
             self.error = error
-            self.failed.emit(f"{error}\n\n诊断目录：{self.manager.control}")
+            recovery = "存储升级已回滚。\n\n" if self.manager.rolled_back else ""
+            self.failed.emit(f"{recovery}{error}\n\n诊断目录：{self.manager.control}")
 
     def release(self, error: Exception | None = None) -> None:
         if error is not None:
@@ -635,14 +636,9 @@ def run_desktop(args: object) -> int:
     bridge = DesktopLogBridge()
     bridge.line.connect(window.add_log)
 
-    def report(message: str) -> None:
-        stages = {
-            "copying": "正在备份数据", "converting": "正在转换数据格式",
-            "validated": "数据校验完成", "old_moved": "正在切换数据目录",
-            "installed": "转换完成，正在准备控制中心", "rolled_back": "已恢复原数据",
-        }
-        stage = message.removeprefix("存储升级：")
-        window.show_storage_preparation(stages.get(stage, message))
+    def report(update: str | StorageProgress) -> None:
+        percent = update.percent if isinstance(update, StorageProgress) else None
+        window.show_storage_preparation(str(update), percent=percent)
 
     def ready(settings: DesktopSettings, result: dict) -> None:
         nonlocal controller, handler
