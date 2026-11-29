@@ -22,7 +22,6 @@ export type V2ExportPreferences = components['schemas']['ExportPreferences']
 type V2FontList = components['schemas']['FontList']
 type V2ModelCatalogResponse = components['schemas']['ModelCatalogResponse']
 type V2PromptList = components['schemas']['PromptList']
-type V2DeletedResponse = components['schemas']['DeletedResponse']
 
 export function getV2Settings(
   domains: string[] = [],

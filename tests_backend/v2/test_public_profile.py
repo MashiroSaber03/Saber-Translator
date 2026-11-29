@@ -2,7 +2,6 @@ from __future__ import annotations
 
 from src.version import STORAGE_VERSION
 
-from src.backend_v2.storage.defaults import DEFAULT_FONT_ID
 
 from datetime import timedelta
 from copy import deepcopy

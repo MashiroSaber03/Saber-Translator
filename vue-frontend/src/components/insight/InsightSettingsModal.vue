@@ -143,9 +143,11 @@ onBeforeUnmount(() => {
 </script>
 
 <template>
-  <BaseModal title="漫画分析设置" size="large" custom-class="insight-settings-modal"
+  <BaseModal
+    title="漫画分析设置" size="large" custom-class="insight-settings-modal"
     :show-close-button="!isSaving" :close-on-overlay="!isSaving" :close-on-esc="!isSaving"
-    @close="handleClose">
+    @close="handleClose"
+  >
     <ProductStatusBanner
       v-if="backendConfigReady && testMessage"
       class="insight-settings-message"
@@ -221,14 +223,14 @@ onBeforeUnmount(() => {
 
     <template #footer>
       <div class="insight-settings-footer">
-      <ProductStatusBanner v-if="closeSaveFailed" tone="danger" role="alert">
-        保存失败，部分修改尚未保存。可以继续编辑并重试；仍然关闭可能丢失未保存的修改。
-      </ProductStatusBanner>
-      <ProductActionRow aria-label="漫画分析设置操作" variant="dialog">
-        <span class="insight-settings-save-status">{{ isSaving ? '正在保存…' : closeSaveFailed ? '上次关闭时保存失败' : '修改后自动保存' }}</span>
-        <UiButton v-if="closeSaveFailed" variant="secondary" :disabled="isSaving" @click="closeModal">仍然关闭</UiButton>
-        <UiButton variant="primary" :disabled="isSaving" @click="handleClose">完成</UiButton>
-      </ProductActionRow>
+        <ProductStatusBanner v-if="closeSaveFailed" tone="danger" role="alert">
+          保存失败，部分修改尚未保存。可以继续编辑并重试；仍然关闭可能丢失未保存的修改。
+        </ProductStatusBanner>
+        <ProductActionRow aria-label="漫画分析设置操作" variant="dialog">
+          <span class="insight-settings-save-status">{{ isSaving ? '正在保存…' : closeSaveFailed ? '上次关闭时保存失败' : '修改后自动保存' }}</span>
+          <UiButton v-if="closeSaveFailed" variant="secondary" :disabled="isSaving" @click="closeModal">仍然关闭</UiButton>
+          <UiButton variant="primary" :disabled="isSaving" @click="handleClose">完成</UiButton>
+        </ProductActionRow>
       </div>
     </template>
   </BaseModal>

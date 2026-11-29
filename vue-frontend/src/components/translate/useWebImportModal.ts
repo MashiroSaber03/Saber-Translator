@@ -19,7 +19,6 @@ import {
 import { getTranslationBootstrap } from '@/api/v2/content'
 import { WEB_IMPORT_AGENT_PROVIDERS } from '@/constants'
 import {
-  normalizeProviderId,
   isLocalProviderId,
   providerRequiresApiKeyForBaseUrl,
 } from '@/config/aiProviders'

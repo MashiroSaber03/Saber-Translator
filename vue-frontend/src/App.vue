@@ -193,8 +193,10 @@ onBeforeUnmount(() => {
     </ProductEmptyState>
   </main>
   <RouterView v-else />
-  <OnlineModelEditor v-if="applicationReady && requestedModelRole" :role="requestedModelRole"
-    @close="closeOnlineModelEditor" @saved="closeOnlineModelEditor" />
+  <OnlineModelEditor
+    v-if="applicationReady && requestedModelRole" :role="requestedModelRole"
+    @close="closeOnlineModelEditor" @saved="closeOnlineModelEditor"
+  />
   <TaskCenterLauncher v-if="applicationReady && !readerImmersiveMode" />
   <TaskCenterDrawer v-if="applicationReady && !readerImmersiveMode" />
   <AccountDock

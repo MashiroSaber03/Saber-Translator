@@ -13,7 +13,6 @@ import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
 import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import { requiredOnlineModelTags, type OnlineModelChoice, type OnlineModelRole } from '@/config/onlineModels'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
-import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 

@@ -150,7 +150,6 @@
         <p class="more-settings__about-disclaimer">本项目完全开源免费，请勿上当受骗</p>
       </div>
     </ProductFormSection>
-
   </div>
 </template>
 
