@@ -13,12 +13,19 @@ import ProductScrollStack from '@/components/product/ProductScrollStack.vue'
 import ProductChipList from '@/components/product/ProductChipList.vue'
 import ProductLogPanel from '@/components/product/ProductLogPanel.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
+import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import UiPasswordField from '@/components/ui/UiPasswordField.vue'
-import UiSelect from '@/components/ui/UiSelect.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
+
+
+const onlineChoice = {
+  id: 'catalog-model', modelName: 'configured-model',
+  connection: { id: 'connection', provider: 'deepseek', baseUrl: '' },
+  tags: ['text' as const, 'vision' as const], extraBody: {},
+}
 
 const {
   getPluginAgentSettingsMock,
@@ -173,6 +180,7 @@ describe('PluginAgentModal', () => {
 
   beforeEach(() => {
     setActivePinia(createPinia())
+    useOnlineModelsStore().loaded = true
     getPluginAgentSettingsMock.mockReset()
     getPluginAgentSessionMock.mockReset()
     createPluginAgentSessionMock.mockReset()
@@ -628,40 +636,16 @@ describe('PluginAgentModal', () => {
     expect(source).not.toMatch(/<h4>(?:示例描述|待锁定目标|最后校验)<\/h4>/)
   })
 
-  it('uses the fixed select primitive for the agent provider', async () => {
-    const wrapper = mount(PluginAgentModal, {
-      props: {
-        modelValue: true,
-      },
+  it('sets the agent model from a catalogue card', async () => {
+    const wrapper = mount(PluginAgentModal, { props: { modelValue: true } })
+    await flushPromises()
+    const picker = wrapper.getComponent(OnlineModelSelect)
+    expect(picker.props('role')).toBe('plugin_agent')
+    picker.vm.$emit('select', onlineChoice)
+    expect(useSettingsStore().settings.pluginAgent).toMatchObject({
+      provider: 'deepseek', onlineModelId: onlineChoice.id, modelName: onlineChoice.modelName, apiKey: '',
     })
-    await flushPromises()
-
-    const providerSelect = wrapper.getComponent(UiSelect)
-    expect(providerSelect.props('modelValue')).toBe('siliconflow')
-    expect(providerSelect.props('options')).toEqual([
-      { value: 'siliconflow', label: 'SiliconFlow' },
-      { value: 'deepseek', label: 'DeepSeek' },
-    ])
-
-    providerSelect.vm.$emit('change', 'deepseek')
-    await flushPromises()
-
-    const store = useSettingsStore()
-    expect(store.settings.pluginAgent.provider).toBe('deepseek')
-  })
-
-  it('uses the shared credential primitive for the agent API key', async () => {
-    const wrapper = mount(PluginAgentModal, {
-      props: {
-        modelValue: true,
-      },
-    })
-    await flushPromises()
-
-    const passwordField = wrapper.getComponent(UiPasswordField)
-    expect(passwordField.props('placeholder')).toBe('请输入 API Key')
-    expect(passwordField.props('showLabel')).toBe('显示插件 Agent API Key')
-    expect(passwordField.props('hideLabel')).toBe('隐藏插件 Agent API Key')
+    expect(wrapper.find('input[type="password"]').exists()).toBe(false)
   })
 
   it('uses shared field and action primitives for agent settings controls', async () => {
@@ -675,10 +659,7 @@ describe('PluginAgentModal', () => {
     const fieldLabels = wrapper.findAllComponents(UiField).map(field => field.props('label'))
     expect(fieldLabels).toEqual(
       expect.arrayContaining([
-        '服务商',
-        'API Key',
-        'Base URL',
-        '模型名称',
+        'Agent 模型',
         'RPM',
         '业务重试',
         '传输重试',
@@ -706,9 +687,6 @@ describe('PluginAgentModal', () => {
     expect(controlIds).toEqual(
       expect.arrayContaining([
         'pluginAgentProvider',
-        'pluginAgentApiKey',
-        'pluginAgentBaseUrl',
-        'pluginAgentModelName',
         'pluginAgentRpmLimit',
         'pluginAgentBusinessRetries',
         'pluginAgentTransportRetries',
@@ -720,9 +698,6 @@ describe('PluginAgentModal', () => {
       'utf8'
     )
     expect(source).toContain('id="pluginAgentProvider"')
-    expect(source).toContain('input-id="pluginAgentApiKey"')
-    expect(source).toContain('id="pluginAgentBaseUrl"')
-    expect(source).toContain('input-id="pluginAgentModelName"')
     expect(source).toContain('input-id="pluginAgentRpmLimit"')
     expect(source).toContain('input-id="pluginAgentBusinessRetries"')
     expect(source).toContain('input-id="pluginAgentTransportRetries"')
@@ -1174,67 +1149,15 @@ describe('PluginAgentModal', () => {
     expect(html).not.toContain('javascript:')
   })
 
-  it('shows a fetched model selector and lets the user choose a fetched model', async () => {
-    const wrapper = mount(PluginAgentModal, {
-      props: {
-        modelValue: true,
-      },
-    })
+  it('fetches models for a local agent without asking for a key', async () => {
+    const wrapper = mount(PluginAgentModal, { props: { modelValue: true } })
     await flushPromises()
-
-    const modelPicker = wrapper.getComponent(UiModelPicker)
-    expect(modelPicker.props('modelValue')).toBe('')
-    expect(modelPicker.props('modelCount')).toBe(0)
-
-    wrapper.getComponent(UiPasswordField).vm.$emit('update:modelValue', 'model-key')
-    await flushPromises()
-    modelPicker.vm.$emit('fetch')
-    await flushPromises()
-
-    expect(fetchModelsMock).toHaveBeenCalledWith('siliconflow', 'model-key', '', 'plugin_agent')
-    const updatedModelPicker = wrapper.getComponent(UiModelPicker)
-    expect(updatedModelPicker.props('modelCount')).toBe(2)
-    expect(updatedModelPicker.props('options')).toEqual(
-      expect.arrayContaining([
-        expect.objectContaining({ label: 'GLM-4.5', value: 'glm-4.5' }),
-        expect.objectContaining({ label: 'GLM-5.1', value: 'glm-5.1' }),
-      ])
-    )
-    expect(wrapper.text()).toContain('共 2 个模型')
-
-    updatedModelPicker.vm.$emit('change', 'glm-5.1')
-    await flushPromises()
-
-    const modelInput = wrapper.find('input[placeholder="请输入模型名称"]')
-    expect((modelInput.element as HTMLInputElement).value).toBe('glm-5.1')
-  })
-
-  it('ignores stale fetched model responses after the agent provider changes', async () => {
-    const pendingModels = createDeferred<{ models: Array<{ id: string; name: string }> }>()
-    fetchModelsMock.mockReset()
-    fetchModelsMock.mockReturnValueOnce(pendingModels.promise)
-
-    const wrapper = mount(PluginAgentModal, {
-      props: {
-        modelValue: true,
-      },
-    })
-    await flushPromises()
-
-    wrapper.getComponent(UiPasswordField).vm.$emit('update:modelValue', 'model-key')
+    useSettingsStore().setPluginAgentProvider('ollama')
     await flushPromises()
     wrapper.getComponent(UiModelPicker).vm.$emit('fetch')
-    expect(fetchModelsMock).toHaveBeenCalledWith('siliconflow', 'model-key', '', 'plugin_agent')
-
-    const providerSelect = wrapper.getComponent(UiSelect)
-    providerSelect.vm.$emit('change', 'deepseek')
-
-    pendingModels.resolve({
-      models: [{ id: 'stale-plugin-agent-model', name: 'Stale Plugin Agent Model' }],
-    })
     await flushPromises()
-
-    expect(wrapper.text()).not.toContain('Stale Plugin Agent Model')
+    expect(fetchModelsMock).toHaveBeenCalledWith('ollama', '', '', 'plugin_agent')
+    expect(wrapper.getComponent(UiModelPicker).props('modelCount')).toBe(2)
   })
 
   it('streams assistant output into a single timeline card and keeps raw debug json collapsed', async () => {

@@ -3,13 +3,14 @@ import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import OpenAIExtraBodyEditor from '@/components/common/OpenAIExtraBodyEditor.vue'
-import { providerRequiresApiKey } from '@/config/aiProviders'
+import { isLocalProviderId } from '@/config/aiProviders'
 import { useInsightStore } from '@/stores/insightStore'
 import * as insightApi from '@/api/insight'
 import type { StoreLlmConfig } from '@/types/insight'
 import InsightModelProviderSection from './InsightModelProviderSection.vue'
+import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
 import InsightSettingsPanel from './InsightSettingsPanel.vue'
 import { useInsightSettingsDraft } from './useInsightSettingsDraft'
 import { useInsightModelFetch } from './useInsightModelFetch'
@@ -23,7 +24,9 @@ const emit = defineEmits<{
 
 const insightStore = useInsightStore()
 
+const useSameAsVlm = ref(insightStore.config.llm.useSameAsVlm)
 const provider = ref(insightStore.config.llm.provider)
+const onlineModelId = ref(insightStore.config.llm.onlineModelId)
 const apiKey = ref(insightStore.config.llm.apiKey)
 const model = ref(insightStore.config.llm.model)
 const baseUrl = ref(insightStore.config.llm.baseUrl)
@@ -34,7 +37,8 @@ const rpmLimit = ref(insightStore.config.llm.openaiOptions.execution.rpmLimit)
 const transportRetries = ref(insightStore.config.llm.openaiOptions.execution.transportRetries)
 const businessRetries = ref(insightStore.config.llm.openaiOptions.execution.businessRetries)
 
-const showBaseUrl = computed(() => provider.value === 'custom')
+const localProviders = LLM_PROVIDER_OPTIONS.filter(option => isLocalProviderId(option.value))
+
 const {
   isFetchingModels,
   modelOptions,
@@ -57,7 +61,7 @@ const { isTesting, testConnection } = useInsightConnectionTest({
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
-    baseUrl: provider.value === 'custom' ? baseUrl.value : '',
+    baseUrl: baseUrl.value,
   }),
   request: snapshot => insightApi.testLlmConnection({
     use_same_as_vlm: false,
@@ -70,19 +74,36 @@ const { isTesting, testConnection } = useInsightConnectionTest({
   emitMessage: (message, type) => emit('showMessage', message, type),
 })
 
+function selectLocal(value: string): void {
+  provider.value = value
+  onProviderChange()
+  onlineModelId.value = undefined
+  useSameAsVlm.value = false
+}
 function onProviderChange(): void {
   invalidateModelFetch()
 
   applyDraftConfig(insightStore.switchLlmProviderDraft(buildDraftConfig()))
 }
 
+function applyOnlineModel(choice: OnlineModelChoice): void {
+  provider.value = onlineModelProvider(choice.connection.provider)
+  onProviderChange()
+  onlineModelId.value = choice.id
+  apiKey.value = ''
+  model.value = choice.modelName
+  baseUrl.value = choice.connection.baseUrl
+  useSameAsVlm.value = false
+}
+
 function buildDraftConfig(): StoreLlmConfig {
   return {
-    useSameAsVlm: insightStore.config.llm.useSameAsVlm,
+    onlineModelId: onlineModelId.value,
+    useSameAsVlm: useSameAsVlm.value,
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
-    baseUrl: provider.value === 'custom' ? baseUrl.value : '',
+    baseUrl: baseUrl.value,
     openaiOptions: {
       request: {
         forceJsonOutput: forceJsonOutput.value,
@@ -100,6 +121,7 @@ function buildDraftConfig(): StoreLlmConfig {
 }
 
 function applyDraftConfig(config: StoreLlmConfig): void {
+  onlineModelId.value = config.onlineModelId
   provider.value = config.provider
   apiKey.value = config.apiKey
   model.value = config.model
@@ -118,6 +140,8 @@ useInsightSettingsDraft<StoreLlmConfig>({
     apiKey,
     model,
     baseUrl,
+    onlineModelId,
+    useSameAsVlm,
     forceJsonOutput,
     extraBody,
     useStream,
@@ -137,29 +161,16 @@ useInsightSettingsDraft<StoreLlmConfig>({
     description="LLM（对话模型）用于生成故事概要、智能问答等文本生成任务。"
   >
     <InsightModelProviderSection
-      v-model:provider="provider"
-      v-model:api-key="apiKey"
+      role="insight_chat" input-id="insight-llm-provider"
+      :model-id="useSameAsVlm ? insightStore.config.vlm.onlineModelId : onlineModelId"
+      :local-provider="isLocalProviderId(provider) ? provider : undefined"
+      :local-options="localProviders"
       v-model:model="model"
-      v-model:base-url="baseUrl"
-      :provider-options="LLM_PROVIDER_OPTIONS"
-      custom-profile-kind="chatVision"
-      :show-api-key="providerRequiresApiKey(provider)"
-      credential-id="insight-llm-api-key"
-      provider-input-id="insight-llm-provider"
       model-input-id="insight-llm-model"
-      base-url-input-id="insight-llm-base-url"
-      model-placeholder="例如: gpt-4o-mini"
-      fetch-variant="primary"
-      :fetching-models="isFetchingModels"
-      :model-options="modelOptions"
-      :model-count="modelCount"
-      :show-base-url="showBaseUrl"
-      test-placement="panel-end"
+      :fetching="isFetchingModels" :model-options="modelOptions" :model-count="modelCount"
       :testing="isTesting"
-      @provider-change="onProviderChange"
-      @model-change="selectModel"
-      @fetch="fetchModels"
-      @test="testConnection"
+      @select="applyOnlineModel" @local="selectLocal"
+      @model-change="selectModel" @fetch="fetchModels" @test="testConnection"
     />
 
     <UiFormGrid class="llm-settings-tab__execution-grid">

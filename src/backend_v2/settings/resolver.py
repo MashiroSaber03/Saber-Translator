@@ -4,9 +4,10 @@ from __future__ import annotations
 
 from copy import deepcopy
 import json
-from typing import Any, Mapping
+from typing import Any, Iterable, Mapping
 
 from sqlalchemy import Engine, or_, select
+from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.credential_broker import credential_reference
 from src.backend_v2.auth.ownership import effective_owner_id
@@ -21,6 +22,7 @@ from src.backend_v2.settings.validation import (
     validate_provider_setting_payload,
     validate_setting_payload,
 )
+from src.backend_v2.settings import online_models
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.schema import (
     app_settings,
@@ -105,6 +107,24 @@ def _validated_provider_row(row: Mapping[str, Any]) -> dict[str, Any]:
         "credentialVersionId": row["credential_version_id"],
         "revision": row["revision"],
     }
+
+
+def _resolved_provider_rows(
+    connection: Connection, rows: Iterable[Mapping[str, Any]],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    result = {}
+    catalog = None
+    for row in rows:
+        domain, provider = str(row["domain"]), str(row["provider"])
+        resolved = _validated_provider_row(row)
+        if online_models.REFERENCE in resolved["payload"]:
+            if catalog is None:
+                catalog = online_models.OnlineModels(connection)
+            resolved["payload"], resolved["credentialVersionId"] = catalog.materialize(
+                domain, provider, resolved["payload"], runtime=True,
+            )
+        result[(domain, provider)] = resolved
+    return result
 
 
 def _frozen_openai_options(
@@ -413,11 +433,7 @@ class SettingsResolver:
                         )
                     )
                 ).mappings()
-                provider_rows = {
-                    (str(row["domain"]), str(row["provider"])):
-                        _validated_provider_row(row)
-                    for row in raw_provider_rows
-                }
+                provider_rows = _resolved_provider_rows(connection, raw_provider_rows)
 
         if app_row is None:
             raise ValueError("translation settings are missing")
@@ -681,7 +697,7 @@ class SettingsResolver:
                     )
                 ).mappings().one_or_none()
                 if provider_row is not None:
-                    provider_rows[provider_key] = _validated_provider_row(provider_row)
+                    provider_rows = _resolved_provider_rows(connection, [provider_row])
 
         settings_snapshot: dict[str, Any] = {
             "appRevision": int(row["revision"]),
@@ -761,11 +777,7 @@ class SettingsResolver:
                     )
                 )
             ).mappings()
-            provider_rows = {
-                (str(row["domain"]), str(row["provider"])):
-                    _validated_provider_row(row)
-                for row in raw_provider_rows
-            }
+            provider_rows = _resolved_provider_rows(connection, raw_provider_rows)
 
         if app_row is None:
             raise ValueError("web_import settings are missing")
@@ -793,6 +805,8 @@ class SettingsResolver:
                 "timeout": agent_selected["timeout"],
             }
         )
+        if "extraBody" in agent_selected:
+            agent["extraBody"] = agent_selected["extraBody"]
         firecrawl_row = provider_rows.get(
             ("web_import_firecrawl", "firecrawl"),
             {},
@@ -897,11 +911,7 @@ class SettingsResolver:
                     provider_settings.c.owner_user_id == effective_owner_id(),
                 )
             ).mappings()
-            provider_rows = {
-                (str(row["domain"]), str(row["provider"])):
-                    _validated_provider_row(row)
-                for row in raw_provider_rows
-            }
+            provider_rows = _resolved_provider_rows(connection, raw_provider_rows)
             prompt_rows = list(
                 connection.execute(
                     select(

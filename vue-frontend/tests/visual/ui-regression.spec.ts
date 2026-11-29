@@ -460,11 +460,27 @@ function createFixtureSettings() {
 
 function fixtureSettingsDocument() {
   const settings = createFixtureSettings()
+  const custom = { id: 'visual-custom', provider: 'custom', baseUrl: 'https://example.invalid/v1' }
+  const gemini = { id: 'visual-gemini', provider: 'gemini', baseUrl: '' }
+  const siliconflow = { id: 'visual-siliconflow', provider: 'siliconflow', baseUrl: '' }
   return {
     settings: [
       {
         domain: 'translation',
         payload: settings,
+        revision: 1,
+      },
+      {
+        domain: 'online_models',
+        payload: {
+          providerDefaults: { custom, gemini, siliconflow },
+          models: [
+            { id: 'visual-chat', connection: custom, modelName: 'gpt-4o-mini', tags: ['text', 'vision'], extraBody: {} },
+            { id: 'visual-flash', connection: gemini, modelName: 'gemini-2.5-flash', tags: ['text', 'vision', 'tools'], extraBody: {} },
+            { id: 'visual-qwen', connection: siliconflow, modelName: 'Qwen/Qwen2.5-VL-32B-Instruct', tags: ['text', 'vision'], extraBody: {} },
+            { id: 'visual-embedding', connection: siliconflow, modelName: 'BAAI/bge-m3', tags: ['embedding'], extraBody: {} },
+          ],
+        },
         revision: 1,
       },
       {
@@ -884,6 +900,11 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
 
   if (path === '/api/v2/settings') {
     await fulfillJson(fixtureSettingsDocument())
+    return
+  }
+
+  if (path === '/api/v2/editor/layer-styles' && method === 'GET') {
+    await fulfillJson({ groups: [] })
     return
   }
 
@@ -2790,11 +2811,24 @@ test('translation settings modal keeps its form styling contract', async ({ page
   }
   await expect(settingsModal).toBeVisible()
   await page.getByRole('tab', { name: '翻译服务' }).click()
-  await expect(page.locator('#settingsApiKey')).toBeVisible()
-  await expect(page.locator('#settingsApiKey')).toHaveCSS('border-radius', '6px')
+  const model = settingsModal.locator('#settingsModelProvider')
+  await expect(model).toHaveCSS('border-radius', '8px')
+  await model.click()
+  const picker = page.getByRole('dialog', { name: '选择模型', exact: true })
+  await expect(picker.getByRole('button', { name: /gpt-4o-mini/ })).toBeVisible()
+  await expect(picker.getByRole('button', { name: '添加在线模型' })).toBeVisible()
   await expect(settingsModal).toHaveScreenshot('translation-settings-modal.png', {
     animations: 'disabled',
   })
+
+  await page.keyboard.press('Escape')
+  await page.setViewportSize({ width: 390, height: 700 })
+  await model.click()
+  await expect(picker).toBeVisible()
+  await settingsModal.locator('.settings-modal__tab-content').evaluate(content => {
+    content.scrollTop = content.scrollHeight
+  })
+  await expect(picker).toBeHidden()
 })
 
 test('translation settings modal keeps every tab layout contract', async ({ page }) => {
@@ -2813,12 +2847,16 @@ test('translation settings modal keeps every tab layout contract', async ({ page
     { label: '插件管理', snapshot: 'settings-tab-plugins.png' },
     { label: '文本默认值', snapshot: 'settings-tab-text-defaults.png' },
     { label: '字体匹配', snapshot: 'settings-tab-font-matching.png' },
+    { label: '在线模型', snapshot: 'settings-tab-online-models.png' },
     { label: '更多', snapshot: 'settings-tab-more.png' },
   ]
 
   for (const tab of settingsTabs) {
     await settingsModal.getByRole('tab', { name: tab.label }).click()
     await expect(settingsModal.locator('[role="tab"][aria-selected="true"]')).toHaveText(tab.label)
+    if (tab.label === '在线模型') {
+      await expect(settingsModal.locator('.online-models__card')).toHaveCount(4)
+    }
     await settingsModal.evaluate(element => {
       element.querySelector<HTMLElement>('[data-testid="base-dialog-body"]')?.scrollTo(0, 0)
     })
@@ -3217,6 +3255,13 @@ test('mobile translate loaded workspace keeps responsive layout contract', async
   await page.goto('/translate?book=demo-book&chapter=demo-chapter')
   await expect(page.locator('.translate-page')).toBeVisible()
   await expect(page.getByTestId('translation-result-display')).toBeVisible()
+  const thumbnails = page.locator('.thumbnail-sidebar img')
+  await expect(thumbnails).toHaveCount(2)
+  await thumbnails.last().scrollIntoViewIfNeeded()
+  await expect.poll(() => thumbnails.evaluateAll(images => images.every(image => (
+    image instanceof HTMLImageElement && image.complete && image.naturalWidth > 0
+  )))).toBe(true)
+  await page.evaluate(() => window.scrollTo(0, 0))
   await expect(page).toHaveScreenshot('mobile-translate-loaded.png', {
     fullPage: true,
     animations: 'disabled',

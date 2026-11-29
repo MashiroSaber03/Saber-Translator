@@ -75,6 +75,9 @@ def schema_signature(db: sqlite3.Connection) -> dict:
 
 def contract_sql(version: str) -> str:
     parse_version(version)
+    # These versions only change settings JSON.
+    if version in {"3.5.7", "3.5.8"}:
+        version = "3.5.6"
     path = Path(__file__).parent / "schemas" / f"{version}.sql"
     if not path.is_file():
         raise StorageError(f"没有存储版本 {version} 的格式定义")

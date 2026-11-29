@@ -45,16 +45,13 @@ const {
   loadMoreDraftPages,
   modelList,
   modelListOptions,
-  providerRequiresApiKey,
   selectedCount,
   selectedEngine,
   selectedPages,
   settingsExpanded,
   settingsActions,
   showAgentLogs,
-  showCustomUrl,
   status,
-  supportsFetchModels,
   testingAgent,
   testingFirecrawl,
   toggleAll,
@@ -111,10 +108,7 @@ const {
         :is-saving-settings="isSavingSettings"
         :model-list="modelList"
         :model-list-options="modelListOptions"
-        :provider-requires-api-key="providerRequiresApiKey"
         :settings-actions="settingsActions"
-        :show-custom-url="showCustomUrl"
-        :supports-fetch-models="supportsFetchModels"
         :testing-agent="testingAgent"
         :testing-firecrawl="testingFirecrawl"
         @discard-settings="handleDiscardSettings"

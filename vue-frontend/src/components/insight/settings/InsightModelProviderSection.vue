@@ -1,192 +1,58 @@
 <script setup lang="ts">
 import UiButton from '@/components/ui/UiButton.vue'
-import AiProviderCredentialFields from '@/components/settings/AiProviderCredentialFields.vue'
-import AiProviderSelectField from '@/components/settings/AiProviderSelectField.vue'
+import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
-import type { UiSelectOption, UiSelectValue } from '@/components/ui/selectTypes'
-import type { CustomAiProfile, CustomAiProfileKind } from '@/types/customAiProfile'
+import type { UiSelectOption } from '@/components/ui/selectTypes'
+import type { OnlineModelChoice, OnlineModelRole } from '@/config/onlineModels'
 
-withDefaults(defineProps<{
-  provider: string
-  providerOptions: UiSelectOption[]
-  apiKey?: string
-  model: string
-  baseUrl?: string
-  showApiKey?: boolean
-  credentialId: string
-  providerInputId: string
+defineProps<{
+  role: OnlineModelRole
+  inputId: string
+  modelId?: string
+  localProvider?: string
+  localOptions: UiSelectOption[]
   modelInputId: string
-  baseUrlInputId: string
-  modelPlaceholder: string
-  modelHint?: string
-  modelError?: string
-  showBaseUrl?: boolean
-  baseUrlPlaceholder?: string
-  showFetch?: boolean
-  fetchVariant?: 'primary' | 'secondary'
-  fetchingModels?: boolean
-  modelOptions?: UiSelectOption[]
-  modelCount?: number
-  showTest?: boolean
-  testing?: boolean
-  testLabel?: string
-  testingLabel?: string
-  testPlacement?: 'inline' | 'panel-end'
-  customProfileKind?: CustomAiProfileKind
-}>(), {
-  apiKey: '',
-  baseUrl: '',
-  showApiKey: false,
-  modelHint: '',
-  modelError: '',
-  showBaseUrl: false,
-  baseUrlPlaceholder: '自定义 API 地址',
-  showFetch: true,
-  fetchVariant: 'primary',
-  fetchingModels: false,
-  modelOptions: () => [],
-  modelCount: 0,
-  showTest: true,
-  testing: false,
-  testLabel: '测试连接',
-  testingLabel: '测试中...',
-  testPlacement: 'inline',
-})
-
-const emit = defineEmits<{
-  'update:provider': [value: string]
-  'update:apiKey': [value: string]
-  'update:model': [value: string]
-  'update:baseUrl': [value: string]
-  'provider-change': [value: string]
-  'model-change': [value: string]
+  modelOptions: UiSelectOption[]
+  modelCount: number
+  fetching: boolean
+  testing: boolean
+}>()
+const model = defineModel<string>('model', { required: true })
+defineEmits<{
+  select: [model: OnlineModelChoice]
+  local: [provider: string]
+  'model-change': [model: string]
   fetch: []
   test: []
 }>()
-
-function asString(value: UiSelectValue | string | number | boolean): string {
-  return String(value)
-}
-
-function handleProviderUpdate(value: UiSelectValue): void {
-  emit('update:provider', asString(value))
-}
-
-function handleProviderChange(value: UiSelectValue): void {
-  emit('provider-change', asString(value))
-}
-
-function handleApiKeyUpdate(value: string): void {
-  emit('update:apiKey', value)
-}
-
-function handleModelUpdate(value: UiSelectValue): void {
-  emit('update:model', asString(value))
-}
-
-function handleModelChange(value: UiSelectValue): void {
-  emit('model-change', asString(value))
-}
-
-function handleBaseUrlUpdate(value: string | number | boolean): void {
-  emit('update:baseUrl', asString(value))
-}
-
-function applyCustomProfile(profile: CustomAiProfile): void {
-  emit('update:apiKey', profile.apiKey)
-  emit('update:model', profile.model)
-  emit('update:baseUrl', profile.baseUrl)
-}
 </script>
 
 <template>
-  <div
-    class="insight-model-provider-section"
-    :class="{ 'insight-model-provider-section--test-panel-end': testPlacement === 'panel-end' }"
-  >
-    <AiProviderSelectField
-      :model-value="provider"
-      :input-id="providerInputId"
-      :options="providerOptions"
-      :custom-profile-kind="customProfileKind"
-      :custom-profile-api-key="apiKey"
-      :custom-profile-base-url="baseUrl"
-      :custom-profile-model="model"
-      @update:model-value="handleProviderUpdate"
-      @change="handleProviderChange"
-      @apply-custom-profile="applyCustomProfile"
-    />
-
-    <AiProviderCredentialFields
-      :api-key="apiKey"
-      :api-key-input-id="credentialId"
-      :base-url="baseUrl"
-      :base-url-input-id="baseUrlInputId"
-      :show-api-key="showApiKey"
-      :show-base-url="false"
-      :include-base-url="false"
-      @update:api-key="handleApiKeyUpdate"
-    />
-
-    <UiField
-      variant="settings"
-      label="模型"
-      :hint="modelHint"
-      :error="modelError"
-      :control-id="modelInputId"
-    >
+  <OnlineModelSelect
+    :role="role" :input-id="inputId" :model-id="modelId"
+    :local-provider="localProvider" :local-options="localOptions"
+    @select="$emit('select', $event)" @local="$emit('local', $event)"
+  />
+  <template v-if="localProvider">
+    <UiField variant="settings" label="本地模型名称" :control-id="modelInputId">
       <UiModelPicker
-        :model-value="model"
-        :input-id="modelInputId"
-        :placeholder="modelPlaceholder"
-        fetch-appearance="muted"
-        :fetch-variant="fetchVariant"
-        :show-fetch="showFetch"
-        :fetching="fetchingModels"
-        :fetch-disabled="fetchingModels"
-        :options="modelOptions"
-        :model-count="modelCount"
-        @update:model-value="handleModelUpdate"
-        @change="handleModelChange"
+        :input-id="modelInputId" :model-value="model"
+        fetch-variant="primary" :fetching="fetching" :fetch-disabled="fetching"
+        :options="modelOptions" :model-count="modelCount"
+        @update:model-value="model = String($event)"
+        @change="$emit('model-change', String($event))"
         @fetch="$emit('fetch')"
       />
     </UiField>
-
-    <AiProviderCredentialFields
-      :api-key="apiKey"
-      :api-key-input-id="credentialId"
-      :base-url="baseUrl"
-      :base-url-input-id="baseUrlInputId"
-      :show-api-key="false"
-      :show-base-url="showBaseUrl"
-      :include-api-key="false"
-      :base-url-placeholder="baseUrlPlaceholder"
-      @update:base-url="handleBaseUrlUpdate"
-    />
-
-    <UiButton
-      v-if="showTest"
-      class="insight-model-provider-section__test-action"
-      variant="secondary"
-      :disabled="testing"
-      @click="$emit('test')"
-    >
-      {{ testing ? testingLabel : testLabel }}
+    <UiButton class="insight-model-test" variant="secondary" :disabled="testing" @click="$emit('test')">
+      {{ testing ? '测试中…' : '测试连接' }}
     </UiButton>
-  </div>
+  </template>
 </template>
 
 <style scoped>
-.insight-model-provider-section {
-  display: block;
-}
-
-.insight-model-provider-section--test-panel-end {
-  display: contents;
-}
-
-.insight-model-provider-section--test-panel-end .insight-model-provider-section__test-action {
+.insight-model-test {
   order: 100;
 }
 </style>

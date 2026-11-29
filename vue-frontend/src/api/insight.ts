@@ -61,6 +61,7 @@ import {
 import { deepClone } from '@/utils/deepClone'
 import { appendProviderSettingChange, boundProviderCredential, mergeCredentialSummaries, sameSettingValue } from '@/utils/providerSettings'
 import { getProviderDefaultModel } from '@/config/aiProviders'
+import { ONLINE_MODELS_DOMAIN, readCatalogChoices } from '@/config/onlineModels'
 import {
   createV2Prompt,
   deleteV2Prompt,
@@ -1193,17 +1194,17 @@ function requireProviderPayload(
   domain: InsightProviderDomain,
   row: V2ProviderSettingEntry
 ): Record<string, unknown> {
-  if (
-    !isRecord(row.payload) ||
-    !hasExactKeys(row.payload, INSIGHT_PROVIDER_PAYLOAD_FIELDS[domain])
-  ) {
-    throw new Error(`后端 ${domain} provider 设置字段不完整`)
-  }
+  const invalid = () => new Error(`后端 ${domain} provider 设置字段不完整`)
+  if (!isRecord(row.payload)) throw invalid()
+  const { onlineModelId, ...payload } = row.payload
+  if (!hasExactKeys(payload, INSIGHT_PROVIDER_PAYLOAD_FIELDS[domain])
+    || (onlineModelId !== undefined && typeof onlineModelId !== 'string')) throw invalid()
   return row.payload
 }
 
 function providerCommonDraft(payload: Record<string, unknown>, label: string) {
   return {
+    ...(typeof payload.onlineModelId === 'string' ? { onlineModelId: payload.onlineModelId } : {}),
     apiKey: '',
     model: requireProviderString(payload, 'modelName', label),
     baseUrl: requireProviderString(payload, 'customBaseUrl', label),
@@ -1572,9 +1573,10 @@ export async function getGlobalConfig(): Promise<InsightSettingsSnapshot> {
 }
 
 function providerCommonPayload(
-  draft: { model: string; baseUrl: string },
+  draft: { model: string; baseUrl: string; onlineModelId?: string },
   label: string
-): { modelName: string; customBaseUrl: string } {
+): Record<string, string> {
+  if (draft.onlineModelId) return { onlineModelId: draft.onlineModelId }
   if (typeof draft.model !== 'string') throw new Error(`${label}.model 格式无效`)
   if (typeof draft.baseUrl !== 'string') throw new Error(`${label}.baseUrl 格式无效`)
   return { modelName: draft.model, customBaseUrl: draft.baseUrl }
@@ -1666,7 +1668,7 @@ export async function saveGlobalConfig(
   baseline: InsightSettingsSnapshot,
 ): Promise<InsightSettingsSnapshot> {
   const [document, currentPrompts] = await Promise.all([
-    getV2Settings(INSIGHT_DOMAINS),
+    getV2Settings([...INSIGHT_DOMAINS, ONLINE_MODELS_DOMAIN]),
     listV2Prompts(),
   ])
   document.credentials = mergeCredentialSummaries(
@@ -1677,6 +1679,7 @@ export async function saveGlobalConfig(
   if (!currentApp) throw new Error('后端 Insight 设置缺失')
   const { config, providerDrafts } = snapshot
   const currentProviderDrafts = readProviderDrafts(document)
+  const availableModels = new Set(readCatalogChoices(document).map(model => model.id))
   const providerSettings: V2ProviderSettingMutation[] = []
   const credentialEdits: V2CredentialEdit[] = []
   const promptEdits: V2PromptMutation[] = []
@@ -1725,8 +1728,13 @@ export async function saveGlobalConfig(
       const currentKey = current?.apiKey ?? ''
       if (existingRow && sameSettingValue(payload, currentPayload)
         && draft.apiKey.trim() === currentKey) continue
+      let expected = previousPayload
+      if (expected && typeof expected.onlineModelId === 'string' && !availableModels.has(expected.onlineModelId)) {
+        const { onlineModelId: _removed, ...options } = expected
+        expected = { ...options, modelName: '', customBaseUrl: '' }
+      }
       if (existingRow && (!previous
-        || !sameSettingValue(previousPayload, currentPayload)
+        || !sameSettingValue(expected, currentPayload)
         || previous.apiKey.trim() !== currentKey)) throw new Error(conflictMessage)
       appendProviderSettingChange(providerSettings, credentialEdits, {
         domain, provider, payload,

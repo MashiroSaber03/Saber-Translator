@@ -74,104 +74,29 @@
     </ProductFormSection>
     <ProductFormSection v-show="settings.ocrEngine === 'baidu_ocr'">
       <template #title>百度OCR 设置</template>
-      <UiFormGrid>
-        <UiField
-          variant="settings"
-          label="API Key"
-          control-id="settingsBaiduApiKey"
-        >
-          <UiPasswordField
-            input-id="settingsBaiduApiKey"
-            :model-value="settings.baiduOcr.apiKey"
-            placeholder="请输入百度OCR API Key"
-            show-label="显示百度 API Key"
-            hide-label="隐藏百度 API Key"
-            @update:model-value="updateBaiduString('apiKey', $event)"
-          />
-        </UiField>
-        <UiField
-          variant="settings"
-          label="Secret Key"
-          control-id="settingsBaiduSecretKey"
-        >
-          <UiPasswordField
-            input-id="settingsBaiduSecretKey"
-            :model-value="settings.baiduOcr.secretKey"
-            placeholder="请输入Secret Key"
-            show-label="显示百度 Secret Key"
-            hide-label="隐藏百度 Secret Key"
-            @update:model-value="updateBaiduString('secretKey', $event)"
-          />
-        </UiField>
-      </UiFormGrid>
-      <UiFormGrid>
-        <UiField variant="settings" label="识别版本" control-id="settingsBaiduVersion">
-          <UiSelect
-            id="settingsBaiduVersion"
-            :model-value="settings.baiduOcr.version"
-            :options="baiduVersionOptions"
-            @change="updateBaiduSelect('version', $event)"
-          />
-        </UiField>
-        <UiField variant="settings" label="源语言" control-id="settingsBaiduSourceLanguage">
-          <UiSelect
-            id="settingsBaiduSourceLanguage"
-            :model-value="settings.baiduOcr.sourceLanguage"
-            :options="baiduSourceLanguageOptions"
-            @change="updateBaiduSelect('sourceLanguage', $event)"
-          />
-        </UiField>
-      </UiFormGrid>
-      <ProductActionRow aria-label="百度 OCR 操作" justify="start">
-        <UiButton variant="secondary" tone="info" @click="testBaiduOcr" :disabled="isTesting">
-          <span v-if="isTesting">测试中...</span>
-          <template v-else>
-            <span aria-hidden="true">🔗</span>
-            <span>测试连接</span>
-          </template>
-        </UiButton>
-      </ProductActionRow>
+      <OnlineModelSelect
+        role="ocr" label="百度 OCR 模型" input-id="settingsBaiduVersion"
+        :model-id="settings.baiduOcr.onlineModelId" @select="selectBaiduModel"
+      />
+      <UiField variant="settings" label="源语言" control-id="settingsBaiduSourceLanguage">
+        <UiSelect
+          id="settingsBaiduSourceLanguage"
+          :model-value="settings.baiduOcr.sourceLanguage"
+          :options="baiduSourceLanguageOptions"
+          @change="updateBaiduLanguage"
+        />
+      </UiField>
     </ProductFormSection>
     <ProductFormSection v-show="settings.ocrEngine === 'ai_vision'">
       <template #title>AI视觉OCR 设置</template>
-      <UiFormGrid>
-        <AiProviderSelectField
-          :model-value="settings.aiVisionOcr.provider"
-          input-id="settingsAiVisionProvider"
-          :options="aiVisionProviderOptions"
-          custom-profile-kind="chatVision"
-          :custom-profile-api-key="settings.aiVisionOcr.apiKey"
-          :custom-profile-base-url="settings.aiVisionOcr.customBaseUrl"
-          :custom-profile-model="settings.aiVisionOcr.modelName"
-          @change="handleAiVisionProviderChange"
-          @apply-custom-profile="applyCustomProfile"
-        />
-        <AiProviderCredentialFields
-          :api-key="settings.aiVisionOcr.apiKey"
-          api-key-input-id="settingsAiVisionApiKey"
-          :base-url="settings.aiVisionOcr.customBaseUrl"
-          base-url-input-id="settingsCustomAiVisionBaseUrl"
-          :show-api-key="providerRequiresApiKey(settings.aiVisionOcr.provider)"
-          :show-base-url="false"
-          :include-base-url="false"
-          :api-key-placeholder="aiVisionApiKeyRequired ? '请输入API Key' : '本地无鉴权服务可留空'"
-          api-key-show-label="显示 AI 视觉 API Key"
-          api-key-hide-label="隐藏 AI 视觉 API Key"
-          @update:api-key="updateAiVisionString('apiKey', $event)"
-        />
-      </UiFormGrid>
-      <AiProviderCredentialFields
-        :api-key="settings.aiVisionOcr.apiKey"
-        api-key-input-id="settingsAiVisionApiKey"
-        :base-url="settings.aiVisionOcr.customBaseUrl"
-        base-url-input-id="settingsCustomAiVisionBaseUrl"
-        :show-api-key="false"
-        :show-base-url="providerRequiresBaseUrl(settings.aiVisionOcr.provider)"
-        :include-api-key="false"
-        base-url-placeholder="例如: https://api.example.com/v1"
-        @update:base-url="updateAiVisionString('customBaseUrl', $event)"
+      <OnlineModelSelect
+        role="ai_vision_ocr" label="AI 视觉 OCR 模型" input-id="settingsAiVisionProvider"
+        :model-id="settings.aiVisionOcr.onlineModelId"
+        :local-provider="isLocal ? settings.aiVisionOcr.provider : undefined"
+        :local-options="localProviders"
+        @select="selectAiVisionModel" @local="handleAiVisionProviderChange"
       />
-      <UiField variant="settings" label="模型名称" control-id="settingsAiVisionModelName">
+      <UiField v-if="isLocal" variant="settings" label="本地模型名称" control-id="settingsAiVisionModelName">
         <UiModelPicker
           input-id="settingsAiVisionModelName"
           :model-value="settings.aiVisionOcr.modelName"
@@ -192,7 +117,7 @@
           variant="panel"
           rows="3"
           placeholder="AI视觉OCR提示词"
-          @update:model-value="updateAiVisionString('prompt', $event)"
+          @update:model-value="settingsStore.updateAiVisionOcr({ prompt: $event })"
         />
         <SavedPromptsPicker prompt-type="ai_vision_ocr" @select="handleAiVisionPromptSelect" />
         <ProductActionRow aria-label="AI 视觉 OCR 提示词格式" justify="start">
@@ -289,7 +214,7 @@
           @update:model-value="updateAiVisionNumber('minImageSize', $event)"
         />
       </UiField>
-      <ProductActionRow aria-label="AI 视觉 OCR 操作" justify="start">
+      <ProductActionRow v-if="isLocal" aria-label="AI 视觉 OCR 操作" justify="start">
         <UiButton variant="secondary" tone="info" @click="testAiVisionOcr" :disabled="isTesting">
           <span v-if="isTesting">测试中...</span>
           <template v-else>
@@ -302,6 +227,8 @@
   </div>
 </template>
 <script setup lang="ts">
+import OnlineModelSelect from './OnlineModelSelect.vue'
+import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
@@ -310,26 +237,19 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import UiPasswordField from '@/components/ui/UiPasswordField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
-import AiProviderCredentialFields from '@/components/settings/AiProviderCredentialFields.vue'
-import AiProviderSelectField from '@/components/settings/AiProviderSelectField.vue'
 import type { UiSelectValue } from '@/components/ui/selectTypes'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
-import type { CustomAiProfile } from '@/types/customAiProfile'
 import { ref, computed } from 'vue'
 import {
   normalizeProviderId,
-  providerRequiresApiKey,
-  providerRequiresApiKeyForBaseUrl,
-  providerRequiresBaseUrl,
+  isLocalProviderId,
   providerSupportsCapability,
 } from '@/config/aiProviders'
 import { useSettingsStore } from '@/stores/settings'
 import {
   fetchModels as fetchV2Models,
   testAiVisionOcrConnection,
-  testBaiduOcrConnection,
 } from '@/api/v2/diagnostics'
 import { useToast } from '@/utils/toast'
 import {
@@ -348,7 +268,6 @@ import {
   aiVisionProviderOptions,
   allOcrEngineOptions,
   baiduSourceLanguageOptions,
-  baiduVersionOptions,
   paddleOcrVlSourceLanguageGroups,
   promptModeOptions,
 } from './ocrSettingsOptions'
@@ -363,10 +282,8 @@ const toast = useToast()
 const publicAccess = usePublicUserAccess()
 const settings = computed(() => settingsStore.settings)
 const isTesting = ref(false)
-const aiVisionApiKeyRequired = computed(() => providerRequiresApiKeyForBaseUrl(
-  settings.value.aiVisionOcr.provider,
-  settings.value.aiVisionOcr.customBaseUrl,
-))
+const localProviders = aiVisionProviderOptions.filter(option => isLocalProviderId(option.value))
+const isLocal = computed(() => isLocalProviderId(settings.value.aiVisionOcr.provider))
 function notifyModelDiscovery(message: string, tone: AiModelDiscoveryMessageTone): void {
   toast[tone](message)
 }
@@ -377,10 +294,6 @@ const aiVisionModelDiscovery = useAiModelDiscovery({
     baseUrl: settingsStore.settings.aiVisionOcr.customBaseUrl,
   }),
   fetcher: (provider, apiKey, baseUrl) => fetchV2Models(provider, apiKey, baseUrl, 'ai_vision_ocr'),
-  requiresApiKey: provider => providerRequiresApiKeyForBaseUrl(
-    provider,
-    settingsStore.settings.aiVisionOcr.customBaseUrl,
-  ),
   notify: notifyModelDiscovery,
   emptyMessage: () => '服务未返回模型列表，也可以直接填写模型名称',
   errorMessage: error => `${error instanceof Error ? error.message : '获取模型列表失败'}；也可以直接填写模型名称`,
@@ -437,28 +350,15 @@ function handlePaddleOcrVlSourceLanguageChange(value: UiSelectValue) {
   if (!isPaddleOcrVlLanguage(value)) return
   settingsStore.updatePaddleOcrVl({ sourceLanguage: value })
 }
-function updateBaiduString(field: 'apiKey' | 'secretKey', value: string): void {
-  settingsStore.updateBaiduOcr({ [field]: value })
+function updateBaiduLanguage(value: UiSelectValue): void {
+  if (typeof value === 'string') settingsStore.updateBaiduOcr({ sourceLanguage: value })
 }
-function updateBaiduSelect(
-  field: 'version' | 'sourceLanguage',
-  value: UiSelectValue,
-): void {
-  if (typeof value !== 'string') return
-  settingsStore.updateBaiduOcr({ [field]: value })
+function selectBaiduModel(model: OnlineModelChoice): void {
+  settingsStore.updateBaiduOcr({ onlineModelId: model.id, version: model.modelName, apiKey: '', secretKey: '' })
 }
-function updateAiVisionString(
-  field: 'apiKey' | 'customBaseUrl' | 'prompt',
-  value: string,
-): void {
-  settingsStore.updateAiVisionOcr({ [field]: value })
-}
-function applyCustomProfile(profile: CustomAiProfile): void {
-  settingsStore.updateAiVisionOcr({
-    apiKey: profile.apiKey,
-    customBaseUrl: profile.baseUrl,
-    modelName: profile.model,
-  })
+function selectAiVisionModel(model: OnlineModelChoice): void {
+  handleAiVisionProviderChange(onlineModelProvider(model.connection.provider))
+  settingsStore.updateAiVisionOcr(onlineSelection(model))
 }
 function updateAiVisionModel(value: UiSelectValue): void {
   if (typeof value !== 'string') return
@@ -501,47 +401,13 @@ function handlePromptModeChange(mode: UiSelectValue) {
   if (mode !== 'normal' && mode !== 'json' && mode !== 'paddleocr_vl') return
   settingsStore.setAiVisionOcrPromptMode(mode)
 }
-async function testBaiduOcr() {
-  const apiKey = settings.value.baiduOcr.apiKey?.trim()
-  const secretKey = settings.value.baiduOcr.secretKey?.trim()
-  if (!apiKey || !secretKey) {
-    toast.warning('请填写百度OCR的API Key和Secret Key')
-    return
-  }
-  isTesting.value = true
-  toast.info('正在测试百度OCR连接...')
-  try {
-    const result = await testBaiduOcrConnection(apiKey, secretKey)
-    if (result.success) {
-      toast.success(result.message || '百度OCR连接成功!')
-    } else {
-      toast.error(result.message || '百度OCR连接失败')
-    }
-  } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : '连接测试失败'
-    toast.error(errorMessage)
-  } finally {
-    isTesting.value = false
-  }
-}
 async function testAiVisionOcr() {
   const provider = settingsStore.settings.aiVisionOcr.provider
   const apiKey = settings.value.aiVisionOcr.apiKey?.trim()
   const modelName = settings.value.aiVisionOcr.modelName?.trim()
   const customBaseUrl = settings.value.aiVisionOcr.customBaseUrl?.trim()
-  if (
-    providerRequiresApiKeyForBaseUrl(provider, customBaseUrl)
-    && !apiKey
-  ) {
-    toast.warning('请先填写 API Key')
-    return
-  }
   if (!modelName) {
     toast.warning('请填写模型名称')
-    return
-  }
-  if (providerRequiresBaseUrl(provider) && !customBaseUrl) {
-    toast.warning('自定义服务需要填写 Base URL')
     return
   }
   isTesting.value = true

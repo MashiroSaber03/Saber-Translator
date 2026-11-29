@@ -4,11 +4,11 @@
     title="设置"
     size="large"
     custom-class="settings-modal-wrapper"
+    placement="top"
     mobile-presentation="fullscreen"
     width="90%"
-    min-height="510px"
+    :min-height="activeTab === 'online-models' ? undefined : '510px'"
     max-width="900px"
-    max-height="90vh"
     header-variant="brand"
     body-padding="none"
     body-display="flex"
@@ -132,6 +132,14 @@
         </div>
 
         <div
+          v-if="hasVisitedTab('online-models')"
+          v-show="activeTab === 'online-models'"
+          class="settings-modal__tab-pane"
+        >
+          <OnlineModelsSettings />
+        </div>
+
+        <div
           v-if="hasVisitedTab('more')"
           v-show="activeTab === 'more'"
           class="settings-modal__tab-pane"
@@ -148,7 +156,7 @@
           保存失败，部分修改尚未保存。可以继续编辑并重试；仍然关闭可能丢失未保存的修改。
         </ProductStatusBanner>
         <ProductActionRow aria-label="设置状态" variant="dialog">
-          <span class="settings-modal__save-status">
+          <span v-if="activeTab !== 'online-models' || isSaving || closeSaveFailed" class="settings-modal__save-status">
             {{ isSaving ? '正在保存…' : closeSaveFailed ? '上次关闭时保存失败' : '修改后自动保存' }}
           </span>
           <UiButton v-if="closeSaveFailed" variant="secondary" :disabled="isSaving" @click="closeModal(true)">仍然关闭</UiButton>
@@ -179,12 +187,14 @@ import MoreSettings from './MoreSettings.vue'
 import TextStyleDefaultsSettings from './TextStyleDefaultsSettings.vue'
 import FontMatchingSettings from './FontMatchingSettings.vue'
 import BrowserExtensionSettings from './BrowserExtensionSettings.vue'
+import OnlineModelsSettings from './OnlineModelsSettings.vue'
 import { showToast } from '@/utils/toast'
 import { useSettingsAutoSave } from '@/composables/useSettingsAutoSave'
 
 const props = defineProps<{
   modelValue: boolean
   initialTab?: string
+  beforeOpen?: () => Promise<void>
   beforeClose?: () => Promise<boolean>
 }>()
 
@@ -207,6 +217,7 @@ type SettingsTabId =
   | 'browser-extension'
   | 'text-defaults'
   | 'font-matching'
+  | 'online-models'
   | 'more'
 
 const activeTab = ref<SettingsTabId>('ocr')
@@ -244,6 +255,7 @@ const allTabs = [
   { id: 'browser-extension', label: '浏览器插件' },
   { id: 'text-defaults', label: '文本默认值' },
   { id: 'font-matching', label: '字体匹配' },
+  { id: 'online-models', label: '在线模型' },
   { id: 'more', label: '更多' },
 ] satisfies Array<{ id: SettingsTabId; label: string }>
 
@@ -294,6 +306,10 @@ async function handleOpen() {
     props.initialTab && isSettingsTabId(props.initialTab) ? props.initialTab : activeTab.value
   activeTab.value = openingTab
   visitedTabs.value = new Set([openingTab])
+  if (props.beforeOpen) {
+    await props.beforeOpen()
+    if (requestId !== openRequestId || !isOpen.value) return
+  }
   // A failed save left the current draft in the store; reopening must not mark it saved.
   if (!hasUnsavedChanges.value) await settingsStore.loadFromBackend()
   if (requestId !== openRequestId || !isOpen.value) return
@@ -352,7 +368,7 @@ onBeforeUnmount(() => {
 
 .settings-modal__tabs {
   --product-segmented-tabs-tab-padding: 12px 7px;
-  --product-segmented-tabs-tab-font-size: var(--font-size-sm);
+  --product-segmented-tabs-tab-font-size: 14px;
 
   flex: 0 0 auto;
   margin: 14px 15px 0;
@@ -365,7 +381,7 @@ onBeforeUnmount(() => {
 .settings-modal__save-status {
   margin-right: auto;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  font-size: 14px;
 }
 
 .settings-modal__footer {

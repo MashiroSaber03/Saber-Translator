@@ -29,26 +29,14 @@
           <summary>网页识别助手（可选）</summary>
           <ProductFormSection>
             <p class="browser-extension-settings__intro">用于识别网页中的漫画图片，不参与翻译。</p>
-            <UiField variant="settings" label="识别助手服务商" :control-id="idPrefix + 'Provider'">
-              <UiSelect
-                :id="idPrefix + 'Provider'"
-                :model-value="provider"
-                :options="providerOptions"
-                @change="changeProvider"
-              />
-            </UiField>
-            <AiProviderCredentialFields
-              :api-key="secretDrafts[provider] ?? String(credential?.secret?.api_key ?? '')"
-              :api-key-input-id="idPrefix + 'Key'"
-              api-key-label="API Key"
-              :base-url="draft.customBaseUrl"
-              :base-url-input-id="idPrefix + 'BaseUrl'"
-              :include-api-key="Boolean(providerMetadata?.requiresApiKey)"
-              :show-base-url="Boolean(providerMetadata?.requiresBaseUrl)"
-              @update:api-key="updateKey"
-              @update:base-url="updateBaseUrl"
+            <OnlineModelSelect
+              role="browser_dom_agent" label="网页识别模型"
+              :input-id="idPrefix + 'Provider'" :model-id="draft.onlineModelId"
+              :local-provider="isLocal ? provider : undefined"
+              :local-options="localProviders"
+              @select="selectOnlineModel" @local="changeProvider"
             />
-            <UiField variant="settings" label="模型名称" :control-id="idPrefix + 'Model'">
+            <UiField v-if="isLocal" variant="settings" label="本地模型名称" :control-id="idPrefix + 'Model'">
               <UiInput
                 :id="idPrefix + 'Model'"
                 v-model="draft.modelName"
@@ -61,9 +49,8 @@
                 </option>
               </datalist>
             </UiField>
-            <ProductActionRow justify="start">
+            <ProductActionRow v-if="isLocal" justify="start">
               <UiButton
-                v-if="providerMetadata?.capabilities.includes('modelFetch')"
                 type="button"
                 variant="secondary"
                 :disabled="diagnosing"
@@ -94,12 +81,11 @@ import type { PluginSettingsApi } from '@/types/browserExtensionSettings'
 import type { UiSelectOption } from '@/components/ui/selectTypes'
 import { useBrowserExtensionSettings } from '@/composables/useBrowserExtensionSettings'
 import TextStyleForm from './TextStyleForm.vue'
-import AiProviderCredentialFields from './AiProviderCredentialFields.vue'
+import OnlineModelSelect from './OnlineModelSelect.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
 import UiField from '@/components/ui/UiField.vue'
-import UiSelect from '@/components/ui/UiSelect.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 
@@ -119,17 +105,14 @@ const {
   diagnosing,
   draft,
   provider,
-  providerOptions,
-  providerMetadata,
-  credential,
-  secretDrafts,
+  localProviders,
+  isLocal,
+  selectOnlineModel,
   models,
   changeStyle,
   updateFont,
   changeProvider,
   markProvider,
-  updateBaseUrl,
-  updateKey,
   load,
   save,
   fetchModels,

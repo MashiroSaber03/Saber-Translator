@@ -101,6 +101,7 @@ vi.mock('@/components/common/BaseModal.vue', () => ({
 
 import WebImportModal from '@/components/translate/WebImportModal.vue'
 import ProductCollapsibleSection from '@/components/product/ProductCollapsibleSection.vue'
+import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiCombobox from '@/components/ui/UiCombobox.vue'
 import { useWebImportStore } from '@/stores/webImportStore'
 
@@ -246,7 +247,7 @@ describe('WebImportModal', () => {
     const webImportStore = useWebImportStore()
     webImportStore.modalVisible = true
     webImportStore.draftSettings.agent.apiKey = 'test-key'
-    webImportStore.draftSettings.agent.provider = 'openai'
+    webImportStore.draftSettings.agent.provider = 'ollama'
 
     const wrapper = mount(WebImportModal)
     await openWebImportSettings(wrapper)
@@ -257,9 +258,9 @@ describe('WebImportModal', () => {
     await fetchButton!.trigger('click')
     await flushPromises()
 
-    expect(fetchModelsMock).toHaveBeenCalledWith('openai', 'test-key', '', 'web_import_agent')
+    expect(fetchModelsMock).toHaveBeenCalledWith('ollama', 'test-key', '', 'web_import_agent')
 
-    const modelCombobox = wrapper.getComponent(UiCombobox)
+    const modelCombobox = wrapper.getComponent(UiModelPicker)
     expect(modelCombobox.props('options')).toEqual(
       expect.arrayContaining([
         expect.objectContaining({ label: 'gpt-4o-mini', value: 'gpt-4o-mini' }),
@@ -271,7 +272,7 @@ describe('WebImportModal', () => {
     const webImportStore = useWebImportStore()
     webImportStore.modalVisible = true
     webImportStore.draftSettings.agent.apiKey = 'test-key'
-    webImportStore.draftSettings.agent.provider = 'openai'
+    webImportStore.draftSettings.agent.provider = 'ollama'
 
     const pendingModels = createDeferred<{ models: Array<{ id: string; name: string }> }>()
     fetchModelsMock.mockReset()
@@ -284,7 +285,7 @@ describe('WebImportModal', () => {
     expect(fetchButton).toBeTruthy()
 
     await fetchButton!.trigger('click')
-    expect(fetchModelsMock).toHaveBeenCalledWith('openai', 'test-key', '', 'web_import_agent')
+    expect(fetchModelsMock).toHaveBeenCalledWith('ollama', 'test-key', '', 'web_import_agent')
 
     webImportStore.draftSettings.agent.provider = 'deepseek'
     await flushPromises()

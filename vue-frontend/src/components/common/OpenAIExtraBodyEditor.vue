@@ -49,8 +49,8 @@ const props = withDefaults(defineProps<{
   inputId?: string
   reservedKeys?: string[]
 }>(), {
-  label: '附加请求字段(JSON对象):',
-  hint: '仅用于新增厂商特需 body 字段，例如 {"thinking":{"type":"disabled"}}',
+  label: '附加请求字段（JSON 对象）',
+  hint: '留空时沿用模型默认值。同名字段以此处为准。',
   placeholder: '{\n  "thinking": {\n    "type": "disabled"\n  }\n}',
   rows: 6,
   disabled: false,
@@ -64,6 +64,8 @@ const emit = defineEmits<{
 
 const localText = ref('')
 const errorMessage = ref('')
+const isValid = computed(() => !errorMessage.value)
+defineExpose({ isValid })
 const generatedInputId = useId()
 const resolvedInputId = computed(() => props.inputId || generatedInputId)
 let pendingLocalModel: Record<string, unknown> | undefined

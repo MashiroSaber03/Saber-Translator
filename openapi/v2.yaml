@@ -6108,6 +6108,44 @@ components:
         hasKey: {type: boolean}
         currentVersion: {type: integer, minimum: 1}
         revision: {type: integer, minimum: 1}
+    OnlineModelTag:
+      type: string
+      enum: [text, vision, embedding, rerank, imageGen, decision, tools]
+    OnlineModelConnection:
+      type: object
+      additionalProperties: false
+      required: [id, provider, baseUrl]
+      properties:
+        id: {$ref: "#/components/schemas/Uuid", description: Reference to a saved credential.}
+        provider: {type: string}
+        baseUrl: {type: string, description: Empty to use the supplier default.}
+    OnlineModel:
+      type: object
+      additionalProperties: false
+      required: [id, connection, modelName, tags, extraBody]
+      properties:
+        id: {$ref: "#/components/schemas/Uuid"}
+        connection: {$ref: "#/components/schemas/OnlineModelConnection"}
+        modelName: {type: string}
+        tags:
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: "#/components/schemas/OnlineModelTag"}
+        extraBody: {type: object, additionalProperties: true}
+    OnlineModelCatalog:
+      description: Payload of the online_models settings entry. Secrets are maintained through online_model_connection credential edits.
+      type: object
+      additionalProperties: false
+      required: [providerDefaults, models]
+      properties:
+        providerDefaults:
+          description: Last successfully added connection per supplier, used to prefill new cards.
+          type: object
+          additionalProperties: {$ref: "#/components/schemas/OnlineModelConnection"}
+        models:
+          type: array
+          items: {$ref: "#/components/schemas/OnlineModel"}
     SettingsDocument:
       type: object
       additionalProperties: false
@@ -6149,7 +6187,12 @@ components:
       properties:
         domain: {type: string}
         provider: {type: string}
-        payload: {type: object, additionalProperties: true}
+        payload:
+          type: object
+          additionalProperties: true
+          description: A bound onlineModelId supplies the model, address and credential. Other fields are specific to the feature.
+          properties:
+            onlineModelId: {$ref: "#/components/schemas/Uuid"}
         baseRevision: {type: integer, minimum: 0}
         credentialVersionId:
           description: Optional stored credential version. Null or omission means no stored credential is selected.

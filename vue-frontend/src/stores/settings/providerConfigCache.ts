@@ -1,12 +1,14 @@
 import { normalizeProviderId } from '@/config/aiProviders'
 
 export type ProviderCredentialConfig = {
+  onlineModelId?: string
   apiKey?: string
   modelName?: string
   customBaseUrl?: string
 }
 
 export type ProviderCredentialTarget = {
+  onlineModelId?: string
   apiKey: string
   modelName: string
   customBaseUrl: string
@@ -42,8 +44,9 @@ function getProviderCacheKey(provider: string, normalizeProvider: NormalizeProvi
 
 export function snapshotProviderCredentials(
   target: ProviderCredentialTarget
-): Required<ProviderCredentialConfig> {
+): ProviderCredentialTarget {
   return {
+    ...(target.onlineModelId ? { onlineModelId: target.onlineModelId } : {}),
     apiKey: target.apiKey,
     modelName: target.modelName,
     customBaseUrl: target.customBaseUrl,
@@ -54,12 +57,14 @@ export function applyProviderCredentials(
   target: ProviderCredentialTarget,
   config: ProviderCredentialConfig
 ): void {
+  target.onlineModelId = config.onlineModelId
   if (config.apiKey !== undefined) target.apiKey = config.apiKey
   if (config.modelName !== undefined) target.modelName = config.modelName
   if (config.customBaseUrl !== undefined) target.customBaseUrl = config.customBaseUrl
 }
 
 export function clearProviderCredentials(target: ProviderCredentialTarget): void {
+  delete target.onlineModelId
   target.apiKey = ''
   target.modelName = ''
   target.customBaseUrl = ''

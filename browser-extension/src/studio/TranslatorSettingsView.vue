@@ -1,5 +1,6 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed } from 'vue'
+import OnlineModelControl from './OnlineModelControl.vue'
 import SelectControl from './SelectControl.vue'
 import NumberControl from './NumberControl.vue'
 import { getProviderManifest } from '../../../vue-frontend/src/config/aiProviders'
@@ -9,7 +10,6 @@ import type { PluginSettingsApi } from '../../../vue-frontend/src/types/browserE
 import { installedModelOptions, localModelInstalled, OCR_MODEL_KEYS, DETECTOR_MODEL_KEYS } from '../../../vue-frontend/src/utils/localModelAvailability'
 import {
   allOcrEngineOptions,
-  baiduVersionOptions,
   baiduSourceLanguageOptions,
   paddleOcrVlSourceLanguageGroups,
   promptModeOptions,
@@ -33,11 +33,11 @@ const {
   saving,
   dirty,
   error,
-  secretValue,
   globalApi,
   change,
   selectProvider,
-  updateSecret,
+  selectOnlineModel,
+  onlineModels,
   load,
   save,
   form,
@@ -48,36 +48,6 @@ const {
 defineExpose({ save })
 function bindForm(node: unknown) {
   form.value = node as HTMLFormElement | undefined
-}
-const reveal = ref(false)
-const baiduChecking = ref(false)
-const baiduMessage = ref('')
-async function testBaidu() {
-  baiduChecking.value = true
-  const secret = {
-    baidu_api_key: secretValue('ocr', 'baidu', 'baidu_api_key'),
-    baidu_secret_key: secretValue('ocr', 'baidu', 'baidu_secret_key'),
-  }
-  try {
-    if (!secret.baidu_api_key.trim() || !secret.baidu_secret_key.trim())
-      throw new Error('测试连接需要填写百度 API Key 和 Secret Key')
-    const result = await globalApi<{ success: boolean; message: string }>(
-      '/connection-tests/baidu_ocr',
-      'POST',
-      {
-        domain: 'ocr',
-        secret: {
-          baidu_api_key: secret.baidu_api_key.trim(),
-          baidu_secret_key: secret.baidu_secret_key.trim(),
-        },
-      }
-    )
-    baiduMessage.value = result.message
-  } catch (e) {
-    baiduMessage.value = (e as Error).message
-  } finally {
-    baiduChecking.value = false
-  }
 }
 const languageOptions = paddleOcrVlSourceLanguageGroups.flatMap(g => g.options)
 const titles: Record<string, string> = {
@@ -92,12 +62,6 @@ const serviceKey = computed<ServiceKey>(() =>
 const service = computed(() => s.value![serviceKey.value])
 const serviceMetadata = computed(() => getProviderManifest(service.value.provider))
 const domain = computed(() => serviceDomains[serviceKey.value])
-const secretKey = computed(() =>
-  serviceKey.value === 'aiVisionOcr' ? 'ai_vision_api_key' : 'api_key'
-)
-const keyValue = computed(
-  () => secretValue(domain.value, service.value.provider, secretKey.value)
-)
 const promptKey = computed(() => {
   const t = s.value!.translation
   return t.translationMode === 'single'
@@ -257,46 +221,17 @@ const expansions = [
         </section>
         <section v-if="s.ocrEngine === 'baidu_ocr'" class="setting-group">
           <h3>百度 OCR</h3>
+          <OnlineModelControl
+            :api="api" role="ocr" :models="onlineModels" :model-id="s.baiduOcr.onlineModelId"
+            @select="selectOnlineModel('baiduOcr', $event)"
+          />
           <label class="field"
-            >版本<SelectControl
-              v-model="s.baiduOcr.version"
-              :options="baiduVersionOptions"
-              label="百度 OCR 版本"
-              @update:model-value="change('baiduOcr')" /></label
-          ><label class="field"
             >源语言<SelectControl
               v-model="s.baiduOcr.sourceLanguage"
               :options="baiduSourceLanguageOptions"
               label="百度 OCR 源语言"
               @update:model-value="change('baiduOcr')"
           /></label>
-          <label class="field"
-            >百度 API Key<input
-              :type="reveal ? 'text' : 'password'"
-              :value="secretValue('ocr', 'baidu', 'baidu_api_key')"
-              autocomplete="new-password"
-              @input="
-                updateSecret('baiduOcr', 'baidu_api_key', ($event.target as HTMLInputElement).value)
-              " /></label
-          ><label class="field"
-            >百度 Secret Key<input
-              :type="reveal ? 'text' : 'password'"
-              :value="secretValue('ocr', 'baidu', 'baidu_secret_key')"
-              autocomplete="new-password"
-              @input="
-                updateSecret(
-                  'baiduOcr',
-                  'baidu_secret_key',
-                  ($event.target as HTMLInputElement).value
-                )
-              " /></label
-          ><button type="button" class="text-button" @click="reveal = !reveal">
-            {{ reveal ? '隐藏密钥' : '显示密钥' }}
-          </button>
-          <button type="button" class="button" :disabled="baiduChecking" @click="testBaidu">
-            测试百度 OCR 连接
-          </button>
-          <p v-if="baiduMessage" class="notice" role="status">{{ baiduMessage }}</p>
         </section>
       </template>
       <section
@@ -316,10 +251,10 @@ const expansions = [
             section === 'ocr' ? 'visionOcr' : section === 'hq' ? 'hqTranslation' : 'translation'
           "
           :api="globalApi"
-          :secret="keyValue"
+          :online-models="onlineModels"
           @provider="provider"
           @change="patchService"
-          @secret="value => updateSecret(serviceKey, secretKey, value)"
+          @select-online="selectOnlineModel(serviceKey, $event)"
         />
         <template v-if="section === 'ocr'"
           ><NumberControl

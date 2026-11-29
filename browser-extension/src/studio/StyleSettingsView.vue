@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
 import { installedModelOptions, localModelInstalled, INPAINT_MODEL_KEYS } from '../../../vue-frontend/src/utils/localModelAvailability'
 import { useBrowserExtensionSettings } from '../../../vue-frontend/src/composables/useBrowserExtensionSettings'
+import OnlineModelControl from './OnlineModelControl.vue'
 import SelectControl from './SelectControl.vue'
 import ColorControl from './ColorControl.vue'
 import NumberControl from './NumberControl.vue'
@@ -19,17 +20,15 @@ const {
   diagnosing,
   draft,
   provider,
-  providerOptions,
-  providerMetadata,
-  credential,
-  secretDrafts,
+  onlineModels,
+  localProviders,
+  isLocal,
+  selectOnlineModel,
   models,
   changeStyle,
   updateFont,
   changeProvider,
   markProvider,
-  updateBaseUrl,
-  updateKey,
   load,
   refresh,
   save,
@@ -41,7 +40,6 @@ defineExpose({ save })
 function bindForm(element: unknown) {
   settingsForm.value = element as HTMLFormElement | undefined
 }
-const reveal = ref(false)
 const align = [
   { value: 'start', label: '起始' },
   { value: 'center', label: '居中' },
@@ -241,46 +239,20 @@ function number(event: Event, field: 'fontSize' | 'lineSpacing') {
       <details class="disclosure">
         <summary>网页识别助手（可选）<span class="chevron" /></summary>
         <p class="muted">帮助识别网页中的漫画图片，不参与翻译。</p>
-        <label class="field"
-          >识别助手服务商<SelectControl
-            :model-value="provider"
-            :options="providerOptions"
-            label="识别助手服务商"
-            @update:model-value="changeProvider"
-        /></label>
-        <label v-if="providerMetadata?.requiresApiKey" class="field"
-          >API Key<span class="password-field"
-            ><input
-              :type="reveal ? 'text' : 'password'"
-              aria-label="API Key"
-              :value="secretDrafts[provider] ?? String(credential?.secret?.api_key ?? '')"
-              autocomplete="new-password"
-              @input="updateKey(($event.target as HTMLInputElement).value)"
-            /><button
-              type="button"
-              class="text-button"
-              :aria-label="reveal ? '隐藏 API Key' : '显示 API Key'"
-              @click="reveal = !reveal"
-            >
-              {{ reveal ? '隐藏' : '显示' }}
-            </button></span
-          ></label
-        >
-        <label v-if="providerMetadata?.requiresBaseUrl" class="field"
-          >API 地址<input
-            :value="draft.customBaseUrl"
-            @input="updateBaseUrl(($event.target as HTMLInputElement).value)"
-        /></label>
-        <label class="field"
-          >模型名称<input
+        <OnlineModelControl
+          :api="api" role="browser_dom_agent" :models="onlineModels" :model-id="draft.onlineModelId"
+          :local-provider="isLocal ? provider : undefined" :local-options="localProviders"
+          @select="selectOnlineModel" @local="changeProvider"
+        />
+        <label v-if="isLocal" class="field"
+          >本地模型名称<input
             v-model="draft.modelName"
             list="agent-models"
             @input="markProvider" /><datalist id="agent-models">
             <option v-for="model in models" :key="model.id" :value="model.id" /></datalist
         ></label>
-        <div class="actions">
+        <div v-if="isLocal" class="actions">
           <button
-            v-if="providerMetadata?.capabilities.includes('modelFetch')"
             type="button"
             class="button"
             :disabled="diagnosing"

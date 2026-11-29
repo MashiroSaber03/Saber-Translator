@@ -253,7 +253,7 @@ def test_launcher_initialization_seeds_one_persistent_quick_workspace(
     assert quick_books == [QUICK_WORKSPACE_BOOK_ID]
     assert quick_chapters == [QUICK_WORKSPACE_CHAPTER_ID]
     assert seeded_setting_domains == {
-        "custom_ai_profiles",
+        "online_models",
         "export_preferences",
         "insight",
         "text_style_defaults",
@@ -433,56 +433,6 @@ def test_export_preferences_reject_invalid_image_formats(image_format) -> None:
         )
 
 
-def test_custom_ai_profiles_validate_reusable_service_metadata() -> None:
-    payload = {
-        "profiles": [
-            {
-                "id": "11111111-1111-4111-8111-111111111111",
-                "name": "Shared Gateway",
-                "kind": "chatVision",
-                "baseUrl": "https://example.com/v1",
-                "model": "chat-model",
-            },
-            {
-                "id": "22222222-2222-4222-8222-222222222222",
-                "name": "Shared Gateway",
-                "kind": "embedding",
-                "baseUrl": "https://example.com/v1",
-                "model": "vision-model",
-            },
-        ]
-    }
-
-    assert validate_setting_payload(
-        "custom_ai_profiles",
-        payload,
-    ) == payload
-
-    duplicate_name = deepcopy(payload)
-    duplicate_name["profiles"][1]["kind"] = "chatVision"
-    with pytest.raises(ValueError, match="unique within each kind"):
-        validate_setting_payload(
-            "custom_ai_profiles",
-            duplicate_name,
-        )
-
-    retired_kind = deepcopy(payload)
-    retired_kind["profiles"][0]["kind"] = "vision"
-    with pytest.raises(ValueError, match="kind is invalid"):
-        validate_setting_payload(
-            "custom_ai_profiles",
-            retired_kind,
-        )
-
-    invalid_url = deepcopy(payload)
-    invalid_url["profiles"][0]["baseUrl"] = "example.com/v1"
-    with pytest.raises(ValueError, match="absolute HTTP URL"):
-        validate_setting_payload(
-            "custom_ai_profiles",
-            invalid_url,
-        )
-
-
 def _current_insight_provider_payload(domain: str) -> dict[str, object]:
     common: dict[str, object] = {
         "modelName": "test-model",
@@ -643,14 +593,14 @@ def test_ai_batch_provider_settings_have_no_fixed_upper_bound() -> None:
 
 def test_credentials_require_the_current_domain_provider_identity() -> None:
     assert validate_credential_secret(
-        "custom_ai_profile",
+        "online_model_connection",
         "11111111-1111-4111-8111-111111111111",
         {"api_key": "secret"},
     ) == {"api_key": "secret"}
-    with pytest.raises(ValueError, match="must be a UUID"):
+    with pytest.raises(ValueError, match="ID 无效"):
         validate_credential_secret(
-            "custom_ai_profile",
-            "not-a-profile-id",
+            "online_model_connection",
+            "not-a-connection-id",
             {"api_key": "secret"},
         )
     with pytest.raises(ValueError, match="does not support"):
@@ -713,6 +663,149 @@ def test_settings_load_bound_credential_and_unbind_without_deleting_history(plat
     assert repository.resolve_secret(initial["credentialVersionId"]) == {"api_key": "old-key"}
 
 
+@pytest.mark.parametrize(('provider', 'tag', 'role', 'unsupported_role'), [
+    ('baidu_translate', 'text', 'translation', 'insight_chat'),
+    ('youdao_translate', 'text', 'translation', 'plugin_agent'),
+    ('baidu_ocr', 'vision', 'ocr', 'ai_vision_ocr'),
+])
+def test_online_model_service_tags_preserve_protocol_limits(provider, tag, role, unsupported_role) -> None:
+    from src.backend_v2.settings.online_models import allowed_tags, runtime_provider
+
+    assert allowed_tags(provider) == {tag}
+    assert runtime_provider(role, provider, [tag]) == ('baidu' if role == 'ocr' else provider)
+    with pytest.raises(ValueError, match='供应商接口'):
+        runtime_provider(unsupported_role, provider, [tag])
+
+
+def test_online_model_cards_keep_independent_credentials_and_frozen_jobs(platform) -> None:
+    from src.backend_v2.settings.resolver import SettingsResolver
+
+    root, engine = platform
+    seed_system_records(engine)
+    app = Flask("online-models-test")
+    app.register_blueprint(create_settings_blueprint(data_root=root, engine=engine, profile=LOCAL_PROFILE))
+    client = app.test_client()
+    connection_id = "11111111-1111-4111-8111-111111111111"
+    model_id = "22222222-2222-4222-8222-222222222222"
+    first = {"id": connection_id, "provider": "custom", "baseUrl": "https://test.invalid/v1"}
+    model = {
+        "id": model_id, "connection": first, "modelName": "first-model",
+        "tags": ["text", "tools", "vision"],
+        "extraBody": {"service_tier": "default", "thinking": {"type": "enabled"}},
+    }
+    catalog = {
+        "providerDefaults": {"custom": first},
+        "models": [model],
+    }
+
+    def save(key: str, **payload):
+        return client.put("/api/v2/settings/transactions", json=payload, headers={"Idempotency-Key": key})
+
+    result = save("catalog-create", settings=[{"domain": "online_models", "baseRevision": 1, "payload": catalog}],
+        credentialEdits=[{
+            "domain": "online_model_connection", "provider": connection_id, "baseRevision": 0,
+            "secret": {"api_key": "fixture-first"}, "clientRef": "shared-key",
+        }])
+    assert result.status_code == 200, result.json
+    initial = result.json["credentials"][0]
+    result = save("catalog-bind", providerSettings=[
+        {"domain": domain, "provider": "custom", "baseRevision": 0, "payload": {"onlineModelId": model_id}}
+        for domain in ("translation", "ai_vision_ocr", "web_import_agent")
+    ])
+    assert result.status_code == 200, result.json
+    result = save("catalog-wrong-role", providerSettings=[
+        {"domain": "insight_embedding", "provider": "custom", "baseRevision": 0,
+         "payload": {"onlineModelId": model_id, "rpmLimit": 0, "transportRetries": 3,
+                     "businessRetries": 3, "timeoutSeconds": 0}}
+    ])
+    assert result.status_code == 422
+    assert "能力标签" in result.json["error"]["message"]
+
+    repository = SettingsRepository(engine)
+    view = repository.load(domains=("translation", "ai_vision_ocr"))
+    web = repository.load(domains=("web_import",))["settings"][0]
+    web["payload"]["agent"]["provider"] = "custom"
+    repository.save_transaction(settings=(SettingMutation("web_import", web["payload"], web["revision"]),))
+    references = [row for row in view["providerSettings"] if row["provider"] == "custom"]
+    assert len(references) == 2
+    assert all(row["payload"]["modelName"] == "first-model" for row in references)
+    assert {row["credentialVersionId"] for row in references} == {initial["credentialVersionId"]}
+    assert "onlineModelId" not in view["settings"][0]["payload"]["translation"]
+    assert "fixture-first" not in json.dumps(client.get("/api/v2/settings?domains=online_models").json)
+    assert "fixture-first" not in json.dumps(client.get("/api/v2/settings?domains=online_models&scope=browser_extension").json)
+    assert client.get("/api/v2/settings?domains=online_models&scope=browser_extension").json["settings"][0]["domain"] == "online_models"
+
+    runtime_row = repository.load(domains=("translation",), runtime=True)["providerSettings"][0]
+    assert runtime_row["payload"]["openaiOptions"]["request"]["extraBody"] == catalog["models"][0]["extraBody"]
+    frozen = SettingsResolver(engine).resolve_web_import(source_url="https://comic.invalid/chapter")["agent"]
+    assert frozen["credentialVersionId"] == initial["credentialVersionId"]
+    assert frozen["model_name"] == "first-model"
+    assert frozen["extraBody"] == catalog["models"][0]["extraBody"]
+
+    second = {**first, "id": "33333333-3333-4333-8333-333333333333"}
+    other = {**model, "id": "44444444-4444-4444-8444-444444444444", "connection": second,
+             "modelName": "second-model"}
+    catalog = {"providerDefaults": {"custom": second}, "models": [model, other]}
+    result = save("catalog-add", settings=[{"domain": "online_models", "baseRevision": 2, "payload": catalog}],
+        credentialEdits=[{
+            "domain": "online_model_connection", "provider": second["id"], "baseRevision": 0,
+            "secret": {"api_key": "fixture-second"}, "clientRef": "second-key",
+        }])
+    assert result.status_code == 200, result.json
+    second_version = result.json["credentials"][0]["credentialVersionId"]
+    result = save("catalog-edit-in-place", credentialEdits=[{
+        "domain": "online_model_connection", "provider": connection_id, "baseRevision": initial["revision"],
+        "credentialId": initial["credentialId"], "secret": {"api_key": "fixture-next"}, "clientRef": "first-key",
+    }])
+    assert result.status_code == 422
+
+    edited = {**first, "id": "55555555-5555-4555-8555-555555555555", "baseUrl": "https://next.invalid/v1"}
+    catalog["models"][0] = {**model, "connection": edited}
+    result = save("catalog-edit", settings=[{"domain": "online_models", "baseRevision": 3, "payload": catalog}],
+        credentialEdits=[{
+            "domain": "online_model_connection", "provider": edited["id"], "baseRevision": 0,
+            "secret": {"api_key": "fixture-next"}, "clientRef": "edited-key",
+        }])
+    assert result.status_code == 200, result.json
+    next_credential = result.json["credentials"][0]
+    next_version = next_credential["credentialVersionId"]
+    latest = SettingsResolver(engine).resolve_web_import(source_url="https://comic.invalid/chapter")["agent"]
+    assert latest["custom_base_url"] == "https://next.invalid/v1"
+    assert latest["credentialVersionId"] == next_version
+    assert repository.resolve_secret(next_version) == {"api_key": "fixture-next"}
+    assert repository.resolve_provider_secret(domain="translation", provider="custom") == {"api_key": "fixture-next"}
+    assert repository.resolve_provider_secret(domain="ai_vision_ocr", provider="custom") == {
+        "ai_vision_api_key": "fixture-next",
+    }
+    with pytest.raises(RevisionConflict, match="referenced by an online model"):
+        repository.delete_credential(next_credential["credentialId"])
+    assert frozen["custom_base_url"] == "https://test.invalid/v1"
+    assert repository.resolve_secret(frozen["credentialVersionId"]) == {"api_key": "fixture-first"}
+    assert client.get("/api/v2/settings?domains=online_models").json["settings"][0]["payload"] == catalog
+
+    result = save("catalog-delete", settings=[
+        {"domain": "online_models", "baseRevision": 4, "payload": {**catalog, "models": [other]}}
+    ])
+    assert result.status_code == 200, result.json
+    assert repository.load(domains=("translation",))["providerSettings"][0]["payload"]["modelName"] == ""
+    assert repository.delete_credential_idempotent(
+        idempotency_key="delete-unreferenced-key", credential_id=next_credential["credentialId"],
+    ) == ({"deleted": True}, False)
+    binding = {"domain": "translation", "provider": "custom", "baseRevision": runtime_row["revision"]}
+    assert save("catalog-reuse-deleted", providerSettings=[
+        {**binding, "payload": {"onlineModelId": model_id}},
+    ]).status_code == 422
+    result = save("catalog-rebind", providerSettings=[
+        {**binding, "payload": {"onlineModelId": other["id"]}},
+    ])
+    assert result.status_code == 200, result.json
+    rebound = repository.load(domains=("translation",), runtime=True)["providerSettings"][0]
+    assert rebound["payload"]["modelName"] == "second-model"
+    assert rebound["payload"]["customBaseUrl"] == second["baseUrl"]
+    assert rebound["credentialVersionId"] == second_version
+    assert repository.resolve_secret(second_version) == {"api_key": "fixture-second"}
+
+
 @pytest.mark.parametrize("domain,provider,initial_secret,empty_secret", [
     ("translation", "custom", {"api_key": "old-key"}, {"api_key": ""}),
     ("ai_vision_ocr", "custom", {"ai_vision_api_key": "old-key"}, {"ai_vision_api_key": ""}),
@@ -743,58 +836,6 @@ def test_settings_store_and_load_empty_credential_fields(platform, domain, provi
     assert saved["hasKey"] is any(empty_secret.values())
     assert repository.load(domains=(domain,))["credentials"][0]["secret"] == empty_secret
     assert repository.resolve_provider_secret(domain=domain, provider=provider) == empty_secret
-
-
-def test_removed_custom_ai_profile_credential_can_be_deleted(platform) -> None:
-    _data_root, engine = platform
-    repository = SettingsRepository(engine)
-    profile_id = "11111111-1111-4111-8111-111111111111"
-    saved = repository.save_transaction(
-        settings=(
-            SettingMutation(
-                domain="custom_ai_profiles",
-                payload={
-                    "profiles": [
-                        {
-                            "id": profile_id,
-                            "name": "Shared Gateway",
-                            "kind": "chatVision",
-                            "baseUrl": "https://example.com/v1",
-                            "model": "chat-model",
-                        }
-                    ]
-                },
-                base_revision=0,
-            ),
-        ),
-        credentials_edits=(
-            CredentialEdit(
-                domain="custom_ai_profile",
-                provider=profile_id,
-                secret={"api_key": "secret"},
-                base_revision=0,
-            ),
-        ),
-    )
-    credential_id = str(saved["credentials"][0]["credentialId"])
-    repository.save_transaction(
-        settings=(
-            SettingMutation(
-                domain="custom_ai_profiles",
-                payload={"profiles": []},
-                base_revision=1,
-            ),
-        ),
-    )
-
-    result, replayed = repository.delete_credential_idempotent(
-        idempotency_key="delete-custom-profile-credential",
-        credential_id=credential_id,
-    )
-
-    assert result == {"deleted": True}
-    assert replayed is False
-    assert repository.credential_summaries() == []
 
 
 @pytest.mark.parametrize(

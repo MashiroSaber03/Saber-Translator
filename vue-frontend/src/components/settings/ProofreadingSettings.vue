@@ -54,48 +54,20 @@
             />
           </UiField>
 
-          <UiFormGrid>
-            <AiProviderSelectField
-              :model-value="round.provider"
-              :input-id="roundFieldId(round.id, 'Provider')"
-              :options="providerOptions"
-              custom-profile-kind="chatVision"
-              :custom-profile-api-key="round.apiKey"
-              :custom-profile-base-url="round.customBaseUrl"
-              :custom-profile-model="round.modelName"
-              @change="handleRoundProviderChange(index, round, $event)"
-              @apply-custom-profile="applyCustomProfile(index, $event)"
-            />
-            <AiProviderCredentialFields
-              :api-key="round.apiKey"
-              :api-key-input-id="roundFieldId(round.id, 'ApiKey')"
-              :base-url="round.customBaseUrl"
-              :base-url-input-id="roundFieldId(round.id, 'BaseUrl')"
-              :show-api-key="providerRequiresApiKey(round.provider)"
-              :show-base-url="false"
-              :include-base-url="false"
-              api-key-placeholder="请输入API Key"
-              :api-key-show-label="`显示${round.name} API Key`"
-              :api-key-hide-label="`隐藏${round.name} API Key`"
-              @update:api-key="updateRoundString(index, 'apiKey', $event)"
-            />
-          </UiFormGrid>
-
-          <AiProviderCredentialFields
-            :api-key="round.apiKey"
-            :api-key-input-id="roundFieldId(round.id, 'ApiKey')"
-            :base-url="round.customBaseUrl"
-            :base-url-input-id="roundFieldId(round.id, 'BaseUrl')"
-            :show-api-key="false"
-            :show-base-url="providerRequiresBaseUrl(round.provider)"
-            :include-api-key="false"
-            base-url-placeholder="例如: https://api.example.com/v1"
-            @update:base-url="updateRoundString(index, 'customBaseUrl', $event)"
+          <OnlineModelSelect
+            role="proofreading" label="校对模型"
+            :input-id="roundFieldId(round.id, 'Provider')"
+            :model-id="round.onlineModelId"
+            :local-provider="isLocalProviderId(round.provider) ? round.provider : undefined"
+            :local-options="localProviders"
+            @select="selectOnlineModel(index, $event)"
+            @local="handleRoundProviderChange(index, round, $event)"
           />
 
           <UiField
+            v-if="isLocalProviderId(round.provider)"
             variant="settings"
-            label="模型名称"
+            label="本地模型名称"
             :control-id="roundFieldId(round.id, 'ModelName')"
           >
             <UiModelPicker
@@ -112,7 +84,7 @@
             />
           </UiField>
 
-          <UiField variant="settings">
+          <UiField v-if="isLocalProviderId(round.provider)" variant="settings">
             <UiButton
               variant="secondary"
               tone="info"
@@ -242,6 +214,8 @@
 </template>
 
 <script setup lang="ts">
+import OnlineModelSelect from './OnlineModelSelect.vue'
+import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
@@ -252,16 +226,11 @@ import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import AiProviderCredentialFields from '@/components/settings/AiProviderCredentialFields.vue'
-import AiProviderSelectField from '@/components/settings/AiProviderSelectField.vue'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
-import type { CustomAiProfile } from '@/types/customAiProfile'
 import { computed, onBeforeUnmount, ref } from 'vue'
 import {
   getProviderOptionsForCapability,
-  providerRequiresApiKey,
-  providerRequiresApiKeyForBaseUrl,
-  providerRequiresBaseUrl,
+  isLocalProviderId,
 } from '@/config/aiProviders'
 import { useSettingsStore } from '@/stores/settings'
 import { fetchModels as fetchV2Models, testAiTranslateConnection } from '@/api/v2/diagnostics'
@@ -282,7 +251,7 @@ import {
   type AiModelDiscoveryMessageTone,
 } from '@/composables/useAiModelDiscovery'
 
-const providerOptions = getProviderOptionsForCapability('hqTranslation')
+const localProviders = getProviderOptionsForCapability('hqTranslation').filter(option => isLocalProviderId(option.value))
 
 const settingsStore = useSettingsStore()
 const toast = useToast()
@@ -353,17 +322,18 @@ function getRoundModelCount(round: ProofreadingRound): number {
 
 function updateRoundString(
   index: number,
-  field: 'name' | 'apiKey' | 'customBaseUrl' | 'prompt',
+  field: 'name' | 'prompt',
   value: string | number,
 ): void {
   settingsStore.updateProofreadingRound(index, { [field]: String(value) })
 }
 
-function applyCustomProfile(index: number, profile: CustomAiProfile): void {
+function selectOnlineModel(index: number, model: OnlineModelChoice): void {
+  const round = proofreadingRounds.value[index]
+  if (round) roundModelDiscoveries.get(round.id)?.invalidate()
   settingsStore.updateProofreadingRound(index, {
-    apiKey: profile.apiKey,
-    customBaseUrl: profile.baseUrl,
-    modelName: profile.model,
+    provider: onlineModelProvider(model.connection.provider) as ProofreadingRound['provider'],
+    ...onlineSelection(model),
   })
 }
 
@@ -397,11 +367,12 @@ function updateRoundExtraBody(
 }
 
 function handleRoundProviderChange(index: number, round: ProofreadingRound, value: string) {
-  if (!providerOptions.some(option => option.value === value)) return
+  if (!isLocalProviderId(value)) return
   if (round.provider === value) return
   getRoundModelDiscovery(round).invalidate()
   settingsStore.updateProofreadingRound(index, {
     provider: value as ProofreadingRound['provider'],
+    onlineModelId: undefined,
     apiKey: '',
     modelName: '',
     customBaseUrl: '',
@@ -420,21 +391,8 @@ async function testRoundConnection(round: ProofreadingRound) {
   const modelName = round.modelName?.trim()
   const baseUrl = round.customBaseUrl?.trim()
 
-  if (
-    providerRequiresApiKeyForBaseUrl(provider, baseUrl) &&
-    !apiKey
-  ) {
-    toast.warning('请先填写 API Key')
-    return
-  }
-
   if (!modelName) {
     toast.warning('请填写模型名称')
-    return
-  }
-
-  if (providerRequiresBaseUrl(provider) && !baseUrl) {
-    toast.warning('自定义服务需要填写 Base URL')
     return
   }
 

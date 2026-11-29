@@ -57,8 +57,6 @@ export function useTranslateInit() {
   const imageStore = useImageStore()
   const bubbleStore = useBubbleStore()
 
-  const isInitializing = ref(false)
-  const isInitialized = ref(false)
   const isContextReady = ref(false)
   const fontList = ref<V2Font[]>([])
   const currentBookId = ref<string | null>(null)
@@ -69,6 +67,7 @@ export function useTranslateInit() {
   const isSwitchingImage = ref(false)
   let isOwnerAlive = true
   let bookContextRequestId = 0
+  let chapterContextLoad: Promise<boolean> | null = null
   let pageDocumentRequestId = 0
   let pageDocumentAbortController: AbortController | null = null
   let navigationWriteChain = Promise.resolve()
@@ -177,25 +176,19 @@ export function useTranslateInit() {
     return true
   }
 
-  async function initializeApp(): Promise<boolean> {
-    // SPA 场景下重新进入翻译页时，需要重新加载书籍/章节上下文。
-    if (isInitializing.value || isInitialized.value) {
-      return initializeBookChapterContext()
-    }
-
-    isInitializing.value = true
-
-    try {
-      settingsStore.initSettings()
-      const initialized = await initializeBookChapterContext()
-      isInitialized.value = initialized
-      return initialized
-    } finally {
-      isInitializing.value = false
-    }
+  function initializeBookChapterContext(): Promise<boolean> {
+    const load = loadBookChapterContext().finally(() => {
+      if (chapterContextLoad === load) chapterContextLoad = null
+    })
+    chapterContextLoad = load
+    return load
   }
 
-  async function initializeBookChapterContext(): Promise<boolean> {
+  async function waitForChapterContext(): Promise<void> {
+    while (chapterContextLoad) await chapterContextLoad
+  }
+
+  async function loadBookChapterContext(): Promise<boolean> {
     isContextReady.value = false
     const requestId = ++bookContextRequestId
     pageDocumentRequestId += 1
@@ -250,25 +243,25 @@ export function useTranslateInit() {
         throw new Error('后端最后访问页不属于当前章节')
       }
 
-      if (!settingsStore.hydrateFromBackendDocument(bootstrap.settings)) {
-        throw new Error(settingsStore.backendError || '后端设置加载失败')
-      }
-      settingsStore.clearChapterWorkState(settingsMemoryChapterId ?? undefined)
-      settingsMemoryChapterId = bootstrap.chapter.id
-      settingsMemoryRevision = bootstrap.chapter.settingsMemoryRevision
-      if (!settingsStore.hydrateChapterWorkState(
-        bootstrap.chapter.id,
-        bootstrap.chapter.settingsMemory,
-      )) {
-        throw new Error('后端章节工作态设置格式无效')
-      }
-      lastSettingsMemoryFingerprint = JSON.stringify(
-        settingsStore.chapterWorkStatePayload(),
-      )
-      pendingSettingsMemoryWrite = null
-      if (settingsMemoryWriteTimer) {
-        clearTimeout(settingsMemoryWriteTimer)
-        settingsMemoryWriteTimer = null
+      // Page refreshes for the current chapter keep its active settings draft and revision.
+      if (settingsMemoryChapterId !== bootstrap.chapter.id) {
+        settingsStore.clearChapterWorkState(settingsMemoryChapterId ?? undefined)
+        settingsMemoryChapterId = bootstrap.chapter.id
+        settingsMemoryRevision = bootstrap.chapter.settingsMemoryRevision
+        if (!settingsStore.hydrateChapterWorkState(
+          bootstrap.chapter.id,
+          bootstrap.chapter.settingsMemory,
+        )) {
+          throw new Error('后端章节工作态设置格式无效')
+        }
+        lastSettingsMemoryFingerprint = JSON.stringify(
+          settingsStore.chapterWorkStatePayload(),
+        )
+        pendingSettingsMemoryWrite = null
+        if (settingsMemoryWriteTimer) {
+          clearTimeout(settingsMemoryWriteTimer)
+          settingsMemoryWriteTimer = null
+        }
       }
       settingsStore.hydrateResourceCatalogs(bootstrap.fonts, bootstrap.prompts)
       fontList.value = bootstrap.fonts
@@ -510,8 +503,8 @@ export function useTranslateInit() {
     isContextReady,
     isSwitchingImage,
 
-    initializeApp,
     initializeBookChapterContext,
+    waitForChapterContext,
     flushChapterWorkState,
     forgetReplacedChapter,
 

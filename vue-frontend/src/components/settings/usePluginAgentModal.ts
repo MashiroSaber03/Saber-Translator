@@ -26,7 +26,8 @@ import { useSettingsStore } from '@/stores/settings'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
 import type { V2JobEvent } from '@/api/v2/jobs'
 import type { PluginAgentProvider } from '@/types/settings'
-import { providerRequiresApiKeyForBaseUrl, providerRequiresBaseUrl } from '@/config/aiProviders'
+import { isLocalProviderId, providerRequiresApiKeyForBaseUrl } from '@/config/aiProviders'
+import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 import { sanitizeHtml } from '@/utils/sanitizeHtml'
 import { useToast } from '@/utils/toast'
 import {
@@ -103,6 +104,8 @@ export function usePluginAgentModal(props: PluginAgentModalProps, emit: PluginAg
   let initializeRequestId = 0
 
   const agentSettings = computed(() => settingsStore.settings.pluginAgent)
+  const isLocal = computed(() => isLocalProviderId(agentSettings.value.provider))
+  const localProviders = computed(() => providerOptions.value.filter(option => isLocalProviderId(option.value)))
   function notifyModelDiscovery(message: string, tone: AiModelDiscoveryMessageTone): void {
     toast[tone](message)
   }
@@ -418,11 +421,10 @@ export function usePluginAgentModal(props: PluginAgentModalProps, emit: PluginAg
     settingsStore.updatePluginAgent({ modelName: String(value || '') })
   }
 
-  function updateAgentString(
-    field: 'apiKey' | 'customBaseUrl' | 'modelName',
-    value: string,
-  ): void {
-    settingsStore.updatePluginAgent({ [field]: value })
+  function selectOnlineModel(choice: OnlineModelChoice): void {
+    modelDiscovery.invalidate()
+    settingsStore.setPluginAgentProvider(onlineModelProvider(choice.connection.provider) as PluginAgentProvider)
+    settingsStore.updatePluginAgent(onlineSelection(choice))
   }
 
   function updateAgentNumber(
@@ -744,10 +746,6 @@ export function usePluginAgentModal(props: PluginAgentModalProps, emit: PluginAg
       toast.warning('请填写模型名称')
       return
     }
-    if (providerRequiresBaseUrl(provider) && !baseUrl) {
-      toast.warning('自定义服务需要填写 Base URL')
-      return
-    }
     isTestingConnection.value = true
     try {
       const result = await testAiTranslateConnection({
@@ -818,7 +816,9 @@ export function usePluginAgentModal(props: PluginAgentModalProps, emit: PluginAg
     overview,
     overviewSections,
     promptExamples,
-    providerOptions,
+    localProviders,
+    isLocal,
+    selectOnlineModel,
     pluginOptions,
     fetchedModels,
     session,
@@ -847,7 +847,6 @@ export function usePluginAgentModal(props: PluginAgentModalProps, emit: PluginAg
     handleSelectedPluginChange,
     handleProviderChange,
     handleModelSelected,
-    updateAgentString,
     updateAgentNumber,
     updateAgentBoolean,
     updateAgentExtraBody,

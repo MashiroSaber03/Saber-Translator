@@ -121,9 +121,9 @@ describe('useTranslateInit', () => {
     setActivePinia(createPinia())
     vi.clearAllMocks()
     routeState.query = {}
-    mocks.getTranslationBootstrap.mockResolvedValue(
-      bootstrap('quick', 'quick-chapter', 'quick_workspace'),
-    )
+    const startup = bootstrap('quick', 'quick-chapter', 'quick_workspace')
+    expect(useSettingsStore().hydrateFromBackendDocument(startup.settings)).toBe(true)
+    mocks.getTranslationBootstrap.mockResolvedValue(startup)
     const { fontFamily, ...pageStyleDefaults } = createDefaultSettings().textStyle
     mocks.getPageDocument.mockImplementation(async (pageId: string) => ({
       bubbles: [],
@@ -153,7 +153,7 @@ describe('useTranslateInit', () => {
   })
 
   it('hydrates page metadata with backend URLs and loads only the current page document', async () => {
-    await useTranslateInit().initializeApp()
+    await useTranslateInit().initializeBookChapterContext()
     const imageStore = useImageStore()
 
     expect(mocks.getTranslationBootstrap).toHaveBeenCalledWith({})
@@ -168,6 +168,7 @@ describe('useTranslateInit', () => {
     const document = bootstrap('quick', 'quick-chapter', 'quick_workspace')
     document.settings.settings[0]!.payload.translatePrompt = ''
     document.settings.settings[0]!.payload.textboxPrompt = ''
+    expect(useSettingsStore().hydrateFromBackendDocument(document.settings)).toBe(true)
     mocks.getTranslationBootstrap.mockResolvedValue({
       ...document,
       prompts: ['translate', 'textbox'].map(type => ({
@@ -180,10 +181,43 @@ describe('useTranslateInit', () => {
       })),
     })
 
-    expect(await useTranslateInit().initializeApp()).toBe(true)
+    expect(await useTranslateInit().initializeBookChapterContext()).toBe(true)
     expect(useSettingsStore().settings.translatePrompt).toBe('')
     expect(useSettingsStore().settings.textboxPrompt).toBe('')
     expect(useSettingsStore().promptCatalog).toHaveLength(2)
+  })
+
+  it('keeps a saved model when an older workspace response arrives', async () => {
+    const older = bootstrap('quick', 'quick-chapter', 'quick_workspace')
+    let resolveWorkspace!: (value: typeof older) => void
+    mocks.getTranslationBootstrap.mockReturnValueOnce(new Promise(resolve => {
+      resolveWorkspace = resolve
+    }))
+    const state = useTranslateInit()
+    const opening = state.initializeBookChapterContext()
+    const newer = createDefaultSettings()
+    newer.translation.provider = 'deepseek'
+    const settingsStore = useSettingsStore()
+    expect(settingsStore.hydrateFromBackendDocument({
+      ...older.settings,
+      settings: older.settings.settings.map(row => row.domain === 'translation'
+        ? { ...row, revision: 2, payload: { ...newer } }
+        : row),
+      providerSettings: [{
+        domain: 'translation',
+        provider: 'deepseek',
+        credentialVersionId: null,
+        revision: 1,
+        payload: { onlineModelId: 'selected-model', modelName: 'deepseek-chat', customBaseUrl: '' },
+      }],
+    })).toBe(true)
+
+    resolveWorkspace(older)
+    await expect(opening).resolves.toBe(true)
+    expect(settingsStore.settings.translation).toMatchObject({
+      provider: 'deepseek',
+      onlineModelId: 'selected-model',
+    })
   })
 
   it('does not finish initialization before the authoritative page style is loaded', async () => {
@@ -195,7 +229,7 @@ describe('useTranslateInit', () => {
     }))
 
     const state = useTranslateInit()
-    const initialization = state.initializeApp()
+    const initialization = state.initializeBookChapterContext()
     await vi.waitFor(() => {
       expect(mocks.getPageDocument).toHaveBeenCalledTimes(1)
     })
@@ -324,7 +358,7 @@ describe('useTranslateInit', () => {
     mocks.getTranslationBootstrap.mockResolvedValue(payload)
 
     const state = useTranslateInit()
-    await state.initializeApp()
+    await state.initializeBookChapterContext()
     await state.switchImage(1)
     await state.switchImage(0)
 
@@ -356,7 +390,7 @@ describe('useTranslateInit', () => {
     payload.pages.pageOrderRevision = 2
     mocks.getTranslationBootstrap.mockResolvedValue(payload)
     const state = useTranslateInit()
-    await expect(state.initializeApp()).resolves.toBe(true)
+    await expect(state.initializeBookChapterContext()).resolves.toBe(true)
     mocks.getPageDocument.mockRejectedValueOnce(new Error('document unavailable'))
 
     await expect(state.switchImage(1)).resolves.toBe(false)
@@ -374,7 +408,7 @@ describe('useTranslateInit', () => {
     mocks.getPageDocument.mockRejectedValueOnce(new Error('document unavailable'))
     const state = useTranslateInit()
 
-    await expect(state.initializeApp()).resolves.toBe(false)
+    await expect(state.initializeBookChapterContext()).resolves.toBe(false)
 
     expect(state.currentBookId.value).toBeNull()
     expect(state.currentChapterId.value).toBeNull()
@@ -419,7 +453,7 @@ describe('useTranslateInit', () => {
     initial.pages.pageOrderRevision = 2
     mocks.getTranslationBootstrap.mockResolvedValueOnce(initial)
     const state = useTranslateInit()
-    await expect(state.initializeApp()).resolves.toBe(true)
+    await expect(state.initializeBookChapterContext()).resolves.toBe(true)
 
     let resolveOldPage!: (value: Record<string, unknown>) => void
     mocks.getPageDocument.mockImplementationOnce(() => new Promise(resolve => {
@@ -503,7 +537,7 @@ describe('useTranslateInit', () => {
     }]
     mocks.getTranslationBootstrap.mockResolvedValue(payload)
 
-    await useTranslateInit().initializeApp()
+    await useTranslateInit().initializeBookChapterContext()
     const translation = useTranslation()
 
     expect(translation.progress.value.isInProgress).toBe(true)
@@ -520,7 +554,7 @@ describe('useTranslateInit', () => {
     }
     mocks.getTranslationBootstrap.mockResolvedValue(payload)
 
-    await useTranslateInit().initializeApp()
+    await useTranslateInit().initializeBookChapterContext()
     const settingsStore = useSettingsStore()
     expect(settingsStore.settings.targetLanguage).toBe('en')
     expect(settingsStore.chapterWorkStatePayload()).not.toHaveProperty('textStyle')
@@ -541,7 +575,7 @@ describe('useTranslateInit', () => {
 
   it('flushes the latest chapter work state without waiting for the debounce window', async () => {
     const state = useTranslateInit()
-    await state.initializeApp()
+    await state.initializeBookChapterContext()
     const settingsStore = useSettingsStore()
     mocks.updateChapterSettingsMemory.mockClear()
     settingsStore.settings.targetLanguage = 'ja'
@@ -554,9 +588,37 @@ describe('useTranslateInit', () => {
     )
   })
 
+  it('keeps newer chapter edits when refreshing the same workspace', async () => {
+    routeState.query = { book: 'book-1', chapter: 'chapter-1' }
+    const older = bootstrap('book-1', 'chapter-1')
+    older.chapter.settingsMemory = { targetLanguage: 'en' }
+    mocks.getTranslationBootstrap.mockResolvedValueOnce(older)
+    const state = useTranslateInit()
+    await expect(state.initializeBookChapterContext()).resolves.toBe(true)
+
+    let resolveWorkspace!: (value: typeof older) => void
+    mocks.getTranslationBootstrap.mockReturnValueOnce(new Promise(resolve => {
+      resolveWorkspace = resolve
+    }))
+    const refresh = state.initializeBookChapterContext()
+    await vi.waitFor(() => expect(mocks.getTranslationBootstrap).toHaveBeenCalledTimes(2))
+    const settingsStore = useSettingsStore()
+    settingsStore.settings.targetLanguage = 'ja'
+    await expect(state.flushChapterWorkState()).resolves.toBe(true)
+
+    resolveWorkspace(older)
+    await expect(refresh).resolves.toBe(true)
+    expect(settingsStore.settings.targetLanguage).toBe('ja')
+    settingsStore.settings.targetLanguage = 'ko'
+    await expect(state.flushChapterWorkState()).resolves.toBe(true)
+    expect(mocks.updateChapterSettingsMemory).toHaveBeenLastCalledWith(
+      'chapter-1', expect.objectContaining({ targetLanguage: 'ko' }), 2,
+    )
+  })
+
   it('does not resave unchanged settings when the server changes JSON key order', async () => {
     const state = useTranslateInit()
-    await state.initializeApp()
+    await state.initializeBookChapterContext()
     mocks.updateChapterSettingsMemory.mockClear()
     mocks.updateChapterSettingsMemory.mockImplementation(async (
       chapterId: string, payload: Record<string, unknown>, baseRevision: number,
@@ -573,7 +635,7 @@ describe('useTranslateInit', () => {
 
   it('persists a value restored while the previous value is still in flight', async () => {
     const state = useTranslateInit()
-    await state.initializeApp()
+    await state.initializeBookChapterContext()
     const settingsStore = useSettingsStore()
     const originalTargetLanguage = settingsStore.settings.targetLanguage
     let resolveFirst!: () => void
@@ -622,7 +684,7 @@ describe('useTranslateInit', () => {
 
   it('does not write to a quick chapter after that chapter has been replaced', async () => {
     const state = useTranslateInit()
-    await state.initializeApp()
+    await state.initializeBookChapterContext()
     const settingsStore = useSettingsStore()
     settingsStore.settings.targetLanguage = 'ja'
     expect(await state.flushChapterWorkState()).toBe(true)

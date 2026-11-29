@@ -101,6 +101,25 @@ describe('SettingsModal integration', () => {
     expect(document.body.textContent).not.toContain('正在读取后端设置')
   })
 
+  it('waits for the chapter context before loading editable settings', async () => {
+    loadFromBackendMock.mockClear()
+    let finishLoading!: () => void
+    const loading = new Promise<void>(resolve => { finishLoading = resolve })
+    mountedWrappers.push(mount(SettingsModal, {
+      attachTo: document.body,
+      props: { modelValue: true, beforeOpen: () => loading },
+    }))
+    await flushPromises()
+
+    expect(loadFromBackendMock).not.toHaveBeenCalled()
+    expect(document.body.textContent).toContain('正在读取后端设置')
+
+    finishLoading()
+    await flushPromises()
+    expect(loadFromBackendMock).toHaveBeenCalledTimes(1)
+    expect(document.body.textContent).toContain('OcrSettings stub')
+  })
+
   it('propagates a complete overlay close through BaseModal and hides itself', async () => {
     const wrapper = mount(SettingsModal, {
       attachTo: document.body,

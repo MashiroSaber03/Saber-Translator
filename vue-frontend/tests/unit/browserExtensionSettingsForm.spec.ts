@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { enableAutoUnmount, flushPromises, mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { nextTick } from 'vue'
 import BrowserExtensionSettingsForm from '@/components/settings/BrowserExtensionSettingsForm.vue'
 import TextStyleForm from '@/components/settings/TextStyleForm.vue'
@@ -31,7 +32,7 @@ async function setup() {
   })
   const wrapper = mount(BrowserExtensionSettingsForm, {
     props: { api: api as PluginSettingsApi },
-    global: { stubs: { TextStyleForm: true } },
+    global: { plugins: [createPinia()], stubs: { TextStyleForm: true, OnlineModelSelect: true } },
   })
   await flushPromises()
   const edit = async (strokeWidth: number) => {

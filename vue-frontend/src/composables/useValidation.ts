@@ -1,6 +1,7 @@
 import { getCurrentInstance, onUnmounted, ref } from 'vue'
 import {
   getProviderDisplayName,
+  isLocalProviderId,
   normalizeProviderId,
   providerRequiresApiKeyForBaseUrl,
   providerRequiresBaseUrl,
@@ -47,7 +48,7 @@ export function useValidation() {
     }
 
     const validateEngineConfig = (ocrEngine: string, prefix = '') => {
-      if (ocrEngine === 'baidu_ocr') {
+      if (ocrEngine === 'baidu_ocr' && !baiduOcr.onlineModelId) {
         const apiKey = baiduOcr?.apiKey?.trim() ?? ''
         const secretKey = baiduOcr?.secretKey?.trim() ?? ''
         if (!apiKey) {
@@ -58,7 +59,7 @@ export function useValidation() {
         }
       }
 
-      if (ocrEngine === 'ai_vision') {
+      if (ocrEngine === 'ai_vision' && !aiVisionOcr.onlineModelId) {
         if (
           !aiVisionOcr?.provider
           || !providerSupportsCapability(aiVisionOcr.provider, 'visionOcr')
@@ -109,7 +110,7 @@ export function useValidation() {
     if (missingItems.length > 0) {
       return {
         valid: false,
-        message: `请先在顶部设置菜单中填写 ${missingItems[0]}`,
+        message: '请在设置的 OCR识别中选择已配置的模型',
         missingItems
       }
     }
@@ -119,13 +120,14 @@ export function useValidation() {
 
   function validateTranslationConfig(): ValidationResult {
     const { translation } = settingsStore.settings
+    if (translation.onlineModelId) return { valid: true, message: '' }
     const { provider, apiKey, modelName, customBaseUrl } = translation
     const missingItems: string[] = []
 
     if (!provider || !providerSupportsCapability(provider, 'translation')) {
       return {
         valid: false,
-        message: '请先在顶部设置菜单中选择翻译服务商',
+        message: '请在设置的翻译服务中选择模型',
         missingItems: ['翻译服务商']
       }
     }
@@ -152,7 +154,9 @@ export function useValidation() {
     if (missingItems.length > 0) {
       return {
         valid: false,
-        message: `请先在顶部设置菜单中填写 ${missingItems[0]}`,
+        message: isLocalProviderId(provider)
+          ? `请先在设置中填写 ${missingItems[0]}`
+          : '请在设置的翻译服务中选择已配置的模型',
         missingItems
       }
     }
@@ -162,13 +166,14 @@ export function useValidation() {
 
   function validateHqTranslationConfig(): ValidationResult {
     const { hqTranslation } = settingsStore.settings
+    if (hqTranslation.onlineModelId) return { valid: true, message: '' }
     const { provider, apiKey, modelName, customBaseUrl } = hqTranslation
     const missingItems: string[] = []
 
     if (!provider || !providerSupportsCapability(provider, 'hqTranslation')) {
       return {
         valid: false,
-        message: '请先在顶部设置菜单中选择高质量翻译的服务商',
+        message: '请在设置的高质量翻译中选择模型',
         missingItems: ['高质量翻译服务商']
       }
     }
@@ -193,7 +198,9 @@ export function useValidation() {
     if (missingItems.length > 0) {
       return {
         valid: false,
-        message: `请先在顶部设置菜单中填写 ${missingItems[0]}`,
+        message: isLocalProviderId(provider)
+          ? `请先在设置中填写 ${missingItems[0]}`
+          : '请在设置的高质量翻译中选择已配置的模型',
         missingItems
       }
     }
@@ -215,7 +222,7 @@ export function useValidation() {
 
     for (let i = 0; i < rounds.length; i++) {
       const round = rounds[i]
-      if (!round) continue
+      if (!round || round.onlineModelId) continue
 
       const roundName = round.name || `轮次${i + 1}`
 
@@ -250,7 +257,7 @@ export function useValidation() {
       if (missingItems.length > 0) {
         return {
           valid: false,
-          message: `请先在顶部设置菜单中为 ${missingItems[0]}`,
+          message: `请在设置的 AI校对中为 ${roundName} 选择已配置的模型`,
           missingItems
         }
       }

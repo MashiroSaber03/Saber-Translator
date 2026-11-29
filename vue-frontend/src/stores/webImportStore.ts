@@ -62,6 +62,7 @@ function hydrateBackendWebImportSettings(value: unknown): unknown {
   }
   if (payload.agent && typeof payload.agent === 'object') {
     const agent = payload.agent as Record<string, unknown>
+    delete agent.onlineModelId
     agent.apiKey = ''
   }
   if (payload.advanced && typeof payload.advanced === 'object') {
@@ -248,6 +249,7 @@ export const useWebImportStore = defineStore('webImport', () => {
           'web_import_agent',
           provider,
           {
+            ...(config.onlineModelId ? { onlineModelId: config.onlineModelId } : {}),
             modelName: config.modelName,
             customBaseUrl: config.customBaseUrl,
           },
@@ -272,6 +274,7 @@ export const useWebImportStore = defineStore('webImport', () => {
 
       const payload = deepClone(settings.value)
       delete (payload.firecrawl as Partial<typeof payload.firecrawl>).apiKey
+      delete payload.agent.onlineModelId
       delete (payload.agent as Partial<typeof payload.agent>).apiKey
       delete (payload.advanced as Partial<typeof payload.advanced>).customCookie
       delete (payload.advanced as Partial<typeof payload.advanced>).customHeaders

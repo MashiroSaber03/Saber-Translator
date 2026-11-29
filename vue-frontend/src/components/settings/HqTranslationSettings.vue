@@ -2,46 +2,15 @@
   <div class="hq-translation-settings">
     <ProductFormSection>
       <template #title>高质量翻译服务配置</template>
-      <UiFormGrid>
-        <AiProviderSelectField
-          :model-value="hqSettings.provider"
-          input-id="settingsHqTranslateProvider"
-          :options="providerOptions"
-          custom-profile-kind="chatVision"
-          :custom-profile-api-key="hqSettings.apiKey"
-          :custom-profile-base-url="hqSettings.customBaseUrl"
-          :custom-profile-model="hqSettings.modelName"
-          @change="handleProviderChange"
-          @apply-custom-profile="applyCustomProfile"
-        />
-        <AiProviderCredentialFields
-          :api-key="hqSettings.apiKey"
-          api-key-input-id="settingsHqApiKey"
-          :base-url="hqSettings.customBaseUrl"
-          base-url-input-id="settingsHqCustomBaseUrl"
-          :show-api-key="providerRequiresApiKey(hqSettings.provider)"
-          :show-base-url="false"
-          :include-base-url="false"
-          api-key-placeholder="请输入API Key"
-          api-key-show-label="显示高质量翻译 API Key"
-          api-key-hide-label="隐藏高质量翻译 API Key"
-          @update:api-key="updateHqString('apiKey', $event)"
-        />
-      </UiFormGrid>
-
-      <AiProviderCredentialFields
-        :api-key="hqSettings.apiKey"
-        api-key-input-id="settingsHqApiKey"
-        :base-url="hqSettings.customBaseUrl"
-        base-url-input-id="settingsHqCustomBaseUrl"
-        :show-api-key="false"
-        :show-base-url="providerRequiresBaseUrl(hqSettings.provider)"
-        :include-api-key="false"
-        base-url-placeholder="例如: https://api.example.com/v1"
-        @update:base-url="updateHqString('customBaseUrl', $event)"
+      <OnlineModelSelect
+        role="hq" label="高质量翻译模型" input-id="settingsHqTranslateProvider"
+        :model-id="hqSettings.onlineModelId"
+        :local-provider="isLocal ? hqSettings.provider : undefined"
+        :local-options="localProviders"
+        @select="selectOnlineModel" @local="handleProviderChange"
       />
 
-      <UiField variant="settings" label="模型名称" control-id="settingsHqModelName">
+      <UiField v-if="isLocal" variant="settings" label="本地模型名称" control-id="settingsHqModelName">
         <UiModelPicker
           input-id="settingsHqModelName"
           :model-value="hqSettings.modelName"
@@ -56,7 +25,7 @@
         />
       </UiField>
 
-      <UiField variant="settings">
+      <UiField v-if="isLocal" variant="settings">
         <UiButton variant="secondary" tone="info" @click="testConnection" :disabled="isTesting">
           <span v-if="isTesting">测试中...</span>
           <template v-else>
@@ -186,6 +155,8 @@
 </template>
 
 <script setup lang="ts">
+import OnlineModelSelect from './OnlineModelSelect.vue'
+import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
@@ -194,18 +165,13 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import AiProviderCredentialFields from '@/components/settings/AiProviderCredentialFields.vue'
-import AiProviderSelectField from '@/components/settings/AiProviderSelectField.vue'
 import type { UiSelectValue } from '@/components/ui/selectTypes'
-import type { CustomAiProfile } from '@/types/customAiProfile'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import { ref, computed } from 'vue'
 import {
   getProviderDisplayName,
   getProviderOptionsForCapability,
-  providerRequiresApiKey,
-  providerRequiresApiKeyForBaseUrl,
-  providerRequiresBaseUrl,
+  isLocalProviderId,
 } from '@/config/aiProviders'
 import { fetchModels as fetchV2Models, testAiTranslateConnection } from '@/api/v2/diagnostics'
 import { useSettingsStore } from '@/stores/settings'
@@ -219,12 +185,13 @@ import {
   type AiModelDiscoveryMessageTone,
 } from '@/composables/useAiModelDiscovery'
 
-const providerOptions = getProviderOptionsForCapability('hqTranslation')
+const localProviders = getProviderOptionsForCapability('hqTranslation').filter(option => isLocalProviderId(option.value))
 
 const settingsStore = useSettingsStore()
 const toast = useToast()
 
 const hqSettings = computed(() => settingsStore.settings.hqTranslation)
+const isLocal = computed(() => isLocalProviderId(hqSettings.value.provider))
 
 function notifyModelDiscovery(message: string, tone: AiModelDiscoveryMessageTone): void {
   toast[tone](message)
@@ -253,24 +220,20 @@ const modelListOptions = computed(() => {
 
 function handleProviderChange(newProvider: UiSelectValue) {
   if (typeof newProvider !== 'string') return
-  if (!providerOptions.some(option => option.value === newProvider)) return
   modelDiscovery.invalidate()
   settingsStore.setHqProvider(newProvider as HqTranslationProvider)
 }
 
 function updateHqString(
-  field: 'apiKey' | 'customBaseUrl' | 'prompt',
+  field: 'prompt',
   value: string,
 ): void {
   settingsStore.updateHqTranslation({ [field]: value })
 }
 
-function applyCustomProfile(profile: CustomAiProfile): void {
-  settingsStore.updateHqTranslation({
-    apiKey: profile.apiKey,
-    customBaseUrl: profile.baseUrl,
-    modelName: profile.model,
-  })
+function selectOnlineModel(model: OnlineModelChoice) {
+  handleProviderChange(onlineModelProvider(model.connection.provider))
+  settingsStore.updateHqTranslation(onlineSelection(model))
 }
 
 function updateHqModel(value: UiSelectValue): void {
@@ -298,21 +261,8 @@ async function testConnection() {
   const modelName = hqSettings.value.modelName?.trim()
   const baseUrl = hqSettings.value.customBaseUrl?.trim()
 
-  if (
-    providerRequiresApiKeyForBaseUrl(provider, baseUrl)
-    && !apiKey
-  ) {
-    toast.warning('请先填写 API Key')
-    return
-  }
-
   if (!modelName) {
     toast.warning('请填写模型名称')
-    return
-  }
-
-  if (providerRequiresBaseUrl(provider) && !baseUrl) {
-    toast.warning('自定义服务需要填写 Base URL')
     return
   }
 

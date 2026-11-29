@@ -21,11 +21,8 @@ defineProps<{
   isSavingSettings: boolean
   modelList: string[]
   modelListOptions: UiSelectOption[]
-  providerRequiresApiKey: (provider: string) => boolean
   settingsActions: WebImportSettingsActions
   settingsExpanded: boolean
-  showCustomUrl: boolean
-  supportsFetchModels: boolean
   testingAgent: boolean
   testingFirecrawl: boolean
 }>()
@@ -118,10 +115,7 @@ function updateSettingsTab(tabId: string): void {
           :is-fetching-models="isFetchingModels"
           :model-list="modelList"
           :model-list-options="modelListOptions"
-          :provider-requires-api-key="providerRequiresApiKey"
           :settings-actions="settingsActions"
-          :show-custom-url="showCustomUrl"
-          :supports-fetch-models="supportsFetchModels"
           :testing-agent="testingAgent"
           :testing-firecrawl="testingFirecrawl"
           @fetch-models="$emit('fetch-models')"

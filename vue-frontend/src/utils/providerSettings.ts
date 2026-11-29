@@ -26,6 +26,7 @@ export function boundProviderCredential(
   domain: string,
   provider: string,
 ): V2CredentialSummary | undefined {
+  if (stored?.payload.onlineModelId) return undefined
   const version = stored?.credentialVersionId ?? `browser:${domain}:${provider}`
   return credentials.find(row => row.credentialVersionId === version
     && row.domain === domain && row.provider === provider)
@@ -37,6 +38,14 @@ export function mergeCredentialSummaries(
   const merged = new Map(current.map(row => [row.credentialVersionId, row]))
   updates.forEach(row => merged.set(row.credentialVersionId, row))
   return [...merged.values()]
+}
+
+function storedOnlinePayload(payload: Record<string, unknown>): Record<string, unknown> {
+  const copy = { ...payload }
+  delete copy.modelName
+  delete copy.customBaseUrl
+  delete copy.version
+  return copy
 }
 
 export function appendProviderSettingChange(
@@ -52,6 +61,14 @@ export function appendProviderSettingChange(
   },
 ): boolean {
   const { domain, provider, payload, stored, credentials } = options
+  if (typeof payload.onlineModelId === 'string' && payload.onlineModelId) {
+    const persisted = storedOnlinePayload(payload)
+    if (stored && sameSettingValue(persisted, storedOnlinePayload(stored.payload))) return false
+    providerSettings.push({
+      domain, provider, payload: persisted, baseRevision: stored?.revision ?? 0, credentialVersionId: null,
+    })
+    return true
+  }
   const bound = boundProviderCredential(credentials, stored, domain, provider)
   const secret = options.secret === undefined ? undefined : Object.fromEntries(
     Object.entries(options.secret).map(([key, value]) => [key, typeof value === 'string' ? value.trim() : value]),

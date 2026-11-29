@@ -1,14 +1,13 @@
 <script setup lang="ts">
 import UiField from '@/components/ui/UiField.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import { computed, ref } from 'vue'
-import { providerRequiresApiKey, providerRequiresBaseUrl, providerRequiresModel } from '@/config/aiProviders'
+import { ref } from 'vue'
 import { useInsightStore } from '@/stores/insightStore'
 import type { StoreImageGenConfig } from '@/types/insight'
-import InsightModelProviderSection from './InsightModelProviderSection.vue'
+import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
+import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
 import InsightSettingsPanel from './InsightSettingsPanel.vue'
 import { useInsightSettingsDraft } from './useInsightSettingsDraft'
-import { IMAGE_GEN_PROVIDER_OPTIONS } from './types'
 
 const emit = defineEmits<{
   (e: 'update:config', config: StoreImageGenConfig): void
@@ -18,6 +17,7 @@ const insightStore = useInsightStore()
 const initialProvider = insightStore.config.imageGen.provider
 
 const provider = ref(initialProvider)
+const onlineModelId = ref(insightStore.config.imageGen.onlineModelId)
 const apiKey = ref(insightStore.config.imageGen.apiKey)
 const model = ref(insightStore.config.imageGen.model)
 const baseUrl = ref(insightStore.config.imageGen.baseUrl)
@@ -25,15 +25,23 @@ const transportRetries = ref(insightStore.config.imageGen.transportRetries)
 const businessRetries = ref(insightStore.config.imageGen.businessRetries)
 const timeoutSeconds = ref(insightStore.config.imageGen.timeoutSeconds)
 
-const showBaseUrl = computed(() => providerRequiresBaseUrl(provider.value))
-const showModelWarning = computed(() => providerRequiresModel(provider.value) && !model.value.trim())
 
 function onProviderChange(): void {
   applyDraftConfig(insightStore.switchImageGenProviderDraft(buildDraftConfig()))
 }
 
+function applyOnlineModel(choice: OnlineModelChoice): void {
+  provider.value = onlineModelProvider(choice.connection.provider)
+  onProviderChange()
+  onlineModelId.value = choice.id
+  apiKey.value = ''
+  model.value = choice.modelName
+  baseUrl.value = choice.connection.baseUrl
+}
+
 function buildDraftConfig(): StoreImageGenConfig {
   return {
+    onlineModelId: onlineModelId.value,
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
@@ -45,6 +53,7 @@ function buildDraftConfig(): StoreImageGenConfig {
 }
 
 function applyDraftConfig(config: StoreImageGenConfig): void {
+  onlineModelId.value = config.onlineModelId
   provider.value = config.provider
   apiKey.value = config.apiKey
   model.value = config.model
@@ -55,7 +64,7 @@ function applyDraftConfig(config: StoreImageGenConfig): void {
 }
 
 useInsightSettingsDraft<StoreImageGenConfig>({
-  sources: [provider, apiKey, model, baseUrl, transportRetries, businessRetries, timeoutSeconds],
+  sources: [provider, apiKey, model, baseUrl, onlineModelId, transportRetries, businessRetries, timeoutSeconds],
   buildDraft: buildDraftConfig,
   emitDraft: config => emit('update:config', config),
 })
@@ -66,26 +75,9 @@ useInsightSettingsDraft<StoreImageGenConfig>({
     class="imagegen-settings-tab"
     description="生图模型支持 gpt2api、New API 与自定义 OpenAI 兼容服务；带参考图时会自动使用图片编辑路由。"
   >
-    <InsightModelProviderSection
-      v-model:provider="provider"
-      v-model:api-key="apiKey"
-      v-model:model="model"
-      v-model:base-url="baseUrl"
-      :provider-options="IMAGE_GEN_PROVIDER_OPTIONS"
-      custom-profile-kind="imageGen"
-      :show-api-key="providerRequiresApiKey(provider)"
-      credential-id="insight-imagegen-api-key"
-      provider-input-id="insight-imagegen-provider"
-      model-input-id="insight-imagegen-model"
-      base-url-input-id="insight-imagegen-base-url"
-      model-placeholder="例如: gpt-image-2"
-      model-hint="默认推荐使用当前服务商的默认生图模型。"
-      :model-error="showModelWarning ? '当前服务商需要手动填写模型名。' : ''"
-      :show-base-url="showBaseUrl"
-      base-url-placeholder="例如: http://127.0.0.1:17200 或 http://127.0.0.1:17200/v1"
-      :show-fetch="false"
-      :show-test="false"
-      @provider-change="onProviderChange"
+    <OnlineModelSelect
+      role="insight_image_gen" input-id="insight-imagegen-provider"
+      :model-id="onlineModelId" @select="applyOnlineModel"
     />
 
     <UiField variant="settings" label="传输重试次数" hint="网络超时、连接错误、429/5xx" control-id="insight-imagegen-transport-retries">

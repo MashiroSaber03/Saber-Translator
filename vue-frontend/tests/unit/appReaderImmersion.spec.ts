@@ -5,7 +5,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 const {
   authStoreMock,
-  customAiProfileStoreMock,
+  onlineModelsStoreMock,
   runtimeStoreMock,
   settingsStoreMock,
   taskCenterStoreMock,
@@ -16,7 +16,7 @@ const {
       user: null as { id: string } | null,
       markUnauthenticated: vi.fn(),
     },
-    customAiProfileStoreMock: {
+    onlineModelsStoreMock: {
       reset: vi.fn(),
     },
     runtimeStoreMock: {
@@ -52,8 +52,8 @@ vi.mock('@/stores/authStore', () => ({
   useAuthStore: () => authStoreMock,
 }))
 
-vi.mock('@/stores/customAiProfileStore', () => ({
-  useCustomAiProfileStore: () => customAiProfileStoreMock,
+vi.mock('@/stores/onlineModelsStore', () => ({
+  useOnlineModelsStore: () => onlineModelsStoreMock,
 }))
 
 import App from '@/App.vue'

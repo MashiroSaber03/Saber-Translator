@@ -12,7 +12,10 @@
         <div
           ref="dialogRef"
           class="ui-modal__container"
-          :class="[uiSizeClass, uiFrameClass, uiMobilePresentationClass, customClass]"
+          :class="[
+            uiSizeClass, uiFrameClass, uiMobilePresentationClass, customClass,
+            { 'ui-modal__container--top': placement === 'top' },
+          ]"
           :style="dialogStyle"
           role="dialog"
           tabindex="-1"
@@ -82,6 +85,7 @@ interface Props {
   closeOnOverlay?: boolean
   closeOnEsc?: boolean
   size?: 'small' | 'medium' | 'large' | 'full'
+  placement?: 'center' | 'top'
   backdrop?: 'default' | 'strong'
   backdropEffect?: 'none' | 'blur-sm'
   mobilePresentation?: 'default' | 'fullscreen'
@@ -114,6 +118,7 @@ const props = withDefaults(defineProps<Props>(), {
   closeOnOverlay: true,
   closeOnEsc: true,
   size: 'medium',
+  placement: 'center',
   backdrop: 'default',
   backdropEffect: 'none',
   mobilePresentation: 'default',
@@ -290,6 +295,11 @@ watch(
 
 .ui-modal__container:focus {
   outline: none;
+}
+
+.ui-modal__container--top {
+  align-self: flex-start;
+  margin-top: min(8vh, 80px);
 }
 
 .ui-modal__container--small {

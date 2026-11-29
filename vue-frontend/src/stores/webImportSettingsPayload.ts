@@ -81,7 +81,11 @@ function parseCurrentWebImportSettings(value: unknown): WebImportSettings | null
 
   if (
     !hasExactKeys(firecrawl, ['apiKey']) ||
-    !hasExactKeys(agent, ['provider', 'apiKey', 'customBaseUrl', 'modelName', 'useStream', 'forceJsonOutput', 'maxRetries', 'timeout']) ||
+    !hasExactKeys(agent, [
+      'provider', 'apiKey', 'customBaseUrl', 'modelName', 'useStream', 'forceJsonOutput', 'maxRetries', 'timeout',
+      ...(Object.hasOwn(agent, 'onlineModelId') ? ['onlineModelId'] : []),
+    ]) ||
+    (agent.onlineModelId !== undefined && typeof agent.onlineModelId !== 'string') ||
     !hasExactKeys(extraction, ['prompt', 'maxIterations']) ||
     !hasExactKeys(download, ['concurrency', 'timeout', 'retries', 'delay', 'useReferer']) ||
     !hasExactKeys(imagePreprocess, ['enabled', 'autoRotate', 'compression', 'formatConvert']) ||
@@ -115,6 +119,7 @@ function parseCurrentWebImportSettings(value: unknown): WebImportSettings | null
     },
     agent: {
       provider,
+      ...(agent.onlineModelId ? { onlineModelId: agent.onlineModelId } : {}),
       apiKey: parseString(agent.apiKey),
       customBaseUrl: parseString(agent.customBaseUrl),
       modelName: parseString(agent.modelName),
@@ -219,7 +224,10 @@ function parseCurrentWebImportSettings(value: unknown): WebImportSettings | null
 }
 
 function parseCurrentAgentProviderConfig(value: unknown): WebImportAgentProviderConfig | null {
-  if (!isPlainRecord(value) || !hasExactKeys(value, ['apiKey', 'modelName', 'customBaseUrl'])) {
+  if (!isPlainRecord(value)) return null
+  const { onlineModelId, ...config } = value
+  if ((onlineModelId !== undefined && typeof onlineModelId !== 'string')
+    || !hasExactKeys(config, ['apiKey', 'modelName', 'customBaseUrl'])) {
     return null
   }
   const apiKey = parseString(value.apiKey)
@@ -228,7 +236,7 @@ function parseCurrentAgentProviderConfig(value: unknown): WebImportAgentProvider
   if (apiKey === null || modelName === null || customBaseUrl === null) {
     return null
   }
-  return { apiKey, modelName, customBaseUrl }
+  return { apiKey, modelName, customBaseUrl, ...(onlineModelId ? { onlineModelId } : {}) }
 }
 
 function parseCurrentProviderConfigs(value: unknown): WebImportProviderConfigs | null {

@@ -1,8 +1,9 @@
 import type { WebImportSettings } from '@/types/webImport'
 
+import type { OnlineModelChoice } from '@/config/onlineModels'
+
 export interface WebImportSettingsActions {
-  setAgentApiKey: (value: string) => void
-  setAgentBaseUrl: (value: string) => void
+  selectOnlineModel: (model: OnlineModelChoice) => void
   setAgentForceJsonOutput: (value: boolean) => void
   setAgentMaxRetries: (value: number) => void
   setAgentModelName: (value: string) => void

@@ -141,41 +141,32 @@ describe('shared settings credential persistence', () => {
     expect(body.secret).toHaveProperty(domain === 'ai_vision_ocr' ? 'ai_vision_api_key' : 'api_key')
   })
 
-  it('extension settings persist a cleared key and keep it empty after reload', async () => {
-    vi.useFakeTimers()
+  it('persists a browser assistant model as a reference without copying keys', async () => {
     const defaults = createDefaultSettings()
-    const doc = {
+    const document = {
       settings: [
         { domain: 'text_style_defaults', revision: 1, payload: defaults.textStyle },
-        { domain: 'browser_dom_agent', revision: 1, payload: { provider: 'siliconflow', modelName: 'audit', customBaseUrl: '', openaiOptions: defaults.pluginAgent.openaiOptions } },
-      ], bookSettings: [],
-      providerSettings: [{ domain: 'browser_dom_agent', provider: 'siliconflow', revision: 1, credentialVersionId: 'extension-version',
-        payload: { modelName: 'audit', customBaseUrl: '', openaiOptions: defaults.pluginAgent.openaiOptions } }],
-      credentials: [{ domain: 'browser_dom_agent', provider: 'siliconflow', credentialId: 'extension-id', credentialVersionId: 'extension-version',
-        revision: 1, currentVersion: 1, hasKey: true, secret: { api_key: 'dummy-extension-key' } }],
+        { domain: 'browser_dom_agent', revision: 1, payload: { ...defaults.pluginAgent, provider: 'siliconflow' } },
+      ], providerSettings: [], credentials: [], bookSettings: [],
     }
-    const api = vi.fn(async (path: string, method?: string, tx?: any) => {
-      if (method === 'PUT') {
-        const changed = tx.providerSettings[0]
-        const key = { ...doc.credentials[0]!, credentialVersionId: 'empty-extension-version',
-          secret: tx.credentialEdits[0].secret, revision: 2, currentVersion: 2, hasKey: false }
-        doc.credentials.push(key)
-        doc.providerSettings[0]!.credentialVersionId = key.credentialVersionId
-        return { settings: [], providerSettings: [{ domain: changed.domain, provider: changed.provider, revision: 2 }], credentials: [key], prompts: [], bookSettings: [] }
-      }
-      return path === '/fonts' ? { items: [] } : structuredClone(doc)
-    })
+    const api = vi.fn(async (path, method, transaction) => method === 'PUT'
+      ? { settings: transaction.settings.map((row: any) => ({ ...row, revision: 2 })),
+          providerSettings: transaction.providerSettings.map((row: any) => ({ ...row, revision: 1 })), credentials: [] }
+      : path === '/fonts' ? { items: [] } : structuredClone(document))
     let hook!: ReturnType<typeof useBrowserExtensionSettings>
-    const wrapper = mount(defineComponent({ setup() { hook = useBrowserExtensionSettings(api as any); return () => h('div') } }))
+    const wrapper = mount(defineComponent({
+      setup() { hook = useBrowserExtensionSettings(api as any); return () => h('div') },
+    }))
     await flushPromises()
-    hook.updateKey('')
+    hook.selectOnlineModel({
+      id: 'card', modelName: 'shared', tags: ['text'], extraBody: {},
+      connection: { id: 'connection', provider: 'siliconflow', baseUrl: '' },
+    })
     expect(await hook.save()).toBe(true)
-    expect(api.mock.calls.filter(([, method]: any) => method === 'PUT')).toHaveLength(1)
-    expect(hook.credential.value?.secret.api_key).toBe('')
-    await hook.load()
-    expect(hook.credential.value?.secret.api_key).toBe('')
+    const submitted = api.mock.calls.find(call => call[1] === 'PUT')![2]
+    expect(submitted.providerSettings[0].payload.onlineModelId).toBe('card')
+    expect(submitted.credentialEdits).toEqual([])
     wrapper.unmount()
-    await flushPromises()
   })
 
   it.each(['vlm', 'llm', 'embedding', 'reranker', 'imageGen'] as const)('Insight %s saves an empty value when its key is cleared', async kind => {

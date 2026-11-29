@@ -4,11 +4,18 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { useWebImportStore } from '@/stores/webImportStore'
 import { createDefaultWebImportSettings } from '@/stores/settings/modules/webImport'
 import type { V2SettingsDocument } from '@/api/v2/settings'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 
 const mocks = vi.hoisted(() => ({
   getSettings: vi.fn(),
   saveSettings: vi.fn(),
 }))
+
+const deepseek: OnlineModelChoice = {
+  id: '11111111-1111-4111-8111-111111111111',
+  connection: { id: 'test-deepseek', provider: 'deepseek', baseUrl: '' },
+  modelName: 'deepseek-chat', tags: ['text', 'tools'], extraBody: {},
+}
 
 vi.mock('@/api/v2/settings', () => ({
   getV2Settings: mocks.getSettings,
@@ -70,20 +77,9 @@ describe('webImportStore backend settings workflow', () => {
     vi.clearAllMocks()
     localStorage.clear()
     mocks.getSettings.mockResolvedValue(settingsDocument())
-    mocks.saveSettings.mockImplementation(async tx => ({
+    mocks.saveSettings.mockImplementation(async () => ({
       bookSettings: [],
-      credentials: tx.credentialEdits.some((row: { provider: string }) => row.provider === 'deepseek') ? [
-        {
-          credentialId: 'credential-deepseek',
-          credentialVersionId: 'credential-version-deepseek',
-          currentVersion: 1,
-          domain: 'web_import_agent',
-          hasKey: true,
-          provider: 'deepseek',
-          revision: 1,
-          secret: { api_key: 'deepseek-key' },
-        },
-      ] : [],
+      credentials: [],
       prompts: [],
       providerSettings: [
         { domain: 'web_import_agent', provider: 'openai', revision: 2 },
@@ -95,19 +91,17 @@ describe('webImportStore backend settings workflow', () => {
     }))
   })
 
-  it('keeps agent credentials isolated per provider while editing drafts', () => {
+  it('discards a draft model change without changing the saved configuration', async () => {
     const store = useWebImportStore()
-
-    store.setAgentApiKey('openai-key')
-    store.setAgentModelName('gpt-custom')
-    store.setAgentProvider('deepseek')
+    await store.loadFromBackend()
+    store.selectOnlineModel(deepseek)
     expect(store.draftSettings.agent.apiKey).toBe('')
-    store.setAgentApiKey('deepseek-key')
-    store.setAgentModelName('deepseek-chat')
-    store.setAgentProvider('openai')
+    expect(store.draftSettings.agent.onlineModelId).toBe(deepseek.id)
+    expect(store.settings.agent.provider).toBe('openai')
+    store.discardSettingsChanges()
 
     expect(store.draftSettings.agent.apiKey).toBe('openai-key')
-    expect(store.draftSettings.agent.modelName).toBe('gpt-custom')
+    expect(store.draftSettings.agent.modelName).toBe('gpt-4o-mini')
   })
 
   it('loads configuration and credential availability from the backend', async () => {
@@ -172,12 +166,11 @@ describe('webImportStore backend settings workflow', () => {
     expect(store.error).toBe('网页导入设置加载失败')
   })
 
-  it('saves settings, provider values, and secret edits in one backend transaction', async () => {
+  it('saves an online model reference and separate Firecrawl credentials in one transaction', async () => {
     const store = useWebImportStore()
     await store.loadFromBackend()
-    store.setAgentProvider('deepseek')
-    store.setAgentModelName('deepseek-chat')
-    store.setAgentApiKey('deepseek-key')
+    store.selectOnlineModel(deepseek)
+    store.setFirecrawlApiKey('firecrawl-key')
 
     expect(await store.saveSettings()).toBe(true)
 
@@ -185,16 +178,16 @@ describe('webImportStore backend settings workflow', () => {
       expect.objectContaining({
         credentialEdits: expect.arrayContaining([
           expect.objectContaining({
-            domain: 'web_import_agent',
-            provider: 'deepseek',
-            secret: { api_key: 'deepseek-key' },
+            domain: 'web_import_firecrawl',
+            provider: 'firecrawl',
+            secret: { api_key: 'firecrawl-key' },
           }),
         ]),
         providerSettings: expect.arrayContaining([
           expect.objectContaining({
             domain: 'web_import_agent',
             provider: 'deepseek',
-            payload: expect.objectContaining({ modelName: 'deepseek-chat' }),
+            payload: { onlineModelId: deepseek.id },
           }),
         ]),
         settings: [
@@ -205,8 +198,8 @@ describe('webImportStore backend settings workflow', () => {
         ],
       })
     )
-    expect(store.settings.agent.apiKey).toBe('deepseek-key')
-    expect(store.draftSettings.agent.apiKey).toBe('deepseek-key')
+    expect(store.settings.agent.onlineModelId).toBe(deepseek.id)
+    expect(store.settings.agent.apiKey).toBe('')
     expect(mocks.getSettings).toHaveBeenCalledTimes(1)
   })
 
@@ -241,19 +234,14 @@ describe('webImportStore backend settings workflow', () => {
     expect(mocks.saveSettings).not.toHaveBeenCalled()
   })
 
-  it('clearing the agent key writes an empty value and loading uses the saved value', async () => {
-    const store = useWebImportStore()
-    await store.loadFromBackend()
-    store.setAgentApiKey('')
-    expect(await store.saveSettings()).toBe(true)
-    expect(store.settings.agent.apiKey).toBe('')
-    expect(mocks.saveSettings.mock.calls[0]![0].credentialEdits).toContainEqual(
-      expect.objectContaining({ domain: 'web_import_agent', provider: 'openai', secret: { api_key: '' } }),
-    )
-    const document = settingsDocument()
-    document.credentials[0]!.secret.api_key = ''
+  it('loads the card reference for an existing web import agent', async () => {
+    const document = settingsDocument('deepseek', 'deepseek-chat')
+    document.providerSettings[0]!.payload.onlineModelId = deepseek.id
+    document.credentials = []
     mocks.getSettings.mockResolvedValue(document)
+    const store = useWebImportStore()
     expect(await store.loadFromBackend()).toBe(true)
+    expect(store.settings.agent.onlineModelId).toBe(deepseek.id)
     expect(store.settings.agent.apiKey).toBe('')
   })
 })

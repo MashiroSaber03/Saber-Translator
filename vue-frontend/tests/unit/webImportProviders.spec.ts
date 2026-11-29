@@ -34,30 +34,30 @@ describe('web import provider settings', () => {
     expect(settings.value.agent.provider).toBe('custom')
   })
 
-  it('stores agent credentials per provider when switching', () => {
+  it('remembers the selected online model when switching providers', () => {
     const settings = ref(createDefaultWebImportSettings())
     const providerConfigs = ref(createDefaultWebImportProviderConfigs())
-    const {
-      setAgentApiKey,
-      setAgentBaseUrl,
-      setAgentModelName,
-      setAgentProvider,
-    } = useWebImportSettings(settings, providerConfigs)
-
-    setAgentApiKey('openai-key')
-    setAgentModelName('gpt-web-import')
-    setAgentBaseUrl('https://openai.example/v1')
+    const { selectOnlineModel, setAgentProvider } = useWebImportSettings(settings, providerConfigs)
+    selectOnlineModel({
+      id: '11111111-1111-4111-8111-111111111111',
+      connection: { id: 'local-test-connection', provider: 'openai', baseUrl: 'https://openai.example/v1' },
+      modelName: 'gpt-web-import', tags: ['text', 'tools'], extraBody: {},
+    })
 
     setAgentProvider('deepseek')
 
     expect(providerConfigs.value.agent.openai).toEqual({
-      apiKey: 'openai-key',
+      onlineModelId: '11111111-1111-4111-8111-111111111111',
+      apiKey: '',
       modelName: 'gpt-web-import',
       customBaseUrl: 'https://openai.example/v1',
     })
     expect(settings.value.agent.apiKey).toBe('')
     expect(settings.value.agent.modelName).toBe('')
     expect(settings.value.agent.customBaseUrl).toBe('')
+    expect(settings.value.agent.onlineModelId).toBeUndefined()
+    setAgentProvider('openai')
+    expect(settings.value.agent.onlineModelId).toBe('11111111-1111-4111-8111-111111111111')
   })
 
   it('accepts only the current web-import payload schema and providers', () => {

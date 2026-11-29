@@ -4,6 +4,8 @@ import { flushPromises, mount } from '@vue/test-utils'
 import { defineComponent, h } from 'vue'
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
+import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
@@ -66,6 +68,13 @@ vi.mock('@/components/settings/SavedPromptsPicker.vue', () => ({
 import TranslationSettings from '@/components/settings/TranslationSettings.vue'
 import { useSettingsStore } from '@/stores/settings'
 
+
+const onlineChoice = {
+  id: 'catalog-model', modelName: 'configured-model',
+  connection: { id: 'connection', provider: 'deepseek', baseUrl: '' },
+  tags: ['text' as const, 'vision' as const], extraBody: {},
+}
+
 const componentSourcePath = resolve(process.cwd(), 'src/components/settings/TranslationSettings.vue')
 
 function deferred<T>() {
@@ -81,6 +90,7 @@ function deferred<T>() {
 describe('TranslationSettings', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useOnlineModelsStore().loaded = true
     localStorage.clear()
 
     fetchModelsMock.mockReset()
@@ -175,14 +185,7 @@ describe('TranslationSettings', () => {
     }
 
     const wrapper = mount(TranslationSettings)
-    const providerSelect = wrapper.findAllComponents(UiSelect)
-      .find(select =>
-        (select.props('options') || [])
-          .some((option: { value: string | number }) => option.value === 'deepseek')
-      )
-    expect(providerSelect).toBeTruthy()
-
-    providerSelect!.vm.$emit('change', 'deepseek')
+    wrapper.getComponent(OnlineModelSelect).vm.$emit('select', onlineChoice)
     await flushPromises()
 
     expect(store.settings.translation.provider).toBe('deepseek')
@@ -214,12 +217,12 @@ describe('TranslationSettings', () => {
     expect(wrapper.get<HTMLTextAreaElement>('#settingsPromptContent').element.value)
       .toBe('replacement single JSON prompt')
     const selectedValues = wrapper.findAllComponents(UiSelect).map(select => select.props('modelValue'))
-    expect(selectedValues).toContain('ollama')
+    expect(wrapper.getComponent(OnlineModelSelect).props('localProvider')).toBe('ollama')
     expect(selectedValues).toContain('single')
     expect(selectedValues).toContain('json')
   })
 
-  it('uses fixed select primitives for provider and prompt mode fields', () => {
+  it('uses model cards for services and fixed selects for prompt modes', () => {
     const wrapper = mount(TranslationSettings)
 
     const selects = wrapper.findAllComponents(UiSelect)
@@ -227,7 +230,7 @@ describe('TranslationSettings', () => {
       (select.props('options') || []).map((option: { value: string | number }) => option.value)
     )
 
-    expect(optionValues).toContainEqual(expect.arrayContaining(['siliconflow', 'custom']))
+    expect(wrapper.getComponent(OnlineModelSelect).props('role')).toBe('translation')
     expect(optionValues).toContainEqual(expect.arrayContaining(['batch', 'single']))
     expect(optionValues).toContainEqual(expect.arrayContaining(['normal', 'json']))
   })
@@ -243,10 +246,7 @@ describe('TranslationSettings', () => {
     expect(source).not.toMatch(/<label\b/)
     expect(source).not.toContain('class="ui-form-hint"')
 
-    expect(fieldByLabel('翻译服务商')?.props('controlId')).toBe('settingsModelProvider')
-    expect(fieldByControlId('settingsApiKey')?.props('label')).toBeTruthy()
-    expect(fieldByLabel('Base URL')?.props('controlId')).toBe('settingsCustomBaseUrl')
-    expect(fieldByControlId('settingsModelName')?.props('label')).toBeTruthy()
+    expect(fieldByLabel('翻译模型')?.props('controlId')).toBe('settingsModelProvider')
     expect(fieldByControlId('settingsLocalModelName')?.props('label')).toBe('模型名称')
     expect(fieldByLabel('RPM限制')?.props('hint')).toBe('每分钟请求数，0表示无限制')
     expect(fieldByLabel('重试次数')?.props('hint')).toBe('业务重试：空结果/结构解析失败')
@@ -258,22 +258,15 @@ describe('TranslationSettings', () => {
 
   it('ignores stale model-list responses after provider changes', async () => {
     const store = useSettingsStore()
-    store.settings.translation.provider = 'siliconflow'
-    store.settings.translation.apiKey = 'model-key'
+    store.settings.translation.provider = 'ollama'
     const pendingModels = deferred<{ models: Array<{ id: string; name: string }> }>()
     fetchModelsMock.mockReturnValueOnce(pendingModels.promise)
 
     const wrapper = mount(TranslationSettings)
     wrapper.getComponent(UiModelPicker).vm.$emit('fetch')
 
-    const providerSelect = wrapper.findAllComponents(UiSelect)
-      .find(select =>
-        (select.props('options') || [])
-          .some((option: { value: string | number }) => option.value === 'deepseek')
-      )
-    expect(providerSelect).toBeTruthy()
-    providerSelect!.vm.$emit('update:modelValue', 'deepseek')
-    providerSelect!.vm.$emit('change', 'deepseek')
+    wrapper.getComponent(OnlineModelSelect).vm.$emit('select', onlineChoice)
+    wrapper.getComponent(OnlineModelSelect).vm.$emit('local', 'ollama')
     await flushPromises()
 
     pendingModels.resolve({

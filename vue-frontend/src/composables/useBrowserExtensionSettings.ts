@@ -1,13 +1,15 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
-import providers from '../../../src/shared/ai_provider_manifest.json'
+import { getProviderOptionsForCapability, isLocalProviderId } from '../config/aiProviders'
+import { ONLINE_MODELS_DOMAIN, onlineModelProvider, readCatalogChoices, type OnlineModelChoice } from '../config/onlineModels'
 import type { components } from '../api/generated/v2'
 import type { PluginSettingsApi } from '../types/browserExtensionSettings'
 import type { TextStyleSettings } from '../types/textStyleSettings'
 import { parseCompleteTextStyleSettings } from '../defaults/textStyleDefaults'
-import { appendProviderSettingChange, boundProviderCredential, mergeCredentialSummaries, sameSettingValue } from '../utils/providerSettings'
+import { appendProviderSettingChange, sameSettingValue } from '../utils/providerSettings'
 export function useBrowserExtensionSettings(api: PluginSettingsApi) {
   type Schema = components['schemas']
   type AgentDraft = {
+    onlineModelId?: string
     modelName: string
     customBaseUrl: string
     openaiOptions: Record<string, unknown>
@@ -25,7 +27,6 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
   let autoSaveTimer: ReturnType<typeof setTimeout> | undefined
   const diagnosing = ref(false)
   const drafts = ref<Record<string, AgentDraft>>({})
-  const secretDrafts = ref<Record<string, string>>({})
   const models = ref<Schema['ModelCatalogResponse']['models']>([])
   const dirtyProviders = new Set<string>()
   let original: Schema['SettingsDocument'] | null = null
@@ -38,15 +39,9 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
   )
   const provider = computed(() => String(agent.value.payload.provider))
   const draft = computed(() => drafts.value[provider.value]!)
-  const credential = computed(() =>
-    boundProviderCredential(document.value!.credentials,
-      document.value!.providerSettings.find(row => row.domain === 'browser_dom_agent' && row.provider === provider.value),
-      'browser_dom_agent', provider.value)
-  )
-  const providerMetadata = computed(() => providers.find(row => row.id === provider.value))
-  const providerOptions = providers
-    .filter(row => row.capabilities.includes('pluginAgent'))
-    .map(row => ({ value: row.id, label: row.label }))
+  const onlineModels = computed(() => readCatalogChoices(document.value))
+  const localProviders = getProviderOptionsForCapability('pluginAgent').filter(option => isLocalProviderId(option.value))
+  const isLocal = computed(() => isLocalProviderId(provider.value))
   const fontOptions = computed(() =>
     fonts.value.map(font => ({ value: font.id, label: font.displayName }))
   )
@@ -87,31 +82,30 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
     markProvider()
     models.value = []
   }
+  function selectOnlineModel(model: OnlineModelChoice) {
+    changeProvider(onlineModelProvider(model.connection.provider))
+    Object.assign(draft.value, {
+      onlineModelId: model.id, modelName: model.modelName, customBaseUrl: model.connection.baseUrl,
+    })
+  }
   function markProvider() {
     dirtyProviders.add(provider.value)
     scheduleAutoSave()
-  }
-  function updateBaseUrl(value: string) {
-    draft.value.customBaseUrl = value
-    markProvider()
-  }
-  function updateKey(value: string) {
-    secretDrafts.value[provider.value] = value
-    markProvider()
   }
   async function load() {
     clearTimeout(autoSaveTimer)
     busy.value = true
     try {
       const [settings, catalog] = await Promise.all([
-        api<Schema['SettingsDocument']>('/settings?domains=text_style_defaults,browser_dom_agent'),
+        api<Schema['SettingsDocument']>(`/settings?domains=text_style_defaults,browser_dom_agent,${ONLINE_MODELS_DOMAIN}`),
         api<Schema['FontList']>('/fonts'),
       ])
+      const agentEntry = settings.settings.find(row => row.domain === 'browser_dom_agent')!
+      delete agentEntry.payload.onlineModelId
       original = structuredClone(settings)
       document.value = settings
       fonts.value = catalog.items
       drafts.value = {}
-      secretDrafts.value = {}
       dirtyProviders.clear()
       saveError.value = ''
       models.value = []
@@ -132,8 +126,6 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
       domain: 'browser_dom_agent',
       provider: selected,
       baseUrl: draft.value.customBaseUrl,
-      ...(secretDrafts.value[selected] !== undefined
-        ? { secret: { api_key: secretDrafts.value[selected] } } : {}),
     }
     try {
       if (kind === 'models') {
@@ -172,19 +164,22 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
       const stored = current.providerSettings.find(
         row => row.domain === 'browser_dom_agent' && row.provider === value
       )
-      appendProviderSettingChange(transaction.providerSettings!, transaction.credentialEdits!, {
+      const changed = appendProviderSettingChange(transaction.providerSettings!, transaction.credentialEdits!, {
         domain: 'browser_dom_agent', provider: value, payload: { ...drafts.value[value]! }, stored,
         credentials: current.credentials,
-        secret: secretDrafts.value[value] === undefined ? undefined : { api_key: secretDrafts.value[value] },
       })
+      if (!changed) dirtyProviders.delete(value)
     }
     for (const entry of current.settings) {
-      if (
-        !sameSettingValue(entry.payload, original!.settings.find(row => row.domain === entry.domain)?.payload)
-      )
+      const baseline = original!.settings.find(row => row.domain === entry.domain)?.payload
+      if (entry.domain === 'browser_dom_agent'
+        ? entry.payload.provider !== baseline?.provider
+        : entry.domain !== ONLINE_MODELS_DOMAIN && !sameSettingValue(entry.payload, baseline))
         transaction.settings!.push({
           domain: entry.domain,
-          payload: entry.payload,
+          payload: entry.domain === 'browser_dom_agent'
+            ? { provider: entry.payload.provider, modelName: '', customBaseUrl: '', openaiOptions: draft.value.openaiOptions }
+            : entry.payload,
           baseRevision: entry.revision,
         })
     }
@@ -203,7 +198,6 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
       baseline.revision = revision
       document.value!.settings.find(row => row.domain === change.domain)!.revision = revision
     }
-    document.value!.credentials = mergeCredentialSummaries(document.value!.credentials, result.credentials)
     for (const change of transaction.providerSettings!) {
       const revision = result.providerSettings.find(
         row => row.domain === change.domain && row.provider === change.provider
@@ -223,16 +217,6 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
       )
       if (index < 0) document.value!.providerSettings.push(entry)
       else document.value!.providerSettings[index] = entry
-      const bound = boundProviderCredential(document.value!.credentials, entry, entry.domain, entry.provider)
-      if (secretDrafts.value[entry.provider]?.trim() === (bound?.secret.api_key ?? '')) {
-        delete secretDrafts.value[entry.provider]
-      }
-      if (
-        sameSettingValue(drafts.value[change.provider], change.payload) &&
-        secretDrafts.value[change.provider] === undefined
-      ) {
-        dirtyProviders.delete(change.provider)
-      }
     }
   }
 
@@ -302,17 +286,15 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
     diagnosing,
     draft,
     provider,
-    providerOptions,
-    providerMetadata,
-    credential,
-    secretDrafts,
+    onlineModels,
+    localProviders,
+    isLocal,
+    selectOnlineModel,
     models,
     changeStyle,
     updateFont,
     changeProvider,
     markProvider,
-    updateBaseUrl,
-    updateKey,
     load,
     refresh,
     save,

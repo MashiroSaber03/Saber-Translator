@@ -8,6 +8,9 @@ export function normalizeInsightRerankerConfig(
   const provider = normalizeProviderId(source?.provider || previous?.provider || 'jina') || 'jina'
   return {
     provider,
+    ...(source && 'onlineModelId' in source
+      ? { onlineModelId: source.onlineModelId }
+      : previous?.onlineModelId ? { onlineModelId: previous.onlineModelId } : {}),
     apiKey: source?.apiKey ?? previous?.apiKey ?? '',
     model: source?.model ?? previous?.model ?? 'jina-reranker-v2-base-multilingual',
     baseUrl: source?.baseUrl ?? previous?.baseUrl ?? '',
@@ -42,6 +45,9 @@ export function normalizeInsightImageGenConfig(
 
   return {
     provider: normalizedProvider,
+    ...(source && 'onlineModelId' in source
+      ? { onlineModelId: source.onlineModelId }
+      : !providerChanged && previous?.onlineModelId ? { onlineModelId: previous.onlineModelId } : {}),
     apiKey: source?.apiKey ?? base.apiKey,
     model,
     baseUrl,

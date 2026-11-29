@@ -9,11 +9,20 @@ import HqTranslationSettings from '@/components/settings/HqTranslationSettings.v
 import OcrSettings from '@/components/settings/OcrSettings.vue'
 import ProofreadingSettings from '@/components/settings/ProofreadingSettings.vue'
 import UiCombobox from '@/components/ui/UiCombobox.vue'
+import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { useSettingsStore } from '@/stores/settings'
 import { useRuntimeStore } from '@/stores/runtimeStore'
+
+
+const onlineChoice = {
+  id: 'catalog-model', modelName: 'configured-model',
+  connection: { id: 'connection', provider: 'gemini', baseUrl: '' },
+  tags: ['text' as const, 'vision' as const], extraBody: {},
+}
 
 const { fetchModelsMock } = vi.hoisted(() => ({
   fetchModelsMock: vi.fn(),
@@ -60,13 +69,6 @@ function createDeferred<T>() {
   return { promise, resolve }
 }
 
-function findSelectByOptionValues(wrapper: ReturnType<typeof mount>, values: string[]) {
-  return wrapper.findAllComponents(UiSelect).find(select => {
-    const optionValues = (select.props('options') || []).map((option: { value: string | number }) => String(option.value))
-    return values.every(value => optionValues.includes(value))
-  })
-}
-
 function mountedComboboxOptionValues(wrapper: ReturnType<typeof mount>) {
   return wrapper.findAllComponents(UiCombobox).flatMap(combobox =>
     (combobox.props('options') || []).map((option: { value: string | number }) => String(option.value))
@@ -79,6 +81,7 @@ describe('settings provider select contracts', () => {
   beforeEach(() => {
     pinia = createPinia()
     setActivePinia(pinia)
+    useOnlineModelsStore().loaded = true
     useRuntimeStore().assumeLocalForTests()
     localStorage.clear()
     fetchModelsMock.mockReset()
@@ -116,38 +119,15 @@ describe('settings provider select contracts', () => {
     detection.unmount()
   })
 
-  it('uses fixed select primitives for model-provider fields outside dynamic model lists', () => {
+  it('uses the shared online model picker with the capability for each settings tab', () => {
     const store = useSettingsStore()
     store.setProofreadingEnabled(true)
-    store.addProofreadingRound({
-      id: '11111111-1111-4111-8111-111111111111',
-      name: '第一轮校对',
-      provider: 'siliconflow',
-      apiKey: '',
-      modelName: '',
-      customBaseUrl: '',
-      openaiOptions: {
-        request: {
-          forceJsonOutput: false,
-        },
-        execution: {
-          useStream: true,
-          rpmLimit: 0,
-          transportRetries: 1,
-          businessRetries: 1,
-        },
-      },
-      batchSize: 3,
-      prompt: '校对提示词',
-    })
-
-    const hqWrapper = mount(HqTranslationSettings, globalMountOptions(pinia))
-    const ocrWrapper = mount(OcrSettings, globalMountOptions(pinia))
-    const proofreadingWrapper = mount(ProofreadingSettings, globalMountOptions(pinia))
-
-    expect(mountedSelectOptionValues(hqWrapper)).toContainEqual(expect.arrayContaining(['siliconflow', 'custom']))
-    expect(mountedSelectOptionValues(ocrWrapper)).toContainEqual(expect.arrayContaining(['gemini', 'custom']))
-    expect(mountedSelectOptionValues(proofreadingWrapper)).toContainEqual(expect.arrayContaining(['siliconflow', 'custom']))
+    store.addProofreadingRound({ ...structuredClone(JSON.parse(JSON.stringify(store.settings.hqTranslation))),
+      id: '11111111-1111-4111-8111-111111111111', name: '校对' })
+    const roles = [HqTranslationSettings, OcrSettings, ProofreadingSettings].flatMap(component =>
+      mount(component, globalMountOptions(pinia)).findAllComponents(OnlineModelSelect).map(picker => picker.props('role'))
+    )
+    expect(roles).toEqual(['hq', 'ocr', 'ai_vision_ocr', 'proofreading'])
   })
 
   it('uses fixed select primitives for flat OCR enum fields', () => {
@@ -155,7 +135,6 @@ describe('settings provider select contracts', () => {
     const optionValues = mountedSelectOptionValues(wrapper)
 
     expect(optionValues).toContainEqual(expect.arrayContaining(['manga_ocr', 'ai_vision']))
-    expect(optionValues).toContainEqual(expect.arrayContaining(['standard', 'high_precision']))
     expect(optionValues).toContainEqual(expect.arrayContaining(['auto_detect', 'JAP']))
     expect(optionValues).toContainEqual(expect.arrayContaining(['normal', 'json', 'paddleocr_vl']))
   })
@@ -241,10 +220,7 @@ describe('settings provider select contracts', () => {
     const fields = wrapper.findAllComponents(UiField)
     const fieldByLabel = (label: string) => fields.find(field => field.props('label') === label)
 
-    expect(fieldByLabel('服务商')?.props('controlId')).toBe('settingsHqTranslateProvider')
-    expect(fieldByLabel('API Key')?.props('controlId')).toBe('settingsHqApiKey')
-    expect(fieldByLabel('Base URL')?.props('controlId')).toBe('settingsHqCustomBaseUrl')
-    expect(fieldByLabel('模型名称')?.props('controlId')).toBe('settingsHqModelName')
+    expect(fieldByLabel('高质量翻译模型')?.props('controlId')).toBe('settingsHqTranslateProvider')
     expect(fieldByLabel('批次大小')?.props('hint')).toBe('每批处理的图片数量 (推荐3-5张)')
     expect(fieldByLabel('RPM限制')?.props('hint')).toBe('每分钟请求数，0表示无限制')
     expect(fieldByLabel('重试次数')?.props('hint')).toBe('业务重试：空结果/结构解析失败')
@@ -265,13 +241,13 @@ describe('settings provider select contracts', () => {
     const store = useSettingsStore()
     const wrapper = mount(HqTranslationSettings, globalMountOptions(pinia))
     const replacement = JSON.parse(JSON.stringify(store.settings)) as typeof store.settings
-    replacement.hqTranslation.modelName = 'replacement-model'
+    replacement.hqTranslation.onlineModelId = 'replacement-model'
     replacement.hqTranslation.batchSize = 7
     replacement.hqTranslation.openaiOptions.execution.rpmLimit = 321
     store.settings = replacement
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.getComponent(UiModelPicker).props('modelValue')).toBe('replacement-model')
+    expect(wrapper.getComponent(OnlineModelSelect).props('modelId')).toBe('replacement-model')
     const numbers = wrapper.findAllComponents({ name: 'UiNumberField' })
     expect(numbers.find(field => field.props('inputId') === 'settingsHqBatchSize')?.props('modelValue'))
       .toBe(7)
@@ -318,10 +294,7 @@ describe('settings provider select contracts', () => {
     expect(fieldByControlId('settingsProofreadingMaxRetries')).toBeUndefined()
     expect(source).not.toContain('全局重试次数')
     expect(fieldByControlId(roundControlId('Name'))?.props('label')).toBe('轮次名称')
-    expect(fieldByControlId(roundControlId('Provider'))?.props('label')).toBe('服务商')
-    expect(fieldByControlId(roundControlId('ApiKey'))?.props('label')).toBe('API Key')
-    expect(fieldByControlId(roundControlId('BaseUrl'))?.props('label')).toBe('Base URL')
-    expect(fieldByControlId(roundControlId('ModelName'))?.props('label')).toBe('模型名称')
+    expect(fieldByControlId(roundControlId('Provider'))?.props('label')).toBe('校对模型')
     expect(fieldByControlId(roundControlId('BatchSize'))?.props('label')).toBe('批次大小')
     expect(fieldByControlId(roundControlId('RpmLimit'))?.props('label')).toBe('RPM限制')
     expect(fieldByControlId(roundControlId('BusinessRetries'))?.props('label')).toBe('业务重试')
@@ -366,14 +339,9 @@ describe('settings provider select contracts', () => {
     expect(fieldByControlId('settingsHybridThreshold')?.props('label')).toBe('混合阈值')
     expect(fieldByControlId('settingsPaddleOcrVlSourceLanguage')?.props('hint'))
       .toContain('生成 PaddleOCR-VL 识别提示词')
-    expect(fieldByControlId('settingsBaiduApiKey')?.props('label')).toBe('API Key')
-    expect(fieldByControlId('settingsBaiduSecretKey')?.props('label')).toBe('Secret Key')
-    expect(fieldByControlId('settingsBaiduVersion')?.props('label')).toBe('识别版本')
+    expect(fieldByControlId('settingsBaiduVersion')?.props('label')).toBe('百度 OCR 模型')
     expect(fieldByControlId('settingsBaiduSourceLanguage')?.props('label')).toBe('源语言')
-    expect(fieldByControlId('settingsAiVisionProvider')?.props('label')).toBe('服务商')
-    expect(fieldByControlId('settingsAiVisionApiKey')?.props('label')).toBe('API Key')
-    expect(fieldByControlId('settingsCustomAiVisionBaseUrl')?.props('label')).toBe('Base URL')
-    expect(fieldByControlId('settingsAiVisionModelName')?.props('label')).toBe('模型名称')
+    expect(fieldByControlId('settingsAiVisionProvider')?.props('label')).toBe('AI 视觉 OCR 模型')
     expect(fieldByControlId('settingsAiVisionOcrPrompt')?.props('label')).toBe('OCR提示词')
     expect(fieldByControlId('settingsAiVisionPaddleOcrVlSourceLanguage')?.props('label')).toBe('源语言')
     expect(fieldByControlId('settingsAiVisionPaddleOcrVlSourceLanguage')?.props('hint'))
@@ -388,16 +356,14 @@ describe('settings provider select contracts', () => {
     store.setOcrEngine('ai_vision')
     const wrapper = mount(OcrSettings, globalMountOptions(pinia))
     const replacement = JSON.parse(JSON.stringify(store.settings)) as typeof store.settings
-    replacement.baiduOcr.apiKey = 'replacement-baidu-key'
-    replacement.aiVisionOcr.modelName = 'replacement-vision-model'
+    replacement.baiduOcr.onlineModelId = 'replacement-baidu'
+    replacement.aiVisionOcr.onlineModelId = 'replacement-vision-model'
     replacement.aiVisionOcr.openaiOptions.execution.rpmLimit = 456
     store.settings = replacement
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.getComponent(UiModelPicker).props('modelValue')).toBe('replacement-vision-model')
-    const passwordFields = wrapper.findAllComponents({ name: 'UiPasswordField' })
-    expect(passwordFields.find(field => field.props('inputId') === 'settingsBaiduApiKey')?.props('modelValue'))
-      .toBe('replacement-baidu-key')
+    expect(wrapper.findAllComponents(OnlineModelSelect).map(picker => picker.props('modelId')))
+      .toEqual(['replacement-baidu', 'replacement-vision-model'])
     const numbers = wrapper.findAllComponents({ name: 'UiNumberField' })
     expect(numbers.find(field => field.props('inputId') === 'settingsRpmAiVisionOcr')?.props('modelValue'))
       .toBe(456)
@@ -423,27 +389,10 @@ describe('settings provider select contracts', () => {
     }
   })
 
-  it('uses the shared password field for API key visibility controls', () => {
-    const files = [
-      'src/components/settings/HqTranslationSettings.vue',
-      'src/components/settings/OcrSettings.vue',
-      'src/components/settings/ProofreadingSettings.vue',
-      'src/components/settings/TranslationSettings.vue',
-      'src/components/translate/web-import/WebImportBasicSettingsPanel.vue',
-    ]
-
-    for (const file of files) {
-      const source = readFileSync(resolve(process.cwd(), file), 'utf8')
-      expect(source, `${file} should render credentials through the shared provider field`).toContain('AiProviderCredentialFields')
-      expect(source, `${file} should not keep local password toggle classes`).not.toContain('password-toggle')
-      expect(source, `${file} should not keep local secure-input classes`).not.toContain('secure-input')
+  it('keeps credential and service address inputs out of function settings', () => {
+    for (const component of [HqTranslationSettings, OcrSettings, ProofreadingSettings]) {
+      expect(mount(component, globalMountOptions(pinia)).find('input[type="password"]').exists()).toBe(false)
     }
-
-    const credentialSource = readFileSync(
-      resolve(process.cwd(), 'src/components/settings/AiProviderCredentialFields.vue'),
-      'utf8',
-    )
-    expect(credentialSource).toContain('UiPasswordField')
   })
 
   it('uses product action rows for settings prompt controls instead of local reset and format skins', () => {
@@ -528,11 +477,9 @@ describe('settings provider select contracts', () => {
     )
 
     expect(translationSettings).toContain('aria-label="本地翻译连接测试"')
-    expect(translationSettings).toContain('aria-label="云端翻译连接测试"')
     expect(translationSettings).not.toMatch(/<UiField v-show="isLocalProvider" variant="settings">\s*<UiButton/)
     expect(translationSettings).not.toMatch(/<UiField v-show="!isLocalProvider" variant="settings">\s*<UiButton/)
 
-    expect(ocrSettings).toContain('aria-label="百度 OCR 操作"')
     expect(ocrSettings).toContain('aria-label="AI 视觉 OCR 操作"')
     expect(ocrSettings).not.toMatch(/<UiButton variant="secondary" block @click="testBaiduOcr"/)
     expect(ocrSettings).not.toMatch(/<UiButton variant="secondary" block @click="testAiVisionOcr"/)
@@ -553,14 +500,6 @@ describe('settings provider select contracts', () => {
       'src/components/settings/HqTranslationSettings.vue',
       'src/components/settings/ProofreadingSettings.vue',
     ]
-    const insightSettingsFiles = [
-      'src/components/insight/settings/VlmSettingsTab.vue',
-      'src/components/insight/settings/LlmSettingsTab.vue',
-      'src/components/insight/settings/EmbeddingSettingsTab.vue',
-      'src/components/insight/settings/RerankerSettingsTab.vue',
-      'src/components/insight/settings/ImageGenSettingsTab.vue',
-    ]
-
     for (const file of settingsFiles) {
       const source = readFileSync(resolve(process.cwd(), file), 'utf8')
       const modelPickerTags = source.match(/<UiModelPicker[\s\S]*?>/g) ?? []
@@ -578,20 +517,7 @@ describe('settings provider select contracts', () => {
       'utf8',
     )
     expect(insightModelProviderSource).toContain('<UiModelPicker')
-    expect(insightModelProviderSource).toContain(':fetch-variant="fetchVariant"')
-
-    for (const file of insightSettingsFiles) {
-      const source = readFileSync(resolve(process.cwd(), file), 'utf8')
-      const modelProviderTags = source.match(/<InsightModelProviderSection[\s\S]*?>/g) ?? []
-      expect(modelProviderTags.length, `${file} should render model fields through InsightModelProviderSection`)
-        .toBeGreaterThan(0)
-      for (const tag of modelProviderTags) {
-        if (tag.includes(':show-fetch="false"') || tag.includes('show-fetch="false"')) {
-          continue
-        }
-        expect(tag, `${file} should use primary model-fetch emphasis`).toContain('fetch-variant="primary"')
-      }
-    }
+    expect(insightModelProviderSource).toContain('fetch-variant="primary"')
 
     const embeddedFiles = [
       'src/components/translate/web-import/WebImportBasicSettingsPanel.vue',
@@ -606,19 +532,16 @@ describe('settings provider select contracts', () => {
 
   it('ignores stale HQ translation model-list responses after provider changes', async () => {
     const store = useSettingsStore()
-    store.settings.hqTranslation.provider = 'siliconflow'
-    store.settings.hqTranslation.apiKey = 'model-key'
+    store.settings.hqTranslation.provider = 'ollama'
 
     const pendingModels = createDeferred<{ models: Array<{ id: string; name: string }> }>()
     fetchModelsMock.mockReturnValueOnce(pendingModels.promise)
 
     const wrapper = mount(HqTranslationSettings, globalMountOptions(pinia))
     wrapper.getComponent(UiModelPicker).vm.$emit('fetch')
-    expect(fetchModelsMock).toHaveBeenCalledWith('siliconflow', 'model-key', '', 'hq')
+    expect(fetchModelsMock).toHaveBeenCalledWith('ollama', '', '', 'hq')
 
-    const providerSelect = findSelectByOptionValues(wrapper, ['siliconflow', 'deepseek'])
-    expect(providerSelect).toBeTruthy()
-    providerSelect!.vm.$emit('change', 'deepseek')
+    wrapper.findAllComponents(OnlineModelSelect).find(picker => picker.props('role') === 'hq')!.vm.$emit('select', onlineChoice)
 
     pendingModels.resolve({
       models: [{ id: 'stale-hq-model', name: 'Stale HQ Model' }],
@@ -631,19 +554,16 @@ describe('settings provider select contracts', () => {
   it('ignores stale AI Vision OCR model-list responses after provider changes', async () => {
     const store = useSettingsStore()
     store.settings.ocrEngine = 'ai_vision'
-    store.settings.aiVisionOcr.provider = 'siliconflow'
-    store.settings.aiVisionOcr.apiKey = 'model-key'
+    store.settings.aiVisionOcr.provider = 'ollama'
 
     const pendingModels = createDeferred<{ models: Array<{ id: string; name: string }> }>()
     fetchModelsMock.mockReturnValueOnce(pendingModels.promise)
 
     const wrapper = mount(OcrSettings, globalMountOptions(pinia))
     wrapper.getComponent(UiModelPicker).vm.$emit('fetch')
-    expect(fetchModelsMock).toHaveBeenCalledWith('siliconflow', 'model-key', '', 'ai_vision_ocr')
+    expect(fetchModelsMock).toHaveBeenCalledWith('ollama', '', '', 'ai_vision_ocr')
 
-    const providerSelect = findSelectByOptionValues(wrapper, ['siliconflow', 'gemini'])
-    expect(providerSelect).toBeTruthy()
-    providerSelect!.vm.$emit('change', 'gemini')
+    wrapper.findAllComponents(OnlineModelSelect).find(picker => picker.props('role') === 'ai_vision_ocr')!.vm.$emit('select', onlineChoice)
 
     pendingModels.resolve({
       models: [{ id: 'stale-vision-model', name: 'Stale Vision Model' }],
@@ -659,8 +579,8 @@ describe('settings provider select contracts', () => {
     store.addProofreadingRound({
       id: '11111111-1111-4111-8111-111111111111',
       name: '第一轮校对',
-      provider: 'siliconflow',
-      apiKey: 'model-key',
+      provider: 'ollama',
+      apiKey: '',
       modelName: '',
       customBaseUrl: '',
       openaiOptions: {
@@ -684,16 +604,13 @@ describe('settings provider select contracts', () => {
     const wrapper = mount(ProofreadingSettings, globalMountOptions(pinia))
     wrapper.getComponent(UiModelPicker).vm.$emit('fetch')
     expect(fetchModelsMock).toHaveBeenCalledWith(
-      'siliconflow',
-      'model-key',
+      'ollama',
+      '',
       '',
       'proofreading_11111111-1111-4111-8111-111111111111',
     )
 
-    const providerSelect = findSelectByOptionValues(wrapper, ['siliconflow', 'deepseek'])
-    expect(providerSelect).toBeTruthy()
-    providerSelect!.vm.$emit('update:modelValue', 'deepseek')
-    providerSelect!.vm.$emit('change', 'deepseek')
+    wrapper.findAllComponents(OnlineModelSelect).find(picker => picker.props('role') === 'proofreading')!.vm.$emit('select', onlineChoice)
 
     pendingModels.resolve({
       models: [{ id: 'stale-proofreading-model', name: 'Stale Proofreading Model' }],

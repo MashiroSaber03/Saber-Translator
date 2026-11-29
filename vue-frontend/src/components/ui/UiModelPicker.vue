@@ -29,6 +29,7 @@
       <UiCombobox
         :input-id="optionsComboboxId"
         aria-label="可选模型"
+        placeholder="从列表中选择"
         :model-value="modelValue"
         :options="options"
         :disabled="disabled"
@@ -117,13 +118,14 @@ function handleSelect(value: UiSelectValue): void {
 
 .ui-model-picker__entry {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 10px;
   min-width: 0;
 }
 
 .ui-model-picker__input {
-  flex: 1;
+  flex: 1 1 9rem;
   min-width: 0;
 }
 
@@ -166,26 +168,13 @@ function handleSelect(value: UiSelectValue): void {
 .ui-model-picker__options {
   display: grid;
   gap: 8px;
-  padding: 12px;
-  border: 1px solid var(--color-border-muted);
-  border-radius: 8px;
-  background: var(--color-surface-subtle);
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
 }
 
 .ui-model-picker__count {
   color: var(--color-text-supporting);
   font-size: 12px;
   text-align: right;
-}
-
-@media (--breakpoint-sm-down) {
-  .ui-model-picker__entry {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .ui-model-picker__fetch {
-    width: 100%;
-  }
 }
 </style>

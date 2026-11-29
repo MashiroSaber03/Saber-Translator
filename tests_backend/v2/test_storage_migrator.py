@@ -71,7 +71,7 @@ def manager(root, **kwargs):
 
 
 def test_version_numeric_and_registry():
-    assert STORAGE_VERSION == "3.5.6"
+    assert STORAGE_VERSION == "3.5.8"
     assert parse_version("3.5.10") > parse_version("3.5.9")
     for value in ("3.5", "3.05.0", "3.6.0-rc1", "v3.5.1"):
         with pytest.raises(ValueError):
@@ -124,6 +124,100 @@ def test_manual_marker_upgrade_preserves_existing_pages_and_artwork(root):
         assert after == (*before, 0)
         validate_schema(db, contract_sql(STORAGE_VERSION))
     assert (root / "objects" / "saved.txt").read_bytes() == artwork
+
+
+def test_online_model_upgrade_reuses_connection_and_preserves_feature_overrides(root):
+    from src.backend_v2.storage.database import create_sqlite_engine
+    from src.backend_v2.storage.defaults import default_translation_settings
+    from src.backend_v2.storage.platform_repositories import (
+        CredentialEdit, ProviderSettingMutation, SettingsRepository,
+    )
+
+    with StorageManager(root, "local", target="3.5.6") as migration:
+        migration.prepare(initialize_database)
+        migration.before_start()
+        migration.confirm_ready()
+    database = root / "saber.sqlite3"
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("DELETE FROM app_settings WHERE domain='online_models'")
+        db.execute(
+            "INSERT INTO app_settings(domain,payload_json) VALUES('custom_ai_profiles',?)",
+            (json.dumps({"profiles": [{
+                "id": "99999999-9999-4999-8999-999999999999", "name": "Legacy vision preset",
+                "kind": "chatVision", "model": "vision-preset", "baseUrl": "https://preset.invalid/v1",
+            }]}),),
+        )
+    engine = create_sqlite_engine(database)
+    first_key = "fixture-shared-credential"
+    try:
+        repository = SettingsRepository(engine)
+        defaults = default_translation_settings()
+        edits = []
+        rows = []
+        for domain, field, section, temperature_hint in (
+            ("translation", "api_key", "translation", "low"),
+            ("ai_vision_ocr", "ai_vision_api_key", "aiVisionOcr", "high"),
+        ):
+            options = defaults[section]["openaiOptions"]
+            options["request"]["extraBody"] = {"service_tier": "auto", "reasoning_effort": temperature_hint}
+            edits.append(CredentialEdit(domain=domain, provider="custom", base_revision=0,
+                                        client_ref=domain, secret={field: first_key}))
+            rows.append(ProviderSettingMutation(
+                domain=domain, provider="custom", base_revision=0, credential_edit_ref=domain,
+                payload={"modelName": "same-model", "customBaseUrl": "https://legacy.invalid/v1", "openaiOptions": options},
+            ))
+        version = repository.save_transaction(providers=tuple(rows), credentials_edits=tuple(edits))["credentials"][0]
+    finally:
+        engine.dispose()
+
+    with StorageManager(root, "local", target="3.5.7") as migration:
+        assert migration.prepare(initialize_database)["status"] == "awaiting_health"
+        migration.before_start()
+        migration.confirm_ready()
+    with closing(sqlite3.connect(database)) as db, db:
+        legacy = json.loads(db.execute(
+            "SELECT payload_json FROM app_settings WHERE domain='online_models'",
+        ).fetchone()[0])
+        original = next(row for row in legacy["models"] if row["modelName"] == "same-model")
+        connection = next(row for row in legacy["connections"] if row["id"] == original["connectionId"])
+        peer = {**original, "id": "11111111-1111-4111-8111-111111111111", "modelName": "other-model"}
+        recent = {**connection, "id": "22222222-2222-4222-8222-222222222222", "baseUrl": "https://recent.invalid/v1"}
+        legacy["models"].append(peer)
+        legacy["connections"].append(recent)
+        db.execute("UPDATE app_settings SET payload_json=? WHERE domain='online_models'", (json.dumps(legacy),))
+    with StorageManager(root, "local") as migration:
+        assert migration.prepare(initialize_database)["status"] == "awaiting_health"
+        migration.before_start()
+        migration.confirm_ready()
+    engine = create_sqlite_engine(database)
+    try:
+        repository = SettingsRepository(engine)
+        ui = repository.load(domains=("online_models", "translation", "ai_vision_ocr"))
+        catalog = next(row["payload"] for row in ui["settings"] if row["domain"] == "online_models")
+        saved = {row["modelName"]: row for row in catalog["models"]}
+        model, other = saved["same-model"], saved["other-model"]
+        assert saved["vision-preset"]["tags"] == ["text", "vision"]
+        assert catalog["providerDefaults"] == {"custom": recent}
+        assert model["id"] == original["id"]
+        assert other["id"] == peer["id"]
+        assert model["connection"] == other["connection"] == connection
+        assert model["tags"] == ["text", "vision"]
+        assert model["extraBody"] == {"service_tier": "auto"}
+        assert all(row["payload"]["onlineModelId"] == model["id"] for row in ui["providerSettings"])
+        resolved = repository.load(domains=("translation", "ai_vision_ocr"), runtime=True)
+        assert {
+            row["domain"]: row["payload"]["openaiOptions"]["request"]["extraBody"]
+            for row in resolved["providerSettings"]
+        } == {
+            "translation": {"service_tier": "auto", "reasoning_effort": "low"},
+            "ai_vision_ocr": {"service_tier": "auto", "reasoning_effort": "high"},
+        }
+        assert {row["payload"]["customBaseUrl"] for row in resolved["providerSettings"]} == {connection["baseUrl"]}
+        assert all(repository.resolve_secret(row["credentialVersionId"]) == {"api_key": first_key}
+                   for row in resolved["providerSettings"])
+        assert repository.resolve_secret(version["credentialVersionId"]) == {"api_key": first_key}
+    finally:
+        engine.dispose()
 
 
 def test_empty_check_does_not_create_directories(tmp_path):

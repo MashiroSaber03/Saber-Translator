@@ -3,30 +3,25 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
+import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
+import { isLocalProviderId } from '@/config/aiProviders'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
 import UiPasswordField from '@/components/ui/UiPasswordField.vue'
-import AiProviderCredentialFields from '@/components/settings/AiProviderCredentialFields.vue'
-import AiProviderSelectField from '@/components/settings/AiProviderSelectField.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import type { UiSelectOption } from '@/components/ui/selectTypes'
 import type { WebImportSettings } from '@/types/webImport'
-import type { CustomAiProfile } from '@/types/customAiProfile'
-import { providerRequiresApiKeyForBaseUrl } from '@/config/aiProviders'
 import type { WebImportSettingsActions } from './webImportSettingsActions'
 
-const props = defineProps<{
+defineProps<{
   agentProviderOptions: UiSelectOption[]
   draftSettings: WebImportSettings
   isFetchingModels: boolean
   modelList: string[]
   modelListOptions: UiSelectOption[]
-  providerRequiresApiKey: (provider: string) => boolean
   settingsActions: WebImportSettingsActions
-  showCustomUrl: boolean
-  supportsFetchModels: boolean
   testingAgent: boolean
   testingFirecrawl: boolean
 }>()
@@ -40,12 +35,6 @@ defineEmits<{
 
 function applyNumber(action: (value: number) => void, value: number | null): void {
   if (value !== null) action(value)
-}
-
-function applyCustomProfile(profile: CustomAiProfile): void {
-  props.settingsActions.setAgentApiKey(profile.apiKey)
-  props.settingsActions.setAgentBaseUrl(profile.baseUrl)
-  props.settingsActions.setAgentModelName(profile.model)
 }
 
 </script>
@@ -82,40 +71,19 @@ function applyCustomProfile(profile: CustomAiProfile): void {
   <ProductFormSection class="web-import-basic__section">
     <template #title>AI Agent 配置</template>
 
-    <AiProviderSelectField
-      :model-value="draftSettings.agent.provider"
-      input-id="webImportAgentProvider"
-      :options="agentProviderOptions"
-      custom-profile-kind="chatVision"
-      :custom-profile-api-key="draftSettings.agent.apiKey"
-      :custom-profile-base-url="draftSettings.agent.customBaseUrl"
-      :custom-profile-model="draftSettings.agent.modelName"
-      @update:model-value="settingsActions.setAgentProvider"
-      @apply-custom-profile="applyCustomProfile"
+    <OnlineModelSelect
+      role="web_import_agent" label="Agent 模型" input-id="webImportAgentProvider"
+      :model-id="draftSettings.agent.onlineModelId"
+      :local-provider="isLocalProviderId(draftSettings.agent.provider) ? draftSettings.agent.provider : undefined"
+      :local-options="agentProviderOptions"
+      @select="settingsActions.selectOnlineModel" @local="settingsActions.setAgentProvider"
     />
 
-    <AiProviderCredentialFields
-      :api-key="draftSettings.agent.apiKey"
-      api-key-input-id="webImportAgentApiKey"
-      :base-url="draftSettings.agent.customBaseUrl"
-      base-url-input-id="webImportAgentBaseUrl"
-      :show-api-key="providerRequiresApiKey(draftSettings.agent.provider)"
-      :show-base-url="showCustomUrl"
-      api-key-placeholder="sk-xxxxxxxxxxxxxxxx"
-      api-key-show-label="显示 AI Agent API Key"
-      api-key-hide-label="隐藏 AI Agent API Key"
-      base-url-label="自定义 API 地址"
-      base-url-placeholder="https://api.example.com/v1"
-      @update:api-key="settingsActions.setAgentApiKey"
-      @update:base-url="settingsActions.setAgentBaseUrl"
-    />
-
-    <UiField variant="settings" label="模型名称" control-id="webImportAgentModelName">
+    <UiField v-if="isLocalProviderId(draftSettings.agent.provider)" variant="settings" label="本地模型名称" control-id="webImportAgentModelName">
       <UiModelPicker
         input-id="webImportAgentModelName"
         :model-value="draftSettings.agent.modelName"
         placeholder="gpt-4o-mini"
-        :show-fetch="supportsFetchModels"
         :fetching="isFetchingModels"
         :fetch-disabled="isFetchingModels"
         :options="modelListOptions"
@@ -162,18 +130,11 @@ function applyCustomProfile(profile: CustomAiProfile): void {
       </UiField>
     </UiFormGrid>
 
-    <ProductActionRow aria-label="AI Agent 操作" justify="start">
+    <ProductActionRow v-if="isLocalProviderId(draftSettings.agent.provider)" aria-label="AI Agent 操作" justify="start">
       <UiButton
         variant="secondary"
         block
-        :disabled="
-          testingAgent ||
-            (providerRequiresApiKeyForBaseUrl(
-              draftSettings.agent.provider,
-              draftSettings.agent.customBaseUrl,
-            ) &&
-              !draftSettings.agent.apiKey)
-        "
+        :disabled="testingAgent"
         @click="$emit('test-agent')"
       >
         {{ testingAgent ? '测试中...' : '测试 Agent 连接' }}

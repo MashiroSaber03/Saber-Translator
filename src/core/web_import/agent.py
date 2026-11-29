@@ -25,6 +25,7 @@ from src.shared.ai_providers import (
     resolve_provider_base_url_for_capability,
 )
 from src.shared.openai_helpers import create_openai_client
+from src.shared.openai_options import validate_and_clone_openai_extra_body
 from src.shared.memory_errors import is_memory_allocation_error
 from src.shared.ai_transport import RETRYABLE_STATUS_CODES
 from src.shared.user_logging import (
@@ -93,6 +94,7 @@ class MangaScraperAgent:
         prompt: str,
         max_iterations: int,
         bypass_proxy: bool,
+        extra_body: dict[str, Any] | None = None,
     ) -> None:
         if not isinstance(firecrawl_api_key, str) or not firecrawl_api_key.strip():
             raise ValueError("Firecrawl API Key 不能为空")
@@ -135,6 +137,7 @@ class MangaScraperAgent:
         self.prompt = prompt
         self.max_iterations = max_iterations
         self.bypass_proxy = bypass_proxy
+        self.extra_body = validate_and_clone_openai_extra_body(extra_body or {})
 
         if not provider_supports_capability(self.provider, WEB_IMPORT_AGENT_CAPABILITY):
             raise ValueError(f"不支持的 AI Agent 服务商: {self.provider}")
@@ -434,7 +437,8 @@ class MangaScraperAgent:
             messages=messages,
             tools=FIRECRAWL_TOOLS,
             tool_choice="auto",
-            temperature=0.1
+            temperature=0.1,
+            **({"extra_body": self.extra_body} if self.extra_body else {}),
         )
         return response.choices[0].message
 
@@ -451,6 +455,7 @@ class MangaScraperAgent:
             tool_choice="auto",
             temperature=0.1,
             stream=True,
+            **({"extra_body": self.extra_body} if self.extra_body else {}),
         )
 
         content_parts: list[str] = []

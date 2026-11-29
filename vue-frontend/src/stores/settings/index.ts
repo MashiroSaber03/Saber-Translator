@@ -108,6 +108,7 @@ const CHAPTER_SECRET_KEYS = new Set([
   'token',
   'password',
   'credentialversionid',
+  'onlinemodelid',
 ])
 
 function scrubChapterWorkState(value: unknown): unknown {
@@ -193,6 +194,16 @@ function proofreadingProviderPayload(
   return payload as unknown as Record<string, unknown>
 }
 
+function stripModelReferences(value: TranslationSettings): void {
+  const rounds = value.proofreading?.rounds
+  for (const section of [
+    value.translation, value.hqTranslation, value.pluginAgent, value.aiVisionOcr,
+    value.baiduOcr, ...(Array.isArray(rounds) ? rounds : []),
+  ]) {
+    if (section && typeof section === 'object') delete section.onlineModelId
+  }
+}
+
 function sanitizedSettingsPayload(
   value: TranslationSettings,
 ): Record<string, unknown> {
@@ -203,6 +214,7 @@ function sanitizedSettingsPayload(
   delete (payload.aiVisionOcr as Partial<typeof payload.aiVisionOcr>).apiKey
   delete (payload.baiduOcr as Partial<typeof payload.baiduOcr>).apiKey
   delete (payload.baiduOcr as Partial<typeof payload.baiduOcr>).secretKey
+  stripModelReferences(payload)
   payload.proofreading.rounds.forEach((round) => {
     delete (round as Partial<typeof round>).apiKey
   })
@@ -439,6 +451,7 @@ export const useSettingsStore = defineStore('settings', () => {
     hqTranslationModule.restoreHqProviderConfig(settings.value.hqTranslation.provider)
     pluginAgentModule.restorePluginAgentProviderConfig(settings.value.pluginAgent.provider)
     ocrModule.restoreAiVisionOcrProviderConfig(settings.value.aiVisionOcr.provider)
+    hydrateModelReferences(settings.value)
     if (activeChapterWorkState && currentChapterWorkState) {
       activeChapterWorkState.payload = deepClone(currentChapterWorkState)
       applyChapterWorkState(currentChapterWorkState)
@@ -450,7 +463,10 @@ export const useSettingsStore = defineStore('settings', () => {
         seedProviderEntry(domain, provider, withoutApiKey(deepClone(config) as Record<string, unknown>))
       }
     }
-    seedProviderEntry('ocr', 'baidu', { version: settings.value.baiduOcr.version, sourceLanguage: settings.value.baiduOcr.sourceLanguage })
+    seedProviderEntry('ocr', 'baidu', {
+      version: settings.value.baiduOcr.version, sourceLanguage: settings.value.baiduOcr.sourceLanguage,
+      ...(settings.value.baiduOcr.onlineModelId ? { onlineModelId: settings.value.baiduOcr.onlineModelId } : {}),
+    })
     settings.value.proofreading.rounds.forEach(round =>
       seedProviderEntry(proofreadingProviderDomain(round.id), round.provider, proofreadingProviderPayload(round)),
     )
@@ -475,6 +491,27 @@ export const useSettingsStore = defineStore('settings', () => {
     )
   }
 
+  function hydrateModelReferences(target: TranslationSettings): void {
+    const hydrate = (domain: string, provider: string, selection: { onlineModelId?: string }) => {
+      const payload = providerEntries.get(credentialIdentity(domain, provider))?.payload
+      if (typeof payload?.onlineModelId !== 'string') return
+      selection.onlineModelId = payload.onlineModelId
+      if (typeof payload.version === 'string' && domain === 'ocr') {
+        Object.assign(selection, { version: payload.version })
+      } else if (typeof payload.modelName === 'string' && typeof payload.customBaseUrl === 'string') {
+        Object.assign(selection, { modelName: payload.modelName, customBaseUrl: payload.customBaseUrl })
+      }
+    }
+    hydrate('translation', target.translation.provider, target.translation)
+    hydrate('hq', target.hqTranslation.provider, target.hqTranslation)
+    hydrate('ai_vision_ocr', target.aiVisionOcr.provider, target.aiVisionOcr)
+    hydrate('plugin_agent', target.pluginAgent.provider, target.pluginAgent)
+    hydrate('ocr', 'baidu', target.baiduOcr)
+    for (const round of target.proofreading.rounds) {
+      hydrate(proofreadingProviderDomain(round.id), round.provider, round)
+    }
+  }
+
   function applyChapterWorkState(payload: Record<string, unknown>): boolean {
     const unknown = Object.keys(payload).filter(
       key => !CHAPTER_WORK_STATE_KEY_SET.has(key),
@@ -484,8 +521,10 @@ export const useSettingsStore = defineStore('settings', () => {
     const candidate = mergeObjects(current, scrubChapterWorkState(payload) as Record<string, unknown>)
     candidate.textStyle = deepClone(settings.value.textStyle)
     candidate.pluginAgent = deepClone(settings.value.pluginAgent)
+    stripModelReferences(candidate as unknown as TranslationSettings)
     const parsed = parseCurrentSettings(candidate)
     if (!parsed) return false
+    hydrateModelReferences(parsed)
     settings.value = parsed
     return true
   }
@@ -543,10 +582,8 @@ export const useSettingsStore = defineStore('settings', () => {
     if (loadPromise) return loadPromise
     loadPromise = (async () => {
       try {
-        const [document, browserCredentials] = await Promise.all([
-          getV2Settings(),
-          restoreBrowserCredentialLeases(),
-        ])
+        const document = await getV2Settings()
+        const browserCredentials = await restoreBrowserCredentialLeases(document)
         document.credentials = mergeCredentialSummaries(
           document.credentials,
           browserCredentials,
@@ -704,6 +741,7 @@ export const useSettingsStore = defineStore('settings', () => {
       rawPayload: {
         version: settings.value.baiduOcr.version,
         sourceLanguage: settings.value.baiduOcr.sourceLanguage,
+        ...(settings.value.baiduOcr.onlineModelId ? { onlineModelId: settings.value.baiduOcr.onlineModelId } : {}),
       },
       secret: {
         baidu_api_key: baiduApiKey,
@@ -796,6 +834,7 @@ export const useSettingsStore = defineStore('settings', () => {
       )
       const translationPayload = deepClone(translationEntry.payload)
       const agentPayload = withoutApiKey(deepClone(settings.value.pluginAgent) as unknown as Record<string, unknown>)
+      delete agentPayload.onlineModelId
       if (!sameSettingValue(agentPayload, savedPayloads.get('translation')?.pluginAgent)) {
         translationPayload.pluginAgent = agentPayload
       }

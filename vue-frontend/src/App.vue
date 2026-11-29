@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, defineAsyncComponent, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import { RouterView, useRoute, useRouter } from 'vue-router'
 import { useSettingsStore } from '@/stores/settings'
 import ToastNotification from '@/components/common/ToastNotification.vue'
@@ -13,16 +13,27 @@ import UiSpinner from '@/components/ui/UiSpinner.vue'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 import { useAuthStore } from '@/stores/authStore'
-import { useCustomAiProfileStore } from '@/stores/customAiProfileStore'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
+import { isOnlineModelRole } from '@/config/onlineModels'
 import AccountDock from '@/components/common/AccountDock.vue'
 
 const settingsStore = useSettingsStore()
 const taskCenterStore = useTaskCenterStore()
 const runtimeStore = useRuntimeStore()
 const authStore = useAuthStore()
-const customAiProfileStore = useCustomAiProfileStore()
+const onlineModelsStore = useOnlineModelsStore()
+const OnlineModelEditor = defineAsyncComponent(() => import('@/components/settings/OnlineModelEditor.vue'))
 const route = useRoute()
 const router = useRouter()
+const requestedModelRole = computed(() => {
+  const role = route.query.addOnlineModel
+  return isOnlineModelRole(role) ? role : undefined
+})
+
+function closeOnlineModelEditor() {
+  const { addOnlineModel: _role, ...query } = route.query
+  void router.replace({ query })
+}
 const routerReady = ref(false)
 const settingsLoading = ref(false)
 const loadedSettingsContext = ref<string | null>(null)
@@ -103,7 +114,7 @@ async function activateApplication(): Promise<void> {
   if (!applicationSettingsReady.value) {
     taskCenterStore.disconnect()
     if (settingsLoading.value) return
-    customAiProfileStore.reset()
+    onlineModelsStore.reset()
     settingsLoading.value = true
     const loaded = await settingsStore.loadFromBackend()
     settingsLoading.value = false
@@ -182,6 +193,8 @@ onBeforeUnmount(() => {
     </ProductEmptyState>
   </main>
   <RouterView v-else />
+  <OnlineModelEditor v-if="applicationReady && requestedModelRole" :role="requestedModelRole"
+    @close="closeOnlineModelEditor" @saved="closeOnlineModelEditor" />
   <TaskCenterLauncher v-if="applicationReady && !readerImmersiveMode" />
   <TaskCenterDrawer v-if="applicationReady && !readerImmersiveMode" />
   <AccountDock

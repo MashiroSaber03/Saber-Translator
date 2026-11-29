@@ -89,7 +89,7 @@ jobs:
           REF_TYPE: ${{ github.ref_type }}
           INPUT_PUBLISH: ${{ inputs.publish }}
         run: |
-          MANIFEST_VERSION=$(jq -er .version version.json)
+          MANIFEST_VERSION=$(python -c 'from src.storage_migrator.contracts import contract_sql; from src.version import APP_VERSION, STORAGE_VERSION; contract_sql(STORAGE_VERSION); print(APP_VERSION)')
           PUBLISH=false
           VERSION="$MANIFEST_VERSION"
           if [ "$EVENT_NAME" == "workflow_dispatch" ] && [ -n "$INPUT_VERSION" ]; then
@@ -109,12 +109,6 @@ jobs:
             echo "Release version differs from version.json: $VERSION != $MANIFEST_VERSION" >&2
             exit 1
           fi
-          STORAGE_VERSION=$(jq -er .storageVersion version.json)
-          if [[ ! "$STORAGE_VERSION" =~ ^(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-            echo "Invalid storage version: $STORAGE_VERSION" >&2
-            exit 1
-          fi
-          test -f "src/storage_migrator/schemas/$STORAGE_VERSION.sql"
           echo "VERSION=$VERSION" >> "$GITHUB_OUTPUT"
           echo "TAG_NAME=$TAG_NAME" >> "$GITHUB_OUTPUT"
           echo "PUBLISH=$PUBLISH" >> "$GITHUB_OUTPUT"

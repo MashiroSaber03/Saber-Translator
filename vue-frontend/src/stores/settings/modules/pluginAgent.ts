@@ -43,6 +43,7 @@ export function usePluginAgentSettings(
   }
 
   function updateAgent(updates: AgentUiUpdates): void {
+    if ('onlineModelId' in updates) settings.value.pluginAgent.onlineModelId = updates.onlineModelId
     if (updates.apiKey !== undefined) settings.value.pluginAgent.apiKey = updates.apiKey
     if (updates.modelName !== undefined) settings.value.pluginAgent.modelName = updates.modelName
     if (updates.customBaseUrl !== undefined) settings.value.pluginAgent.customBaseUrl = updates.customBaseUrl

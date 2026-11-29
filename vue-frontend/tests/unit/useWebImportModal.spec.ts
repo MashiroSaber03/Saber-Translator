@@ -177,7 +177,7 @@ describe('useWebImportModal', () => {
     const exposed = mountComposableHost()
     const webImportStore = useWebImportStore()
 
-    webImportStore.setAgentApiKey('sk-test')
+    webImportStore.setAgentProvider('ollama')
 
     const fetchPromise = exposed.api.handleFetchModels()
     expect(exposed.api.isFetchingModels.value).toBe(true)

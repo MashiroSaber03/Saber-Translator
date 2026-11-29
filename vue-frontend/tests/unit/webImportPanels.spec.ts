@@ -12,6 +12,8 @@ import WebImportBasicSettingsPanel from '@/components/translate/web-import/WebIm
 import WebImportAdvancedSettingsPanel from '@/components/translate/web-import/WebImportAdvancedSettingsPanel.vue'
 import WebImportPreprocessSettings from '@/components/translate/WebImportPreprocessSettings.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import UiField from '@/components/ui/UiField.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
@@ -82,8 +84,9 @@ function createDraftSettings(): WebImportSettings {
 
 function createSettingsActions() {
   return {
-    setAgentApiKey: vi.fn(),
-    setAgentBaseUrl: vi.fn(),
+
+
+    selectOnlineModel: vi.fn(),
     setAgentForceJsonOutput: vi.fn(),
     setAgentMaxRetries: vi.fn(),
     setAgentModelName: vi.fn(),
@@ -117,6 +120,7 @@ function createSettingsActions() {
 describe('WebImport panels', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
+    useOnlineModelsStore().loaded = true
   })
 
   it('uses button semantics for settings disclosure', async () => {
@@ -130,10 +134,10 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => false,
+
         settingsExpanded: false,
-        showCustomUrl: false,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
         settingsActions: createSettingsActions(),
@@ -164,10 +168,10 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: ['gpt-4o-mini'],
         modelListOptions: [{ label: 'gpt-4o-mini', value: 'gpt-4o-mini' }],
-        providerRequiresApiKey: () => true,
+
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: true,
+
+
         testingAgent: false,
         testingFirecrawl: false,
         settingsActions: createSettingsActions(),
@@ -177,7 +181,7 @@ describe('WebImport panels', () => {
     const settingsFields = wrapper
       .findAllComponents(UiField)
       .filter(field => field.props('variant') === 'settings')
-    expect(settingsFields.length).toBeGreaterThanOrEqual(20)
+    expect(settingsFields.length).toBeGreaterThanOrEqual(17)
     expect(wrapper.findAllComponents(UiNumberField).length).toBeGreaterThanOrEqual(10)
     expect(wrapper.find('.web-import-modal__form-row').exists()).toBe(false)
     expect(wrapper.find('.web-import-modal__form-label').exists()).toBe(false)
@@ -206,12 +210,7 @@ describe('WebImport panels', () => {
       .filter(button =>
         ['测试连接', '获取模型', '测试 Agent 连接', '重置为默认'].includes(button.text())
       )
-    expect(panelActions.map(button => button.props('variant'))).toEqual([
-      'secondary',
-      'secondary',
-      'secondary',
-      'secondary',
-    ])
+    expect(panelActions.map(button => button.props('variant'))).toEqual(['secondary', 'secondary'])
     expect(wrapper.find('.web-import-settings__reset-button').exists()).toBe(false)
   })
 
@@ -226,11 +225,11 @@ describe('WebImport panels', () => {
         isSavingSettings: true,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => false,
+
         settingsActions: createSettingsActions(),
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
       },
@@ -253,10 +252,10 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => true,
+
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
         settingsActions: createSettingsActions(),
@@ -264,7 +263,7 @@ describe('WebImport panels', () => {
     })
 
     const labels = wrapper.findAll('label')
-    const providerLabel = labels.find(label => label.text() === '服务商')
+    const providerLabel = labels.find(label => label.text() === 'Agent 模型')
     const targetFormatLabel = labels.find(label => label.text() === '目标格式')
 
     expect(providerLabel?.attributes('for')).toBe('webImportAgentProvider')
@@ -284,10 +283,10 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => true,
+
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
         settingsActions: createSettingsActions(),
@@ -315,10 +314,10 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => true,
+
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
         settingsActions: createSettingsActions(),
@@ -328,8 +327,6 @@ describe('WebImport panels', () => {
     const actionRows = wrapper.findAllComponents(ProductActionRow)
     expect(actionRows.map(row => row.props('ariaLabel'))).toEqual([
       'Firecrawl 操作',
-      '自定义服务配置操作',
-      'AI Agent 操作',
       '提取提示词操作',
     ])
     expect(actionRows.every(row => row.props('justify') === 'start')).toBe(true)
@@ -396,21 +393,20 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => true,
+
         settingsActions: createSettingsActions(),
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
       },
     })
 
     const passwordFields = wrapper.findAllComponents(UiPasswordField)
-    expect(passwordFields).toHaveLength(2)
+    expect(passwordFields).toHaveLength(1)
     expect(passwordFields.map(field => field.props('showLabel'))).toEqual([
       '显示 Firecrawl API Key',
-      '显示 AI Agent API Key',
     ])
   })
 
@@ -433,8 +429,7 @@ describe('WebImport panels', () => {
     expect(basicSource).not.toContain(
       '@input="settingsActions.setExtractionPrompt(($event.target as HTMLTextAreaElement).value)"'
     )
-    expect(basicSource).toContain('AiProviderCredentialFields')
-    expect(basicSource).toContain('@update:base-url="settingsActions.setAgentBaseUrl"')
+    expect(basicSource).toContain('OnlineModelSelect')
     expect(basicSource).toContain('@update:model-value="settingsActions.setExtractionPrompt"')
 
     expect(advancedSource).not.toContain(
@@ -460,11 +455,11 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => false,
+
         settingsActions: createSettingsActions(),
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
       },
@@ -488,11 +483,11 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => false,
+
         settingsActions: createSettingsActions(),
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
       },
@@ -520,11 +515,11 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => false,
+
         settingsActions: createSettingsActions(),
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
       },
@@ -583,11 +578,11 @@ describe('WebImport panels', () => {
         isSavingSettings: false,
         modelList: [],
         modelListOptions: [],
-        providerRequiresApiKey: () => false,
+
         settingsActions,
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: false,
+
+
         testingAgent: false,
         testingFirecrawl: false,
       },
@@ -602,6 +597,7 @@ describe('WebImport panels', () => {
   it('uses the shared model picker primitive for fetched agent models', () => {
     const settingsActions = createSettingsActions()
     const draftSettings = createDraftSettings()
+    draftSettings.agent.provider = 'ollama'
     draftSettings.agent.modelName = 'gpt-4o-mini'
 
     const wrapper = mount(WebImportSettingsPanel, {
@@ -617,16 +613,17 @@ describe('WebImport panels', () => {
           { label: 'gpt-4o-mini', value: 'gpt-4o-mini' },
           { label: 'gpt-4.1-mini', value: 'gpt-4.1-mini' },
         ],
-        providerRequiresApiKey: () => false,
+
         settingsActions,
         settingsExpanded: true,
-        showCustomUrl: true,
-        supportsFetchModels: true,
+
+
         testingAgent: false,
         testingFirecrawl: false,
       },
     })
 
+    expect(wrapper.getComponent(OnlineModelSelect).props('role')).toBe('web_import_agent')
     const modelPicker = wrapper.getComponent(UiModelPicker)
     expect(modelPicker.props('modelValue')).toBe('gpt-4o-mini')
     expect(modelPicker.props('options')).toEqual([

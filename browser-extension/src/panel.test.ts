@@ -43,6 +43,15 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
           },
         },
       },
+      {
+        domain: 'online_models', revision: 1, payload: {
+          providerDefaults: {},
+          models: ['new-agent-model', 'updated-model'].map(modelName => ({
+            id: modelName, modelName, tags: ['text'], extraBody: {},
+            connection: { id: 'account', provider: 'siliconflow', baseUrl: '' },
+          })),
+        },
+      },
     ],
     credentials: [],
     providerSettings: [],
@@ -81,9 +90,11 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
         })
       }
       if (url.includes('/settings?')) {
-        expect(new URL(url).searchParams.get('domains')).toBe(
-          'text_style_defaults,browser_dom_agent',
-        )
+        const domains = new URL(url).searchParams.get('domains')
+        if (domains === 'online_models') {
+          return Response.json({ ...settings, settings: settings.settings.filter(row => row.domain === domains) })
+        }
+        expect(domains).toBe('text_style_defaults,browser_dom_agent,online_models')
         return Response.json(settings)
       }
       if (url.endsWith('/fonts'))
@@ -129,6 +140,18 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
     node.dispatchEvent(new Event('change'))
     await nextTick()
   }
+  const selectAgentModel = async (name: string) => {
+    const trigger = document.querySelector<HTMLButtonElement>('[aria-haspopup="dialog"][aria-label^="模型"]')!
+    const popup = document.getElementById(trigger.getAttribute('aria-controls')!)!
+    Object.defineProperty(popup, 'hidePopover', { value: vi.fn(), configurable: true })
+    popup.dispatchEvent(Object.assign(new Event('toggle'), { newState: 'open' }))
+    await nextTick()
+    const option = [...popup.querySelectorAll<HTMLButtonElement>('button[aria-pressed]')]
+      .find(node => node.querySelector('strong')?.textContent === name)!
+    option.click()
+    popup.dispatchEvent(Object.assign(new Event('toggle'), { newState: 'closed' }))
+    await nextTick()
+  }
   await vi.waitFor(() => expect(input('配置分类')).not.toBeNull())
   await edit('配置分类', 'style')
   await vi.waitFor(() => expect(input('文本字体')).not.toBeNull())
@@ -162,9 +185,7 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
   )
   document.querySelector<HTMLButtonElement>('[aria-label="翻译配置"]')!.click()
   await vi.waitFor(() => expect(input('描边宽度 (px)')?.value).toBe('1.2'))
-  await edit('识别助手服务商', 'siliconflow')
-  await edit('模型名称', 'new-agent-model')
-  await edit('API Key', 'test-agent-only-secret')
+  await selectAgentModel('new-agent-model')
   await vi.waitFor(() => expect(transactions).toHaveLength(1))
   expect(transactions[0]).toMatchObject({
     settings: [
@@ -183,20 +204,13 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
       {
         domain: 'browser_dom_agent',
         provider: 'siliconflow',
-        payload: { modelName: 'new-agent-model' },
-        credentialEditRef: 'credential:browser_dom_agent:siliconflow',
+        payload: { onlineModelId: 'new-agent-model' },
       },
     ],
-    credentialEdits: [
-      {
-        domain: 'browser_dom_agent',
-        provider: 'siliconflow',
-        secret: { api_key: 'test-agent-only-secret' },
-      },
-    ],
+    credentialEdits: [],
   })
-  await vi.waitFor(() => expect(input('API Key')?.value).toBe('test-agent-only-secret'))
-  await edit('模型名称', 'updated-model')
+  expect(input('API Key')).toBeNull()
+  await selectAgentModel('updated-model')
   await vi.waitFor(() => expect(transactions).toHaveLength(2))
-  expect(transactions[1]).toMatchObject({ settings: [], credentialEdits: [], providerSettings: [{ baseRevision: 1, credentialVersionId: 'version', payload: { modelName: 'updated-model' } }] })
+  expect(transactions[1]).toMatchObject({ settings: [], credentialEdits: [], providerSettings: [{ baseRevision: 1, credentialVersionId: null, payload: { onlineModelId: 'updated-model' } }] })
 })

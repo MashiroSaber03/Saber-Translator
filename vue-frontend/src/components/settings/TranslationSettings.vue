@@ -2,65 +2,13 @@
   <div class="translation-settings">
     <ProductFormSection>
       <template #title>翻译服务配置</template>
-      <UiFormGrid>
-        <AiProviderSelectField
-          :model-value="modelProvider"
-          input-id="settingsModelProvider"
-          :options="providerOptions"
-          label="翻译服务商"
-          custom-profile-kind="chatVision"
-          :custom-profile-api-key="translationSettings.apiKey"
-          :custom-profile-base-url="translationSettings.customBaseUrl"
-          :custom-profile-model="translationSettings.modelName"
-          @change="handleProviderSelect"
-          @apply-custom-profile="applyCustomProfile"
-        />
-        <AiProviderCredentialFields
-          :api-key="translationSettings.apiKey"
-          api-key-input-id="settingsApiKey"
-          :base-url="translationSettings.customBaseUrl"
-          base-url-input-id="settingsCustomBaseUrl"
-          :show-api-key="!isLocalProvider"
-          :show-base-url="false"
-          :include-base-url="false"
-          :api-key-label="apiKeyLabel"
-          :api-key-placeholder="apiKeyPlaceholder"
-          api-key-show-label="显示翻译 API Key"
-          api-key-hide-label="隐藏翻译 API Key"
-          @update:api-key="updateTranslationString('apiKey', $event)"
-        />
-      </UiFormGrid>
-      <AiProviderCredentialFields
-        :api-key="translationSettings.apiKey"
-        api-key-input-id="settingsApiKey"
-        :base-url="translationSettings.customBaseUrl"
-        base-url-input-id="settingsCustomBaseUrl"
-        :show-api-key="false"
-        :show-base-url="providerRequiresBaseUrl(modelProvider)"
-        :include-api-key="false"
-        base-url-placeholder="例如: https://api.example.com/v1"
-        @update:base-url="updateTranslationString('customBaseUrl', $event)"
+      <OnlineModelSelect
+        role="translation" label="翻译模型" input-id="settingsModelProvider"
+        :model-id="translationSettings.onlineModelId"
+        :local-provider="isLocalProvider ? modelProvider : undefined"
+        :local-options="localProviders"
+        @select="selectOnlineModel" @local="handleProviderSelect"
       />
-      <UiField
-        v-show="!isLocalProvider"
-        variant="settings"
-        :label="modelNameLabel"
-        control-id="settingsModelName"
-      >
-        <UiModelPicker
-          input-id="settingsModelName"
-          :model-value="translationSettings.modelName"
-          :placeholder="modelNamePlaceholder"
-          :show-fetch="supportsFetchModels"
-          fetch-variant="primary"
-          :fetching="isFetchingModels"
-          :fetch-disabled="isFetchingModels"
-          :options="modelListOptions"
-          :model-count="modelList.length"
-          @update:model-value="handleModelSelect"
-          @fetch="fetchModels"
-        />
-      </UiField>
       <UiField
         v-show="isLocalProvider"
         variant="settings"
@@ -77,8 +25,8 @@
           "
           fetch-title="获取本地可用模型列表"
           fetch-variant="primary"
-          :fetching="isFetchingModels"
-          :fetch-disabled="isFetchingModels"
+          :fetching="isFetchingLocalModels"
+          :fetch-disabled="isFetchingLocalModels"
           :options="localModelListOptions"
           :model-count="localModelList.length"
           @update:model-value="handleModelSelect"
@@ -180,15 +128,6 @@
           </template>
         </UiButton>
       </ProductActionRow>
-      <ProductActionRow v-show="!isLocalProvider" aria-label="云端翻译连接测试" justify="start">
-        <UiButton variant="secondary" tone="info" @click="testCloudConnection" :disabled="isTesting">
-          <span v-if="isTesting">测试中...</span>
-          <template v-else>
-            <span aria-hidden="true">🔗</span>
-            <span>测试连接</span>
-          </template>
-        </UiButton>
-      </ProductActionRow>
     </ProductFormSection>
     <ProductFormSection>
       <template #title>提示词设置</template>
@@ -248,6 +187,8 @@
   </div>
 </template>
 <script setup lang="ts">
+import OnlineModelSelect from './OnlineModelSelect.vue'
+import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
@@ -257,29 +198,22 @@ import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
-import AiProviderCredentialFields from '@/components/settings/AiProviderCredentialFields.vue'
-import AiProviderSelectField from '@/components/settings/AiProviderSelectField.vue'
 import type { UiSelectValue } from '@/components/ui/selectTypes'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
 import { ref, computed } from 'vue'
 import {
-  getProviderDisplayName as getProviderDisplayNameFromManifest,
   providerSupportsRpmLimit,
   getProviderOptionsForCapability,
   isLocalProviderId,
   normalizeProviderId,
-  providerRequiresApiKeyForBaseUrl,
-  providerRequiresBaseUrl,
   providerSupportsCapability,
 } from '@/config/aiProviders'
 import { useSettingsStore } from '@/stores/settings'
 import {
   fetchModels as fetchV2Models,
   testAiTranslateConnection,
-  testBaiduTranslateConnection,
   testSakuraConnection,
-  testYoudaoTranslateConnection,
 } from '@/api/v2/diagnostics'
 import { useToast } from '@/utils/toast'
 import {
@@ -289,21 +223,10 @@ import {
   DEFAULT_SINGLE_BUBBLE_JSON_PROMPT,
 } from '@/constants'
 import type { TranslationMode, TranslationProvider } from '@/types/settings'
-import type { CustomAiProfile } from '@/types/customAiProfile'
 import OpenAIExtraBodyEditor from '@/components/common/OpenAIExtraBodyEditor.vue'
 import SavedPromptsPicker from '@/components/settings/SavedPromptsPicker.vue'
 import { useLatestRequestGuard } from '@/composables/useLatestRequestGuard'
-import {
-  useAiModelDiscovery,
-  type AiModelDiscoveryMessageTone,
-} from '@/composables/useAiModelDiscovery'
-import {
-  getTranslationApiKeyLabel,
-  getTranslationApiKeyPlaceholder,
-  getTranslationModelNameLabel,
-  getTranslationModelNamePlaceholder,
-} from './translationSettingsLabels'
-const providerOptions = getProviderOptionsForCapability('translation')
+const localProviders = getProviderOptionsForCapability('translation').filter(option => isLocalProviderId(option.value))
 const promptModeOptions = [
   { label: '普通提示词', value: 'normal' },
   { label: 'JSON提示词', value: 'json' },
@@ -332,33 +255,6 @@ const isTesting = ref(false)
 const isFetchingLocalModels = ref(false)
 const localModelList = ref<string[]>([])
 const localModelFetchGuard = useLatestRequestGuard()
-function notifyModelDiscovery(message: string, tone: AiModelDiscoveryMessageTone): void {
-  toast[tone](message)
-}
-const remoteModelDiscovery = useAiModelDiscovery({
-  source: () => ({
-    provider: modelProvider.value,
-    apiKey: translationSettings.value.apiKey,
-    baseUrl: translationSettings.value.customBaseUrl,
-  }),
-  fetcher: (provider, apiKey, baseUrl) => fetchV2Models(provider, apiKey, baseUrl, 'translation'),
-  notify: notifyModelDiscovery,
-  supportsProvider: provider =>
-    providerSupportsCapability(provider, 'modelFetch') && !isLocalProviderId(provider),
-  requiresApiKey: providerRequiresApiKeyForBaseUrl,
-  emptyBaseUrl: '',
-})
-const isFetchingModels = computed(
-  () => remoteModelDiscovery.isFetchingModels.value || isFetchingLocalModels.value
-)
-const modelList = computed(() => remoteModelDiscovery.models.value.map(model => model.id))
-const modelListOptions = computed(() => {
-  const options = [{ label: '-- 选择模型 --', value: '' }]
-  remoteModelDiscovery.models.value.forEach(model =>
-    options.push({ label: model.id, value: model.id })
-  )
-  return options
-})
 const localModelListOptions = computed(() => {
   const options = [{ label: '-- 选择模型 --', value: '' }]
   localModelList.value.forEach(model => options.push({ label: model, value: model }))
@@ -370,22 +266,6 @@ const isLocalProvider = computed(() => {
 const showRpmLimit = computed(() => {
   return providerSupportsRpmLimit(modelProvider.value)
 })
-const supportsFetchModels = computed(() => {
-  return (
-    providerSupportsCapability(modelProvider.value, 'modelFetch') &&
-    !isLocalProviderId(modelProvider.value)
-  )
-})
-const apiKeyLabel = computed(() => getTranslationApiKeyLabel(modelProvider.value))
-const apiKeyPlaceholder = computed(() =>
-  getTranslationApiKeyPlaceholder(modelProvider.value)
-)
-const modelNameLabel = computed(() =>
-  getTranslationModelNameLabel(modelProvider.value)
-)
-const modelNamePlaceholder = computed(() =>
-  getTranslationModelNamePlaceholder(modelProvider.value)
-)
 const translationModeHint = computed(() =>
   translationSettings.value.translationMode === 'batch'
     ? '整页批量翻译：一次发送全部气泡，效率高，需要模型支持复杂指令'
@@ -410,19 +290,9 @@ function handlePromptModeSelect(value: UiSelectValue) {
   settingsStore.setTranslatePromptMode(value === 'json')
 }
 
-function updateTranslationString(
-  field: 'apiKey' | 'customBaseUrl',
-  value: string,
-): void {
-  settingsStore.updateTranslationService({ [field]: value })
-}
-
-function applyCustomProfile(profile: CustomAiProfile): void {
-  settingsStore.updateTranslationService({
-    apiKey: profile.apiKey,
-    customBaseUrl: profile.baseUrl,
-    modelName: profile.model,
-  })
+function selectOnlineModel(model: OnlineModelChoice) {
+  handleProviderSelect(onlineModelProvider(model.connection.provider))
+  settingsStore.updateTranslationService(onlineSelection(model))
 }
 
 function updateTranslationNumber(
@@ -442,7 +312,6 @@ function updateTranslationExtraBody(value: Record<string, unknown> | undefined):
 }
 
 function invalidateModelFetchRequests() {
-  remoteModelDiscovery.invalidate()
   localModelFetchGuard.invalidate()
   isFetchingLocalModels.value = false
   localModelList.value = []
@@ -456,11 +325,6 @@ function handleTranslationModeChange(value: UiSelectValue) {
   settingsStore.updateTranslationService({ translationMode: newMode })
   settingsStore.setTranslatePromptMode(translatePromptMode.value === 'json')
 }
-const fetchModels = remoteModelDiscovery.fetchModels
-function getProviderDisplayName(provider: string): string {
-  return getProviderDisplayNameFromManifest(provider)
-}
-
 async function fetchLocalModels() {
   const provider = modelProvider.value
   const requestId = localModelFetchGuard.next()
@@ -515,58 +379,6 @@ async function testLocalConnection() {
     }
     if (result.success) {
       toast.success(`${provider === 'ollama' ? 'Ollama' : 'Sakura'} 连接成功`)
-    } else {
-      toast.error(result.message || '连接失败')
-    }
-  } catch (error: unknown) {
-    const errorMessage = error instanceof Error ? error.message : '连接测试失败'
-    toast.error(errorMessage)
-  } finally {
-    isTesting.value = false
-  }
-}
-async function testCloudConnection() {
-  const provider = modelProvider.value
-  const apiKey = translationSettings.value.apiKey?.trim()
-  const modelName = translationSettings.value.modelName?.trim()
-  const baseUrl = translationSettings.value.customBaseUrl?.trim()
-  if (
-    providerRequiresApiKeyForBaseUrl(provider, baseUrl) &&
-    !apiKey
-  ) {
-    toast.warning('请先填写 API Key')
-    return
-  }
-  if (provider !== 'caiyun' && !modelName) {
-    toast.warning('请填写模型名称')
-    return
-  }
-  if (providerRequiresBaseUrl(provider) && !baseUrl) {
-    toast.warning('自定义服务需要填写 Base URL')
-    return
-  }
-  isTesting.value = true
-  toast.info('正在测试连接...')
-  try {
-    let result
-    switch (provider) {
-      case 'baidu_translate':
-        result = await testBaiduTranslateConnection(apiKey, modelName)
-        break
-      case 'youdao_translate':
-        result = await testYoudaoTranslateConnection(apiKey, modelName)
-        break
-      default:
-        result = await testAiTranslateConnection({
-          provider,
-          apiKey,
-          modelName,
-          baseUrl,
-          domain: 'translation',
-        })
-    }
-    if (result.success) {
-      toast.success(result.message || `${getProviderDisplayName(provider)} 连接成功!`)
     } else {
       toast.error(result.message || '连接失败')
     }

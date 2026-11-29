@@ -209,6 +209,7 @@ export const useInsightStore = defineStore('insight', () => {
   function updateVlmConfig(c: Partial<VlmConfig>): void {
     config.value.vlm = {
       provider: c.provider ?? config.value.vlm.provider,
+      onlineModelId: 'onlineModelId' in c ? c.onlineModelId : config.value.vlm.onlineModelId,
       apiKey: c.apiKey ?? config.value.vlm.apiKey,
       model: c.model ?? config.value.vlm.model,
       baseUrl: c.baseUrl ?? config.value.vlm.baseUrl,
@@ -221,6 +222,7 @@ export const useInsightStore = defineStore('insight', () => {
     config.value.llm = {
       useSameAsVlm: c.useSameAsVlm ?? config.value.llm.useSameAsVlm,
       provider: c.provider ?? config.value.llm.provider,
+      onlineModelId: 'onlineModelId' in c ? c.onlineModelId : config.value.llm.onlineModelId,
       apiKey: c.apiKey ?? config.value.llm.apiKey,
       model: c.model ?? config.value.llm.model,
       baseUrl: c.baseUrl ?? config.value.llm.baseUrl,

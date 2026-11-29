@@ -43,37 +43,17 @@
 
           <div class="plugin-agent-block">
             <h3 class="plugin-agent-modal__block-title">Agent 设置</h3>
-            <AiProviderSelectField
-              :model-value="agentSettings.provider"
-              input-id="pluginAgentProvider"
-              :options="providerOptions"
-              :disabled="unref(isRunning)"
-              field-class="plugin-agent-field"
-              custom-profile-kind="chatVision"
-              :custom-profile-api-key="agentSettings.apiKey"
-              :custom-profile-base-url="agentSettings.customBaseUrl"
-              :custom-profile-model="agentSettings.modelName"
-              @change="handleProviderChange"
-              @apply-custom-profile="applyCustomProfile"
-            />
-            <AiProviderCredentialFields
-              :api-key="agentSettings.apiKey"
-              api-key-input-id="pluginAgentApiKey"
-              :base-url="agentSettings.customBaseUrl"
-              base-url-input-id="pluginAgentBaseUrl"
-              :disabled="unref(isRunning)"
-              :show-base-url="true"
-              field-class="plugin-agent-field"
-              api-key-placeholder="请输入 API Key"
-              api-key-show-label="显示插件 Agent API Key"
-              api-key-hide-label="隐藏插件 Agent API Key"
-              base-url-placeholder="可选，自定义服务填写"
-              @update:api-key="updateAgentString('apiKey', $event)"
-              @update:base-url="updateAgentString('customBaseUrl', $event)"
+            <OnlineModelSelect
+              role="plugin_agent" label="Agent 模型" input-id="pluginAgentProvider"
+              :model-id="agentSettings.onlineModelId"
+              :local-provider="isLocal ? agentSettings.provider : undefined"
+              :local-options="localProviders" :disabled="unref(isRunning)"
+              @select="selectOnlineModel" @local="handleProviderChange"
             />
             <UiField
+              v-if="isLocal"
               class="plugin-agent-field"
-              label="模型名称"
+              label="本地模型名称"
               control-id="pluginAgentModelName"
               variant="settings"
             >
@@ -141,7 +121,7 @@
               <OpenAIExtraBodyEditor :model-value="agentSettings.openaiOptions.request.extraBody" :disabled="unref(isRunning)" @update:model-value="updateAgentExtraBody" />
             </div>
             <ProductActionRow class="plugin-agent-actions" aria-label="Agent 设置操作" justify="start">
-              <UiButton variant="secondary" type="button" @click="testConnection" :disabled="unref(isTestingConnection) || unref(isRunning)" size="sm">
+              <UiButton v-if="isLocal" variant="secondary" type="button" @click="testConnection" :disabled="unref(isTestingConnection) || unref(isRunning)" size="sm">
                 {{ isTestingConnection ? '测试中...' : '测试连接' }}
               </UiButton>
               <UiButton variant="primary" type="button" class="plugin-agent-save-settings-action" @click="saveAgentSettings" :disabled="unref(isSavingAgentSettings) || unref(isRunning)" size="sm">
@@ -408,11 +388,9 @@ import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
 import UiCombobox from '@/components/ui/UiCombobox.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
+import OnlineModelSelect from './OnlineModelSelect.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import OpenAIExtraBodyEditor from '@/components/common/OpenAIExtraBodyEditor.vue'
-import AiProviderCredentialFields from '@/components/settings/AiProviderCredentialFields.vue'
-import AiProviderSelectField from '@/components/settings/AiProviderSelectField.vue'
-import type { CustomAiProfile } from '@/types/customAiProfile'
 import { computed, unref } from 'vue'
 import { usePluginAgentModal, type PluginAgentModalEmit, type PluginAgentModalProps } from './usePluginAgentModal'
 
@@ -426,7 +404,9 @@ const {
   overview,
   overviewSections,
   promptExamples,
-  providerOptions,
+  localProviders,
+  isLocal,
+  selectOnlineModel,
   pluginOptions,
   session,
   messageInput,
@@ -454,7 +434,6 @@ const {
   handleSelectedPluginChange,
   handleProviderChange,
   handleModelSelected,
-  updateAgentString,
   updateAgentNumber,
   updateAgentBoolean,
   updateAgentExtraBody,
@@ -473,12 +452,6 @@ const {
   escapeHtml,
   formatEventPayload,
 } = usePluginAgentModal(props, emit)
-
-function applyCustomProfile(profile: CustomAiProfile): void {
-  updateAgentString('apiKey', profile.apiKey)
-  updateAgentString('customBaseUrl', profile.baseUrl)
-  updateAgentString('modelName', profile.model)
-}
 
 type PluginAgentMode = 'create' | 'modify'
 

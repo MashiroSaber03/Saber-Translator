@@ -822,7 +822,7 @@ def _validate_ai_provider_section(
     if not isinstance(model_value, str):
         raise ValueError(f"{label}模型名称必须是字符串")
     model_name = model_value.strip()
-    if manifest.requires_model and not model_name:
+    if manifest.requires_model and not model_name and provider not in {"baidu_translate", "youdao_translate"}:
         raise ValueError(f"{label}缺少模型名称，请先在设置中填写并保存")
     base_url_value = section.get("custom_base_url", "")
     if not isinstance(base_url_value, str):

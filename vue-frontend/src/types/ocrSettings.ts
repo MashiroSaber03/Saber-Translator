@@ -2,6 +2,7 @@ import type { OpenAICompatibleOptions } from './openaiSettings'
 import type { HybridOcrEngine } from './settingsProviders'
 
 export interface BaiduOcrSettings {
+  onlineModelId?: string
   apiKey: string
   secretKey: string
   version: string
@@ -37,6 +38,7 @@ export interface PaddleOcrVlSettings {
 }
 
 export interface AiVisionOcrSettings {
+  onlineModelId?: string
   provider: string
   apiKey: string
   modelName: string

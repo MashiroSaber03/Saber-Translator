@@ -1,18 +1,16 @@
 <script setup lang="ts">
 import { computed, ref, watch } from 'vue'
-import {
-  getTranslationApiKeyLabel,
-  getTranslationModelNameLabel,
-} from '../../../vue-frontend/src/components/settings/translationSettingsLabels'
 import SelectControl from './SelectControl.vue'
 import NumberControl from './NumberControl.vue'
 import providers from '../../../src/shared/ai_provider_manifest.json'
 import type { OpenAICompatibleOptions } from '../../../vue-frontend/src/types/openaiSettings'
 import type { PluginSettingsApi } from '../../../vue-frontend/src/types/browserExtensionSettings'
 import type { components } from '../../../vue-frontend/src/api/generated/v2'
-import { providerKeyField } from '../../../vue-frontend/src/utils/providerSettings'
+import type { OnlineModelChoice, OnlineModelRole } from '../../../vue-frontend/src/config/onlineModels'
+import OnlineModelControl from './OnlineModelControl.vue'
 export interface ServiceConfig {
   provider: string
+  onlineModelId?: string
   modelName: string
   customBaseUrl: string
   openaiOptions: OpenAICompatibleOptions
@@ -20,33 +18,26 @@ export interface ServiceConfig {
 }
 const props = defineProps<{
   config: ServiceConfig
-  domain: string
+  domain: OnlineModelRole
   capability: string
   api: PluginSettingsApi
-  secret: string
+  onlineModels: OnlineModelChoice[]
 }>()
 const emit = defineEmits<{
   change: [patch: Partial<ServiceConfig>]
   provider: [value: string]
-  secret: [value: string]
+  'select-online': [model: OnlineModelChoice]
 }>()
-const reveal = ref(false),
-  diagnosing = ref(false),
+const diagnosing = ref(false),
   message = ref(''),
   failed = ref(false)
 const models = ref<{ value: string; label: string }[]>([])
 const options = computed(() =>
   providers
-    .filter(p => p.capabilities.includes(props.capability))
+    .filter(p => p.isLocal && p.capabilities.includes(props.capability))
     .map(p => ({ value: p.id, label: p.label }))
 )
 const metadata = computed(() => providers.find(p => p.id === props.config.provider))
-const keyLabel = computed(() =>
-  props.domain === 'translation' ? getTranslationApiKeyLabel(props.config.provider) : 'API Key'
-)
-const modelLabel = computed(() =>
-  props.domain === 'translation' ? getTranslationModelNameLabel(props.config.provider) : '模型名称'
-)
 const extra = ref('')
 watch(
   () => props.config.openaiOptions.request.extraBody,
@@ -60,7 +51,6 @@ watch(
   () => {
     models.value = []
     message.value = ''
-    reveal.value = false
   }
 )
 function execution(patch: Partial<OpenAICompatibleOptions['execution']>) {
@@ -107,9 +97,6 @@ async function diagnose(kind: 'models' | 'connection') {
     provider,
     domain: props.domain,
     baseUrl: props.config.customBaseUrl,
-    secret: {
-      [providerKeyField(props.domain)]: props.secret.trim(),
-    },
   }
   try {
     if (kind === 'models') {
@@ -122,26 +109,10 @@ async function diagnose(kind: 'models' | 'connection') {
       models.value = result.models.map(m => ({ value: m.id, label: m.name || m.id }))
       message.value = `已获取 ${models.value.length} 个模型`
     } else {
-      const traditional = ['baidu_translate', 'youdao_translate'].includes(provider)
-      const kind = traditional
-        ? provider
-        : props.domain === 'ai_vision_ocr'
-          ? 'ai_vision_ocr'
-          : 'ai_translate'
-      const key = props.secret.trim()
-      const request = traditional
-        ? {
-            domain: props.domain,
-            secret:
-              provider === 'baidu_translate'
-                ? { app_id: key, app_key: props.config.modelName }
-                : { app_key: key, app_secret: props.config.modelName },
-          }
-        : {
-            ...body,
-            model: props.config.modelName,
-            ...(kind === 'ai_vision_ocr' ? { prompt: props.config.prompt } : {}),
-          }
+      const kind = props.domain === 'ai_vision_ocr' ? 'ai_vision_ocr'
+        : provider === 'sakura' ? 'sakura' : 'ai_translate'
+      const request = { ...body, model: props.config.modelName,
+        ...(kind === 'ai_vision_ocr' ? { prompt: props.config.prompt } : {}) }
       const result = await props.api<components['schemas']['ConnectionTestResponse']>(
         `/connection-tests/${kind}`,
         'POST',
@@ -161,52 +132,25 @@ async function diagnose(kind: 'models' | 'connection') {
 }
 </script>
 <template>
-  <label class="field"
-    >服务商<SelectControl
-      :model-value="config.provider"
-      :options="options"
-      label="服务商"
-      @update:model-value="value => emit('provider', String(value))"
-  /></label>
-  <label v-if="metadata?.requiresApiKey" class="field"
-    >{{ keyLabel }}<span class="password-field"
-      ><input
-        :type="reveal ? 'text' : 'password'"
-        :aria-label="keyLabel"
-        :value="secret"
-        autocomplete="new-password"
-        @input="emit('secret', ($event.target as HTMLInputElement).value)"
-      /><button
-        type="button"
-        class="text-button"
-        :aria-label="reveal ? '隐藏 API Key' : '显示 API Key'"
-        @click="reveal = !reveal"
-      >
-        {{ reveal ? '隐藏' : '显示' }}
-      </button></span
-    ></label
-  >
-  <label v-if="metadata?.requiresBaseUrl" class="field"
-    >API 地址<input
-      :value="config.customBaseUrl"
-      :placeholder="metadata?.defaultBaseUrl"
-      @input="emit('change', { customBaseUrl: ($event.target as HTMLInputElement).value })"
-  /></label>
-  <label v-if="metadata?.requiresModel" class="field"
-    >{{ modelLabel
-    }}<input
+  <OnlineModelControl
+    :api="api" :role="domain" :models="onlineModels" :model-id="config.onlineModelId"
+    :local-provider="metadata?.isLocal ? config.provider : undefined" :local-options="options"
+    @local="emit('provider', $event)" @select="emit('select-online', $event)"
+  />
+  <label v-if="metadata?.isLocal && metadata.requiresModel" class="field"
+    >本地模型名称<input
       :value="config.modelName"
       @input="emit('change', { modelName: ($event.target as HTMLInputElement).value })"
   /></label>
   <SelectControl
-    v-if="models.length"
+    v-if="metadata?.isLocal && models.length"
     :model-value="config.modelName"
     :options="models"
     label="选择已获取的模型"
     searchable
     @update:model-value="value => emit('change', { modelName: String(value) })"
   />
-  <div class="actions">
+  <div v-if="metadata?.isLocal" class="actions">
     <button
       v-if="metadata?.capabilities.includes('modelFetch')"
       type="button"
@@ -253,10 +197,10 @@ async function diagnose(kind: 'models' | 'connection') {
         @change="execution({ useStream: ($event.target as HTMLInputElement).checked })"
     /></label>
     <label v-if="metadata?.kind === 'openai_compatible'" class="field"
-      >附加请求参数（JSON）<textarea
+      >附加请求字段（JSON）<textarea
         v-model="extra"
         rows="4"
-        placeholder='例如：{"thinking":{"type":"disabled"}}'
+        placeholder="留空时使用模型默认值"
         @change="extraBody"
       />
     </label>

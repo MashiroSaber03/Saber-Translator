@@ -245,7 +245,7 @@ onBeforeUnmount(() => {
 .insight-settings-save-status {
   margin-right: auto;
   color: var(--color-text-muted);
-  font-size: var(--font-size-sm);
+  font-size: 14px;
 }
 
 .insight-settings-tabs {

@@ -45,6 +45,7 @@ export interface BatchConfig {
 export type StoreOpenAICompatibleOptions = OpenAICompatibleOptions
 
 export interface StoreVlmConfig {
+  onlineModelId?: string
   provider: string
   apiKey: string
   model: string
@@ -54,6 +55,7 @@ export interface StoreVlmConfig {
 }
 
 export interface StoreLlmConfig {
+  onlineModelId?: string
   useSameAsVlm: boolean
   provider: string
   apiKey: string
@@ -63,6 +65,7 @@ export interface StoreLlmConfig {
 }
 
 export interface StoreEmbeddingConfig {
+  onlineModelId?: string
   provider: string
   apiKey: string
   model: string
@@ -74,6 +77,7 @@ export interface StoreEmbeddingConfig {
 }
 
 export interface StoreRerankerConfig {
+  onlineModelId?: string
   provider: string
   apiKey: string
   model: string
@@ -84,6 +88,7 @@ export interface StoreRerankerConfig {
 }
 
 export interface StoreImageGenConfig {
+  onlineModelId?: string
   provider: string
   apiKey: string
   model: string

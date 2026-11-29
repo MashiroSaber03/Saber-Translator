@@ -41,6 +41,7 @@ from src.backend_v2.storage.schema import (
     web_import_drafts,
 )
 from src.shared.ai_providers import get_provider_manifest
+from src.shared.openai_options import validate_and_clone_openai_extra_body
 from src.backend_v2.settings.resolver import SettingsResolver
 
 
@@ -181,7 +182,7 @@ def validate_web_import_options(value: object) -> dict[str, Any]:
         "maxRetries",
         "timeout",
     }
-    agent_optional = {"credentialVersionId"}
+    agent_optional = {"credentialVersionId", "extraBody"}
     if not agent_required.issubset(agent) or set(agent) - agent_required - agent_optional:
         raise WebImportDataInvalid("web import options.agent fields are invalid")
     _web_text(agent, "provider", "web import options.agent")
@@ -203,6 +204,8 @@ def validate_web_import_options(value: object) -> dict[str, Any]:
     )
     if "credentialVersionId" in agent:
         _web_id(agent, "credentialVersionId", "web import options.agent")
+    if "extraBody" in agent:
+        validate_and_clone_openai_extra_body(agent["extraBody"])
 
     extraction = _web_object(options["extraction"], "web import options.extraction")
     _web_exact(extraction, {"prompt", "maxIterations"}, "web import options.extraction")

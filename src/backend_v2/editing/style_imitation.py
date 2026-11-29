@@ -144,7 +144,7 @@ def _parse_recipe(text: str) -> dict:
 
 
 def vision_request(settings: SettingsRepository) -> UnifiedChatRequest | None:
-    snapshot = settings.load(domains=("insight", _DOMAIN))
+    snapshot = settings.load(domains=("insight", _DOMAIN), runtime=True)
     insight = next((row["payload"] for row in snapshot["settings"] if row["domain"] == "insight"), {})
     provider = insight.get("vlm", {}).get("provider")
     selected = next((row for row in snapshot["providerSettings"] if row["provider"] == provider), {})

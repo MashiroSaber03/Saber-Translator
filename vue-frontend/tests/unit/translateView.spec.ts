@@ -17,7 +17,6 @@ import UiIcon from '@/components/ui/UiIcon.vue'
 
 const {
   routeState,
-  initializeAppMock,
   initializeBookChapterContextMock,
   handleKeydownMock,
   isContextReadyState,
@@ -26,7 +25,6 @@ const {
   translateActionOptions,
 } = vi.hoisted(() => ({
   routeState: { query: {} as Record<string, string | undefined> },
-  initializeAppMock: vi.fn(),
   initializeBookChapterContextMock: vi.fn(),
   handleKeydownMock: vi.fn(),
   isContextReadyState: { value: true },
@@ -72,7 +70,6 @@ vi.mock('@/composables/useTranslateInit', () => ({
     isBookshelfMode: { value: true },
     isContextReady: isContextReadyState,
     isSwitchingImage: { value: false },
-    initializeApp: initializeAppMock,
     initializeBookChapterContext: initializeBookChapterContextMock,
     queueLastVisitedPageWrite: queueLastVisitedPageWriteMock,
   }),
@@ -174,7 +171,6 @@ describe('TranslateView', () => {
 
   beforeEach(() => {
     routeState.query = {}
-    initializeAppMock.mockReset()
     initializeBookChapterContextMock.mockReset()
     handleKeydownMock.mockReset()
     isContextReadyState.value = true
@@ -182,7 +178,6 @@ describe('TranslateView', () => {
     queueLastVisitedPageWriteMock.mockReset()
     loadChapterSessionMock.mockResolvedValue(true)
     translateActionOptions.value = null
-    initializeAppMock.mockResolvedValue(undefined)
     initializeBookChapterContextMock.mockResolvedValue(undefined)
   })
 
@@ -193,7 +188,7 @@ describe('TranslateView', () => {
   it('guards global keyboard handling until async initialization settles', () => {
     const addEventListenerSpy = vi.spyOn(window, 'addEventListener')
     const removeEventListenerSpy = vi.spyOn(window, 'removeEventListener')
-    initializeAppMock.mockReturnValue(new Promise(() => {}))
+    initializeBookChapterContextMock.mockReturnValue(new Promise(() => {}))
     isContextReadyState.value = false
 
     const wrapper = mountTranslateView()

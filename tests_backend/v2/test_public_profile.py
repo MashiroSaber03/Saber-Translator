@@ -1358,10 +1358,14 @@ def test_browser_credentials_are_memory_only_and_owner_scoped(
     public_platform,
     monkeypatch,
 ) -> None:
+    from src.backend_v2.auth.ownership import owner_scope
+    from src.backend_v2.storage.platform_repositories import SettingsRepository
+
     broker = CredentialLeaseBroker()
     broker.start()
     monkeypatch.setenv(BROKER_URL_ENV, broker.url)
     monkeypatch.setenv(BROKER_TOKEN_ENV, broker.token)
+    monkeypatch.setenv("SABER_V2_PROFILE", "public")
     client = CredentialLeaseClient(broker.url, broker.token)
     try:
         app = public_platform["app"]
@@ -1388,6 +1392,41 @@ def test_browser_credentials_are_memory_only_and_owner_scoped(
         }
         with pytest.raises(CredentialLeaseUnavailable):
             client.resolve(str(public_platform["bob"]["id"]), "translation", "custom")
+
+        connection_id = "11111111-1111-4111-8111-111111111111"
+        model_id = "22222222-2222-4222-8222-222222222222"
+        response = alice_client.put(
+            f"/api/v2/browser-credentials/online_model_connection/{connection_id}",
+            base_url=PUBLIC_BASE, headers={"X-CSRF-Token": alice_csrf},
+            json={"secret": {"api_key": "catalogue-lease"}},
+        )
+        assert response.status_code == 200, response.get_json()
+        connection = {"id": connection_id, "provider": "custom", "baseUrl": "https://service.invalid/v1"}
+        response = alice_client.put(
+            "/api/v2/settings/transactions", base_url=PUBLIC_BASE,
+            headers={"X-CSRF-Token": alice_csrf, "Idempotency-Key": "public-model-catalogue"},
+            json={"settings": [{"domain": "online_models", "baseRevision": 1, "payload": {
+                "providerDefaults": {"custom": connection},
+                "models": [{"id": model_id, "connection": connection, "modelName": "test-model",
+                            "tags": ["text"], "extraBody": {}}],
+            }}], "providerSettings": [{"domain": "translation", "provider": "custom", "baseRevision": 0,
+                                       "payload": {"onlineModelId": model_id}}]},
+        )
+        assert response.status_code == 200, response.get_json()
+        result = alice_client.get("/api/v2/settings?domains=translation", base_url=PUBLIC_BASE).get_json()
+        binding = next(row for row in result["providerSettings"] if row["provider"] == "custom")
+        assert binding["payload"]["onlineModelId"] == model_id
+        assert binding["credentialVersionId"] is None
+        assert result["credentials"] == []
+        with owner_scope(alice_id):
+            repository = SettingsRepository(engine)
+            provider_rows = repository.load(domains=("translation",), runtime=True)["providerSettings"]
+            resolved = next(row for row in provider_rows if row["provider"] == "custom")
+            assert resolved["credentialVersionId"] == f"browser:online_model_connection:{connection_id}"
+            assert repository.resolve_secret(resolved["credentialVersionId"]) == {"api_key": "catalogue-lease"}
+        bob_client, _ = _login(app, "bob", BOB_PASSWORD)
+        bob_document = bob_client.get("/api/v2/settings?domains=online_models", base_url=PUBLIC_BASE).get_json()
+        assert bob_document["settings"][0]["payload"]["models"] == []
         with engine.connect() as connection:
             assert connection.execute(
                 select(func.count()).select_from(credentials).where(

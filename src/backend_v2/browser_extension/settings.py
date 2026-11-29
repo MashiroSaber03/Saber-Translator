@@ -8,6 +8,7 @@ from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.serialization import canonical_json
+from src.backend_v2.settings import online_models
 from src.backend_v2.settings.scope import SettingsScope
 from src.backend_v2.storage.schema import (
     app_settings, browser_sessions, browser_session_credentials, provider_settings,
@@ -23,6 +24,10 @@ def session_settings(connection: Connection, book_id: str) -> dict[str, Any]:
     ).mappings().one_or_none()
     if stored is None or stored["settings_json"] is None:
         raise ValueError("网页翻译配置快照不存在，请重新开始翻译")
+    document = json.loads(stored["settings_json"])
+    legacy_rows = [row for row in document["providerSettings"] if "credentialVersionId" not in row]
+    if not legacy_rows:
+        return document
     references = {
         (row.domain, row.provider): row.credential_version_id
         for row in connection.execute(
@@ -34,8 +39,7 @@ def session_settings(connection: Connection, book_id: str) -> dict[str, Any]:
             .where(browser_session_credentials.c.session_id == stored["id"])
         )
     }
-    document = json.loads(stored["settings_json"])
-    for row in document["providerSettings"]:
+    for row in legacy_rows:
         row["credentialVersionId"] = references.get((row["domain"], row["provider"]))
     return document
 
@@ -46,6 +50,7 @@ def capture_session_settings(connection: Connection, book_id: str) -> None:
     ).scalar_one()
     scope = SettingsScope(browser_extension=True)
     document: dict[str, Any] = {"settings": [], "providerSettings": []}
+    catalog = None
     # Translation services are shared with the translator; only page style is plugin-owned.
     for table, key, domains in (
         (app_settings, "settings", ("translation", "browser_extension:text_style_defaults")),
@@ -63,14 +68,22 @@ def capture_session_settings(connection: Connection, book_id: str) -> None:
                 "revision": row["revision"],
             }
             if key == "providerSettings":
+                payload, version = value["payload"], row["credential_version_id"]
+                if online_models.REFERENCE in payload:
+                    if catalog is None:
+                        catalog = online_models.OnlineModels(connection)
+                    payload, version = catalog.materialize(
+                        value["domain"], row["provider"], payload, runtime=True,
+                    )
                 value.update(
                     provider=row["provider"],
-                    credentialVersionId=row["credential_version_id"],
+                    payload=payload,
+                    credentialVersionId=version,
                 )
             document[key].append(value)
     scope.add_factory_defaults(document, ("text_style_defaults",))
     credential_ids = {
-        row.pop("credentialVersionId") for row in document["providerSettings"]
+        row["credentialVersionId"] for row in document["providerSettings"]
     } - {None}
     connection.execute(
         update(browser_sessions).where(browser_sessions.c.id == session_id)

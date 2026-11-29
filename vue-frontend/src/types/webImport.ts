@@ -38,6 +38,7 @@ export interface WebImportFirecrawlSettings {
 }
 
 export interface WebImportAgentSettings {
+  onlineModelId?: string
   provider: WebImportAgentProvider
   apiKey: string
   customBaseUrl: string
@@ -83,6 +84,7 @@ export interface WebImportSettings {
 }
 
 export interface WebImportAgentProviderConfig {
+  onlineModelId?: string
   apiKey: string
   modelName: string
   customBaseUrl: string

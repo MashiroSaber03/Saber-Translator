@@ -155,27 +155,27 @@ it('keeps failed drafts when hidden and resumes only on explicit retry', async (
   expect(api).toHaveBeenCalledTimes(2)
   expect(await state.save()).toBe(true)
 })
-it('keeps credentials separate from the settings payload and retains provider-specific models', async () => {
+it('persists a saved model by ID and restores the local model when switching back', async () => {
   const api = vi.fn(async (_path, method, body) => (method === 'PUT' ? result(body) : document()))
   await mount(api)
-  state.selectProvider('translation', 'siliconflow')
-  state.settings.value!.translation.modelName = 'cloud-model'
-  state.updateSecret('translation', 'api_key', 'test-only-key')
-  state.change('translation')
+  const choice = {
+    id: 'cloud', modelName: 'cloud-model', tags: ['text' as const],
+    connection: { id: 'account', provider: 'siliconflow', baseUrl: '' }, extraBody: {},
+  }
+  state.selectOnlineModel('translation', choice)
   state.selectProvider('translation', 'ollama')
   expect(state.settings.value!.translation.modelName).toBe('cached-model')
   state.selectProvider('translation', 'siliconflow')
-  expect(state.settings.value!.translation.modelName).toBe('cloud-model')
+  expect(state.settings.value!.translation.onlineModelId).toBe(choice.id)
   expect(await state.save()).toBe(true)
   const body = api.mock.calls.find(call => call[1] === 'PUT')![2]
-  expect(JSON.stringify(body.settings)).not.toContain('test-only-key')
-  expect(body.credentialEdits).toEqual([
-    expect.objectContaining({
-      domain: 'translation',
-      provider: 'siliconflow',
-      secret: { api_key: 'test-only-key' },
-    }),
-  ])
+  expect(body.settings[0].payload.translation.onlineModelId).toBeUndefined()
+  expect(body.credentialEdits).toEqual([])
+  expect(body.providerSettings).toEqual([expect.objectContaining({
+    domain: 'translation', provider: 'siliconflow',
+    payload: expect.objectContaining({ onlineModelId: choice.id }),
+  })])
+  expect(body.providerSettings[0].payload.modelName).toBeUndefined()
 })
 
 it('does not create provider drafts or save when selecting the current provider', async () => {
@@ -187,60 +187,19 @@ it('does not create provider drafts or save when selecting the current provider'
   expect(api).toHaveBeenCalledTimes(1)
 })
 
-it('reads existing keys and changes one field without losing the other', async () => {
-  const doc = document() as any
-  doc.credentials = [{ domain: 'ocr', provider: 'baidu', revision: 1,
-    credentialId: 'ocr-key', credentialVersionId: 'ocr-v1',
-    currentVersion: 1, hasKey: true,
-    secret: { baidu_api_key: 'existing-id', baidu_secret_key: 'existing-secret' } }]
-  doc.providerSettings.push({ domain: 'ocr', provider: 'baidu', revision: 1,
-    credentialVersionId: 'ocr-v1', payload: doc.settings[0].payload.baiduOcr })
-  const api = vi.fn(async (_path, method, body) => method === 'PUT' ? {
-    ...result(body), credentials: body.credentialEdits.map((row: any) => ({
-      ...row, credentialId: 'ocr-key', credentialVersionId: 'ocr-v2', revision: 2, currentVersion: 2, hasKey: true,
-    })),
-  } : doc)
+it('binds the Baidu variant card without changing the OCR language', async () => {
+  const api = vi.fn(async (_path, method, body) => method === 'PUT' ? result(body) : document())
   await mount(api)
-  expect(state.secretValue('ocr', 'baidu', 'baidu_api_key')).toBe('existing-id')
-  state.updateSecret('baiduOcr', 'baidu_api_key', 'new-id')
-  expect(await state.save()).toBe(true)
-  expect(api.mock.calls.at(-1)![2].credentialEdits[0].secret).toEqual({
-    baidu_api_key: 'new-id', baidu_secret_key: 'existing-secret',
+  state.selectOnlineModel('baiduOcr', {
+    id: 'baidu-ocr', modelName: 'high_precision',
+    tags: ['vision'], extraBody: {},
+    connection: { id: 'baidu', provider: 'baidu_ocr', baseUrl: '' },
   })
-  expect(state.secretValue('ocr', 'baidu', 'baidu_api_key')).toBe('new-id')
-  expect(state.secretValue('ocr', 'baidu', 'baidu_secret_key')).toBe('existing-secret')
-  state.change('baiduOcr')
-  const count = api.mock.calls.length
   expect(await state.save()).toBe(true)
-  expect(api.mock.calls.length).toBe(count)
+  const transaction = api.mock.calls.find(call => call[1] === 'PUT')![2]
+  expect(transaction.credentialEdits).toEqual([])
+  expect(transaction.providerSettings).toEqual([expect.objectContaining({
+    domain: 'ocr', provider: 'baidu',
+    payload: { onlineModelId: 'baidu-ocr', sourceLanguage: 'JAP' },
+  })])
 })
-
-it.each(['translation', 'hqTranslation', 'aiVisionOcr', 'baiduOcr'] as const)(
-  'stores an empty key field for %s without restoring the previous value', async service => {
-    const doc = document() as any
-    const domains = { translation: 'translation', hqTranslation: 'hq', aiVisionOcr: 'ai_vision_ocr', baiduOcr: 'ocr' }
-    const domain = domains[service]
-    const provider = service === 'baiduOcr' ? 'baidu' : doc.settings[0].payload[service].provider
-    const field = service === 'baiduOcr' ? 'baidu_api_key' : service === 'aiVisionOcr' ? 'ai_vision_api_key' : 'api_key'
-    const secret = { [field]: 'dummy-old-key', ...(service === 'baiduOcr' ? { baidu_secret_key: 'dummy-other-key' } : {}) }
-    doc.credentials = [{ domain, provider, revision: 1, currentVersion: 1, hasKey: true,
-      credentialId: 'key', credentialVersionId: 'old-key', secret }]
-    doc.providerSettings = [{ domain, provider, revision: 1, credentialVersionId: 'old-key',
-      payload: { ...doc.settings[0].payload[service] } }]
-    delete doc.providerSettings[0].payload.provider
-    const api = vi.fn(async (_path, method, body) => {
-      if (method !== 'PUT') return structuredClone(doc)
-      const key = { ...doc.credentials[0], secret: body.credentialEdits[0].secret, credentialVersionId: 'empty-key', currentVersion: 2 }
-      doc.credentials = [key]
-      doc.providerSettings[0].credentialVersionId = key.credentialVersionId
-      return { ...result(body), credentials: [key] }
-    })
-    await mount(api)
-    state.updateSecret(service, field, '')
-    expect(await state.save()).toBe(true)
-    expect(state.secretValue(domain, provider, field)).toBe('')
-    expect(api.mock.calls.find(call => call[1] === 'PUT')![2].credentialEdits[0].secret[field]).toBe('')
-    await state.load()
-    expect(state.secretValue(domain, provider, field)).toBe('')
-  },
-)

@@ -44,13 +44,6 @@ export function saveV2SettingsTransaction(
   )
 }
 
-export function deleteV2Credential(credentialId: string): Promise<V2DeletedResponse> {
-  return apiClient.delete<V2DeletedResponse>(
-    `/api/v2/credentials/${encodeURIComponent(credentialId)}`,
-    { headers: { 'Idempotency-Key': newIdempotencyKey() } },
-  )
-}
-
 export async function listV2Fonts(): Promise<V2Font[]> {
   const result = await apiClient.get<V2FontList>('/api/v2/fonts')
   return result.items

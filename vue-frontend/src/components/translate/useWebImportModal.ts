@@ -20,9 +20,8 @@ import { getTranslationBootstrap } from '@/api/v2/content'
 import { WEB_IMPORT_AGENT_PROVIDERS } from '@/constants'
 import {
   normalizeProviderId,
-  providerRequiresApiKey,
+  isLocalProviderId,
   providerRequiresApiKeyForBaseUrl,
-  providerSupportsCapability,
 } from '@/config/aiProviders'
 import { showToast } from '@/utils/toast'
 import { confirmProductAction } from '@/composables/useProductConfirm'
@@ -81,12 +80,11 @@ export function useWebImportModal(callbacks: WebImportModalCallbacks = {}) {
   let agentTestRequestId = 0
   let stopTaskEvents: (() => void) | null = null
   const settingsActions: WebImportSettingsActions = {
-    setAgentApiKey: webImportStore.setAgentApiKey,
-    setAgentBaseUrl: webImportStore.setAgentBaseUrl,
     setAgentForceJsonOutput: webImportStore.setAgentForceJsonOutput,
     setAgentMaxRetries: webImportStore.setAgentMaxRetries,
     setAgentModelName: webImportStore.setAgentModelName,
     setAgentProvider: webImportStore.setAgentProvider,
+    selectOnlineModel: webImportStore.selectOnlineModel,
     setAgentTimeout: webImportStore.setAgentTimeout,
     setAgentUseStream: webImportStore.setAgentUseStream,
     setAutoImport: webImportStore.setAutoImport,
@@ -138,10 +136,7 @@ export function useWebImportModal(callbacks: WebImportModalCallbacks = {}) {
   const hasUnsavedSettings = computed(() => webImportStore.hasUnsavedSettings)
   const isSavingSettings = computed(() => webImportStore.isSavingSettings)
   const showAgentLogs = computed(() => draftSettings.value.ui.showAgentLogs)
-  const agentProviderOptions = computed(() => [...WEB_IMPORT_AGENT_PROVIDERS])
-  const supportsFetchModels = computed(() =>
-    providerSupportsCapability(draftSettings.value.agent.provider, 'modelFetch')
-  )
+  const agentProviderOptions = WEB_IMPORT_AGENT_PROVIDERS.filter(option => isLocalProviderId(option.value))
   const modelListOptions = computed(() =>
     modelList.value.map(model => ({ label: model, value: model }))
   )
@@ -804,9 +799,6 @@ export function useWebImportModal(callbacks: WebImportModalCallbacks = {}) {
     }
   )
 
-  const showCustomUrl = computed(
-    () => normalizeProviderId(draftSettings.value.agent.provider) === 'custom'
-  )
 
   async function handleTestFirecrawl() {
     if (!draftSettings.value.firecrawl.apiKey) {
@@ -956,7 +948,6 @@ export function useWebImportModal(callbacks: WebImportModalCallbacks = {}) {
     isSavingSettings,
     showAgentLogs,
     agentProviderOptions,
-    supportsFetchModels,
     modelListOptions,
     engineDisplayName,
     isAllSelected,
@@ -968,11 +959,9 @@ export function useWebImportModal(callbacks: WebImportModalCallbacks = {}) {
     toggleAll,
     handleImport,
     loadMoreDraftPages,
-    showCustomUrl,
     handleTestFirecrawl,
     handleTestAgent,
     handleFetchModels,
     handleResetPrompt,
-    providerRequiresApiKey,
   }
 }

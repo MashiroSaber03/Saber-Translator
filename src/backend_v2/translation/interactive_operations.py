@@ -24,6 +24,7 @@ from src.backend_v2.rendering.service import publish_png_asset
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.assets import AssetRecord, AssetStorageService
 from src.backend_v2.storage.platform_repositories import SettingsRepository
+from src.backend_v2.settings.online_models import apply_provider_secret
 from src.backend_v2.storage.schema import (
     bubbles,
     page_assets,
@@ -797,7 +798,7 @@ class InteractivePageOperationService:
             raise RuntimeError(
                 "frozen credential version no longer exists"
             ) from exc
-        result.update(secret)
+        apply_provider_secret(result, secret)
         result["credential_version_id"] = version_id
         return result
 

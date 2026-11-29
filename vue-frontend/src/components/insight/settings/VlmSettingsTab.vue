@@ -3,13 +3,14 @@ import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import { ref, computed } from 'vue'
+import { ref } from 'vue'
 import OpenAIExtraBodyEditor from '@/components/common/OpenAIExtraBodyEditor.vue'
-import { providerRequiresApiKey } from '@/config/aiProviders'
+import { isLocalProviderId } from '@/config/aiProviders'
 import { useInsightStore } from '@/stores/insightStore'
 import * as insightApi from '@/api/insight'
 import type { StoreVlmConfig } from '@/types/insight'
 import InsightModelProviderSection from './InsightModelProviderSection.vue'
+import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
 import InsightSettingsPanel from './InsightSettingsPanel.vue'
 import { useInsightSettingsDraft } from './useInsightSettingsDraft'
 import { useInsightModelFetch } from './useInsightModelFetch'
@@ -24,6 +25,7 @@ const emit = defineEmits<{
 const insightStore = useInsightStore()
 
 const provider = ref(insightStore.config.vlm.provider)
+const onlineModelId = ref(insightStore.config.vlm.onlineModelId)
 const apiKey = ref(insightStore.config.vlm.apiKey)
 const model = ref(insightStore.config.vlm.model)
 const baseUrl = ref(insightStore.config.vlm.baseUrl ?? '')
@@ -36,7 +38,8 @@ const extraBody = ref(insightStore.config.vlm.openaiOptions.request.extraBody)
 const useStream = ref(insightStore.config.vlm.openaiOptions.execution.useStream)
 const imageMaxSize = ref(insightStore.config.vlm.imageMaxSize ?? 0)
 
-const showBaseUrl = computed(() => provider.value === 'custom')
+const localProviders = VLM_PROVIDER_OPTIONS.filter(option => isLocalProviderId(option.value))
+
 const {
   isFetchingModels,
   modelOptions,
@@ -59,7 +62,7 @@ const { isTesting, testConnection } = useInsightConnectionTest({
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
-    baseUrl: provider.value === 'custom' ? baseUrl.value : '',
+    baseUrl: baseUrl.value,
   }),
   request: snapshot => insightApi.testVlmConnection({
     provider: snapshot.provider,
@@ -71,18 +74,33 @@ const { isTesting, testConnection } = useInsightConnectionTest({
   emitMessage: (message, type) => emit('showMessage', message, type),
 })
 
+function selectLocal(value: string): void {
+  provider.value = value
+  onProviderChange()
+  onlineModelId.value = undefined
+}
 function onProviderChange(): void {
   invalidateModelFetch()
 
   applyDraftConfig(insightStore.switchVlmProviderDraft(buildDraftConfig()))
 }
 
+function applyOnlineModel(choice: OnlineModelChoice): void {
+  provider.value = onlineModelProvider(choice.connection.provider)
+  onProviderChange()
+  onlineModelId.value = choice.id
+  apiKey.value = ''
+  model.value = choice.modelName
+  baseUrl.value = choice.connection.baseUrl
+}
+
 function buildDraftConfig(): StoreVlmConfig {
   return {
+    onlineModelId: onlineModelId.value,
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
-    baseUrl: provider.value === 'custom' ? baseUrl.value : '',
+    baseUrl: baseUrl.value,
     openaiOptions: {
       request: {
         forceJsonOutput: forceJsonOutput.value,
@@ -101,6 +119,7 @@ function buildDraftConfig(): StoreVlmConfig {
 }
 
 function applyDraftConfig(config: StoreVlmConfig): void {
+  onlineModelId.value = config.onlineModelId
   provider.value = config.provider
   apiKey.value = config.apiKey
   model.value = config.model
@@ -121,6 +140,7 @@ useInsightSettingsDraft<StoreVlmConfig>({
     apiKey,
     model,
     baseUrl,
+    onlineModelId,
     rpmLimit,
     transportRetries,
     businessRetries,
@@ -142,29 +162,16 @@ useInsightSettingsDraft<StoreVlmConfig>({
     description="VLM（视觉语言模型）用于分析漫画图片内容，提取对话和场景信息。"
   >
     <InsightModelProviderSection
-      v-model:provider="provider"
-      v-model:api-key="apiKey"
+      role="insight_vlm" input-id="insight-vlm-provider"
+      :model-id="onlineModelId"
+      :local-provider="isLocalProviderId(provider) ? provider : undefined"
+      :local-options="localProviders"
       v-model:model="model"
-      v-model:base-url="baseUrl"
-      :provider-options="VLM_PROVIDER_OPTIONS"
-      custom-profile-kind="chatVision"
-      :show-api-key="providerRequiresApiKey(provider)"
-      credential-id="insight-vlm-api-key"
-      provider-input-id="insight-vlm-provider"
       model-input-id="insight-vlm-model"
-      base-url-input-id="insight-vlm-base-url"
-      model-placeholder="例如: gemini-2.0-flash"
-      fetch-variant="primary"
-      :fetching-models="isFetchingModels"
-      :model-options="modelOptions"
-      :model-count="modelCount"
-      :show-base-url="showBaseUrl"
-      test-placement="panel-end"
+      :fetching="isFetchingModels" :model-options="modelOptions" :model-count="modelCount"
       :testing="isTesting"
-      @provider-change="onProviderChange"
-      @model-change="selectModel"
-      @fetch="fetchModels"
-      @test="testConnection"
+      @select="applyOnlineModel" @local="selectLocal"
+      @model-change="selectModel" @fetch="fetchModels" @test="testConnection"
     />
 
     <UiFormGrid class="vlm-settings-tab__execution-grid">

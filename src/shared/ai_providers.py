@@ -313,7 +313,7 @@ def get_provider_manifest(provider: Optional[str]) -> ProviderManifest:
 def provider_supports_capability(provider: Optional[str], capability: str) -> bool:
     canonical = normalize_provider_id(provider)
     manifest = _PROVIDERS.get(canonical)
-    return capability in manifest.capabilities if manifest else False
+    return _normalize_capability_name(capability) in manifest.capabilities if manifest else False
 
 
 def provider_requires_model(provider: Optional[str]) -> bool:

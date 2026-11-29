@@ -1,44 +1,35 @@
 import type { OpenAICompatibleOptions } from '@/types/settings'
 
-export interface TranslationProviderConfig {
+interface ProviderConfig {
+  onlineModelId?: string
   apiKey?: string
   modelName?: string
   customBaseUrl?: string
+}
+
+export interface TranslationProviderConfig extends ProviderConfig {
   openaiOptions?: OpenAICompatibleOptions
   translationMode?: 'batch' | 'single'
 }
 
-export interface HqTranslationProviderConfig {
-  apiKey?: string
-  modelName?: string
-  customBaseUrl?: string
+export interface HqTranslationProviderConfig extends ProviderConfig {
   batchSize?: number
   openaiOptions?: OpenAICompatibleOptions
   prompt?: string
 }
 
-export interface PluginAgentProviderConfig {
-  apiKey?: string
-  modelName?: string
-  customBaseUrl?: string
+export interface PluginAgentProviderConfig extends ProviderConfig {
   openaiOptions?: OpenAICompatibleOptions
 }
 
-export interface AiVisionOcrProviderConfig {
-  apiKey?: string
-  modelName?: string
-  customBaseUrl?: string
+export interface AiVisionOcrProviderConfig extends ProviderConfig {
   prompt?: string
   promptMode?: 'normal' | 'json' | 'paddleocr_vl'
   openaiOptions?: OpenAICompatibleOptions
   minImageSize?: number
 }
 
-export interface FontMatchingProviderConfig {
-  apiKey?: string
-  modelName?: string
-  customBaseUrl?: string
-}
+export type FontMatchingProviderConfig = ProviderConfig
 
 export interface ProviderConfigsCache {
   translation: Record<string, TranslationProviderConfig>

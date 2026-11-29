@@ -633,10 +633,16 @@ class ProviderDiagnostics:
         domain = self._optional_string(body, "domain")
         if domain:
             try:
-                return self.settings.resolve_provider_secret(
+                secret = self.settings.resolve_provider_secret(
                     domain=domain,
                     provider=provider,
                 )
+                if "app_secret" in secret:
+                    if provider == "baidu_translate":
+                        return {"app_id": secret["api_key"], "app_key": secret["app_secret"]}
+                    if provider == "youdao_translate":
+                        return {"app_key": secret["api_key"], "app_secret": secret["app_secret"]}
+                return secret
             except LookupError:
                 if domain != FONT_MATCHING and not provider_requires_api_key(
                     provider,

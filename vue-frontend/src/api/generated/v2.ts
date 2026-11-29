@@ -4067,6 +4067,32 @@ export interface components {
             currentVersion: number;
             revision: number;
         };
+        /** @enum {string} */
+        OnlineModelTag: "text" | "vision" | "embedding" | "rerank" | "imageGen" | "decision" | "tools";
+        OnlineModelConnection: {
+            /** @description Reference to a saved credential. */
+            id: components["schemas"]["Uuid"];
+            provider: string;
+            /** @description Empty to use the supplier default. */
+            baseUrl: string;
+        };
+        OnlineModel: {
+            id: components["schemas"]["Uuid"];
+            connection: components["schemas"]["OnlineModelConnection"];
+            modelName: string;
+            tags: components["schemas"]["OnlineModelTag"][];
+            extraBody: {
+                [key: string]: unknown;
+            };
+        };
+        /** @description Payload of the online_models settings entry. Secrets are maintained through online_model_connection credential edits. */
+        OnlineModelCatalog: {
+            /** @description Last successfully added connection per supplier, used to prefill new cards. */
+            providerDefaults: {
+                [key: string]: components["schemas"]["OnlineModelConnection"];
+            };
+            models: components["schemas"]["OnlineModel"][];
+        };
         SettingsDocument: {
             settings: components["schemas"]["SettingEntry"][];
             bookSettings: components["schemas"]["BookSettingEntry"][];
@@ -4091,7 +4117,10 @@ export interface components {
         ProviderSettingMutation: {
             domain: string;
             provider: string;
+            /** @description A bound onlineModelId supplies the model, address and credential. Other fields are specific to the feature. */
             payload: {
+                onlineModelId?: components["schemas"]["Uuid"];
+            } & {
                 [key: string]: unknown;
             };
             baseRevision: number;

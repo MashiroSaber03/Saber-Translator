@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import UiField from '@/components/ui/UiField.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
-import { ref, computed } from 'vue'
-import { providerRequiresApiKey } from '@/config/aiProviders'
+import { ref } from 'vue'
+import { isLocalProviderId } from '@/config/aiProviders'
 import { useInsightStore } from '@/stores/insightStore'
 import * as insightApi from '@/api/insight'
 import type { StoreEmbeddingConfig } from '@/types/insight'
 import InsightModelProviderSection from './InsightModelProviderSection.vue'
+import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
 import InsightSettingsPanel from './InsightSettingsPanel.vue'
 import { useInsightSettingsDraft } from './useInsightSettingsDraft'
 import { useInsightModelFetch } from './useInsightModelFetch'
@@ -21,6 +22,7 @@ const emit = defineEmits<{
 const insightStore = useInsightStore()
 
 const provider = ref(insightStore.config.embedding.provider)
+const onlineModelId = ref(insightStore.config.embedding.onlineModelId)
 const apiKey = ref(insightStore.config.embedding.apiKey)
 const model = ref(insightStore.config.embedding.model)
 const baseUrl = ref(insightStore.config.embedding.baseUrl ?? '')
@@ -29,7 +31,8 @@ const transportRetries = ref(insightStore.config.embedding.transportRetries ?? 3
 const businessRetries = ref(insightStore.config.embedding.businessRetries ?? 3)
 const timeoutSeconds = ref(insightStore.config.embedding.timeoutSeconds ?? 0)
 
-const showBaseUrl = computed(() => provider.value === 'custom')
+const localProviders = EMBEDDING_PROVIDER_OPTIONS.filter(option => isLocalProviderId(option.value))
+
 const {
   isFetchingModels,
   modelOptions,
@@ -61,7 +64,7 @@ const { isTesting, testConnection } = useInsightConnectionTest({
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
-    baseUrl: provider.value === 'custom' ? baseUrl.value : '',
+    baseUrl: baseUrl.value,
     rpmLimit: rpmLimit.value,
     transportRetries: transportRetries.value,
     businessRetries: businessRetries.value,
@@ -77,18 +80,33 @@ const { isTesting, testConnection } = useInsightConnectionTest({
   emitMessage: (message, type) => emit('showMessage', message, type),
 })
 
+function selectLocal(value: string): void {
+  provider.value = value
+  onProviderChange()
+  onlineModelId.value = undefined
+}
 function onProviderChange(): void {
   invalidateModelFetch()
 
   applyDraftConfig(insightStore.switchEmbeddingProviderDraft(buildDraftConfig()))
 }
 
+function applyOnlineModel(choice: OnlineModelChoice): void {
+  provider.value = onlineModelProvider(choice.connection.provider)
+  onProviderChange()
+  onlineModelId.value = choice.id
+  apiKey.value = ''
+  model.value = choice.modelName
+  baseUrl.value = choice.connection.baseUrl
+}
+
 function buildDraftConfig(): StoreEmbeddingConfig {
   return {
+    onlineModelId: onlineModelId.value,
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
-    baseUrl: provider.value === 'custom' ? baseUrl.value : '',
+    baseUrl: baseUrl.value,
     rpmLimit: rpmLimit.value,
     transportRetries: transportRetries.value,
     businessRetries: businessRetries.value,
@@ -97,6 +115,7 @@ function buildDraftConfig(): StoreEmbeddingConfig {
 }
 
 function applyDraftConfig(config: StoreEmbeddingConfig): void {
+  onlineModelId.value = config.onlineModelId
   provider.value = config.provider
   apiKey.value = config.apiKey
   model.value = config.model
@@ -113,6 +132,7 @@ useInsightSettingsDraft<StoreEmbeddingConfig>({
     apiKey,
     model,
     baseUrl,
+    onlineModelId,
     rpmLimit,
     transportRetries,
     businessRetries,
@@ -129,29 +149,16 @@ useInsightSettingsDraft<StoreEmbeddingConfig>({
     description="Embedding（向量化模型）用于将文本转换为向量，支持语义搜索和问答功能。"
   >
     <InsightModelProviderSection
-      v-model:provider="provider"
-      v-model:api-key="apiKey"
+      role="insight_embedding" input-id="insight-embedding-provider"
+      :model-id="onlineModelId"
+      :local-provider="isLocalProviderId(provider) ? provider : undefined"
+      :local-options="localProviders"
       v-model:model="model"
-      v-model:base-url="baseUrl"
-      :provider-options="EMBEDDING_PROVIDER_OPTIONS"
-      custom-profile-kind="embedding"
-      :show-api-key="providerRequiresApiKey(provider)"
-      credential-id="insight-embedding-api-key"
-      provider-input-id="insight-embedding-provider"
       model-input-id="insight-embedding-model"
-      base-url-input-id="insight-embedding-base-url"
-      model-placeholder="例如: text-embedding-3-small"
-      fetch-variant="primary"
-      :fetching-models="isFetchingModels"
-      :model-options="modelOptions"
-      :model-count="modelCount"
-      :show-base-url="showBaseUrl"
-      test-placement="panel-end"
+      :fetching="isFetchingModels" :model-options="modelOptions" :model-count="modelCount"
       :testing="isTesting"
-      @provider-change="onProviderChange"
-      @model-change="selectModel"
-      @fetch="fetchModels"
-      @test="testConnection"
+      @select="applyOnlineModel" @local="selectLocal"
+      @model-change="selectModel" @fetch="fetchModels" @test="testConnection"
     />
 
     <UiField

@@ -6,10 +6,16 @@ from copy import deepcopy
 import math
 import re
 from typing import Any, Mapping
-from urllib.parse import urlsplit
 
 from src.backend_v2.content.page_style import validate_text_style_payload
 from src.backend_v2.font_matching.config import DOMAIN as FONT_MATCHING, ONLINE_PROVIDERS, PROVIDERS, VALEN_IDS
+from src.backend_v2.settings.online_models import (
+    CREDENTIAL_DOMAIN as ONLINE_CONNECTION,
+    DOMAIN as ONLINE_MODELS,
+    REFERENCE as ONLINE_MODEL_ID,
+    identifier as online_model_identifier,
+    validate_catalog,
+)
 from src.backend_v2.jobs import MAX_DEEP_LEARNING_CONCURRENCY
 from src.backend_v2.storage.defaults import (
     DEFAULT_BROWSER_DOM_AGENT,
@@ -35,8 +41,8 @@ from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 
 APP_SETTING_DOMAINS = frozenset({
     "browser_dom_agent", "translation", "text_style_defaults",
-    "workflow_preferences", "export_preferences", "custom_ai_profiles",
-    "web_import", "insight", FONT_MATCHING,
+    "workflow_preferences", "export_preferences",
+    "web_import", "insight", FONT_MATCHING, ONLINE_MODELS,
 })
 PROVIDER_CAPABILITIES = {
     "translation": TRANSLATION_CAPABILITY,
@@ -58,9 +64,6 @@ _UUID_ID = re.compile(
 _PROOFREADING_DOMAIN = re.compile(
     r"^proofreading_[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-"
     r"[89ab][0-9a-f]{3}-[0-9a-f]{12}$"
-)
-_CUSTOM_AI_PROFILE_KINDS = frozenset(
-    {"chatVision", "embedding", "reranker", "imageGen"}
 )
 _SECRET_KEYS = frozenset(
     {
@@ -543,48 +546,6 @@ def _validate_export_preferences(payload: dict[str, Any]) -> None:
         validate_image_format(payload["imageFormat"])
 
 
-def _validate_custom_ai_profiles(payload: dict[str, Any]) -> None:
-    _exact_keys(payload, {"profiles"}, "custom_ai_profiles")
-    profiles = payload["profiles"]
-    if not isinstance(profiles, list):
-        raise ValueError("custom_ai_profiles.profiles must be an array")
-    profile_ids: set[str] = set()
-    profile_names: set[tuple[str, str]] = set()
-    for index, value in enumerate(profiles):
-        path = f"custom_ai_profiles.profiles[{index}]"
-        profile = _object(value, path)
-        _exact_keys(profile, {"id", "name", "kind", "baseUrl", "model"}, path)
-        profile_id = profile["id"]
-        if not isinstance(profile_id, str) or not _UUID_ID.fullmatch(profile_id):
-            raise ValueError(f"{path}.id must be a UUID")
-        if profile_id in profile_ids:
-            raise ValueError("custom AI profile IDs must be unique")
-        profile_ids.add(profile_id)
-        name = profile["name"]
-        if not isinstance(name, str) or not name.strip() or len(name.strip()) > 80:
-            raise ValueError(f"{path}.name must contain 1 to 80 characters")
-        kind = profile["kind"]
-        if kind not in _CUSTOM_AI_PROFILE_KINDS:
-            raise ValueError(f"{path}.kind is invalid")
-        name_identity = (kind, name.strip().casefold())
-        if name_identity in profile_names:
-            raise ValueError(
-                "custom AI profile names must be unique within each kind"
-            )
-        profile_names.add(name_identity)
-        base_url = profile["baseUrl"]
-        if not isinstance(base_url, str) or not base_url.strip():
-            raise ValueError(f"{path}.baseUrl is required")
-        parsed_url = urlsplit(base_url.strip())
-        if parsed_url.scheme not in {"http", "https"} or not parsed_url.netloc:
-            raise ValueError(f"{path}.baseUrl must be an absolute HTTP URL")
-        if parsed_url.query or parsed_url.fragment:
-            raise ValueError(f"{path}.baseUrl must not contain query or fragment")
-        model = profile["model"]
-        if not isinstance(model, str) or not model.strip():
-            raise ValueError(f"{path}.model is required")
-
-
 def _validate_web_import(payload: dict[str, Any]) -> None:
     expected = {
         "firecrawl",
@@ -798,8 +759,8 @@ def validate_setting_payload(
         _validate_workflow_preferences(result)
     elif domain == "export_preferences":
         _validate_export_preferences(result)
-    elif domain == "custom_ai_profiles":
-        _validate_custom_ai_profiles(result)
+    elif domain == ONLINE_MODELS:
+        return validate_catalog(result)
     elif domain == "web_import":
         _validate_web_import(result)
     elif domain == "insight":
@@ -820,6 +781,22 @@ def validate_provider_setting_payload(
     payload: object,
 ) -> dict[str, Any]:
     result = _object(payload, "provider setting payload")
+    if ONLINE_MODEL_ID not in result:
+        return _validate_provider_parameters(domain, provider, result)
+    model_id = online_model_identifier(result.pop(ONLINE_MODEL_ID))
+    model_fields = {"version": "standard"} if domain == "ocr" else {
+        "modelName": "", "customBaseUrl": "",
+    }
+    result = _validate_provider_parameters(domain, provider, {**result, **model_fields})
+    return {**{key: value for key, value in result.items() if key not in model_fields},
+            ONLINE_MODEL_ID: model_id}
+
+
+def _validate_provider_parameters(
+    domain: str,
+    provider: str,
+    result: dict[str, Any],
+) -> dict[str, Any]:
     _reject_secret_fields(result, f"provider_settings.{domain}.{provider}")
     if domain == FONT_MATCHING:
         _exact_keys(result, {"modelName", "customBaseUrl"}, domain)
@@ -969,10 +946,13 @@ def validate_credential_secret(
         allowed = {"cookie", "headers"}
     elif domain == "web_import_firecrawl" and provider == "firecrawl":
         allowed = {"api_key"}
-    elif domain == "custom_ai_profile":
-        if not _UUID_ID.fullmatch(provider):
-            raise ValueError("custom AI profile credential provider must be a UUID")
-        allowed = {"api_key"}
+    elif domain == ONLINE_CONNECTION:
+        online_model_identifier(provider)
+        allowed = set(result)
+        if allowed not in (
+            {"api_key"}, {"api_key", "app_secret"}, {"baidu_api_key", "baidu_secret_key"},
+        ):
+            raise ValueError("在线连接的凭据字段无效")
     elif domain in PROVIDER_CAPABILITIES:
         _require_provider(
             provider,
@@ -1061,7 +1041,10 @@ def compose_editable_settings(
 ) -> dict[str, Any]:
     """Compose the UI document from stored selections and provider parameters."""
     result = deepcopy(_object(payload, "setting payload"))
-    providers = providers or {}
+    providers = {
+        key: {field: value for field, value in row.items() if field != ONLINE_MODEL_ID}
+        for key, row in (providers or {}).items()
+    }
     if domain == "browser_dom_agent":
         _exact_keys(result, {"provider"}, "browser_dom_agent")
         result = {

@@ -110,7 +110,7 @@ onMounted(async () => {
   imageStore.clearImages()
   bubbleStore.clearBubbles()
 
-  await translateInit.initializeApp()
+  await translateInit.initializeBookChapterContext()
 })
 
 onUnmounted(() => {
@@ -477,6 +477,7 @@ async function handleQuickWorkspacePromoted() {
     <SettingsModal
       v-model="showSettingsModal"
       :initial-tab="initialSettingsTab"
+      :before-open="translateInit.waitForChapterContext"
       :before-close="translateInit.flushChapterWorkState"
     />
     <InsightSettingsModal v-if="showInsightSettings" @close="showInsightSettings = false" />

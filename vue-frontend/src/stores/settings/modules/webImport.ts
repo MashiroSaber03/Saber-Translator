@@ -1,6 +1,7 @@
 import type { Ref } from 'vue'
 import type { WebImportProviderConfigs, WebImportSettings } from '@/types/webImport'
 import { DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT } from '@/constants'
+import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 import { normalizeProviderId, providerSupportsCapability } from '@/config/aiProviders'
 import {
   applyProviderCredentials,
@@ -102,12 +103,9 @@ export function useWebImportSettings(
     restoreAgentProviderConfig(canonicalProvider)
   }
 
-  function setAgentApiKey(apiKey: string): void {
-    webImportSettings.value.agent.apiKey = apiKey
-  }
-
-  function setAgentBaseUrl(baseUrl: string): void {
-    webImportSettings.value.agent.customBaseUrl = baseUrl
+  function selectOnlineModel(model: OnlineModelChoice): void {
+    setAgentProvider(onlineModelProvider(model.connection.provider))
+    Object.assign(webImportSettings.value.agent, onlineSelection(model))
   }
 
   function setAgentModelName(modelName: string): void {
@@ -240,8 +238,7 @@ export function useWebImportSettings(
   return {
     setFirecrawlApiKey,
     setAgentProvider,
-    setAgentApiKey,
-    setAgentBaseUrl,
+    selectOnlineModel,
     setAgentModelName,
     setAgentUseStream,
     setAgentForceJsonOutput,

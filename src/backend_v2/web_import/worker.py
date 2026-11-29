@@ -829,6 +829,7 @@ class WebImportWorkerService:
             api_key=api_key,
             base_url=agent_options["custom_base_url"],
             model_name=agent_options["model_name"],
+            extra_body=agent_options.get("extraBody"),
             use_stream=agent_options["useStream"],
             force_json=agent_options["forceJsonOutput"],
             max_retries=agent_options["maxRetries"],

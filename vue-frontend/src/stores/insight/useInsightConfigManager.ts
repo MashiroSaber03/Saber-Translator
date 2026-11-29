@@ -47,6 +47,7 @@ export function useInsightConfigManager(providerConfigs: Ref<InsightProviderDraf
   const vlmManager = createProviderManager<StoreVlmConfig, InsightVlmProviderDraft>(
     () => providerConfigs.value.vlm,
     config => ({
+      onlineModelId: config.onlineModelId,
       apiKey: config.apiKey,
       model: config.model,
       baseUrl: config.baseUrl,
@@ -54,6 +55,7 @@ export function useInsightConfigManager(providerConfigs: Ref<InsightProviderDraf
       imageMaxSize: config.imageMaxSize,
     }),
     (config, draft) => {
+      config.onlineModelId = draft.onlineModelId
       config.apiKey = draft.apiKey
       config.model = draft.model
       config.baseUrl = draft.baseUrl
@@ -80,12 +82,14 @@ export function useInsightConfigManager(providerConfigs: Ref<InsightProviderDraf
   const llmManager = createProviderManager<StoreLlmConfig, InsightLlmProviderDraft>(
     () => providerConfigs.value.llm,
     config => ({
+      onlineModelId: config.onlineModelId,
       apiKey: config.apiKey,
       model: config.model,
       baseUrl: config.baseUrl,
       openaiOptions: cloneOpenAiOptions(config.openaiOptions),
     }),
     (config, draft) => {
+      config.onlineModelId = draft.onlineModelId
       config.apiKey = draft.apiKey
       config.model = draft.model
       config.baseUrl = draft.baseUrl
@@ -113,7 +117,7 @@ export function useInsightConfigManager(providerConfigs: Ref<InsightProviderDraf
   >(
     () => providerConfigs.value.embedding,
     ({ provider: _provider, ...draft }) => draft,
-    (config, draft) => Object.assign(config, draft),
+    (config, draft) => Object.assign(config, { onlineModelId: undefined }, draft),
     provider => ({
       apiKey: '',
       model: getProviderDefaultModel(provider, 'embedding'),
@@ -128,7 +132,7 @@ export function useInsightConfigManager(providerConfigs: Ref<InsightProviderDraf
   const rerankerManager = createProviderManager<StoreRerankerConfig, InsightRerankerProviderDraft>(
     () => providerConfigs.value.reranker,
     ({ provider: _provider, ...draft }) => draft,
-    (config, draft) => Object.assign(config, draft),
+    (config, draft) => Object.assign(config, { onlineModelId: undefined }, draft),
     provider => ({
       apiKey: '',
       model: getProviderDefaultModel(provider, 'reranker'),
@@ -142,7 +146,7 @@ export function useInsightConfigManager(providerConfigs: Ref<InsightProviderDraf
   const imageGenManager = createProviderManager<StoreImageGenConfig, InsightImageGenProviderDraft>(
     () => providerConfigs.value.imageGen,
     ({ provider: _provider, ...draft }) => draft,
-    (config, draft) => Object.assign(config, draft),
+    (config, draft) => Object.assign(config, { onlineModelId: undefined }, draft),
     provider => ({
       apiKey: '',
       model: getProviderDefaultModel(provider, 'imageGen'),

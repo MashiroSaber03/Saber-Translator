@@ -7,13 +7,13 @@ import uuid
 from sqlalchemy import Engine, case, insert, select, update
 
 from src.backend_v2.serialization import canonical_json
+from src.backend_v2.settings.online_models import DOMAIN as ONLINE_MODELS, EMPTY_CATALOG
 from src.backend_v2.settings.validation import setting_storage_payload
 from src.backend_v2.storage.font_files import bundled_font_files
 from src.backend_v2.content.translation_constraints import (
     empty_translation_constraints,
 )
 from src.backend_v2.storage.defaults import (
-    DEFAULT_CUSTOM_AI_PROFILES,
     DEFAULT_EXPORT_PREFERENCES,
     DEFAULT_INSIGHT_SETTINGS,
     DEFAULT_TEXT_STYLE,
@@ -148,7 +148,7 @@ def seed_user_records_in_connection(connection: object, user_id: str) -> None:
             "translation": default_translation_settings(),
             "workflow_preferences": DEFAULT_WORKFLOW_PREFERENCES,
             "export_preferences": DEFAULT_EXPORT_PREFERENCES,
-            "custom_ai_profiles": DEFAULT_CUSTOM_AI_PROFILES,
+            ONLINE_MODELS: EMPTY_CATALOG,
             "text_style_defaults": DEFAULT_TEXT_STYLE,
             "insight": DEFAULT_INSIGHT_SETTINGS,
             "web_import": DEFAULT_WEB_IMPORT_SETTINGS,

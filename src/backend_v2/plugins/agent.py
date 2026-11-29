@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from collections.abc import Mapping
-import json
 from pathlib import Path
 import threading
 import time
@@ -11,7 +10,7 @@ from datetime import datetime, timezone
 from typing import Any
 import uuid
 
-from sqlalchemy import Engine, select
+from sqlalchemy import Engine
 
 from src.backend_v2.jobs.repository import (
     JobItemSpec,
@@ -27,15 +26,7 @@ from src.backend_v2.plugins.repository import (
     PluginNotFound,
     PluginRegistry,
 )
-from src.backend_v2.settings.validation import (
-    compose_editable_settings,
-    validate_provider_setting_payload,
-)
 from src.backend_v2.storage.platform_repositories import SettingsRepository
-from src.backend_v2.storage.schema import (
-    app_settings,
-    provider_settings,
-)
 from src.core.plugin_agent.controller import PluginAgentController
 from src.core.plugin_agent.models import (
     LockedPluginTarget,
@@ -55,42 +46,20 @@ class PluginAgentProviderResolver:
     """Resolve the unified settings store without exposing secrets to HTTP."""
 
     def __init__(self, engine: Engine) -> None:
-        self.engine = engine
         self.credentials = SettingsRepository(engine)
 
     def snapshot(self) -> dict[str, Any]:
-        with self.engine.connect() as connection:
-            app_row = connection.execute(
-                select(
-                    app_settings.c.payload_json,
-                    app_settings.c.revision,
-                ).where(app_settings.c.domain == "translation")
-            ).mappings().one_or_none()
-            rows = list(
-                connection.execute(
-                    select(
-                        provider_settings.c.provider,
-                        provider_settings.c.payload_json,
-                        provider_settings.c.credential_version_id,
-                        provider_settings.c.revision,
-                    ).where(
-                        provider_settings.c.domain == "plugin_agent"
-                    )
-                ).mappings()
-            )
+        document = self.credentials.load(domains=("translation", "plugin_agent"), runtime=True)
+        app_row = next((row for row in document["settings"] if row["domain"] == "translation"), None)
         if app_row is None:
             raise ValueError("translation settings are missing")
-        translation_payload = compose_editable_settings(
-            "translation",
-            _json_object(app_row["payload_json"]),
-        )
-        app_payload = dict(translation_payload["pluginAgent"])
+        app_payload = app_row["payload"]["pluginAgent"]
         selected = app_payload["provider"]
         row = next(
             (
                 candidate
-                for candidate in rows
-                if candidate["provider"] == selected
+                for candidate in document["providerSettings"]
+                if candidate["domain"] == "plugin_agent" and candidate["provider"] == selected
             ),
             None,
         )
@@ -98,14 +67,9 @@ class PluginAgentProviderResolver:
             raise ValueError(
                 "Plugin Agent provider settings are not configured"
             )
-        provider_payload = validate_provider_setting_payload(
-            "plugin_agent",
-            selected,
-            _json_object(row["payload_json"]),
-        )
         payload = {
             **app_payload,
-            **provider_payload,
+            **row["payload"],
         }
         result = {
             "provider": selected,
@@ -119,7 +83,7 @@ class PluginAgentProviderResolver:
                 "providerRevision": int(row["revision"]),
             },
         }
-        credential_version_id = row["credential_version_id"]
+        credential_version_id = row["credentialVersionId"]
         if credential_version_id is not None:
             if not isinstance(credential_version_id, str) or not credential_version_id:
                 raise ValueError("Plugin Agent credential version is invalid")
@@ -927,20 +891,6 @@ def _provider_snapshot(value: object) -> dict[str, Any]:
         _json_mapping(raw["openai_options"])
     )
     return raw
-
-
-def _json_object(value: object) -> dict[str, Any]:
-    if isinstance(value, Mapping):
-        return dict(value)
-    if not isinstance(value, str):
-        raise ValueError("stored Plugin Agent JSON must be an object")
-    try:
-        loaded = json.loads(value)
-    except json.JSONDecodeError as exc:
-        raise ValueError("stored Plugin Agent JSON is invalid") from exc
-    if not isinstance(loaded, Mapping):
-        raise ValueError("stored Plugin Agent JSON must be an object")
-    return dict(loaded)
 
 
 def _json_mapping(value: object) -> dict[str, Any]:

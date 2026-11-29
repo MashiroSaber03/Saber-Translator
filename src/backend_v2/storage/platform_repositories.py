@@ -28,6 +28,7 @@ from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.backend_v2.serialization import canonical_json as _canonical_json
 from src.backend_v2.timestamps import utcnow as _utcnow
 from src.backend_v2.content.page_style import validate_text_style_defaults
+from src.backend_v2.settings import online_models
 from src.backend_v2.settings.validation import (
     compose_editable_settings,
     is_proofreading_provider_domain,
@@ -370,7 +371,7 @@ class SettingsRepository:
 
     def _save_transaction(
         self,
-        connection: object,
+        connection: Connection,
         *,
         settings: tuple[SettingMutation, ...],
         book_settings_edits: tuple[BookSettingMutation, ...],
@@ -387,6 +388,8 @@ class SettingsRepository:
             credentials_edits=credentials_edits,
             prompt_edits=prompt_edits,
         )
+        catalog_changed = any(mutation.domain == online_models.DOMAIN for mutation in settings)
+        previous_catalog = online_models.read_catalog(connection) if catalog_changed else None
         setting_results = [
             self._save_setting(connection, mutation) for mutation in settings
         ]
@@ -424,6 +427,8 @@ class SettingsRepository:
                     credential_version_id=credential_version_id,
                 )
             )
+        if previous_catalog is not None:
+            self._update_online_model_bindings(connection, previous_catalog)
         prompt_results = [
             _update_prompt(connection, mutation) for mutation in prompt_edits
         ]
@@ -434,6 +439,38 @@ class SettingsRepository:
             "credentials": credential_results,
             "prompts": prompt_results,
         }
+
+    def _update_online_model_bindings(
+        self, connection: Connection, previous: dict[str, Any],
+    ) -> None:
+        catalog = online_models.OnlineModels(connection)
+        for key, saved in online_models.connection_index(previous).items():
+            current = catalog.connections.get(key)
+            if current is not None and current != saved:
+                raise ValueError("修改连接参数时请建立新的凭据引用")
+        rows = connection.execute(select(provider_settings).where(
+            provider_settings.c.owner_user_id == effective_owner_id(),
+            func.json_extract(provider_settings.c.payload_json, "$.onlineModelId").is_not(None),
+        )).mappings().all()
+        for row in rows:
+            payload = json.loads(row["payload_json"])
+            model_id = payload[online_models.REFERENCE]
+            if model_id in catalog.models:
+                domain = SettingsScope(browser_extension=True).public_domain(row["domain"])
+                catalog.resolve(domain, row["provider"], model_id)
+                continue
+            payload.pop(online_models.REFERENCE)
+            if row["domain"] == "ocr":
+                payload["version"] = "standard"
+            else:
+                payload.update(modelName="", customBaseUrl="")
+            # Expire the deleted catalogue reference without changing the feature edit revision.
+            # New selections still use CAS, and a save using the removed ID is rejected above.
+            connection.execute(update(provider_settings).where(
+                provider_settings.c.owner_user_id == effective_owner_id(),
+                provider_settings.c.domain == row["domain"],
+                provider_settings.c.provider == row["provider"],
+            ).values(payload_json=_canonical_json(payload), updated_at=_utcnow()))
 
     @staticmethod
     def _prune_proofreading_provider_settings(
@@ -532,15 +569,22 @@ class SettingsRepository:
         *,
         domains: tuple[str, ...] = (),
         book_id: str | None = None,
+        runtime: bool = False,
     ) -> dict[str, object]:
         if self.scope.browser_extension and book_id:
             raise ValueError("插件配置不包含书籍设置")
+        scoped_catalog = self.scope.browser_extension and online_models.DOMAIN in domains
+        scoped_domains = tuple(
+            domain for domain in domains
+            if not (scoped_catalog and domain == online_models.DOMAIN)
+        )
+        storage_domains = [self.scope.storage_domain(domain) for domain in scoped_domains]
         setting_condition = (
-            app_settings.c.domain.in_([self.scope.storage_domain(d) for d in domains])
+            app_settings.c.domain.in_([*storage_domains, online_models.DOMAIN] if scoped_catalog else storage_domains)
             if domains else self.scope.condition(app_settings.c.domain)
         )
         provider_condition = (
-            provider_settings.c.domain.in_([self.scope.storage_domain(d) for d in domains])
+            provider_settings.c.domain.in_(storage_domains)
             if domains else self.scope.condition(provider_settings.c.domain)
         )
         with read_transaction(self.engine) as connection:
@@ -575,6 +619,21 @@ class SettingsRepository:
                     )
                 ).mappings()
             )
+            online_catalog = None
+            configured_rows = []
+            for row in provider_rows:
+                domain = self.scope.public_domain(str(row["domain"]))
+                provider = str(row["provider"])
+                payload = validate_provider_setting_payload(domain, provider, json.loads(row["payload_json"]))
+                version = row["credential_version_id"]
+                if online_models.REFERENCE in payload:
+                    if online_catalog is None:
+                        online_catalog = online_models.OnlineModels(connection)
+                    payload, version = online_catalog.materialize(domain, provider, payload, runtime=runtime)
+                configured_rows.append({
+                    "domain": domain, "provider": provider, "revision": row["revision"],
+                    "credentialVersionId": version, "payload": payload,
+                })
             book_rows = (
                 list(
                     connection.execute(
@@ -595,10 +654,10 @@ class SettingsRepository:
             )
             credential_rows = self._credential_summaries_from_connection(
                 connection,
-                domains=domains,
+                domains=scoped_domains,
                 include_versions=tuple(
-                    str(row["credential_version_id"])
-                    for row in provider_rows if row["credential_version_id"] is not None
+                    str(row["credentialVersionId"])
+                    for row in configured_rows if row["credentialVersionId"] is not None
                 ),
             )
         document = {
@@ -628,26 +687,7 @@ class SettingsRepository:
                 }
                 for row in book_rows
             ],
-            "providerSettings": [
-                {
-                    "domain": self.scope.public_domain(row["domain"]),
-                    "provider": row["provider"],
-                    "revision": row["revision"],
-                    "credentialVersionId": row["credential_version_id"],
-                    "payload": validate_provider_setting_payload(
-                        self.scope.public_domain(str(row["domain"])),
-                        str(row["provider"]),
-                        _require_object(
-                            json.loads(row["payload_json"]),
-                            (
-                                f"{row['domain']}/{row['provider']} "
-                                "provider setting"
-                            ),
-                        ),
-                    ),
-                }
-                for row in provider_rows
-            ],
+            "providerSettings": configured_rows,
             "credentials": credential_rows,
         }
 
@@ -720,7 +760,7 @@ class SettingsRepository:
 
     def _save_provider_setting(
         self,
-        connection: object,
+        connection: Connection,
         mutation: ProviderSettingMutation,
         *,
         credential_version_id: str | None = None,
@@ -728,13 +768,18 @@ class SettingsRepository:
         storage_domain = self.scope.storage_domain(mutation.domain)
         if mutation.base_revision < 0:
             raise ValueError("provider setting revisions must be non-negative")
-        payload_json = _canonical_json(
-            validate_provider_setting_payload(
-                mutation.domain,
-                mutation.provider,
-                mutation.payload,
-            )
+        payload = validate_provider_setting_payload(
+            mutation.domain,
+            mutation.provider,
+            mutation.payload,
         )
+        if online_models.REFERENCE in payload:
+            if credential_version_id is not None:
+                raise ValueError("此配置的凭据由在线模型连接提供")
+            online_models.OnlineModels(connection).resolve(
+                mutation.domain, mutation.provider, payload[online_models.REFERENCE],
+            )
+        payload_json = _canonical_json(payload)
         key = and_(
             provider_settings.c.domain == storage_domain,
             provider_settings.c.provider == mutation.provider,
@@ -869,6 +914,13 @@ class SettingsRepository:
             edit.provider,
             edit.secret,
         )
+        if edit.domain == online_models.CREDENTIAL_DOMAIN:
+            catalog = online_models.read_catalog(connection)
+            service = online_models.connection_index(catalog).get(edit.provider)
+            if service is None or set(secret) != online_models.secret_fields(service["provider"]):
+                raise ValueError("在线连接不存在或凭据字段不匹配")
+            if edit.credential_id is not None:
+                raise ValueError("修改模型凭据时请建立新的凭据引用")
         secret_json = _canonical_json(secret)
         fingerprint = hashlib.sha256(secret_json.encode("utf-8")).hexdigest()
 
@@ -1139,34 +1191,29 @@ class SettingsRepository:
         domain: str,
         provider: str,
     ) -> dict[str, Any]:
-        with self.engine.connect() as connection:
-            value = connection.execute(
-                select(credential_versions.c.secret_json)
-                .select_from(
-                    provider_settings.join(
-                        credential_versions,
-                        credential_versions.c.id
-                        == provider_settings.c.credential_version_id,
-                    )
-                )
+        with read_transaction(self.engine) as connection:
+            row = connection.execute(
+                select(provider_settings.c.payload_json, provider_settings.c.credential_version_id)
                 .where(
                     provider_settings.c.domain == self.scope.storage_domain(domain),
                     provider_settings.c.provider == provider,
                     provider_settings.c.owner_user_id == effective_owner_id(),
                 )
-            ).scalar_one_or_none()
-        if value is None:
-            if resolve_runtime_profile().browser_credentials:
-                browser_secret = resolve_credential_reference(
-                    credential_reference(domain, provider),
-                    effective_owner_id(),
+            ).one_or_none()
+            version = row.credential_version_id if row is not None else None
+            payload = json.loads(row.payload_json) if row is not None else {}
+            if online_models.REFERENCE in payload:
+                _, version = online_models.OnlineModels(connection).materialize(
+                    domain, provider, payload, runtime=False,
                 )
-                if browser_secret is not None:
-                    return browser_secret
-            raise LookupError(
-                f"no stored credential for {domain}/{provider}"
-            )
-        return _require_object(json.loads(value), "stored credential secret")
+            elif version is None and resolve_runtime_profile().browser_credentials:
+                version = credential_reference(domain, provider)
+        if version is None:
+            raise LookupError(f"no stored credential for {domain}/{provider}")
+        secret = self.resolve_secret(version)
+        if domain == "ai_vision_ocr" and "api_key" in secret:
+            return {"ai_vision_api_key": secret["api_key"]}
+        return secret
 
     def delete_credential(self, credential_id: str) -> None:
         try:
@@ -1220,15 +1267,19 @@ class SettingsRepository:
         connection: Connection,
         credential_id: str,
     ) -> None:
-        removed = connection.execute(
-            delete(credentials).where(
-                credentials.c.id == credential_id,
-                self.scope.condition(credentials.c.domain),
-                credentials.c.owner_user_id == effective_owner_id(),
-            )
+        target = and_(
+            credentials.c.id == credential_id,
+            self.scope.condition(credentials.c.domain),
+            credentials.c.owner_user_id == effective_owner_id(),
         )
-        if removed.rowcount != 1:
+        row = connection.execute(select(credentials.c.domain, credentials.c.provider).where(target)).one_or_none()
+        if row is None:
             raise LookupError("credential not found")
+        if row.domain == online_models.CREDENTIAL_DOMAIN and row.provider in online_models.connection_index(
+            online_models.read_catalog(connection),
+        ):
+            raise RevisionConflict("credential is still referenced by an online model or a supplier default")
+        connection.execute(delete(credentials).where(target))
 
 
 class PromptRepository:

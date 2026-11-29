@@ -55,7 +55,7 @@ class FontMatching:
         self.jobs = JobQueueRepository(engine)
 
     def configuration(self) -> dict:
-        document = self.settings.load(domains=(DOMAIN,))
+        document = self.settings.load(domains=(DOMAIN,), runtime=True)
         selected = next(iter(document["settings"]), None)
         if not selected:
             raise ValueError("请先在设置中配置字体匹配模型")
@@ -72,10 +72,9 @@ class FontMatching:
             if not runtime_ready():
                 raise ValueError("请先在设置 → 更多 → 模型管理中准备 Valen 推理环境")
         else:
-            if self.profile.browser_credentials:
+            version = config["credentialVersionId"] if config else None
+            if not version and self.profile.browser_credentials:
                 version = credential_reference(DOMAIN, provider)
-            else:
-                version = config["credentialVersionId"] if config else None
             if not version:
                 raise ValueError("请先在字体匹配设置中保存 API Key")
             try:

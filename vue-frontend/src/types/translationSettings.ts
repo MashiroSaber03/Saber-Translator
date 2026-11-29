@@ -17,6 +17,7 @@ import type { TextStyleSettings } from './textStyleSettings'
 export type TranslationMode = 'batch' | 'single'
 
 export interface TranslationServiceSettings {
+  onlineModelId?: string
   provider: TranslationProvider
   apiKey: string
   modelName: string
@@ -30,6 +31,7 @@ export interface TranslationServiceSettings {
 }
 
 export interface HqTranslationSettings {
+  onlineModelId?: string
   provider: HqTranslationProvider
   apiKey: string
   modelName: string
@@ -40,6 +42,7 @@ export interface HqTranslationSettings {
 }
 
 export interface PluginAgentSettings {
+  onlineModelId?: string
   provider: PluginAgentProvider
   apiKey: string
   modelName: string
@@ -48,6 +51,7 @@ export interface PluginAgentSettings {
 }
 
 export interface ProofreadingRound {
+  onlineModelId?: string
   id: string
   name: string
   provider: HqTranslationProvider

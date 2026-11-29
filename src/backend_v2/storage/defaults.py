@@ -43,9 +43,6 @@ DEFAULT_EXPORT_PREFERENCES: dict[str, object] = {
     "imageFormat": "jpeg",
 }
 
-DEFAULT_CUSTOM_AI_PROFILES: dict[str, object] = {
-    "profiles": [],
-}
 
 DEFAULT_BROWSER_DOM_AGENT = {
     "provider": "siliconflow",
