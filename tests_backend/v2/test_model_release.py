@@ -1,6 +1,7 @@
 import hashlib
 from dataclasses import asdict
 import importlib.util
+from io import StringIO
 import json
 from pathlib import Path
 import subprocess
@@ -9,12 +10,30 @@ import sys
 import pytest
 import requests
 
-from src.shared.model_catalog import LocalModel, ModelFile
+from src.shared.model_catalog import FLUX3_MODEL, MODELS_BY_ID, LocalModel, ModelFile
 
 ROOT = Path(__file__).resolve().parents[2]
 spec = importlib.util.spec_from_file_location("publish_model_files", ROOT / ".github/scripts/publish_models.py")
 publisher = importlib.util.module_from_spec(spec)
 spec.loader.exec_module(publisher)
+
+
+def test_release_check_requires_every_split_archive_part(monkeypatch):
+    checker_spec = importlib.util.spec_from_file_location("check_model_release", ROOT / ".github/scripts/check_model_release.py")
+    checker = importlib.util.module_from_spec(checker_spec)
+    checker_spec.loader.exec_module(checker)
+    assets = {
+        file.asset_name: {"name": file.asset_name, "size": file.size, "digest": "sha256:" + file.sha256}
+        for model in MODELS_BY_ID.values()
+        for file in model.github_parts or (model.archive,)
+    }
+    monkeypatch.setattr(checker, "urlopen", lambda *_args, **_kwargs: StringIO(json.dumps({"assets": list(assets.values())})))
+    checker.check_release("owner/models")
+
+    missing = FLUX3_MODEL.github_parts[-1].asset_name
+    del assets[missing]
+    with pytest.raises(ValueError, match=missing):
+        checker.check_release("owner/models")
 
 
 @pytest.fixture

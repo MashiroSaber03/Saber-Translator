@@ -9,7 +9,7 @@ from urllib.request import Request, urlopen
 from urllib.error import HTTPError
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
-from src.shared.model_catalog import LOCAL_MODELS, MODEL_RELEASE_TAG, MODEL_REPOSITORY
+from src.shared.model_catalog import MODELS_BY_ID, MODEL_RELEASE_TAG, MODEL_REPOSITORY
 
 
 def check_release(repo: str) -> None:
@@ -26,11 +26,11 @@ def check_release(repo: str) -> None:
     if release.get("draft"):
         raise ValueError("Publish the model release before releasing the application")
     assets = {asset["name"]: asset for asset in release["assets"]}
-    for model in LOCAL_MODELS:
-        file = model.archive
-        asset = assets.get(file.asset_name, {})
-        if asset.get("size") != file.size or asset.get("digest") != "sha256:" + file.sha256:
-            raise ValueError(f"Model release is incomplete: {file.path}. Run publish_models.py first.")
+    for model in MODELS_BY_ID.values():
+        for file in model.github_parts or (model.archive,):
+            asset = assets.get(file.asset_name, {})
+            if asset.get("size") != file.size or asset.get("digest") != "sha256:" + file.sha256:
+                raise ValueError(f"Model release is incomplete: {file.path}. Publish the matching asset first.")
     print(f"Verified published model release: {tag}")
 
 
