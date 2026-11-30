@@ -5,6 +5,7 @@ from __future__ import annotations
 import argparse
 import logging
 from collections.abc import Sequence
+from pathlib import Path
 
 from src.backend_v2.local_models import LOCAL_MODEL_IDS
 from src.backend_v2.runtime_profile import PROFILE_NAMES
@@ -15,7 +16,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Saber Translator backend-first v2")
     parser.add_argument(
         "--role",
-        choices=("desktop", "launcher", "api", "worker", "storage-migrator"),
+        choices=("desktop", "launcher", "api", "worker", "storage-migrator", "flux3"),
         default="desktop",
         help="Process role. The packaged executable defaults to the desktop shell.",
     )
@@ -42,6 +43,7 @@ def _parser() -> argparse.ArgumentParser:
         help="Initialize the selected role, print a JSON smoke result, and exit.",
     )
     parser.add_argument("--no-browser", action="store_true")
+    parser.add_argument("--flux3-work-dir", type=Path, help=argparse.SUPPRESS)
     parser.add_argument(
         "--log-level",
         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
@@ -70,8 +72,16 @@ def dispatch(argv: Sequence[str] | None = None) -> int:
         from src.storage_migrator.entrypoint import run_migrator
         return run_migrator(args)
 
-    if args.role in {"api", "worker"}:
+    if args.role in {"api", "worker", "flux3"}:
+        if args.role == "flux3" and args.flux3_work_dir is None:
+            parser.error("--role flux3 requires --flux3-work-dir")
         try:
+            if args.role == "flux3":
+                from src.interfaces.flux3_child import run_page
+
+                logging.basicConfig(level=logging.INFO)
+                run_page(args.flux3_work_dir)
+                return 0
             if args.role == "api":
                 from src.backend_v2.api.entrypoint import run_api as run_child
             else:

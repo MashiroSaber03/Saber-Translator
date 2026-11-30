@@ -37,6 +37,7 @@ from src.backend_v2.logging_config import (
     configure_backend_logging,
 )
 from src.backend_v2.local_models import normalize_resident_models
+from src.backend_v2.local_runtime import application_command
 from src.backend_v2.browser_extension.auth import (
     BROWSER_EXTENSION_ENABLED_ENV,
     BROWSER_EXTENSION_TOKEN_ENV,
@@ -157,12 +158,8 @@ def _role_command(
     profile: str,
     resident_models: tuple[str, ...] = (),
 ) -> list[str]:
-    if getattr(sys, "frozen", False):
-        command = [sys.executable]
-    else:
-        command = [sys.executable, str(project_root() / "saber_v2.py")]
     role_command = [
-        *command,
+        *application_command(),
         "--role",
         role,
         "--data-dir",

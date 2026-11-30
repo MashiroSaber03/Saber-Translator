@@ -1,19 +1,8 @@
 # ============================================
 # Saber-Translator Dependencies (GPU Version - CUDA 13.0)
 # ============================================
-# Installation:
-# 1. Install non-PyTorch dependencies first:
-#    pip install -r requirements-gpu.txt
-# 
-# 2. If CPU-only torch was installed before, uninstall or force-reinstall it first.
-#    pip uninstall -y torch torchvision
-# 3. Then install GPU version of PyTorch separately:
-#    pip install --no-cache-dir torch torchvision --index-url https://download.pytorch.org/whl/cu130
-# 4. Reinstall the GPU runtime last. Some dependencies also declare the CPU
-#    package because both distributions expose the same onnxruntime module:
-#    pip install --force-reinstall --no-deps "onnxruntime-gpu>=1.27,<2"
-# 5. Verify:
-#    python -c "import torch, onnxruntime as ort; ort.preload_dlls(); print(torch.cuda.is_available(), ort.get_available_providers())"
+# Follow README.md to install the pinned cu130 PyTorch wheels first and
+# reinstall the GPU ONNX runtime after pip install -r requirements-gpu.txt.
 # ============================================
 
 # Flask related
@@ -43,6 +32,9 @@ fonttools
 img2pdf
 reportlab
 
+# FLUX.3 headless inference, shared with the CPU build
+-r requirements-flux3.txt
+
 # AI/OCR
 openai
 manga-ocr==0.1.16  # Transformers 5 tokenizer compatibility
@@ -51,9 +43,7 @@ onnxruntime-gpu>=1.27,<2  # CUDA 13 ONNX runtime; also includes CPU fallback
 sentencepiece  # for PaddleOCR-VL
 transformers==5.15.0  # native PaddleOCR-VL-1.6 runtime
 
-# Deep Learning (torch/torchvision not included, install GPU version separately)
-# torch        # Please use the command above to install GPU version
-# torchvision  # Please use the command above to install GPU version
+# Deep Learning (cu130 PyTorch and torchvision installed per README.md)
 einops
 ultralytics
 seaborn

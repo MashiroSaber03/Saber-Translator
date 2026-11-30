@@ -157,9 +157,7 @@ def test_release_parts_cover_the_pinned_zip():
     ("auto", None, ["modelscope"]),
     ("auto", "modelscope", ["modelscope", "github", "github"]),
 ])
-def test_flux3_prepares_runtime_after_package_install(catalog, monkeypatch, source, unavailable, expected_sources):
-    from src.backend_v2 import flux3_runtime
-
+def test_flux3_uses_the_standard_zip_install(catalog, monkeypatch, source, unavailable, expected_sources):
     models, contents = catalog
     original = models[0]
     archive = contents[original.archive.path]
@@ -178,16 +176,6 @@ def test_flux3_prepares_runtime_after_package_install(catalog, monkeypatch, sour
     for module in (model_catalog, model_installer):
         monkeypatch.setitem(module.MODELS_BY_ID, "flux3", package)
     monkeypatch.setattr(model_installer, "download_sources", lambda: {"modelscope": "configured", "github": "configured"})
-    monkeypatch.setattr(flux3_runtime, "require_flux3_cuda", lambda: "cu130")
-    prepared = []
-
-    def prepare(root, check):
-        check()
-        assert all(model_catalog.file_matches(root / file.path, file) for file in original.files)
-        prepared.append(root)
-
-    monkeypatch.setattr(flux3_runtime, "prepare_flux3_runtime", prepare)
-    monkeypatch.setattr(model_catalog, "flux3_runtime_ready", lambda root: root in prepared)
     selected = []
     installer = ModelInstaller()
     try:
@@ -202,7 +190,9 @@ def test_flux3_prepares_runtime_after_package_install(catalog, monkeypatch, sour
             installer.install(["flux3"], source=source)
             result = wait(installer)
         assert selected == expected_sources
-        assert prepared == [model_catalog.models_root()]
+        root = model_catalog.models_root()
+        assert all(model_catalog.file_matches(root / file.path, file) for file in original.files)
+        assert sorted(entry.name for entry in (root / package.directory).iterdir()) == ["config.json", "weight.bin"]
         assert result["task"]["status"] == "completed"
         assert result["task"]["downloadedBytes"] == len(archive)
         state = next(entry for entry in result["models"] if entry["id"] == "flux3")

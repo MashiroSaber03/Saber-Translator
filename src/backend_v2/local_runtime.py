@@ -1,4 +1,4 @@
-"""Python and process ownership for optional, isolated model runtimes."""
+"""Python and process ownership for local model runtimes."""
 
 from contextlib import contextmanager, suppress
 import ctypes
@@ -10,6 +10,7 @@ import subprocess
 import sys
 
 from src.backend_v2.launcher.windows_job import ChildProcessJob
+from src.backend_v2.paths import project_root
 
 
 @lru_cache(maxsize=1)
@@ -49,6 +50,12 @@ def setup_python(runtime_name: str) -> list[str]:
             if version.startswith(b"Python 3.12."):
                 return command
     raise RuntimeError(f"准备 {runtime_name} 环境需要系统安装 Python 3.12")
+
+
+def application_command() -> list[str]:
+    if getattr(sys, "frozen", False):
+        return [sys.executable]
+    return [sys.executable, str(project_root() / "saber_v2.py")]
 
 
 @contextmanager

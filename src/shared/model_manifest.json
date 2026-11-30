@@ -8,7 +8,7 @@
   "flux3": {
     "id": "flux3",
     "label": "FLUX.3",
-    "description": "漫画背景修复 · Klein 蒸馏版 Q4_K_M，8 步。需 NVIDIA CUDA 和 Python 3.12。",
+    "description": "漫画背景修复 · Klein 蒸馏版 Q4_K_M，8 步。支持 Saber CPU 版和 CUDA 13.0 GPU 版。",
     "directory": "flux3",
     "files": [
       {

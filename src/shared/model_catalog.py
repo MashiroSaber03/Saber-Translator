@@ -142,44 +142,8 @@ def model_directory(model_id: str) -> str:
     return str(installed_root(model_id) / MODELS_BY_ID[model_id].directory)
 
 
-def flux3_runtime_directory(root: Path) -> Path:
-    return root / FLUX3_MODEL.directory / ".runtime"
-
-
-def flux3_python(root: Path) -> Path:
-    directory = flux3_runtime_directory(root) / "python"
-    return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-
-
-def flux3_code_directories(root: Path) -> tuple[Path, ...]:
-    directory = flux3_runtime_directory(root)
-    return tuple(
-        directory / f"{Path(file.path).stem}-{file.url.rsplit('/', 1)[-1]}"
-        for file in FLUX3_MODEL.files if file.path.endswith(".zip") and file.url
-    )
-
-
-def flux3_runtime_identity() -> str:
-    return "\n".join(file.sha256 for file in FLUX3_MODEL.files if file.path.endswith(".zip"))
-
-
-def flux3_runtime_ready(root: Path) -> bool:
-    directory = flux3_runtime_directory(root)
-    try:
-        return (
-            flux3_python(root).is_file()
-            and all(path.is_dir() for path in flux3_code_directories(root))
-            and (directory / ".ready").read_text("ascii") == flux3_runtime_identity()
-        )
-    except (OSError, UnicodeError):
-        return False
-
-
 def model_available(model_id: str) -> bool:
-    root = installed_root(model_id)
-    return files_present(MODELS_BY_ID[model_id], root) and (
-        model_id != "flux3" or flux3_runtime_ready(root)
-    )
+    return files_present(MODELS_BY_ID[model_id], installed_root(model_id))
 
 
 def installed_model_ids() -> list[str]:

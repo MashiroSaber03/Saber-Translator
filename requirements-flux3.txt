@@ -1,0 +1,10 @@
+# Dependencies of the pinned ComfyUI and ComfyUI-GGUF code in the FLUX.3 model package.
+# The enclosing Saber environment supplies its CPU or cu130 PyTorch build.
+comfy-kitchen==0.2.37
+comfy-aimdo==0.5.6
+gguf==0.19.0
+torchsde==0.2.6
+aiohttp>=3.11.8
+av>=17.0.0
+simpleeval>=1.0.0
+blake3>=1.0.0

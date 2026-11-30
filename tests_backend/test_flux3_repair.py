@@ -2,8 +2,10 @@ from types import SimpleNamespace
 
 import numpy as np
 from PIL import Image
+import pytest
 import torch
 
+from src.backend_v2.dispatch import dispatch
 from src.core.inpainting import inpaint_bubbles, repair_image
 from src.interfaces import flux3_child, flux3_interface
 
@@ -89,9 +91,6 @@ def test_empty_selection_skips_flux3_loading(monkeypatch):
 
 
 def test_flux3_prompt_cache_preserves_conditioning_and_follows_weights(tmp_path, monkeypatch):
-    runtime = tmp_path / ".runtime"
-    runtime.mkdir()
-    (runtime / ".ready").write_text("pinned runtime", encoding="ascii")
     encoder = tmp_path / flux3_child.TEXT_ENCODER
     encoder.write_bytes(b"weights")
     calls = []
@@ -113,3 +112,37 @@ def test_flux3_prompt_cache_preserves_conditioning_and_follows_weights(tmp_path,
     encoder.write_bytes(b"updated weights")
     _, cached = flux3_child.encode_prompt(tmp_path, "cpu", torch, nodes)
     assert not cached and len(calls) == 2
+
+
+def test_flux3_uses_cpu_torch_without_querying_cuda():
+    cpu = SimpleNamespace(version=SimpleNamespace(cuda=None), device=torch.device)
+    assert flux3_child.inference_device(cpu) == torch.device("cpu")
+
+
+@pytest.mark.parametrize(("version", "available"), [("12.8", True), ("13.0", False)])
+def test_flux3_gpu_requires_a_working_cu130_build(version, available):
+    gpu = SimpleNamespace(
+        version=SimpleNamespace(cuda=version),
+        cuda=SimpleNamespace(is_available=lambda: available),
+    )
+    with pytest.raises(RuntimeError, match="CUDA 13.0"):
+        flux3_child.inference_device(gpu)
+
+
+def test_flux3_uses_the_current_device_in_sabers_cu130_build():
+    gpu = SimpleNamespace(
+        version=SimpleNamespace(cuda="13.0"),
+        cuda=SimpleNamespace(is_available=lambda: True, current_device=lambda: 1),
+        device=torch.device,
+    )
+    assert flux3_child.inference_device(gpu) == torch.device("cuda:1")
+
+
+def test_flux3_child_reports_a_failure_to_the_worker(tmp_path, monkeypatch, caplog):
+    def fail(directory):
+        assert directory == tmp_path
+        raise RuntimeError("test FLUX.3 pipeline failure")
+
+    monkeypatch.setattr(flux3_child, "run_page", fail)
+    assert dispatch(["--role", "flux3", "--flux3-work-dir", str(tmp_path)]) == 1
+    assert "test FLUX.3 pipeline failure" in caplog.text

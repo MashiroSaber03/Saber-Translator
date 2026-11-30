@@ -1,4 +1,5 @@
 # Saber-Translator Dependencies (CPU Version)
+# Install the pinned CPU PyTorch wheels from README.md first.
 # pip install -r requirements-cpu.txt
 
 # Flask
@@ -27,6 +28,9 @@ freetype-py
 fonttools
 img2pdf
 reportlab
+
+# FLUX.3 headless inference, shared with the GPU build
+-r requirements-flux3.txt
 
 # AI/OCR
 openai

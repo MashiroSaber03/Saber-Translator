@@ -200,10 +200,6 @@ class ModelInstaller:
 
     def _install_model(self, model: LocalModel, root: Path, source: str, completed: int, verify: bool) -> None:
         source_root = installed_root(model.model_id)
-        if model.model_id == "flux3" and not verify:
-            from src.backend_v2.flux3_runtime import require_flux3_cuda
-
-            require_flux3_cuda()
         for file in model.files:
             self._check_cancelled()
             self._update(currentFile=file.path, downloadedBytes=completed, phase="verifying")
@@ -214,11 +210,6 @@ class ModelInstaller:
                 self._extract(model, archive, root)
                 archive.unlink()
                 break
-        if model.model_id == "flux3" and not verify:
-            from src.backend_v2.flux3_runtime import prepare_flux3_runtime
-
-            self._update(phase="preparing_runtime", currentFile=None, downloadedBytes=completed + model.archive.size)
-            prepare_flux3_runtime(root, self._check_cancelled)
 
     def _download_archive(self, model: LocalModel, root: Path, source: str, completed: int) -> Path:
         file = model.archive

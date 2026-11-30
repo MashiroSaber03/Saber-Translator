@@ -12,7 +12,7 @@ import stat
 import sys
 from pathlib import Path
 from importlib.util import find_spec
-from PyInstaller.utils.hooks import collect_data_files, collect_submodules, collect_all, copy_metadata
+from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, collect_all, copy_metadata
 
 block_cipher = None
 
@@ -49,7 +49,6 @@ datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'model_manifest.json')
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'valen_manifest.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'backend_v2', 'font_matching', 'valen_child.py'),
               os.path.join('src', 'backend_v2', 'font_matching')))
-datas.append((os.path.join(PROJECT_ROOT, 'src', 'interfaces', 'flux3_child.py'), os.path.join('src', 'interfaces')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'backend_v2', 'plugins', 'plugin_builder_skill.md'), os.path.join('src', 'backend_v2', 'plugins')))
 datas.append((os.path.join(PROJECT_ROOT, 'openapi', 'v2.yaml'), 'openapi'))
 
@@ -75,6 +74,14 @@ critical_packages = [
     'ultralytics',           # YOLO 检测器
     'chromadb',              # 向量数据库 (manga_insight)
     'gallery_dl',            # 网页导入 - Gallery-DL 引擎
+    # FLUX.3 loads the pinned ComfyUI code from its model package at runtime.
+    'comfy_kitchen',
+    'comfy_aimdo',
+    'gguf',
+    'torchsde',
+    'aiohttp',
+    'av',
+    'blake3',
 ]
 
 for pkg in critical_packages:
@@ -89,6 +96,14 @@ for pkg in critical_packages:
     binaries += pkg_binaries
     hiddenimports += pkg_hiddenimports
     print(f"[SPEC] collect_all({pkg}): OK")
+
+# Comfy Kitchen loads this extension from its original filename via torch.ops.
+binaries += collect_dynamic_libs('comfy_kitchen.backends.cuda', search_patterns=['_C.abi3.pyd', '_C.abi3.so'])
+
+# New SciPy wheels vendor NumPy's Array API compatibility modules under _external.
+# Their dynamically imported FFT module is not covered by the older PyInstaller hook.
+if find_spec('scipy._external') is not None:
+    hiddenimports += collect_submodules('scipy._external.array_api_compat.numpy')
 
 # 其他库的数据文件
 for pkg in ['unidic_lite', 'fugashi', 'litelama']:
@@ -110,6 +125,7 @@ for pkg in metadata_packages:
 
 # ===================== 隐藏导入 =====================
 hiddenimports += [
+    'simpleeval',
     # Backend-first role dispatcher and persistence
     'src.backend_v2', 'src.backend_v2.dispatch', 'src.backend_v2.paths',
     'src.backend_v2.runtime_identity', 'src.backend_v2.import_guard',
