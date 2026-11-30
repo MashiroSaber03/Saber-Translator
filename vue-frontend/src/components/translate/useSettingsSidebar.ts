@@ -13,11 +13,9 @@ import { showToast } from '@/utils/toast'
 import {
   blockAlignOptions,
   inlineAlignOptions,
-  inpaintMethodOptions as rawInpaintMethodOptions,
   layoutDirectionOptions,
 } from '@/utils/textStyleForm'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-import { INPAINT_MODEL_KEYS } from '@/utils/localModelAvailability'
 import {
   DEFAULT_WORKFLOW_MODE,
   WORKFLOW_MODE_CONFIGS,
@@ -68,11 +66,6 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
   const taskCenterStore = useTaskCenterStore()
   const bookTranslationConstraintsStore = useBookTranslationConstraintsStore()
   const publicAccess = usePublicUserAccess()
-
-  const inpaintMethodOptions = computed(() => publicAccess.modelOptions(
-    rawInpaintMethodOptions,
-    INPAINT_MODEL_KEYS,
-  ))
 
   const showApplyOptions = ref(false)
 
@@ -550,7 +543,6 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
     fontUploadInput,
     fontSelectOptions,
     layoutDirectionOptions,
-    inpaintMethodOptions,
     inlineAlignOptions,
     blockAlignOptions,
     createPageSelectionSummary,

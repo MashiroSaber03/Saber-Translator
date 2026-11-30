@@ -48,7 +48,6 @@ const {
   fontUploadInput,
   fontSelectOptions,
   layoutDirectionOptions,
-  inpaintMethodOptions,
   autoTextColorAvailable,
   inlineAlignOptions,
   blockAlignOptions,
@@ -105,7 +104,6 @@ function updateApplyOption(key: keyof ApplySettingsOptions, value: boolean): voi
         :select-matched-font="selectMatchedFont"
         :has-images="hasImages"
         :disabled="disabled || (hasImages && !isCurrentPageReady)"
-        :inpaint-method-options="inpaintMethodOptions"
         :auto-text-color-available="autoTextColorAvailable"
         :layout-direction-options="layoutDirectionOptions"
         :show-apply-options="showApplyOptions"

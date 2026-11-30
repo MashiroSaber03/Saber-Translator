@@ -2,7 +2,6 @@ import { createPinia, setActivePinia } from 'pinia'
 import { beforeEach, expect, it, vi } from 'vitest'
 import { useRuntimeStore } from './runtimeStore'
 import { usePublicUserAccess } from '../composables/usePublicUserAccess'
-import { INPAINT_MODEL_KEYS } from '../utils/localModelAvailability'
 
 const api = vi.hoisted(() => ({ getCapabilities: vi.fn() }))
 vi.mock('@/api/v2/auth', () => api)
@@ -32,18 +31,18 @@ it('refreshes one shared inventory and retains it on transient errors', async ()
   expect(store.capabilities!.installedModels).toEqual(['paddle_ocr'])
 })
 
-it('keeps pure fill and remote choices, hides missing models, and respects public policy', () => {
+it('distinguishes missing weights from public policy restrictions', () => {
   const store = useRuntimeStore()
   store.assumeLocalForTests()
   store.capabilities = { ...store.capabilities!, installedModels: ['lama_manga'] }
   const access = usePublicUserAccess()
-  const options = [{ label: '纯色', value: 'solid' }, { label: '漫画', value: 'lama_manga' }, { label: '通用', value: 'litelama' }]
-  expect(access.modelOptions(options, INPAINT_MODEL_KEYS).map(option => option.value)).toEqual(['solid', 'lama_manga'])
+  expect(access.modelAllowed('lama_manga')).toBe(true)
+  expect(access.modelAllowed('litelama')).toBe(false)
+  expect(access.modelPermitted('litelama')).toBe(true)
   store.capabilities.profile = 'public'
   store.capabilities.publicUserPolicy.models.lama_manga = false
-  expect(access.modelOptions(options, INPAINT_MODEL_KEYS)).toEqual([
-    options[0], { ...options[1], label: '漫画（管理员已关闭）', disabled: true },
-  ])
+  expect(access.modelPermitted('lama_manga')).toBe(false)
+  expect(access.modelAllowed('lama_manga')).toBe(false)
   store.capabilities.installedModels.push('detector_ctd', 'detector_default')
   store.capabilities.publicUserPolicy.models.detector_default = false
   expect(access.modelAllowed('detector_ctd')).toBe(false)

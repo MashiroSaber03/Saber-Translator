@@ -6021,6 +6021,9 @@ components:
           items: {type: string}
         source: {type: string, enum: [auto, modelscope, github], default: auto}
         verify: {type: boolean, default: false}
+        prepareRuntime:
+          type: boolean
+          description: Prepare the shared Valen runtime after a successful Valen weights installation.
     LocalModelInstallTask:
       type: object
       additionalProperties: false

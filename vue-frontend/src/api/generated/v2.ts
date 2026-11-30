@@ -4010,6 +4010,8 @@ export interface components {
             source: "auto" | "modelscope" | "github";
             /** @default false */
             verify: boolean;
+            /** @description Prepare the shared Valen runtime after a successful Valen weights installation. */
+            prepareRuntime?: boolean;
         };
         LocalModelInstallTask: {
             /** @enum {string} */

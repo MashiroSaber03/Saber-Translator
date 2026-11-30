@@ -110,12 +110,10 @@
           />
         </UiField>
         <UiField variant="settings" label="气泡填充方式" :control-id="id('InpaintMethod')">
-          <UiSelect
-            :id="id('InpaintMethod')"
+          <InpaintModelSelect
+            :input-id="id('InpaintMethod')" label="气泡填充方式"
             :model-value="draftDefaults.inpaintMethod"
-            :options="inpaintMethodOptions"
-            placeholder="请选择已安装的修复模型或纯色填充"
-            @change="handleInpaintMethodChange"
+            @update:model-value="value => updateDraft({ inpaintMethod: value })"
           />
         </UiField>
       </UiFormGrid>
@@ -181,19 +179,18 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { TextStyleSettings } from '@/types/textStyleSettings'
-import { isInpaintMethod } from '@/types/bubble'
 import type { UiSelectOption } from '@/components/ui/selectTypes'
 import {
   layoutDirectionOptions,
   inlineAlignOptions,
   blockAlignOptions,
-  inpaintMethodOptions as defaultInpaintOptions,
 } from '@/utils/textStyleForm'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import UiCombobox from '@/components/ui/UiCombobox.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import InpaintModelSelect from './InpaintModelSelect.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiColorInput from '@/components/ui/UiColorInput.vue'
@@ -204,14 +201,12 @@ const props = withDefaults(
     fontSelectOptions: UiSelectOption[]
     fontDisabled?: boolean
     autoTextColorAvailable?: boolean
-    inpaintMethodOptions?: UiSelectOption[]
     idPrefix?: string
   }>(),
   {
     fontDisabled: false,
     autoTextColorAvailable: true,
     idPrefix: 'textDefaults',
-    inpaintMethodOptions: () => defaultInpaintOptions,
   }
 )
 const emit = defineEmits<{
@@ -249,11 +244,6 @@ function handleInlineAlignChange(value: string | number): void {
 function handleBlockAlignChange(value: string | number): void {
   if (value !== 'start' && value !== 'center' && value !== 'end') return
   updateDraft({ blockAlign: value })
-}
-
-function handleInpaintMethodChange(value: string | number): void {
-  if (!isInpaintMethod(value)) return
-  updateDraft({ inpaintMethod: value })
 }
 
 function updateLineSpacing(value: number | null): void {

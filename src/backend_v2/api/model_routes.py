@@ -40,14 +40,19 @@ def create_model_blueprint(*, installer: ModelInstaller, profile: RuntimeProfile
     @blueprint.post("/install")
     def install_models():
         require_management()
-        body = json_body(allowed_keys={"modelIds", "source", "verify"})
+        body = json_body(allowed_keys={"modelIds", "source", "verify", "prepareRuntime"})
         verify = body.get("verify", False)
         if not isinstance(verify, bool):
             raise ValueError("verify 必须是布尔值")
+        prepare_runtime = body.get("prepareRuntime", False)
+        if not isinstance(prepare_runtime, bool):
+            raise ValueError("prepareRuntime 必须是布尔值")
         source = body.get("source", "auto")
         if not isinstance(source, str):
             raise ValueError("source 必须是字符串")
-        return jsonify(installer.install(body.get("modelIds"), source=source, verify=verify)), 202
+        return jsonify(installer.install(
+            body.get("modelIds"), source=source, verify=verify, prepare_runtime=prepare_runtime,
+        )), 202
 
     @blueprint.post("/prepare-valen")
     def prepare_valen():

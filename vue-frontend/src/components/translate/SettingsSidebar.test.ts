@@ -6,7 +6,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 
 import SettingsSidebar from './SettingsSidebar.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
-import UiSelect from '@/components/ui/UiSelect.vue'
+import ModelPicker from '@/components/settings/ModelPicker.vue'
 import { useSettingsStore } from '@/stores/settings'
 
 const apiMocks = vi.hoisted(() => ({
@@ -104,11 +104,9 @@ describe('SettingsSidebar defaults', () => {
         },
       },
     })
-    const inpaintSelect = wrapper.findAllComponents(UiSelect)
-      .find(select => select.get('[role="combobox"]').attributes('id') === 'useInpainting')
-
-    expect(inpaintSelect).toBeTruthy()
-    inpaintSelect!.vm.$emit('change', 'lama_mpe')
+    const inpaintSelect = wrapper.getComponent(ModelPicker)
+    expect(inpaintSelect.props('inputId')).toBe('useInpainting')
+    inpaintSelect.vm.$emit('local', 'lama_mpe')
     await wrapper.vm.$nextTick()
 
     expect(wrapper.emitted('textStyleChanged')).toContainEqual([

@@ -1,6 +1,9 @@
 import type { PublicModelKey } from '../api/v2/auth'
 import type { UiSelectOption } from '../components/ui/selectTypes'
 
+export type ManagedModelKey = PublicModelKey | 'valen_08b' | 'valen_2b'
+export type ManagedModelKeys = Partial<Record<string, ManagedModelKey>>
+
 export const OCR_MODEL_KEYS: Partial<Record<string, PublicModelKey>> = {
   manga_ocr: 'manga_ocr', '48px_ocr': 'ocr_48px',
   paddle_ocr: 'paddle_ocr', paddleocr_vl: 'paddleocr_vl',
@@ -12,12 +15,25 @@ export const INPAINT_MODEL_KEYS: Partial<Record<string, PublicModelKey>> = {
   lama_mpe: 'lama_mpe', litelama: 'litelama', lama_manga: 'lama_manga', flux3: 'flux3',
 }
 
-export function localModelInstalled(model: PublicModelKey, installed: readonly string[]): boolean {
+export const VALEN_MODEL_KEYS = {
+  'Valen-0.8B': 'valen_08b',
+  'Valen-2B': 'valen_2b',
+} as const satisfies ManagedModelKeys
+
+export function requiresValenRuntime(model: ManagedModelKey): boolean {
+  return model === 'valen_08b' || model === 'valen_2b'
+}
+
+export function requiredLocalModels(model: ManagedModelKey): ManagedModelKey[] {
   // CTD/YOLO provide boxes; their precise masks still come from Default.
   if (model === 'detector_ctd' || model === 'detector_yolo') {
-    return installed.includes(model) && installed.includes('detector_default')
+    return [model, 'detector_default']
   }
-  return installed.includes(model === 'aux_ysg_yolo' ? 'detector_yolo' : model)
+  return [model === 'aux_ysg_yolo' ? 'detector_yolo' : model]
+}
+
+export function localModelInstalled(model: PublicModelKey, installed: readonly string[]): boolean {
+  return requiredLocalModels(model).every(key => installed.includes(key))
 }
 
 export function installedModelOptions<T extends UiSelectOption>(

@@ -1,10 +1,12 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import LocalModelsSettings from './LocalModelsSettings.vue'
+import ModelPicker from './ModelPicker.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { createPinia, setActivePinia } from 'pinia'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 import type { LocalModelCatalog } from '@/api/v2/models'
+import { DETECTOR_MODEL_KEYS } from '@/utils/localModelAvailability'
 
 const api = vi.hoisted(() => ({ getLocalModels: vi.fn(), installLocalModels: vi.fn(), cancelLocalModelInstall: vi.fn() }))
 vi.mock('@/api/v2/models', () => api)
@@ -12,6 +14,7 @@ vi.mock('@/api/v2/models', () => api)
 function catalog(): LocalModelCatalog {
   return {
     directory: 'C:/app/models',
+    valenRuntimeReady: false,
     sources: [{ id: 'auto', label: '自动', configured: true }, { id: 'modelscope', label: '魔搭社区', configured: false }, { id: 'github', label: 'GitHub', configured: true }],
     models: [
       { id: 'detector_default', label: 'Default', description: '文字检测', sizeBytes: 100, installed: true, directory: 'models/default', partialBytes: 0 },
@@ -22,19 +25,26 @@ function catalog(): LocalModelCatalog {
   }
 }
 
+async function togglePicker(wrapper: ReturnType<typeof mount>, open: boolean) {
+  const event = Object.assign(new Event('toggle'), { newState: open ? 'open' : 'closed' })
+  wrapper.get('[popover]').element.dispatchEvent(event)
+  await flushPromises()
+}
+
 describe('model management', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
-    const runtime = useRuntimeStore()
-    runtime.assumeLocalForTests()
-    vi.spyOn(runtime, 'load').mockResolvedValue(runtime.capabilities!)
+    useRuntimeStore().assumeLocalForTests()
     vi.useFakeTimers()
     vi.clearAllMocks()
     api.getLocalModels.mockImplementation(async () => catalog())
     api.installLocalModels.mockResolvedValue({ status: 'completed', modelIds: [], results: {} })
     api.cancelLocalModelInstall.mockResolvedValue({ status: 'cancelled', modelIds: [], results: {} })
   })
-  afterEach(() => vi.useRealTimers())
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
 
   it('never downloads on mount and disables unconfigured sources without idle polling', async () => {
     const wrapper = mount(LocalModelsSettings, { props: { active: true } })
@@ -131,5 +141,67 @@ describe('model management', () => {
     await flushPromises()
     await vi.advanceTimersByTimeAsync(4000)
     expect(api.getLocalModels).toHaveBeenCalledTimes(1)
+  })
+
+  it('downloads selected detector dependencies through the shared task and waits for validation', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+    const state = catalog()
+    const defaultModel = state.models.find(model => model.id === 'detector_default')!
+    defaultModel.installed = false
+    const yolo = { ...defaultModel, id: 'detector_yolo', label: 'YOLO' }
+    const refinement = { ...defaultModel, id: 'saber_yolo', label: 'SaberYOLO' }
+    state.models.push(yolo, refinement)
+    api.getLocalModels.mockImplementation(async () => structuredClone(state))
+    api.installLocalModels.mockImplementation(async () => {
+      state.task = { status: 'running', phase: 'downloading', currentModelId: yolo.id,
+        modelIds: [yolo.id, defaultModel.id, refinement.id], downloadedBytes: 69, totalBytes: 300, results: {} }
+      return structuredClone(state.task)
+    })
+    const wrapper = mount(ModelPicker, { props: {
+      label: '检测器类型', localModelKeys: DETECTOR_MODEL_KEYS, localProvider: 'default',
+      localOptions: [{ value: 'yolo', label: 'YOLO' }, { value: 'default', label: 'Default' }],
+      requiredModels: ['aux_ysg_yolo', 'saber_yolo'],
+    } })
+    await togglePicker(wrapper, true)
+    const row = () => wrapper.findAll('.model-picker__local-row')[0]!
+    expect(row().get('button').attributes('disabled')).toBeDefined()
+    await row().get('[aria-label="下载 YOLO"]').trigger('click')
+    await flushPromises()
+    expect(api.installLocalModels).toHaveBeenCalledWith({
+      modelIds: ['detector_yolo', 'detector_default', 'saber_yolo'], source: 'auto', verify: false,
+    })
+    expect(row().text()).toContain('下载中 23%')
+    yolo.installed = true
+    defaultModel.installed = true
+    refinement.installed = true
+    state.task.phase = 'verifying'
+    await vi.advanceTimersByTimeAsync(1000)
+    expect(row().get('button').attributes('disabled')).toBeDefined()
+    await togglePicker(wrapper, false)
+    const before = api.getLocalModels.mock.calls.length
+    await vi.advanceTimersByTimeAsync(2000)
+    expect(api.getLocalModels).toHaveBeenCalledTimes(before)
+    expect(api.cancelLocalModelInstall).not.toHaveBeenCalled()
+    state.task = { ...state.task, status: 'completed' }
+    await togglePicker(wrapper, true)
+    expect(row().get('button').attributes('disabled')).toBeUndefined()
+    expect(wrapper.emitted('local')).toBeUndefined()
+    wrapper.unmount()
+  })
+
+  it('lists unavailable models for regular public users without calling administration endpoints', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+    const runtime = useRuntimeStore()
+    runtime.capabilities!.profile = 'public'
+    runtime.capabilities!.installedModels = []
+    const wrapper = mount(ModelPicker, { props: {
+      label: '检测器类型', localModelKeys: DETECTOR_MODEL_KEYS,
+      localOptions: [{ value: 'yolo', label: 'YOLO' }],
+    } })
+    await togglePicker(wrapper, true)
+    expect(wrapper.get('.model-picker__local-row').text()).toContain('需管理员安装')
+    expect(wrapper.find('.model-picker__download').exists()).toBe(false)
+    expect(api.getLocalModels).not.toHaveBeenCalled()
+    wrapper.unmount()
   })
 })

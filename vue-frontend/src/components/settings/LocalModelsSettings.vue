@@ -1,102 +1,30 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref, watch } from 'vue'
+import { computed, watch } from 'vue'
+import { storeToRefs } from 'pinia'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
-import { isRequestCanceled } from '@/api/client'
-import { useRuntimeStore } from '@/stores/runtimeStore'
-import { cancelLocalModelInstall, getLocalModels, installLocalModels, prepareValenRuntime,
-  type LocalModelCatalog, type LocalModelInstallRequest } from '@/api/v2/models'
+import { useLocalModelsStore } from '@/stores/localModelsStore'
 
 const props = defineProps<{ active: boolean }>()
-const runtime = useRuntimeStore()
-const catalog = ref<LocalModelCatalog | null>(null)
-const source = ref<NonNullable<LocalModelInstallRequest['source']>>('auto')
-const error = ref('')
-const submitting = ref(false)
-const loading = ref(false)
-const task = computed(() => catalog.value?.task)
-const taskActive = computed(() => ['running', 'cancelling'].includes(task.value?.status ?? ''))
-const busy = computed(() => submitting.value || taskActive.value)
+const store = useLocalModelsStore()
+const { catalog, source, task, busy, submitting, loading, progress, error } = storeToRefs(store)
+const { refresh, install, cancel, prepareValen } = store
 const missing = computed(() => catalog.value?.models.filter(model => !model.optional && !model.installed) ?? [])
 const missingBytes = computed(() => missing.value.reduce((sum, model) => sum + model.sizeBytes, 0))
 const sources = computed(() => catalog.value?.sources.map(item => ({ value: item.id,
   label: item.configured ? item.label : `${item.label}（尚未配置）`, disabled: !item.configured })) ?? [])
 const currentLabel = computed(() => catalog.value?.models.find(model => model.id === task.value?.currentModelId)?.label ?? '')
-const progress = computed(() => Math.min(100, Math.round((task.value?.downloadedBytes ?? 0) / Math.max(1, task.value?.totalBytes ?? 0) * 100)))
-let timer: ReturnType<typeof setTimeout> | undefined
-let controller: AbortController | undefined
-let disposed = false
 
 function formatBytes(bytes: number): string {
   return bytes >= 1024 ** 3 ? `${(bytes / 1024 ** 3).toFixed(2)} GiB` : `${(bytes / 1024 ** 2).toFixed(1)} MiB`
 }
 
-function stopPolling(): void {
-  clearTimeout(timer)
-  controller?.abort()
-  controller = undefined
-}
-
-async function refresh(): Promise<void> {
-  stopPolling()
-  if (!props.active || disposed) return
-  const request = new AbortController()
-  controller = request
-  loading.value = true
-  try {
-    const result = await getLocalModels(request.signal)
-    if (request.signal.aborted) return
-    catalog.value = result
-    const installed = result.models.filter(model => model.installed).map(model => model.id)
-    if (JSON.stringify(installed) !== JSON.stringify(runtime.capabilities?.installedModels)) {
-      void runtime.load(true).catch(() => {})
-    }
-    error.value = ''
-  } catch (cause) {
-    if (!isRequestCanceled(cause)) error.value = cause instanceof Error ? cause.message : '无法读取模型状态'
-  } finally {
-    if (controller === request) {
-      controller = undefined
-      loading.value = false
-      if (props.active && taskActive.value) timer = setTimeout(() => void refresh(), 1000)
-    }
-  }
-}
-
-async function run(action: () => ReturnType<typeof installLocalModels>): Promise<void> {
-  submitting.value = true
-  error.value = ''
-  try {
-    const result = await action()
-    if (catalog.value) catalog.value.task = result
-    await refresh()
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '无法执行模型管理操作'
-  } finally { submitting.value = false }
-}
-
-function install(modelIds: string[], verify = false): Promise<void> {
-  return run(() => installLocalModels({ modelIds, source: source.value, verify }))
-}
-
-async function cancel(): Promise<void> {
-  submitting.value = true
-  try {
-    const result = await cancelLocalModelInstall()
-    if (catalog.value) catalog.value.task = result
-    await refresh()
-  } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '取消失败'
-  } finally { submitting.value = false }
-}
-
-watch([() => props.active, () => runtime.capabilities?.installedModels], ([active]) => {
-  if (active) void refresh(); else stopPolling()
+watch(() => props.active, (active, _previous, cleanup) => {
+  if (active) cleanup(store.observe())
 }, { immediate: true })
-onBeforeUnmount(() => { disposed = true; stopPolling() })
 </script>
 
 <template>
@@ -110,7 +38,7 @@ onBeforeUnmount(() => { disposed = true; stopPolling() })
       </UiField>
       <div class="local-models__actions">
         <UiButton variant="primary" :disabled="busy || !missing.length" @click="install(missing.map(model => model.id))">{{ missing.length ? `一键安装翻译模型（${formatBytes(missingBytes)}）` : '翻译模型已全部安装' }}</UiButton>
-        <UiButton :disabled="loading || submitting" @click="refresh">刷新状态</UiButton>
+        <UiButton :disabled="loading || submitting" @click="refresh()">刷新状态</UiButton>
       </div>
     </ProductFormSection>
     <ProductStatusBanner v-if="error" tone="danger" role="alert">{{ error }}</ProductStatusBanner>
@@ -150,7 +78,7 @@ onBeforeUnmount(() => { disposed = true; stopPolling() })
         variant="settings" label="Valen 独立推理环境"
         hint="准备时需要 Python 3.12 和下载依赖。已有对应版本的完整 Valen 模型可放入上述目录的同名文件夹，然后刷新并校验。"
       >
-        <UiButton :disabled="busy || catalog.valenRuntimeReady" @click="run(prepareValenRuntime)">
+        <UiButton :disabled="busy || catalog.valenRuntimeReady" @click="prepareValen()">
           {{ catalog.valenRuntimeReady ? '推理环境已就绪' : '准备 Valen 推理环境' }}
         </UiButton>
       </UiField>

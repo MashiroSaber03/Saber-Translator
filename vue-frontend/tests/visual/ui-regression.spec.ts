@@ -729,6 +729,7 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
 
   if (path === '/api/v2/system/capabilities') {
     await fulfillJson({
+      installedModels: [],
       profile: 'local',
       requiresAuth: false,
       browserCredentials: false,
@@ -753,6 +754,7 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
           lama_mpe: true,
           litelama: true,
           lama_manga: true,
+          flux3: true,
         },
         settings: {
           lamaDisableResize: { editable: true, value: false },

@@ -5,15 +5,18 @@ import { createPinia, setActivePinia, type Pinia } from 'pinia'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
 import DetectionSettings from '@/components/settings/DetectionSettings.vue'
+import FontMatchingSettings from '@/components/settings/FontMatchingSettings.vue'
 import HqTranslationSettings from '@/components/settings/HqTranslationSettings.vue'
 import OcrSettings from '@/components/settings/OcrSettings.vue'
 import ProofreadingSettings from '@/components/settings/ProofreadingSettings.vue'
 import UiCombobox from '@/components/ui/UiCombobox.vue'
 import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
+import ModelPicker from '@/components/settings/ModelPicker.vue'
 import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import { matchesOnlineModel } from '@/config/onlineModels'
 import { useSettingsStore } from '@/stores/settings'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 
@@ -87,36 +90,24 @@ describe('settings provider select contracts', () => {
     fetchModelsMock.mockReset()
   })
 
-  it('filters live installations and dependencies without rewriting saved OCR choices', async () => {
+  it('keeps downloadable OCR choices visible without rewriting the saved engine', async () => {
     const runtime = useRuntimeStore()
     const store = useSettingsStore()
     store.setOcrEngine('paddleocr_vl')
     const original = JSON.stringify(store.settings)
     runtime.capabilities!.installedModels = []
     const wrapper = mount(OcrSettings, globalMountOptions(pinia))
-    const engines = () => wrapper.findAllComponents(UiSelect)[0]!
-      .props('options').map((option: { value: string }) => option.value)
-    expect(engines()).toEqual(['baidu_ocr', 'ai_vision'])
-    expect(wrapper.get('#settingsOcrEngine').text()).toContain('更多 → 模型管理')
+    const engines = () => wrapper.getComponent(OnlineModelSelect).props('localOptions')?.map(option => option.value)
+    expect(engines()).toEqual(['manga_ocr', 'paddle_ocr', 'paddleocr_vl', '48px_ocr', 'ollama'])
+    expect(wrapper.get('#settingsOcrEngine').text()).toContain('PaddleOCR-VL')
     expect(wrapper.get('#settingsHybridOcrEnabled').attributes('disabled')).toBeDefined()
     runtime.capabilities!.installedModels = ['manga_ocr', 'ocr_48px']
     await flushPromises()
-    expect(engines()).toEqual(['manga_ocr', 'baidu_ocr', '48px_ocr', 'ai_vision'])
+    expect(engines()).toEqual(['manga_ocr', 'paddle_ocr', 'paddleocr_vl', '48px_ocr', 'ollama'])
     expect(wrapper.get('#settingsHybridOcrEnabled').attributes('disabled')).toBeUndefined()
     expect(JSON.stringify(store.settings)).toBe(original)
     wrapper.unmount()
 
-    runtime.capabilities!.installedModels = ['detector_ctd', 'detector_yolo']
-    const detection = mount(DetectionSettings, globalMountOptions(pinia))
-    const choices = () => detection.findAllComponents(UiSelect)[0]!.props('options')
-    expect(choices()).toEqual([])
-    runtime.capabilities!.installedModels.push('detector_default')
-    await flushPromises()
-    expect(choices().map((option: { value: string }) => option.value)).toEqual(['ctd', 'yolo', 'default'])
-    runtime.capabilities!.installedModels = ['detector_default']
-    await flushPromises()
-    expect(choices().map((option: { value: string }) => option.value)).toEqual(['default'])
-    detection.unmount()
   })
 
   it('uses the shared online model picker with the capability for each settings tab', () => {
@@ -127,23 +118,42 @@ describe('settings provider select contracts', () => {
     const roles = [HqTranslationSettings, OcrSettings, ProofreadingSettings].flatMap(component =>
       mount(component, globalMountOptions(pinia)).findAllComponents(OnlineModelSelect).map(picker => picker.props('role'))
     )
-    expect(roles).toEqual(['hq', 'ocr', 'ai_vision_ocr', 'proofreading'])
+    expect(roles).toEqual(['hq', 'ocr_picker', 'proofreading'])
+  })
+
+  it('combines the two OCR adapters in Saber while keeping their separate bindings supplier-specific', () => {
+    const baidu = { ...onlineChoice, connection: { ...onlineChoice.connection, provider: 'baidu_ocr' } }
+    expect(matchesOnlineModel(onlineChoice, 'ocr_picker')).toBe(true)
+    expect(matchesOnlineModel(baidu, 'ocr_picker')).toBe(true)
+    expect(matchesOnlineModel(onlineChoice, 'ocr')).toBe(false)
+    expect(matchesOnlineModel(baidu, 'ai_vision_ocr')).toBe(false)
+  })
+
+  it('builds the complete provider configuration when selecting Valen for the first time', () => {
+    const settings = useSettingsStore()
+    const wrapper = mount(FontMatchingSettings, { ...globalMountOptions(pinia), props: { active: true } })
+
+    wrapper.getComponent(OnlineModelSelect).vm.$emit('local', 'Valen-0.8B')
+
+    expect(settings.fontMatchingProvider).toBe('valen')
+    expect(settings.providerConfigs.fontMatching.valen).toEqual({ modelName: 'Valen-0.8B', customBaseUrl: '' })
+    wrapper.unmount()
   })
 
   it('uses fixed select primitives for flat OCR enum fields', () => {
     const wrapper = mount(OcrSettings, globalMountOptions(pinia))
     const optionValues = mountedSelectOptionValues(wrapper)
 
-    expect(optionValues).toContainEqual(expect.arrayContaining(['manga_ocr', 'ai_vision']))
     expect(optionValues).toContainEqual(expect.arrayContaining(['auto_detect', 'JAP']))
     expect(optionValues).toContainEqual(expect.arrayContaining(['normal', 'json', 'paddleocr_vl']))
   })
 
-  it('uses a fixed select primitive for the text detector field', () => {
+  it('makes the supported detector models available to the shared model picker', () => {
     const wrapper = mount(DetectionSettings, globalMountOptions(pinia))
-    const optionValues = mountedSelectOptionValues(wrapper)
-
-    expect(optionValues).toContainEqual(expect.arrayContaining(['ctd', 'yolo', 'default']))
+    const picker = wrapper.getComponent(ModelPicker)
+    expect(picker.props('localOptions')?.map(option => option.value)).toEqual(['ctd', 'yolo', 'default'])
+    expect(picker.props('requiredModels')).toContain('saber_yolo')
+    expect(picker.props('localModelKeys')?.yolo).toBe('detector_yolo')
   })
 
   it('routes detection setting labels and hints through typed UiField props', () => {
@@ -173,14 +183,10 @@ describe('settings provider select contracts', () => {
     store.settings = replacement
     await wrapper.vm.$nextTick()
 
-    const detector = wrapper.findAllComponents(UiSelect).find(select => (
-      (select.props('options') || []).some((option: { value: string | number }) => (
-        option.value === 'ctd'
-      ))
-    ))
+    const detector = wrapper.getComponent(ModelPicker)
     const numbers = wrapper.findAllComponents({ name: 'UiNumberField' })
 
-    expect(detector?.props('modelValue')).toBe('yolo')
+    expect(detector.props('localProvider')).toBe('yolo')
     expect(numbers.some(field => (
       field.props('inputId') === 'settingsBoxExpandRatio'
         && field.props('modelValue') === 17
@@ -331,7 +337,7 @@ describe('settings provider select contracts', () => {
     const fieldByControlId = (controlId: string) =>
       fields.find(field => field.props('controlId') === controlId)
 
-    expect(fieldByControlId('settingsOcrEngine')?.props('label')).toBe('OCR引擎')
+    expect(fieldByControlId('settingsOcrEngine')?.props('label')).toBe('OCR 模型')
     expect(fieldByControlId('settingsSourceLanguage')).toBeUndefined()
     expect(fieldByControlId('settingsHybridOcrEnabled')?.props('label')).toBe('启用混合OCR')
     expect(fieldByControlId('settingsHybridOcrEnabled')?.props('hint')).toContain('textline')
@@ -339,9 +345,7 @@ describe('settings provider select contracts', () => {
     expect(fieldByControlId('settingsHybridThreshold')?.props('label')).toBe('混合阈值')
     expect(fieldByControlId('settingsPaddleOcrVlSourceLanguage')?.props('hint'))
       .toContain('生成 PaddleOCR-VL 识别提示词')
-    expect(fieldByControlId('settingsBaiduVersion')?.props('label')).toBe('百度 OCR 模型')
     expect(fieldByControlId('settingsBaiduSourceLanguage')?.props('label')).toBe('源语言')
-    expect(fieldByControlId('settingsAiVisionProvider')?.props('label')).toBe('AI 视觉 OCR 模型')
     expect(fieldByControlId('settingsAiVisionOcrPrompt')?.props('label')).toBe('OCR提示词')
     expect(fieldByControlId('settingsAiVisionPaddleOcrVlSourceLanguage')?.props('label')).toBe('源语言')
     expect(fieldByControlId('settingsAiVisionPaddleOcrVlSourceLanguage')?.props('hint'))
@@ -362,11 +366,14 @@ describe('settings provider select contracts', () => {
     store.settings = replacement
     await wrapper.vm.$nextTick()
 
-    expect(wrapper.findAllComponents(OnlineModelSelect).map(picker => picker.props('modelId')))
-      .toEqual(['replacement-baidu', 'replacement-vision-model'])
+    const picker = wrapper.getComponent(OnlineModelSelect)
+    expect(picker.props('modelId')).toBe('replacement-vision-model')
     const numbers = wrapper.findAllComponents({ name: 'UiNumberField' })
     expect(numbers.find(field => field.props('inputId') === 'settingsRpmAiVisionOcr')?.props('modelValue'))
       .toBe(456)
+    store.setOcrEngine('baidu_ocr')
+    await wrapper.vm.$nextTick()
+    expect(picker.props('modelId')).toBe('replacement-baidu')
   })
 
   it('passes stable ids and accessible names into searchable combobox fields', () => {
@@ -563,7 +570,7 @@ describe('settings provider select contracts', () => {
     wrapper.getComponent(UiModelPicker).vm.$emit('fetch')
     expect(fetchModelsMock).toHaveBeenCalledWith('ollama', '', '', 'ai_vision_ocr')
 
-    wrapper.findAllComponents(OnlineModelSelect).find(picker => picker.props('role') === 'ai_vision_ocr')!.vm.$emit('select', onlineChoice)
+    wrapper.getComponent(OnlineModelSelect).vm.$emit('select', onlineChoice)
 
     pendingModels.resolve({
       models: [{ id: 'stale-vision-model', name: 'Stale Vision Model' }],

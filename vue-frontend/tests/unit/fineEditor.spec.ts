@@ -31,7 +31,6 @@ vi.mock('@/composables/useEditRender', async () => {
     }
   } }
 })
-vi.mock('@/composables/usePublicUserAccess', () => ({ usePublicUserAccess: () => ({ modelOptions: (options: unknown) => options }) }))
 vi.mock('@/services/pageDocumentPersistence', () => ({
   flushPageDocument: mocks.flush, hasPendingPageDocument: () => false,
   queueEditorDocumentSave: mocks.queue, registerPageDocument: mocks.register,

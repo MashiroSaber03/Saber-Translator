@@ -19,10 +19,7 @@ import { copiedTextStyle, copyTextStyle, textStyleTemplate, type TextStyleTempla
 import { useTextStyleFavorites } from './useTextStyleFavorites'
 import { createBubbleState } from '@/utils/bubbleFactory'
 import { copyTextToClipboard } from '@/utils/clipboard'
-import { inpaintMethodOptions as rawInpaintMethodOptions } from '@/utils/textStyleForm'
 import { TEXT_STYLE_DEFAULTS } from '@/defaults/textStyleDefaults'
-import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-import { INPAINT_MODEL_KEYS } from '@/utils/localModelAvailability'
 
 export interface BubbleEditorProps {
   bubble: BubbleState | null
@@ -67,14 +64,9 @@ const LAYER_STYLE_OPTION_PREFIX = 'fx:'
 const CLEAR_LAYER_STYLE_OPTION = 'fx:__clear__'
 
 export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit) {
-  const publicAccess = usePublicUserAccess()
   const { favorites, name: favoriteName, save: saveFavorite, remove: deleteFavorite } = useTextStyleFavorites()
   const layerStyleGroups = ref<Awaited<ReturnType<typeof listEditorLayerStyles>>>([])
   const selectedStyleOption = ref('')
-  const inpaintMethodOptions = computed(() => publicAccess.modelOptions(
-    rawInpaintMethodOptions,
-    INPAINT_MODEL_KEYS,
-  ))
   const defaultBubble: BubbleState = createBubbleState({
     coords: [0, 0, 0, 0],
     polygon: [],
@@ -412,8 +404,9 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     emit('update', { strokeWidth: localStrokeWidth.value })
   }
 
-  function handleInpaintMethodChange(): void {
-    emit('update', { inpaintMethod: localInpaintMethod.value })
+  function handleInpaintMethodChange(inpaintMethod: InpaintMethod): void {
+    localInpaintMethod.value = inpaintMethod
+    emit('update', { inpaintMethod })
   }
 
   function handleLineSpacingChange(): void {
@@ -618,7 +611,6 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     positionX,
     positionY,
     fontSelectGroups,
-    inpaintMethodOptions,
     handleOriginalTextChange,
     copyOriginalText,
     copyTranslatedText,

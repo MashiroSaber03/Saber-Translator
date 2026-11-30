@@ -8,6 +8,7 @@ import UiFileInput from '@/components/ui/UiFileInput.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import ModelPicker from '@/components/settings/ModelPicker.vue'
 import { useSettingsStore } from '@/stores/settings'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 import { createDefaultSettings } from '@/stores/settings/defaults'
@@ -183,7 +184,8 @@ describe('TextStyleDefaultsSettings', () => {
 
     expect(optionValues).toContainEqual(expect.arrayContaining(['auto', 'vertical', 'horizontal']))
     expect(optionValues).toContainEqual(expect.arrayContaining(['start', 'center', 'end']))
-    expect(optionValues).toContainEqual(expect.arrayContaining(['solid', 'lama_mpe', 'litelama', 'lama_manga']))
+    expect(wrapper.getComponent(ModelPicker).props('localOptions')?.map(option => option.value))
+      .toEqual(expect.arrayContaining(['solid', 'lama_mpe', 'litelama', 'lama_manga']))
   })
 
   it('ignores values outside the backend text-style contracts', async () => {
@@ -202,7 +204,7 @@ describe('TextStyleDefaultsSettings', () => {
     selects[0]!.vm.$emit('change', 1)
     selects[1]!.vm.$emit('change', 'middle')
     selects[2]!.vm.$emit('change', 'middle')
-    selects[3]!.vm.$emit('change', 'legacy')
+    wrapper.getComponent(ModelPicker).vm.$emit('local', 'legacy')
 
     const numberFields = wrapper.findAllComponents(UiNumberField)
     const field = (inputId: string) => numberFields.find(item => item.props('inputId') === inputId)!

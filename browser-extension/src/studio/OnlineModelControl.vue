@@ -1,6 +1,6 @@
 <script setup lang="ts">
 import { ref, useId } from 'vue'
-import OnlineModelPicker from '../../../vue-frontend/src/components/settings/OnlineModelPicker.vue'
+import ModelPickerPanel from '../../../vue-frontend/src/components/settings/ModelPickerPanel.vue'
 import type { PluginSettingsApi } from '../../../vue-frontend/src/types/browserExtensionSettings'
 import type { components } from '../../../vue-frontend/src/api/generated/v2'
 import {
@@ -50,11 +50,11 @@ async function addOnlineModel() {
 <template>
   <div class="field">
     <label :for="id">模型</label>
-    <OnlineModelPicker :input-id="id" label="模型" :role="role"
+    <ModelPickerPanel :input-id="id" label="模型" :role="role"
       :models="catalog ?? models" :model-id="modelId"
       :local-provider="localProvider" :local-options="localOptions"
       :loading="loading" :error="error" add-label="在 Saber 添加在线模型"
       @open="refresh" @add="addOnlineModel"
-      @select="emit('select', $event)" @local="emit('local', $event)" />
+      @select="emit('select', $event)" @local="emit('local', String($event))" />
   </div>
 </template>

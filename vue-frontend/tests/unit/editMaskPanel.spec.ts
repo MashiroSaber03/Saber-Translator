@@ -1,11 +1,9 @@
 import { mount } from '@vue/test-utils'
-import { describe, expect, it, vi } from 'vitest'
+import { createPinia } from 'pinia'
+import { describe, expect, it } from 'vitest'
 import EditMaskPanel from '@/components/edit/EditMaskPanel.vue'
 import { maskVisibility } from '@/utils/maskPreview'
 
-vi.mock('@/composables/usePublicUserAccess', () => ({
-  usePublicUserAccess: () => ({ modelOptions: (options: unknown[]) => options }),
-}))
 function mountPanel() {
   return mount(EditMaskPanel, {
     props: {
@@ -13,7 +11,7 @@ function mountPanel() {
       busy: false, loading: false, saving: false, applying: false, dirty: false,
       error: '', inpaintMethod: 'solid', fillColor: '#ffffff', brushSize: 20,
     },
-    global: { stubs: { UiSelect: true, UiColorInput: true } },
+    global: { plugins: [createPinia()], stubs: { UiColorInput: true } },
   })
 }
 describe('mask layer controls', () => {

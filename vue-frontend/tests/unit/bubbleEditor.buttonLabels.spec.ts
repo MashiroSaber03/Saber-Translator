@@ -8,7 +8,7 @@ import BubbleEditor from '@/components/edit/BubbleEditor.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
-import UiSelect from '@/components/ui/UiSelect.vue'
+import ModelPicker from '@/components/settings/ModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import EditColorPopover from '@/components/edit/EditColorPopover.vue'
 import RichTextInput from '@/components/edit/RichTextInput.vue'
@@ -470,7 +470,7 @@ describe('BubbleEditor button labels', () => {
     expect(originalTextarea.selectionStart).toBe(0)
   })
 
-  it('uses the fixed select primitive for background repair method', () => {
+  it('uses the model picker for background repair', () => {
     const wrapper = mount(BubbleEditor, {
       props: {
         bubble: makeBubble(),
@@ -496,9 +496,9 @@ describe('BubbleEditor button labels', () => {
       },
     })
 
-    const inpaintSelect = wrapper.getComponent(UiSelect)
-    expect(inpaintSelect.props('modelValue')).toBe('solid')
-    expect(inpaintSelect.props('options')).toEqual(expect.arrayContaining([
+    const inpaintSelect = wrapper.getComponent(ModelPicker)
+    expect(inpaintSelect.props('localProvider')).toBe('solid')
+    expect(inpaintSelect.props('localOptions')).toEqual(expect.arrayContaining([
       expect.objectContaining({ value: 'solid' }),
       expect.objectContaining({ value: 'lama_mpe' }),
       expect.objectContaining({ value: 'litelama' }),

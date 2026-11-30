@@ -6,7 +6,7 @@
         <UiIconButton size="sm" variant="inverse" label="撤销" title="撤销 (Ctrl+Z)" :disabled="loading || loadFailed || repairing || !canUndo" @click="command('edit.undo')"><UiIcon name="rotate-ccw" :size="16" /></UiIconButton>
         <UiIconButton size="sm" variant="inverse" label="重做" title="重做 (Ctrl+Shift+Z)" :disabled="loading || loadFailed || repairing || !canRedo" @click="command('edit.redo')"><UiIcon name="rotate-cw" :size="16" /></UiIconButton>
       </div>
-      <div class="fine-editor__method"><UiSelect size="sm" aria-label="背景修复方式" placeholder="请选择修复模型或纯色填充" teleport-to=".fine-editor" :options="repairMethods" :model-value="inpaintMethod" :disabled="loading || loadFailed || repairing" @update:model-value="emit('method', $event as InpaintMethod)" /></div>
+      <div class="fine-editor__method"><InpaintModelSelect size="sm" :model-value="inpaintMethod" :disabled="loading || loadFailed || repairing" @update:model-value="emit('method', $event)" /></div>
       <UiColorInput v-if="inpaintMethod === 'solid'" aria-label="填充颜色" :model-value="fillColor" :disabled="loading || loadFailed || repairing" @update:model-value="emit('fillColor', $event)" />
       <UiButton size="sm" variant="inverse" :disabled="loading || loadFailed || repairing || !repairAvailable" title="使用当前背景修复方式修复选区" @click="repairSelection"><UiIcon name="wand-sparkles" :size="15" />修复选区</UiButton>
       <span class="fine-editor__status" :class="{ 'fine-editor__status--error': statusError }" role="status" :title="statusError || '修改会自动保存；也可按 Ctrl+S 保存'">
@@ -29,11 +29,9 @@ import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
-import UiSelect from '@/components/ui/UiSelect.vue'
+import InpaintModelSelect from '@/components/settings/InpaintModelSelect.vue'
 import UiColorInput from '@/components/ui/UiColorInput.vue'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-import { INPAINT_MODEL_KEYS } from '@/utils/localModelAvailability'
-import { inpaintMethodOptions } from '@/utils/textStyleForm'
 import { apiClient } from '@/api/client'
 import { getPageDocument, type LayerStyleRecipe, type V2PageDocumentMutationResponse } from '@/api/v2/content'
 import { flushPageDocument, hasPendingPageDocument, queueEditorDocumentSave, registerPageDocument, registerPageEditor, saveEditorDocument } from '@/services/pageDocumentPersistence'
@@ -48,8 +46,7 @@ import { useImageStore } from '@/stores/imageStore'
 const props = defineProps<{ pageId: string; active: boolean; inpaintMethod: InpaintMethod; fillColor: string }>()
 const emit = defineEmits<{ busy: [value: boolean]; method: [value: InpaintMethod]; fillColor: [value: string]; 'document-loaded': [pageId: string] }>()
 const access = usePublicUserAccess()
-const repairMethods = computed(() => access.modelOptions(inpaintMethodOptions, INPAINT_MODEL_KEYS))
-const repairAvailable = computed(() => repairMethods.value.some(option => option.value === props.inpaintMethod && !option.disabled))
+const repairAvailable = computed(() => props.inpaintMethod === 'solid' || access.modelAllowed(props.inpaintMethod))
 const frame = ref<HTMLIFrameElement>()
 const loading = ref(true)
 const loadFailed = ref(false)

@@ -1,16 +1,13 @@
 <template>
   <div class="ocr-settings">
     <ProductFormSection>
-      <template #title>OCR引擎选择</template>
-      <UiField variant="settings" label="OCR引擎" control-id="settingsOcrEngine">
-        <UiSelect
-          id="settingsOcrEngine"
-          :model-value="settings.ocrEngine"
-          :options="ocrEngineOptions"
-          placeholder="请选择 OCR；本地模型需先在更多 → 模型管理中安装"
-          @change="handleOcrEngineChange"
-        />
-      </UiField>
+      <OnlineModelSelect
+        :role="settings.hybridOcr.enabled ? undefined : 'ocr_picker'"
+        label="OCR 模型" input-id="settingsOcrEngine"
+        :model-id="onlineModelId" :local-provider="localSelection"
+        :local-options="ocrEngineOptions" :local-model-keys="OCR_MODEL_KEYS"
+        @select="selectOcrModel" @local="handleOcrEngineChange"
+      />
     </ProductFormSection>
     <ProductFormSection>
       <template #title>混合OCR设置</template>
@@ -34,11 +31,11 @@
       </UiField>
       <UiFormGrid v-show="settings.hybridOcr.enabled">
         <UiField variant="settings" label="备用OCR" control-id="settingsHybridSecondaryOcr">
-          <UiSelect
-            id="settingsHybridSecondaryOcr"
-            :model-value="settings.hybridOcr.secondaryEngine"
-            :options="hybridSecondaryEngineOptions"
-            @change="handleHybridSecondaryEngineChange"
+          <ModelPicker
+            input-id="settingsHybridSecondaryOcr" label="备用OCR"
+            :local-provider="settings.hybridOcr.secondaryEngine"
+            :local-options="hybridSecondaryEngineOptions" :local-model-keys="OCR_MODEL_KEYS"
+            @local="handleHybridSecondaryEngineChange"
           />
         </UiField>
       </UiFormGrid>
@@ -74,10 +71,6 @@
     </ProductFormSection>
     <ProductFormSection v-show="settings.ocrEngine === 'baidu_ocr'">
       <template #title>百度OCR 设置</template>
-      <OnlineModelSelect
-        role="ocr" label="百度 OCR 模型" input-id="settingsBaiduVersion"
-        :model-id="settings.baiduOcr.onlineModelId" @select="selectBaiduModel"
-      />
       <UiField variant="settings" label="源语言" control-id="settingsBaiduSourceLanguage">
         <UiSelect
           id="settingsBaiduSourceLanguage"
@@ -89,13 +82,6 @@
     </ProductFormSection>
     <ProductFormSection v-show="settings.ocrEngine === 'ai_vision'">
       <template #title>AI视觉OCR 设置</template>
-      <OnlineModelSelect
-        role="ai_vision_ocr" label="AI 视觉 OCR 模型" input-id="settingsAiVisionProvider"
-        :model-id="settings.aiVisionOcr.onlineModelId"
-        :local-provider="isLocal ? settings.aiVisionOcr.provider : undefined"
-        :local-options="localProviders"
-        @select="selectAiVisionModel" @local="handleAiVisionProviderChange"
-      />
       <UiField v-if="isLocal" variant="settings" label="本地模型名称" control-id="settingsAiVisionModelName">
         <UiModelPicker
           input-id="settingsAiVisionModelName"
@@ -228,6 +214,7 @@
 </template>
 <script setup lang="ts">
 import OnlineModelSelect from './OnlineModelSelect.vue'
+import ModelPicker from './ModelPicker.vue'
 import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
@@ -262,7 +249,6 @@ import OpenAIExtraBodyEditor from '@/components/common/OpenAIExtraBodyEditor.vue
 import SavedPromptsPicker from '@/components/settings/SavedPromptsPicker.vue'
 import {
   isSupportedHybridOcrEngine,
-  SUPPORTED_HYBRID_OCR_ENGINES,
 } from '@/utils/hybridOcr'
 import {
   aiVisionProviderOptions,
@@ -308,30 +294,32 @@ const aiVisionModelOptions = computed(() => {
   })
   return options
 })
-const policyOcrEngineOptions = computed(() => publicAccess.modelOptions(allOcrEngineOptions, OCR_MODEL_KEYS))
+const localOcrEngineOptions = allOcrEngineOptions.filter(option => OCR_MODEL_KEYS[option.value])
 const hybridAvailable = computed(() =>
   publicAccess.modelAllowed('manga_ocr') && publicAccess.modelAllowed('ocr_48px'))
-const ocrEngineOptions = computed(() => {
-  if (!settings.value.hybridOcr.enabled) {
-    return policyOcrEngineOptions.value
-  }
-  const supported = new Set<string>(SUPPORTED_HYBRID_OCR_ENGINES)
-  return policyOcrEngineOptions.value.filter(option => supported.has(String(option.value)))
+const hybridOcrEngineOptions = localOcrEngineOptions.filter(option => isSupportedHybridOcrEngine(option.value))
+const ocrEngineOptions = computed(() => settings.value.hybridOcr.enabled
+  ? hybridOcrEngineOptions : [...localOcrEngineOptions, ...localProviders])
+const hybridSecondaryEngineOptions = computed(() => hybridOcrEngineOptions.filter(
+  option => option.value !== settings.value.ocrEngine,
+))
+const onlineModelId = computed(() => {
+  if (settings.value.ocrEngine === 'baidu_ocr') return settings.value.baiduOcr.onlineModelId
+  return settings.value.ocrEngine === 'ai_vision' && !isLocal.value
+    ? settings.value.aiVisionOcr.onlineModelId : undefined
 })
-const hybridSecondaryEngineOptions = computed(() =>
-  policyOcrEngineOptions.value
-    .filter(
-      option =>
-        isSupportedHybridOcrEngine(option.value) && option.value !== settings.value.ocrEngine
-    )
-)
+const localSelection = computed(() => settings.value.ocrEngine === 'ai_vision'
+  ? settings.value.aiVisionOcr.provider : settings.value.ocrEngine)
 function isOcrEngine(value: unknown): value is OcrEngine {
   if (typeof value !== 'string') return false
   return allOcrEngineOptions.some(option => option.value === value)
 }
-function handleOcrEngineChange(value: UiSelectValue) {
+function handleOcrEngineChange(value: string) {
   if (isOcrEngine(value)) {
     settingsStore.setOcrEngine(value)
+  } else if (isLocalProviderId(value)) {
+    handleAiVisionProviderChange(value)
+    settingsStore.setOcrEngine('ai_vision')
   }
 }
 function handleHybridOcrEnabledChange(value: boolean) {
@@ -353,12 +341,15 @@ function handlePaddleOcrVlSourceLanguageChange(value: UiSelectValue) {
 function updateBaiduLanguage(value: UiSelectValue): void {
   if (typeof value === 'string') settingsStore.updateBaiduOcr({ sourceLanguage: value })
 }
-function selectBaiduModel(model: OnlineModelChoice): void {
-  settingsStore.updateBaiduOcr({ onlineModelId: model.id, version: model.modelName, apiKey: '', secretKey: '' })
-}
-function selectAiVisionModel(model: OnlineModelChoice): void {
+function selectOcrModel(model: OnlineModelChoice): void {
+  if (model.connection.provider === 'baidu_ocr') {
+    settingsStore.updateBaiduOcr({ onlineModelId: model.id, version: model.modelName, apiKey: '', secretKey: '' })
+    settingsStore.setOcrEngine('baidu_ocr')
+    return
+  }
   handleAiVisionProviderChange(onlineModelProvider(model.connection.provider))
   settingsStore.updateAiVisionOcr(onlineSelection(model))
+  settingsStore.setOcrEngine('ai_vision')
 }
 function updateAiVisionModel(value: UiSelectValue): void {
   if (typeof value !== 'string') return

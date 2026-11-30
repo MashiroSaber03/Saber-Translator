@@ -3,12 +3,12 @@
     <ProductFormSection>
       <template #title>文字检测器</template>
       <UiField variant="settings" label="检测器类型" control-id="settingsTextDetector">
-        <UiSelect
-          id="settingsTextDetector"
-          :model-value="settings.textDetector"
-          :options="detectorOptions"
-          placeholder="请先在更多 → 模型管理中安装检测模型"
-          @change="updateTextDetector"
+        <ModelPicker
+          input-id="settingsTextDetector" label="检测器类型"
+          :local-provider="settings.textDetector"
+          :local-options="detectorOptions" :local-model-keys="DETECTOR_MODEL_KEYS"
+          :required-models="enabledDetectionModels"
+          @local="updateTextDetector"
         />
       </UiField>
       <UiField
@@ -176,15 +176,15 @@ import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
-import UiSelect from '@/components/ui/UiSelect.vue'
+import ModelPicker from './ModelPicker.vue'
 import { computed } from 'vue'
 import { useSettingsStore } from '@/stores/settings'
 import type { BoxExpandSettings, PreciseMaskSettings } from '@/types/settings'
 import type { UiSelectValue } from '@/components/ui/selectTypes'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-import { DETECTOR_MODEL_KEYS } from '@/utils/localModelAvailability'
+import { DETECTOR_MODEL_KEYS, type ManagedModelKey } from '@/utils/localModelAvailability'
 
-const rawDetectorOptions = [
+const detectorOptions = [
   { label: 'CTD (Comic Text Detector)', value: 'ctd' },
   { label: 'YOLO', value: 'yolo' },
   { label: 'Default (DBNet)', value: 'default' }
@@ -194,9 +194,14 @@ const settingsStore = useSettingsStore()
 const publicAccess = usePublicUserAccess()
 
 const settings = computed(() => settingsStore.settings)
-const detectorOptions = computed(() => publicAccess.modelOptions(rawDetectorOptions, DETECTOR_MODEL_KEYS))
 const auxYoloAllowed = computed(() => publicAccess.modelAllowed('aux_ysg_yolo'))
 const saberYoloAllowed = computed(() => publicAccess.modelAllowed('saber_yolo'))
+const enabledDetectionModels = computed<ManagedModelKey[]>(() => {
+  const models: ManagedModelKey[] = []
+  if (settings.value.enableAuxYoloDetection) models.push('aux_ysg_yolo')
+  if (settings.value.enableSaberYoloRefine) models.push('saber_yolo')
+  return models
+})
 
 function updateTextDetector(value: UiSelectValue): void {
   if (value === 'ctd' || value === 'yolo' || value === 'default') {

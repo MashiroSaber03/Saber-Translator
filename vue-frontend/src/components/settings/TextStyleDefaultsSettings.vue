@@ -28,7 +28,6 @@
       :font-select-options="fontSelectOptions"
       :font-disabled="isLoading || isUploadingFont"
       :auto-text-color-available="publicAccess.modelAllowed('ocr_48px')"
-      :inpaint-method-options="inpaintMethodOptions"
       @change="updateDraft"
       @font-change="handleFontSelectChange"
     >
@@ -71,21 +70,13 @@ import {
   FONT_FILE_FORMATS_LABEL,
   isSupportedFontFileName,
 } from '@/utils/fontFiles'
-import {
-  inpaintMethodOptions as rawInpaintMethodOptions,
-} from '@/utils/textStyleForm'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-import { INPAINT_MODEL_KEYS } from '@/utils/localModelAvailability'
 
 const toast = useToast()
 defineProps<{ active?: boolean }>()
 const emit = defineEmits<{ openFontMatchingSettings: [] }>()
 const settingsStore = useSettingsStore()
 const publicAccess = usePublicUserAccess()
-const inpaintMethodOptions = computed(() => publicAccess.modelOptions(
-  rawInpaintMethodOptions,
-  INPAINT_MODEL_KEYS,
-))
 const draftDefaults = computed(() => settingsStore.textStyleDefaults)
 const isLoading = ref(false)
 const isUploadingFont = ref(false)

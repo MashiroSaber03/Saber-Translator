@@ -73,17 +73,7 @@ describe('ordinary public-user policy projection', () => {
     expect(access.lamaDisableResizeValue()).toBe(true)
     expect(access.parallelAllowed()).toBe(false)
     expect(access.maxDeepLearningConcurrency()).toBe(2)
-    expect(
-      access.modelOptions([{ label: 'PaddleOCR-VL', value: 'paddleocr_vl' }], {
-        paddleocr_vl: 'paddleocr_vl',
-      })
-    ).toEqual([
-      {
-        label: 'PaddleOCR-VL（管理员已关闭）',
-        value: 'paddleocr_vl',
-        disabled: true,
-      },
-    ])
+    expect(access.modelPermitted('paddleocr_vl')).toBe(false)
   })
 
   it('does not apply ordinary-user permissions to admins, but keeps the global concurrency cap', () => {

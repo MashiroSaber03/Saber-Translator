@@ -90,6 +90,14 @@ export const useRuntimeStore = defineStore('runtime', () => {
     }
   }
 
+  function setInstalledModels(modelIds: string[]): void {
+    const caps = capabilities.value
+    if (caps && (caps.installedModels.length !== modelIds.length ||
+      caps.installedModels.some((id, index) => id !== modelIds[index]))) {
+      caps.installedModels = modelIds
+    }
+  }
+
   return {
     capabilities,
     load,
@@ -97,5 +105,6 @@ export const useRuntimeStore = defineStore('runtime', () => {
     setRegistrationRequiresInvite,
     setPublicUserPolicy,
     setMaxDeepLearningConcurrency,
+    setInstalledModels,
   }
 })

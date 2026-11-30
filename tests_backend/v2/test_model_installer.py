@@ -304,6 +304,42 @@ def test_individual_then_install_all_reuses_verified_files_and_hot_availability(
             installer.close()
 
 
+def test_valen_picker_installs_weights_and_prepares_runtime_in_one_task(catalog, monkeypatch):
+    from src.backend_v2.font_matching import valen_runtime
+
+    model = replace(catalog[0][0], model_id="valen_08b")
+    for module in (model_catalog, model_installer):
+        monkeypatch.setitem(module.MODELS_BY_ID, model.model_id, model)
+    prepared = []
+    installer = ModelInstaller()
+
+    def prepare(root, check_cancelled):
+        check_cancelled()
+        assert model_catalog.model_available(model.model_id)
+        assert installer.snapshot()["task"]["phase"] == "preparing_runtime"
+        prepared.append(root)
+
+    monkeypatch.setattr(valen_runtime, "prepare_runtime", prepare)
+    app = Flask(__name__)
+    app.register_blueprint(create_model_blueprint(installer=installer, profile=resolve_runtime_profile("local")))
+    with server(catalog, monkeypatch) as requests, app.test_client() as client:
+        try:
+            assert client.post("/api/v2/system/models/install", json={
+                "modelIds": ["manga_ocr"], "prepareRuntime": True,
+            }).status_code == 422
+            accepted = client.post("/api/v2/system/models/install", json={
+                "modelIds": [model.model_id], "prepareRuntime": True,
+            })
+            assert accepted.status_code == 202
+            result = wait(installer)["task"]
+            assert result["status"] == "completed"
+            assert result["results"][model.model_id]["status"] == "completed"
+            assert prepared == [model_catalog.models_root()]
+            assert len(requests) == 1
+        finally:
+            installer.close()
+
+
 @pytest.mark.parametrize("ignore_range,range_status", [(False, 206), (True, 206), (False, 200)])
 def test_resume_after_process_restart_handles_range_or_full_response(catalog, monkeypatch, ignore_range, range_status):
     model, _ = catalog[0]

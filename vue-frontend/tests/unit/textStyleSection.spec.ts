@@ -1,16 +1,17 @@
 import { mount } from '@vue/test-utils'
+import { createPinia } from 'pinia'
 import { describe, expect, it } from 'vitest'
 
 import TextStyleSection from '@/components/translate/settings-sidebar/TextStyleSection.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import ModelPicker from '@/components/settings/ModelPicker.vue'
 import type { ApplySettingsOptions } from '@/components/translate/useSettingsSidebar'
 import { TEXT_STYLE_DEFAULTS } from '@/defaults/textStyleDefaults'
 import {
   blockAlignOptions,
   inlineAlignOptions,
-  inpaintMethodOptions,
   layoutDirectionOptions,
 } from '@/utils/textStyleForm'
 
@@ -29,13 +30,12 @@ const applyOptions: ApplySettingsOptions = {
 }
 
 describe('TextStyleSection', () => {
-  it('uses fixed select primitives for layout, alignment, and fill method', () => {
+  it('uses fixed selects for alignment and the model picker for repair', () => {
     const wrapper = mount(TextStyleSection, {
       props: {
         applyOptions,
         fontSelectOptions: [{ label: '思源黑体', value: TEXT_STYLE_DEFAULTS.fontFamily }],
         hasImages: true,
-        inpaintMethodOptions,
         layoutDirectionOptions,
         showApplyOptions: false,
         inlineAlignOptions,
@@ -48,21 +48,23 @@ describe('TextStyleSection', () => {
           inpaintMethod: 'solid',
         },
       },
+      global: { plugins: [createPinia()] },
     })
 
     const selects = wrapper.findAllComponents(UiSelect)
-    expect(selects).toHaveLength(4)
+    expect(selects).toHaveLength(3)
     expect(selects.map(select => select.props('modelValue'))).toEqual([
       'vertical',
       'center',
       'end',
-      'solid',
     ])
 
     selects[0]!.vm.$emit('change', 'horizontal')
     selects[1]!.vm.$emit('change', 'end')
     selects[2]!.vm.$emit('change', 'center')
-    selects[3]!.vm.$emit('change', 'litelama')
+    const repair = wrapper.getComponent(ModelPicker)
+    expect(repair.props('localProvider')).toBe('solid')
+    repair.vm.$emit('local', 'litelama')
 
     expect(wrapper.emitted('layoutDirectionChange')?.[0]).toEqual(['horizontal'])
     expect(wrapper.emitted('inlineAlignChange')?.[0]).toEqual(['end'])
@@ -76,7 +78,6 @@ describe('TextStyleSection', () => {
         applyOptions,
         fontSelectOptions: [{ label: '思源黑体', value: TEXT_STYLE_DEFAULTS.fontFamily }],
         hasImages: true,
-        inpaintMethodOptions,
         layoutDirectionOptions,
         showApplyOptions: false,
         inlineAlignOptions,
@@ -86,6 +87,7 @@ describe('TextStyleSection', () => {
           strokeEnabled: true,
         },
       },
+      global: { plugins: [createPinia()] },
     })
 
     const numberFields = wrapper.findAllComponents(UiNumberField)
@@ -117,7 +119,6 @@ describe('TextStyleSection', () => {
         applyOptions,
         fontSelectOptions: [{ label: '思源黑体', value: TEXT_STYLE_DEFAULTS.fontFamily }],
         hasImages: true,
-        inpaintMethodOptions,
         layoutDirectionOptions,
         showApplyOptions: false,
         inlineAlignOptions,
@@ -129,6 +130,7 @@ describe('TextStyleSection', () => {
           strokeEnabled: true,
         },
       },
+      global: { plugins: [createPinia()] },
     })
 
     const fields = wrapper.findAllComponents(UiField)

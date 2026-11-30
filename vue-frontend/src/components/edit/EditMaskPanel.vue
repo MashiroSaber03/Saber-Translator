@@ -2,13 +2,11 @@
 import { computed } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
-import UiSelect from '@/components/ui/UiSelect.vue'
+import InpaintModelSelect from '@/components/settings/InpaintModelSelect.vue'
 import UiColorInput from '@/components/ui/UiColorInput.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import type { UiIconName } from '@/components/ui/iconRegistry'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-import { INPAINT_MODEL_KEYS } from '@/utils/localModelAvailability'
-import { inpaintMethodOptions } from '@/utils/textStyleForm'
 import type { InpaintMethod } from '@/types/bubble'
 import type { MaskTool } from '@/composables/edit/useMaskEditor'
 import type { PageMasks } from '@/api/v2/masks'
@@ -39,8 +37,7 @@ const emit = defineEmits<{
   fillColor: [value: string]
 }>()
 const access = usePublicUserAccess()
-const repairMethods = computed(() => access.modelOptions(inpaintMethodOptions, INPAINT_MODEL_KEYS))
-const repairAvailable = computed(() => repairMethods.value.some(option => option.value === props.inpaintMethod && !option.disabled))
+const repairAvailable = computed(() => props.inpaintMethod === 'solid' || access.modelAllowed(props.inpaintMethod))
 const tools: { value: MaskTool; label: string; icon: UiIconName; hint: string }[] = [
   { value: 'repair', label: '增加修复区域 (R)', icon: 'brush', hint: '修复区域笔刷：按住 R，或点击启用；再次点击退出' },
   { value: 'preserve', label: '保留原图区域 (U)', icon: 'eraser', hint: '保留原图笔刷：按住 U，或点击启用；再次点击退出' },
@@ -116,11 +113,9 @@ function layerDescription(layer: MaskLayer): string {
       </div>
       <div class="edit-mask-panel__method">
         <div class="edit-mask-panel__select">
-          <UiSelect
-            aria-label="修复方式" teleport-to=".edit-mask-panel" size="sm"
-            :options="repairMethods" :model-value="inpaintMethod" :disabled="busy"
-            placeholder="请选择已安装的修复模型或纯色填充"
-            @update:model-value="$emit('method', $event as InpaintMethod)"
+          <InpaintModelSelect
+            label="修复方式" size="sm" :model-value="inpaintMethod" :disabled="busy"
+            @update:model-value="$emit('method', $event)"
           />
         </div>
         <UiColorInput
@@ -162,13 +157,11 @@ function layerDescription(layer: MaskLayer): string {
   --ui-select-background: var(--color-overlay-scrim-subtle);
   --ui-select-color: var(--color-text-inverse);
   --ui-select-border: 1px solid var(--color-overlay-inverse-muted);
-  --ui-selector-arrow-text: var(--edit-mask-panel-muted);
   --ui-selector-control-text: var(--color-text-inverse);
   --ui-selector-dropdown-background: var(--color-surface-inverse-panel);
   --ui-selector-dropdown-border: var(--color-overlay-inverse-muted);
   --ui-selector-option-hover-background: var(--color-overlay-inverse-subtle);
   --ui-selector-option-selected-background: color-mix(in srgb, var(--color-action-brand) 30%, transparent);
-  --ui-selector-option-selected-text: var(--color-text-inverse);
 
   flex-shrink: 0;
   padding: 6px 12px;

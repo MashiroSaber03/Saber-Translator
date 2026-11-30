@@ -7,6 +7,7 @@ import UiColorInput from '@/components/ui/UiColorInput.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
+import InpaintModelSelect from '@/components/settings/InpaintModelSelect.vue'
 import { ref } from 'vue'
 import type { UiSelectOption, UiSelectValue } from '@/components/ui/selectTypes'
 import type { TextStyleSettings } from '@/types/settings'
@@ -19,7 +20,6 @@ const props = withDefaults(defineProps<{
   autoTextColorAvailable?: boolean
   fontSelectOptions: UiSelectOption[]
   hasImages: boolean
-  inpaintMethodOptions: UiSelectOption[]
   layoutDirectionOptions: UiSelectOption[]
   showApplyOptions: boolean
   inlineAlignOptions: UiSelectOption[]
@@ -230,13 +230,11 @@ function applyMatch(fontId: string): (() => void | Promise<void>) | null {
           label="气泡填充方式"
           control-id="useInpainting"
         >
-          <UiSelect
-            id="useInpainting"
+          <InpaintModelSelect
+            input-id="useInpainting" label="气泡填充方式"
             :model-value="textStyle.inpaintMethod"
-            :options="inpaintMethodOptions"
-            placeholder="请选择已安装的修复模型或纯色填充"
             :disabled="disabled"
-            @change="$emit('inpaintMethodChange', $event)"
+            @update:model-value="$emit('inpaintMethodChange', $event)"
           />
         </UiField>
 

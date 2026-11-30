@@ -17,7 +17,7 @@ import zipfile
 import requests
 
 from src.shared.model_catalog import (
-    MODELS_BY_ID, LocalModel, ModelFile, download_sources, download_urls,
+    MODELS_BY_ID, VALEN_MODELS, LocalModel, ModelFile, download_sources, download_urls,
     file_matches, installed_root, model_available, models_root,
 )
 from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock
@@ -91,7 +91,9 @@ class ModelInstaller:
             "task": task,
         }
 
-    def install(self, model_ids: object, *, source: str = "auto", verify: bool = False) -> dict:
+    def install(
+        self, model_ids: object, *, source: str = "auto", verify: bool = False, prepare_runtime: bool = False,
+    ) -> dict:
         if not isinstance(model_ids, list) or not model_ids:
             raise ValueError("请选择需要安装或校验的模型")
         if any(not isinstance(model_id, str) or model_id not in MODELS_BY_ID for model_id in model_ids):
@@ -101,19 +103,26 @@ class ModelInstaller:
         if source == "modelscope" and source not in download_sources():
             raise ValueError("魔搭仓库尚未配置，请先使用 GitHub 下载源")
         selected = list(dict.fromkeys(model_ids))
+        if prepare_runtime and (verify or not set(selected) <= {model.model_id for model in VALEN_MODELS}):
+            raise ValueError("只能在安装 Valen 模型时同时准备推理环境")
         return self._start(
             {"modelIds": selected, "source": source, "verify": verify,
              "totalBytes": sum(MODELS_BY_ID[key].archive.size for key in selected)},
-            lambda root: self._run(selected, root, source, verify),
+            lambda root: self._run(selected, root, source, verify, prepare_runtime),
         )
 
     def prepare_valen(self) -> dict:
-        from src.backend_v2.font_matching.valen_runtime import prepare_runtime
-
         return self._start(
             {"modelIds": [], "phase": "preparing_runtime"},
-            lambda root: prepare_runtime(root, self._check_cancelled),
+            self._prepare_valen,
         )
+
+    def _prepare_valen(self, root: Path) -> None:
+        from src.backend_v2.font_matching.valen_runtime import prepare_runtime
+
+        self._check_cancelled()
+        self._update(phase="preparing_runtime")
+        prepare_runtime(root, self._check_cancelled)
 
     def _start(self, task: dict, run: Callable[[Path], None]) -> dict:
         with self._mutex:
@@ -174,7 +183,7 @@ class ModelInstaller:
         finally:
             lock.release()
 
-    def _run(self, model_ids: list[str], root: Path, source: str, verify: bool) -> None:
+    def _run(self, model_ids: list[str], root: Path, source: str, verify: bool, prepare_runtime: bool) -> None:
         completed = 0
         failed = False
         for model_id in model_ids:
@@ -197,6 +206,8 @@ class ModelInstaller:
         self._update(currentModelId=None, currentFile=None)
         if failed:
             self._update(status="failed")
+        elif prepare_runtime:
+            self._prepare_valen(root)
 
     def _install_model(self, model: LocalModel, root: Path, source: str, completed: int, verify: bool) -> None:
         source_root = installed_root(model.model_id)

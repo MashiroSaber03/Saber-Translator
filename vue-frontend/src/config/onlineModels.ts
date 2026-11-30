@@ -11,10 +11,11 @@ export type OnlineModelChoice = components['schemas']['OnlineModel']
 export type OnlineModelConnection = components['schemas']['OnlineModelConnection']
 export type OnlineModelCatalog = components['schemas']['OnlineModelCatalog']
 export type OnlineModelTag = components['schemas']['OnlineModelTag']
-export type OnlineModelRole = keyof typeof rules.roles
+const pickerRoles = { ...rules.roles, ocr_picker: rules.roles.ai_vision_ocr }
+export type OnlineModelRole = keyof typeof pickerRoles
 
 const tagRules = Object.entries(rules.tags) as [OnlineModelTag, { label: string; capabilities: ProviderCapability[] }][]
-const roleRules = rules.roles as Record<OnlineModelRole, { tags: OnlineModelTag[]; capability?: ProviderCapability }>
+const roleRules = pickerRoles as Record<OnlineModelRole, { tags: OnlineModelTag[]; capability?: ProviderCapability }>
 export const ONLINE_MODEL_LABELS = Object.fromEntries(tagRules.map(([tag, rule]) => [tag, rule.label])) as Record<OnlineModelTag, string>
 export const ONLINE_MODELS_DOMAIN = 'online_models'
 export const ONLINE_CONNECTION_DOMAIN = 'online_model_connection'
@@ -60,7 +61,7 @@ export function requiredOnlineModelTags(role: OnlineModelRole): OnlineModelTag[]
 
 export function supportsOnlineModelRole(provider: string, role: OnlineModelRole): boolean {
   if (role === 'font_matching') return specialProvider(provider)?.tag === 'decision'
-  if (role === 'ocr') return provider === 'baidu_ocr'
+  if ((role === 'ocr' || role === 'ocr_picker') && provider === 'baidu_ocr') return true
   const capability = roleRules[role].capability
   return !!capability && providerSupportsCapability(provider, capability)
 }
