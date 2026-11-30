@@ -181,6 +181,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import type { TextStyleSettings } from '@/types/textStyleSettings'
+import { isInpaintMethod } from '@/types/bubble'
 import type { UiSelectOption } from '@/components/ui/selectTypes'
 import {
   layoutDirectionOptions,
@@ -251,7 +252,7 @@ function handleBlockAlignChange(value: string | number): void {
 }
 
 function handleInpaintMethodChange(value: string | number): void {
-  if (value !== 'solid' && value !== 'lama_mpe' && value !== 'litelama' && value !== 'lama_manga') return
+  if (!isInpaintMethod(value)) return
   updateDraft({ inpaintMethod: value })
 }
 

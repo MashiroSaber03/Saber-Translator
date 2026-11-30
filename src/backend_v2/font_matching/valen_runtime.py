@@ -4,22 +4,18 @@ from __future__ import annotations
 
 from collections.abc import Callable
 from contextlib import contextmanager, suppress
-import ctypes
 from functools import lru_cache
 import json
 import os
 from pathlib import Path
 import queue
-import shutil
-import signal
 import subprocess
-import sys
 from tempfile import TemporaryDirectory
 import threading
 
 from src.backend_v2.font_matching.config import VALEN_IDS
 from src.backend_v2.font_matching.decisions import Decision, DecisionError, decode_response
-from src.backend_v2.launcher.windows_job import ChildProcessJob
+from src.backend_v2.local_runtime import owned_process as _owned_process, setup_python, torch_build as _torch_build
 from src.shared.model_catalog import MODELS_BY_ID, ModelFile, file_matches, installed_root, models_root
 from src.shared.path_helpers import resource_path
 from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock, reject_links
@@ -41,76 +37,16 @@ def runtime_ready(root: Path | None = None) -> bool:
         return False
 
 
-@lru_cache(maxsize=1)
-def _torch_build() -> str:
-    if sys.platform == "darwin":
-        return "native"
-    try:
-        driver = ctypes.WinDLL("nvcuda.dll") if os.name == "nt" else ctypes.CDLL("libcuda.so.1")
-        count, version = ctypes.c_int(), ctypes.c_int()
-        if (driver.cuInit(0) != 0 or driver.cuDeviceGetCount(ctypes.byref(count)) != 0
-                or count.value < 1 or driver.cuDriverGetVersion(ctypes.byref(version)) != 0):
-            return "cpu"
-        for minimum, build in ((13000, "cu130"), (12080, "cu128"), (12060, "cu126")):
-            if version.value >= minimum:
-                return build
-    except (OSError, AttributeError):
-        pass
-    return "cpu"
-
-
 @lru_cache(maxsize=48)
 def _verified_file(path: Path, file: ModelFile, _file_state: tuple[int, ...]) -> bool:
     return file_matches(path, file)
 
 
 def _setup_python() -> list[str]:
-    if not getattr(sys, "frozen", False):
-        return [sys.executable]
-    windows = os.name == "nt"
-    candidates = [("py", ("-3.12",)), ("python3.12", ()), ("python", ())] if windows else [("python3.12", ())]
-    for name, args in candidates:
-        python = shutil.which(name)
-        if not python:
-            continue
-        command = [python, *args]
-        with suppress(OSError, subprocess.SubprocessError):
-            version = subprocess.check_output(
-                [*command, "-I", "--version"], timeout=5,
-                stdin=subprocess.DEVNULL, stderr=subprocess.DEVNULL,
-                creationflags=subprocess.CREATE_NO_WINDOW if windows else 0,
-            )
-            if version.startswith(b"Python 3.12."):
-                return command
-    raise DecisionError("准备 Valen 环境需要系统安装 Python 3.12")
-
-
-@contextmanager
-def _owned_process(cmd: list[str], **kwargs):
-    with ChildProcessJob() as job:
-        process = subprocess.Popen(
-            cmd, **kwargs,
-            creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0,
-            start_new_session=os.name != "nt",
-        )
-        assigned = False
-        try:
-            job.assign(process)
-            assigned = True
-            yield process
-        finally:
-            if process.poll() is None:
-                if os.name == "nt":
-                    if assigned:
-                        job.close()
-                    else:
-                        process.kill()
-                else:
-                    try:
-                        os.killpg(process.pid, signal.SIGKILL)
-                    except ProcessLookupError:
-                        pass
-            process.wait()
+    try:
+        return setup_python("Valen")
+    except RuntimeError as error:
+        raise DecisionError(str(error)) from error
 
 
 def prepare_runtime(root: Path, check: Callable[[], None]) -> None:

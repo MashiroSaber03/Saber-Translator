@@ -16,7 +16,12 @@ export type ResolvedTextDirection = Exclude<TextDirection, 'auto'>
 
 export type LogicalAlign = 'start' | 'center' | 'end'
 
-export type InpaintMethod = 'solid' | 'lama_mpe' | 'litelama' | 'lama_manga'
+export const INPAINT_METHODS = ['solid', 'lama_mpe', 'litelama', 'lama_manga', 'flux3'] as const
+export type InpaintMethod = typeof INPAINT_METHODS[number]
+
+export function isInpaintMethod(value: unknown): value is InpaintMethod {
+  return INPAINT_METHODS.some(method => method === value)
+}
 
 export interface BubblePosition {
   x: number

@@ -4,6 +4,7 @@ import { useBookTranslationConstraintsStore } from '@/stores/bookTranslationCons
 import { useImageStore } from '@/stores/imageStore'
 import { useSettingsStore } from '@/stores/settings'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
+import { isInpaintMethod } from '@/types/bubble'
 import {
   uploadV2Font,
   type V2WorkflowPreferences,
@@ -380,7 +381,7 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
   }
 
   function handleInpaintMethodChange(value: string | number) {
-    if (value !== 'solid' && value !== 'lama_mpe' && value !== 'litelama' && value !== 'lama_manga') return
+    if (!isInpaintMethod(value)) return
     settingsStore.updateTextStyle({ inpaintMethod: value })
     emit('textStyleChanged', 'inpaintMethod', value)
   }

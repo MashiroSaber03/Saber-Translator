@@ -17,6 +17,7 @@ import sys
 from typing import Iterable
 
 from src.shared.path_helpers import get_project_root, resource_path
+from src.shared.repair_methods import INPAINT_MODELS
 
 
 @dataclass(frozen=True, slots=True)
@@ -24,6 +25,7 @@ class ModelFile:
     path: str
     size: int
     sha256: str
+    url: str | None = None
 
     @property
     def asset_name(self) -> str:
@@ -42,6 +44,7 @@ class LocalModel:
     revision: str | None = None
     github_parts: tuple[ModelFile, ...] = ()
     archive_docs: tuple[ModelFile, ...] = ()
+    optional: bool = False
 
     @property
     def size(self) -> int:
@@ -53,16 +56,22 @@ def _manifest() -> dict:
     return json.loads(Path(resource_path("src/shared/model_manifest.json")).read_text(encoding="utf-8"))
 
 
-def model_catalog() -> tuple[LocalModel, ...]:
-    return tuple(
-        LocalModel(
-            model_id=item["id"], label=item["label"], description=item["description"],
-            directory=item["directory"],
-            files=tuple(ModelFile(**file) for file in item["files"]),
-            archive=ModelFile(**item["archive"]),
-        )
-        for item in _manifest()["models"]
+def _catalog_model(item: Mapping, *, optional: bool = False) -> LocalModel:
+    return LocalModel(
+        model_id=item["id"], label=item["label"], description=item["description"],
+        directory=item["directory"],
+        files=tuple(ModelFile(**file) for file in item["files"]),
+        archive=ModelFile(**item["archive"]),
+        repository=item.get("repository"),
+        revision=item.get("revision"),
+        github_parts=tuple(ModelFile(**file) for file in item.get("githubParts", ())),
+        archive_docs=tuple(ModelFile(**file) for file in item.get("archiveDocs", ())),
+        optional=optional,
     )
+
+
+def model_catalog() -> tuple[LocalModel, ...]:
+    return tuple(_catalog_model(item) for item in _manifest()["models"])
 
 
 MODEL_RELEASE_TAG = _manifest()["releaseTag"]
@@ -71,20 +80,14 @@ LOCAL_MODELS = model_catalog()
 # Valen stays outside the one-click translation bundle. Its pinned weights
 # are mirrored as a ZIP and GitHub stores that ZIP in numbered parts.
 VALEN_MODELS = tuple(
-    LocalModel(
-        model_id=item["id"], label=item["label"], description=item["description"],
-        directory=item["directory"], files=tuple(ModelFile(**file) for file in item["files"]),
-        archive=ModelFile(**item["archive"]), repository=item["repository"], revision=item["revision"],
-        github_parts=tuple(ModelFile(**file) for file in item["githubParts"]),
-        archive_docs=tuple(ModelFile(**file) for file in item["archiveDocs"]),
-    )
+    _catalog_model(item, optional=True)
     for item in json.loads(Path(resource_path("src/shared/valen_manifest.json")).read_text("utf-8"))
 )
-MODELS_BY_ID = {model.model_id: model for model in (*LOCAL_MODELS, *VALEN_MODELS)}
+FLUX3_MODEL = _catalog_model(_manifest()["flux3"], optional=True)
+MODELS_BY_ID = {model.model_id: model for model in (*LOCAL_MODELS, FLUX3_MODEL, *VALEN_MODELS)}
 
 DETECTOR_MODELS = {"default": "detector_default", "ctd": "detector_ctd", "yolo": "detector_yolo"}
 OCR_MODELS = {"manga_ocr": "manga_ocr", "48px_ocr": "ocr_48px", "paddle_ocr": "paddle_ocr", "paddleocr_vl": "paddleocr_vl"}
-INPAINT_MODELS = {key: key for key in ("lama_mpe", "litelama", "lama_manga")}
 
 
 def detector_model_ids(config: Mapping[str, object]) -> tuple[str, ...]:
@@ -119,7 +122,7 @@ def models_root() -> Path:
 def files_present(model: LocalModel, root: Path) -> bool:
     try:
         return all((root / file.path).is_file() and (
-            (root / file.path).stat().st_size == file.size if model.repository else
+            (root / file.path).stat().st_size == file.size if model.optional else
             (root / file.path).stat().st_size > 0
         ) for file in model.files)
     except OSError:
@@ -139,8 +142,44 @@ def model_directory(model_id: str) -> str:
     return str(installed_root(model_id) / MODELS_BY_ID[model_id].directory)
 
 
+def flux3_runtime_directory(root: Path) -> Path:
+    return root / FLUX3_MODEL.directory / ".runtime"
+
+
+def flux3_python(root: Path) -> Path:
+    directory = flux3_runtime_directory(root) / "python"
+    return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
+
+
+def flux3_code_directories(root: Path) -> tuple[Path, ...]:
+    directory = flux3_runtime_directory(root)
+    return tuple(
+        directory / f"{Path(file.path).stem}-{file.url.rsplit('/', 1)[-1]}"
+        for file in FLUX3_MODEL.files if file.path.endswith(".zip") and file.url
+    )
+
+
+def flux3_runtime_identity() -> str:
+    return "\n".join(file.sha256 for file in FLUX3_MODEL.files if file.path.endswith(".zip"))
+
+
+def flux3_runtime_ready(root: Path) -> bool:
+    directory = flux3_runtime_directory(root)
+    try:
+        return (
+            flux3_python(root).is_file()
+            and all(path.is_dir() for path in flux3_code_directories(root))
+            and (directory / ".ready").read_text("ascii") == flux3_runtime_identity()
+        )
+    except (OSError, UnicodeError):
+        return False
+
+
 def model_available(model_id: str) -> bool:
-    return files_present(MODELS_BY_ID[model_id], installed_root(model_id))
+    root = installed_root(model_id)
+    return files_present(MODELS_BY_ID[model_id], root) and (
+        model_id != "flux3" or flux3_runtime_ready(root)
+    )
 
 
 def installed_model_ids() -> list[str]:
@@ -169,7 +208,7 @@ def file_matches(path: Path, file: ModelFile) -> bool:
 
 
 def download_sources() -> dict[str, str]:
-    """Pinned public mirrors; no credentials and no implicit HF downloads."""
+    """Pinned public mirrors for hosted model archives."""
     sources = {
         "github": f"https://github.com/{MODEL_REPOSITORY}/releases/download/{MODEL_RELEASE_TAG}",
     }

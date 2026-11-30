@@ -13,6 +13,8 @@ from functools import lru_cache
 from pathlib import Path
 from typing import Any
 
+from src.shared.repair_methods import INPAINT_METHODS
+
 
 TEXT_STYLE_FACTORY_DEFAULTS_PATH = Path(__file__).with_name(
     "text_style_defaults_factory.json"
@@ -66,10 +68,10 @@ def _validate_text_style_defaults(data: dict[str, Any]) -> dict[str, Any]:
             "text_style_defaults_factory.json 的 layoutDirection 必须是 "
             "auto/vertical/horizontal"
         )
-    if data["inpaintMethod"] not in {"solid", "lama_mpe", "litelama", "lama_manga"}:
+    if data["inpaintMethod"] not in INPAINT_METHODS:
         raise RuntimeError(
             "text_style_defaults_factory.json 的 inpaintMethod 必须是 "
-            "solid/lama_mpe/litelama/lama_manga"
+            + "/".join(sorted(INPAINT_METHODS))
         )
     for field in ("inlineAlign", "blockAlign"):
         if data[field] not in {"start", "center", "end"}:

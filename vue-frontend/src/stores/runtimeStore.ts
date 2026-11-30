@@ -29,6 +29,7 @@ const LOCAL_CAPABILITIES: RuntimeCapabilities = {
       lama_mpe: true,
       litelama: true,
       lama_manga: true,
+      flux3: true,
     },
     settings: {
       lamaDisableResize: { editable: true, value: false },

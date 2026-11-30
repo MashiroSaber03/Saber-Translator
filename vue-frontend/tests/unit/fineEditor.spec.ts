@@ -16,9 +16,21 @@ vi.mock('@/api/client', () => ({ apiClient: { get: mocks.get } }))
 vi.mock('@/api/v2/content', () => ({ getPageDocument: mocks.document }))
 vi.mock('@/api/v2/operations', () => ({ createMaskRepair: mocks.repair, waitForOperation: mocks.wait }))
 vi.mock('@/utils/browserDownload', () => ({ triggerBlobDownload: mocks.download }))
-vi.mock('@/composables/useEditRender', () => ({ useEditRender: (callbacks?: { onRenderError: (message: string) => void }) => ({
-  refreshRenderedImage: async () => { const result = await mocks.render(); if (result === false) callbacks?.onRenderError('后端渲染失败'); return result },
-}) }))
+vi.mock('@/composables/useEditRender', async () => {
+  const { ref } = await import('vue')
+  return { useEditRender: () => {
+    const renderError = ref('')
+    return {
+      renderError,
+      refreshRenderedImage: async () => {
+        renderError.value = ''
+        const result = await mocks.render()
+        if (result === false) renderError.value = '后端渲染失败'
+        return result
+      },
+    }
+  } }
+})
 vi.mock('@/composables/usePublicUserAccess', () => ({ usePublicUserAccess: () => ({ modelOptions: (options: unknown) => options }) }))
 vi.mock('@/services/pageDocumentPersistence', () => ({
   flushPageDocument: mocks.flush, hasPendingPageDocument: () => false,
@@ -302,6 +314,21 @@ describe('fine editor page lifecycle', () => {
     expect(mocks.render).toHaveBeenCalledOnce()
     expect(mocks.repair).toHaveBeenCalledWith('page', expect.any(Blob), { method: 'solid', fillColor: '#ffffff', baseRevision: 4 })
     expect(wrapper.get('iframe').attributes()).not.toHaveProperty('inert')
+  })
+
+  it('clears the previous render failure when the selection repair renders successfully', async () => {
+    const { wrapper, revise } = await editor()
+    revise(5)
+    mocks.render.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    mocks.repair.mockResolvedValue({ operationId: 'repair' })
+    mocks.get.mockResolvedValue(new ArrayBuffer(1))
+    mocks.document.mockResolvedValue({ pageId: 'page', chapterId: 'chapter', documentRevision: 6 })
+
+    await wrapper.findAll('button').find(button => button.text() === '修复选区')!.trigger('click')
+    await flushPromises()
+
+    expect(mocks.render).toHaveBeenCalledTimes(2)
+    expect(wrapper.get('[role="status"]').text()).toBe('已自动保存')
   })
 
   it('does not autosave canvas notifications while a repair owns the document', async () => {

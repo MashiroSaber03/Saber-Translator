@@ -18,6 +18,7 @@ from src.backend_v2.auth.ownership import effective_owner_id, owner_scope
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.serialization import canonical_json as _json
+from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.backend_v2.timestamps import iso_utc as _iso, utcnow
 from src.backend_v2.redaction import (
     credential_version_references,
@@ -336,7 +337,7 @@ class OperationRepository:
             mask_checksum=mask_checksum,
         )
         payload = dict(request_identity)
-        if method in {"lama_mpe", "litelama", "lama_manga"}:
+        if method in LAMA_METHODS:
             if not isinstance(disable_resize, bool):
                 raise ValueError("disableResize must be boolean")
             if not isinstance(regional_inpainting, bool):
@@ -803,14 +804,7 @@ class OperationRepository:
             or base_revision < 1
         ):
             raise ValueError("baseRevision must be positive")
-        if not isinstance(method, str) or method not in {
-            "solid",
-            "lama_mpe",
-            "litelama",
-            "lama_manga",
-            "restore_source",
-            "clone",
-        }:
+        if not isinstance(method, str) or method not in INPAINT_METHODS | {"restore_source", "clone"}:
             raise ValueError("unsupported page repair method")
         if method != "solid":
             if fill_color is not None:

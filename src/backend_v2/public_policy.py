@@ -18,8 +18,8 @@ from src.backend_v2.timestamps import utcnow
 from src.shared.model_catalog import (
     DETECTOR_MODELS as _DETECTOR_MODELS,
     OCR_MODELS as _OCR_MODELS,
-    INPAINT_MODELS as _INPAINT_MODELS,
 )
+from src.shared.repair_methods import INPAINT_MODELS
 
 
 FEATURE_LABELS = {
@@ -41,6 +41,7 @@ MODEL_LABELS = {
     "lama_mpe": "LAMA 修复（速度优化）",
     "litelama": "LAMA 修复（通用）",
     "lama_manga": "LAMA 修复（漫画）",
+    "flux3": "FLUX.3 修复",
 }
 
 DEFAULT_PUBLIC_USER_POLICY: dict[str, Any] = {
@@ -154,6 +155,8 @@ class PublicUserPolicyRepository:
             value = json.loads(str(payload))
         except json.JSONDecodeError as exc:
             raise RuntimeError("公网用户策略不是有效 JSON") from exc
+        if isinstance(value, dict) and isinstance(value.get("models"), dict):
+            value["models"].setdefault("flux3", DEFAULT_PUBLIC_USER_POLICY["models"]["flux3"])
         return validate_public_user_policy(value)
 
     def save(self, value: object) -> dict[str, Any]:
@@ -277,8 +280,8 @@ class PublicUserPolicyAccess:
         return result
 
     def require_inpaint_method(self, method: object) -> None:
-        model = _INPAINT_MODELS.get(str(method))
-        if model is not None:
+        model = str(method)
+        if model in INPAINT_MODELS:
             self.require_model(model)
 
     def require_page_operation(self, kind: str, payload: Mapping[str, Any]) -> None:

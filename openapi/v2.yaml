@@ -829,7 +829,7 @@ paths:
         - $ref: "#/components/parameters/PageId"
         - name: method
           in: query
-          schema: {type: string, enum: [solid, lama_mpe, litelama, lama_manga], default: lama_mpe}
+          schema: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3], default: lama_mpe}
       responses:
         "200":
           description: Current automatic, manual, and effective masks as base64 grayscale PNGs.
@@ -5742,6 +5742,7 @@ components:
             - lama_mpe
             - litelama
             - lama_manga
+            - flux3
           properties:
             detector_default: {type: boolean}
             detector_ctd: {type: boolean}
@@ -5755,6 +5756,7 @@ components:
             lama_mpe: {type: boolean}
             litelama: {type: boolean}
             lama_manga: {type: boolean}
+            flux3: {type: boolean}
         settings:
           type: object
           additionalProperties: false
@@ -7319,7 +7321,7 @@ components:
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
         blockAlign: {type: string, enum: [start, center, end]}
-        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga]}
+        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         autoFgColor:
           oneOf:
             - $ref: "#/components/schemas/BubbleRgb"
@@ -7369,7 +7371,7 @@ components:
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
         blockAlign: {type: string, enum: [start, center, end]}
-        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga]}
+        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         autoFgColor:
           oneOf:
             - $ref: "#/components/schemas/BubbleRgb"
@@ -7446,7 +7448,7 @@ components:
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
         blockAlign: {type: string, enum: [start, center, end]}
-        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga]}
+        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         autoFgColor:
           oneOf:
             - $ref: "#/components/schemas/BubbleRgb"
@@ -7619,7 +7621,7 @@ components:
         layoutDirection: {type: string, enum: [auto, vertical, horizontal]}
         textColor: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
         fillColor: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
-        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga]}
+        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         useAutoTextColor: {type: boolean}
         strokeEnabled: {type: boolean}
         strokeColor: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
@@ -7652,7 +7654,7 @@ components:
         layoutDirection: {type: string, enum: [auto, vertical, horizontal]}
         textColor: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
         fillColor: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
-        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga]}
+        inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         useAutoTextColor: {type: boolean}
         strokeEnabled: {type: boolean}
         strokeColor: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
@@ -7840,7 +7842,7 @@ components:
           minimum: 1
         method:
           type: string
-          enum: [lama_mpe, litelama, lama_manga]
+          enum: [lama_mpe, litelama, lama_manga, flux3]
     MaskRestoreCommand:
       type: object
       additionalProperties: false

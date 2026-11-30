@@ -5,7 +5,8 @@ import numpy as np
 from PIL import Image
 
 from src.core.bubble_geometry import rotated_box_polygon
-from src.core.inpainting import create_bubble_mask, inpaint_bubbles
+from src.core.inpainting import inpaint_bubbles
+from src.core.repair_mask import create_bubble_mask
 
 
 def test_rotated_box_polygon_uses_coords_center_and_clockwise_image_angle() -> None:

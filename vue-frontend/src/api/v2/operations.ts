@@ -404,7 +404,7 @@ export async function createMaskRepair(
     fromSource?: boolean
   } | {
     baseRevision: number
-    method: 'lama_mpe' | 'litelama' | 'lama_manga'
+    method: components['schemas']['MaskModelRepairCommand']['method']
     fromSource?: boolean
   } | {
     baseRevision: number

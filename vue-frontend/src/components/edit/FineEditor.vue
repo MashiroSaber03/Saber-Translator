@@ -9,9 +9,9 @@
       <div class="fine-editor__method"><UiSelect size="sm" aria-label="背景修复方式" placeholder="请选择修复模型或纯色填充" teleport-to=".fine-editor" :options="repairMethods" :model-value="inpaintMethod" :disabled="loading || loadFailed || repairing" @update:model-value="emit('method', $event as InpaintMethod)" /></div>
       <UiColorInput v-if="inpaintMethod === 'solid'" aria-label="填充颜色" :model-value="fillColor" :disabled="loading || loadFailed || repairing" @update:model-value="emit('fillColor', $event)" />
       <UiButton size="sm" variant="inverse" :disabled="loading || loadFailed || repairing || !repairAvailable" title="使用当前背景修复方式修复选区" @click="repairSelection"><UiIcon name="wand-sparkles" :size="15" />修复选区</UiButton>
-      <span class="fine-editor__status" :class="{ 'fine-editor__status--error': error }" role="status" :title="error || '修改会自动保存；也可按 Ctrl+S 保存'">
-        <UiIcon :name="error ? 'alert-triangle' : loading || saving || repairing ? 'loading' : 'check'" :size="14" :class="{ 'fine-editor__spinner': loading || saving || repairing }" />
-        <span>{{ loading ? '正在加载…' : error || (repairing ? '正在修复…' : saving ? '正在保存…' : '已自动保存') }}</span>
+      <span class="fine-editor__status" :class="{ 'fine-editor__status--error': statusError }" role="status" :title="statusError || '修改会自动保存；也可按 Ctrl+S 保存'">
+        <UiIcon :name="statusError ? 'alert-triangle' : loading || saving || repairing ? 'loading' : 'check'" :size="14" :class="{ 'fine-editor__spinner': loading || saving || repairing }" />
+        <span>{{ loading ? '正在加载…' : statusError || (repairing ? '正在修复…' : saving ? '正在保存…' : '已自动保存') }}</span>
       </span>
       <UiButton v-if="loadFailed || saveFailed" size="sm" variant="inverse" @click="retry">重试</UiButton>
       <UiButton size="sm" variant="inverse" :disabled="loading || loadFailed || repairing" @click="retry"><UiIcon name="save" :size="15" />保存</UiButton>
@@ -59,7 +59,8 @@ const repairing = ref(false)
 const error = ref('')
 const canUndo = ref(false)
 const canRedo = ref(false)
-const render = useEditRender({ onRenderError: message => { error.value = message } })
+const render = useEditRender()
+const statusError = computed(() => error.value || (repairing.value ? '' : render.renderError.value))
 let ready = false
 let loadedPage = ''
 let silentRevision = 0
@@ -179,7 +180,7 @@ async function saveNow(): Promise<void> {
   if (!loadedPage || loading.value) return
   const reply = await request({ op: 'finish' })
   if ((reply.revision ?? 0) > silentRevision || hasPendingPageDocument(loadedPage)) await persist(reply.revision ?? 0)
-  else if (error.value && !saveFailed.value) {
+  else if ((error.value || render.renderError.value) && !saveFailed.value) {
     error.value = ''
     await render.refreshRenderedImage()
   }

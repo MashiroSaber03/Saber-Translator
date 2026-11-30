@@ -20,6 +20,7 @@ from src.shared.memory_errors import is_memory_allocation_error
         RuntimeError("CUDA out of memory"),
         RuntimeError("std::bad_alloc: bad allocation"),
         RuntimeError("OpenCV: Insufficient memory: Failed to allocate 4096 bytes"),
+        OSError("safetensors could not map the file (os error 1455)"),
     ],
 )
 def test_memory_allocation_error_classifier(error: BaseException) -> None:

@@ -1,0 +1,115 @@
+from types import SimpleNamespace
+
+import numpy as np
+from PIL import Image
+import torch
+
+from src.core.inpainting import inpaint_bubbles, repair_image
+from src.interfaces import flux3_child, flux3_interface
+
+
+def test_flux3_generates_once_and_pastes_only_the_final_page_mask(monkeypatch):
+    shape = 13, 19
+    source = np.arange(np.prod(shape) * 3, dtype=np.uint8).reshape(*shape, 3)
+    precise = np.zeros(shape, dtype=np.uint8)
+    precise[1:5, 2:8] = 255
+    precise[7:11, 12:17] = 255
+    manual = np.full(shape, 127, dtype=np.uint8)
+    manual[1, 2] = 0       # A previous repair must remain intact.
+    manual[12, 18] = 255   # Manually selected outside both text boxes.
+    expected = precise.copy()
+    expected[1, 2] = 0
+    expected[12, 18] = 255
+    seen = []
+
+    def generate(image):
+        seen.append(np.array(image))
+        generated = source.copy()
+        generated[expected != 0] = (21, 66, 204)
+        return Image.fromarray(generated)
+
+    monkeypatch.setattr(flux3_interface, "generate_flux3_background", generate)
+    with Image.fromarray(source) as image, inpaint_bubbles(
+        image, [(2, 1, 8, 5), (12, 7, 17, 11)], method="flux3",
+        precise_mask=precise, user_mask=manual, regional_inpainting=True,
+    ) as result:
+        actual = np.asarray(result)
+        assert len(seen) == 1
+        np.testing.assert_array_equal(seen[0], source)
+        np.testing.assert_array_equal(actual[expected == 0], source[expected == 0])
+        assert np.all(actual[expected != 0] == (21, 66, 204))
+
+
+def test_flux3_references_original_and_pastes_into_current_base(monkeypatch):
+    def generate(image):
+        assert image is original
+        generated = Image.new("RGB", image.size, "black")
+        generated.putpixel((1, 0), (0, 128, 0))
+        return generated
+
+    monkeypatch.setattr(flux3_interface, "generate_flux3_background", generate)
+    with (
+        Image.new("RGB", (2, 1), "white") as original,
+        Image.new("RGB", original.size, "black") as base,
+        Image.new("L", original.size) as mask,
+    ):
+        mask.putpixel((1, 0), 255)
+        with repair_image(base, mask, "flux3", reference_image=original) as result:
+            assert result.getpixel((0, 0)) == (0, 0, 0)
+            assert result.getpixel((1, 0)) == (0, 128, 0)
+
+
+def test_flux3_blends_color_without_reusing_removed_ink(monkeypatch):
+    y, x = np.indices((36, 48))
+    texture = 30 + (x + 2 * y) % 17
+    predicted = np.stack((texture, texture + 10, texture + 30), axis=2).astype(np.uint8)
+    offset = np.array([9, 5, -4])
+    expected = (predicted + offset).astype(np.uint8)
+    selected = np.zeros(texture.shape, dtype=np.uint8)
+    selected[:24, 7:26] = 255
+    selected[26:32, 38:44] = 255
+    base = expected.copy()
+    base[selected != 0] = 0
+
+    monkeypatch.setattr(flux3_interface, "generate_flux3_background", lambda _: Image.fromarray(predicted))
+    with Image.fromarray(base) as source, Image.fromarray(selected) as mask, repair_image(source, mask, "flux3") as result:
+        actual = np.asarray(result)
+        np.testing.assert_array_equal(actual[selected == 0], base[selected == 0])
+        np.testing.assert_allclose(actual[selected != 0], expected[selected != 0], atol=1)
+
+
+def test_empty_selection_skips_flux3_loading(monkeypatch):
+    def unexpected(_image):
+        raise AssertionError("FLUX.3 must not load for an empty mask")
+
+    monkeypatch.setattr(flux3_interface, "generate_flux3_background", unexpected)
+    with Image.new("RGB", (17, 19), "white") as image, Image.new("L", image.size) as mask:
+        with repair_image(image, mask, "flux3") as result:
+            assert result.tobytes() == image.tobytes()
+
+
+def test_flux3_prompt_cache_preserves_conditioning_and_follows_weights(tmp_path, monkeypatch):
+    runtime = tmp_path / ".runtime"
+    runtime.mkdir()
+    (runtime / ".ready").write_text("pinned runtime", encoding="ascii")
+    encoder = tmp_path / flux3_child.TEXT_ENCODER
+    encoder.write_bytes(b"weights")
+    calls = []
+
+    def encode(_clip, prompt):
+        calls.append(prompt)
+        return ([[torch.tensor([1.5, 2.5]), {"pooled_output": None}]],)
+
+    nodes = SimpleNamespace(
+        CLIPTextEncode=lambda: SimpleNamespace(encode=encode),
+    )
+    monkeypatch.setattr(flux3_child, "load_text_encoder", lambda *_: object())
+    stored, cached = flux3_child.encode_prompt(tmp_path, "cpu", torch, nodes)
+    assert not cached
+    loaded, cached = flux3_child.encode_prompt(tmp_path, "cpu", torch, nodes)
+    assert cached and len(calls) == 1
+    assert torch.equal(stored[0][0], loaded[0][0]) and stored[0][1] == loaded[0][1]
+
+    encoder.write_bytes(b"updated weights")
+    _, cached = flux3_child.encode_prompt(tmp_path, "cpu", torch, nodes)
+    assert not cached and len(calls) == 2

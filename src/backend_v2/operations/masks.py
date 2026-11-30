@@ -19,6 +19,7 @@ from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.schema import assets, books, bubbles, chapters, page_assets, pages
 from src.core.bubble_geometry import rotated_box_polygon
 from src.core.repair_mask import apply_user_mask, build_automatic_mask_layers
+from src.shared.repair_methods import LAMA_METHODS
 
 
 def png_bytes(mask: Image.Image) -> bytes:
@@ -150,7 +151,7 @@ class PageMaskService:
                 precise_mask=precise_array,
                 mask_dilate_size=settings["maskDilateSize"],
                 mask_box_expand_ratio=settings["maskBoxExpandRatio"],
-                method="solid" if method == "solid" else "lama",
+                method="lama" if method in LAMA_METHODS else method,
                 regional_inpainting=settings["regionalInpainting"],
             )
             manual = np.array(user)
@@ -168,7 +169,7 @@ class PageMaskService:
                 "processing": {
                     "boxExpandRatio": settings["maskBoxExpandRatio"] if precise is not None else 0,
                     "dilateSize": settings["maskDilateSize"] if precise is not None else 0,
-                    "closeGaps": precise is not None and method != "solid" and settings["regionalInpainting"],
+                    "closeGaps": precise is not None and method in LAMA_METHODS and settings["regionalInpainting"],
                 },
             }
 

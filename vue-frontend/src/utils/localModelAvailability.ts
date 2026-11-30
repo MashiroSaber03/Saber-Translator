@@ -9,7 +9,7 @@ export const DETECTOR_MODEL_KEYS: Partial<Record<string, PublicModelKey>> = {
   default: 'detector_default', ctd: 'detector_ctd', yolo: 'detector_yolo',
 }
 export const INPAINT_MODEL_KEYS: Partial<Record<string, PublicModelKey>> = {
-  lama_mpe: 'lama_mpe', litelama: 'litelama', lama_manga: 'lama_manga',
+  lama_mpe: 'lama_mpe', litelama: 'litelama', lama_manga: 'lama_manga', flux3: 'flux3',
 }
 
 export function localModelInstalled(model: PublicModelKey, installed: readonly string[]): boolean {

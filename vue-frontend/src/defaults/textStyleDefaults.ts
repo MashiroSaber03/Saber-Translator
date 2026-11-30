@@ -1,4 +1,5 @@
 import textStyleDefaultsJson from '../../../src/shared/text_style_defaults_factory.json'
+import { INPAINT_METHODS, isInpaintMethod } from '../types/bubble'
 import type { ImageData } from '@/types/image'
 import type { TextStyleSettings } from '@/types/settings'
 
@@ -62,10 +63,10 @@ function expectLogicalAlign(value: unknown, fieldName: string): TextStyleSetting
 }
 
 function expectInpaintMethod(value: unknown, fieldName: string): TextStyleSettings['inpaintMethod'] {
-  if (value === 'solid' || value === 'lama_mpe' || value === 'litelama' || value === 'lama_manga') {
+  if (isInpaintMethod(value)) {
     return value
   }
-  return failInvalidConfig(`${fieldName} must be one of solid/lama_mpe/litelama/lama_manga`)
+  return failInvalidConfig(`${fieldName} must be one of ${INPAINT_METHODS.join('/')}`)
 }
 
 function expectPositiveInt(value: unknown, fieldName: string): number {

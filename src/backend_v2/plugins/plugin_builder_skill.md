@@ -348,7 +348,7 @@ must not be guessed from similarly named UI fields.
 `renderConfig` must remain `{}`. Set supported style fields on the existing
 `bubbles` entries in `before_render`, not on `renderConfig`.
 `method` for task inpainting is one of `solid`, `lama_mpe`, `litelama`,
-`lama_manga`; `fillColor` is `#RRGGBB` for `solid`, otherwise null.
+`lama_manga`, or `flux3`; `fillColor` is `#RRGGBB` for `solid`, otherwise null.
 
 ## Bubble, OCR, and color values
 

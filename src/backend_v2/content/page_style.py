@@ -12,6 +12,7 @@ from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.storage.schema import app_settings, fonts
+from src.shared.repair_methods import INPAINT_METHODS
 
 
 PAGE_STYLE_FIELDS = frozenset(
@@ -141,7 +142,7 @@ def validate_page_style(
         result["inpaintMethod"] = _choice(
             result["inpaintMethod"],
             field="inpaintMethod",
-            choices=frozenset({"solid", "lama_mpe", "litelama", "lama_manga"}),
+            choices=INPAINT_METHODS,
         )
     for field in ("useAutoTextColor", "strokeEnabled"):
         if field in result:

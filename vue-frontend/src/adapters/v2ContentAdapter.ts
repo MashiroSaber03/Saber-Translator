@@ -1,4 +1,5 @@
 import type { V2PageDocument, V2PageSummary } from '@/api/v2/content'
+import { INPAINT_METHODS } from '@/types/bubble'
 import type {
   BubbleCoords,
   BubbleState,
@@ -260,7 +261,7 @@ function currentBubblePayload(value: unknown, label: string): PersistedBubbleSta
     ),
     inpaintMethod: enumValue<InpaintMethod>(
       payload.inpaintMethod,
-      ['solid', 'lama_mpe', 'litelama', 'lama_manga'],
+      INPAINT_METHODS,
       `${label}.inpaintMethod`,
     ),
     autoFgColor: rgbValue(payload.autoFgColor, `${label}.autoFgColor`),

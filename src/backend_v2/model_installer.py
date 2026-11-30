@@ -84,7 +84,7 @@ class ModelInstaller:
                     "sizeBytes": model.archive.size, "installed": model_available(model.model_id),
                     "directory": str(installed_root(model.model_id) / model.directory),
                     "partialBytes": _partial_size(_partial_path(root, model.archive), model.archive.size),
-                    **({"optional": True} if model.repository else {}),
+                    **({"optional": True} if model.optional else {}),
                 }
                 for model in MODELS_BY_ID.values()
             ],
@@ -200,6 +200,10 @@ class ModelInstaller:
 
     def _install_model(self, model: LocalModel, root: Path, source: str, completed: int, verify: bool) -> None:
         source_root = installed_root(model.model_id)
+        if model.model_id == "flux3" and not verify:
+            from src.backend_v2.flux3_runtime import require_flux3_cuda
+
+            require_flux3_cuda()
         for file in model.files:
             self._check_cancelled()
             self._update(currentFile=file.path, downloadedBytes=completed, phase="verifying")
@@ -209,22 +213,27 @@ class ModelInstaller:
                 archive = self._download_archive(model, root, source, completed)
                 self._extract(model, archive, root)
                 archive.unlink()
-                return
+                break
+        if model.model_id == "flux3" and not verify:
+            from src.backend_v2.flux3_runtime import prepare_flux3_runtime
+
+            self._update(phase="preparing_runtime", currentFile=None, downloadedBytes=completed + model.archive.size)
+            prepare_flux3_runtime(root, self._check_cancelled)
 
     def _download_archive(self, model: LocalModel, root: Path, source: str, completed: int) -> Path:
+        file = model.archive
         if not model.github_parts or source == "modelscope":
-            return self._download(model.archive, root, download_urls(model.archive, source),
+            return self._download(file, root, download_urls(file, source),
                                   completed, extract_bytes=model.size)
         if source == "auto" and "modelscope" in download_sources():
             try:
-                return self._download(model.archive, root, download_urls(model.archive, "modelscope"),
+                return self._download(file, root, download_urls(file, "modelscope"),
                                       completed, extract_bytes=model.size)
             except RuntimeError as error:
                 LOGGER.info("ModelScope download failed for %s, trying GitHub: %s", model.model_id, error)
 
         # The release assets are byte ranges of the same pinned ZIP. Resume in
         # that ZIP directly, including when the prefix came from ModelScope.
-        file = model.archive
         partial = _partial_path(root, file)
         partial.parent.mkdir(parents=True, exist_ok=True)
         if partial.exists() and partial.stat().st_size > file.size:

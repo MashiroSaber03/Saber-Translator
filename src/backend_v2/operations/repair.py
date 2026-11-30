@@ -32,6 +32,7 @@ from src.backend_v2.storage.schema import (
 )
 from src.core.bubble_geometry import rotated_box_polygon
 from src.core.config_models import validate_bubble_payload
+from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.user_logging import log_result
 
 
@@ -140,7 +141,7 @@ class PageRepairService:
             raise OperationConflict("page document revision changed")
         repair_settings = (
             self.settings.resolve_page_repair(page_id=page_id)
-            if method in {"lama_mpe", "litelama", "lama_manga"}
+            if method in LAMA_METHODS
             else {"disableResize": False, "settingsSnapshot": {}}
         )
         if self.settings_transformer is not None:
@@ -276,7 +277,7 @@ class PageRepairService:
             raise OperationConflict("page document revision changed")
         repair_settings = (
             self.settings.resolve_page_repair(page_id=page_id)
-            if method in {"lama_mpe", "litelama", "lama_manga"}
+            if method in LAMA_METHODS
             else {"disableResize": False, "settingsSnapshot": {}}
         )
         if self.settings_transformer is not None:
@@ -323,7 +324,7 @@ class PageRepairService:
             )
         )
         frozen_method = method
-        if method in {"lama_mpe", "litelama", "lama_manga"} and not isinstance(
+        if method in LAMA_METHODS and not isinstance(
             request.get("disableResize"),
             bool,
         ):
@@ -425,18 +426,7 @@ class PageRepairService:
                 if user.size != expected_size:
                     raise RuntimeError("manual mask dimensions must match the source image")
                 user.paste(0 if method == "restore_source" else 255, mask=mask)
-            if method == "solid":
-                repaired = parent.copy()
-                fill = Image.new(
-                    "RGB",
-                    repaired.size,
-                    fill_color,
-                )
-                try:
-                    repaired.paste(fill, mask=mask)
-                finally:
-                    fill.close()
-            elif method == "clone":
+            if method == "clone":
                 offset = request.get("cloneOffset")
                 if not isinstance(offset, list) or len(offset) != 2 or any(type(value) is not int for value in offset):
                     raise RuntimeError("clone offset is invalid")
@@ -450,17 +440,16 @@ class PageRepairService:
             elif method == "restore_source":
                 repaired = parent.copy()
                 repaired.paste(source, mask=mask)
-            elif method in {"lama_mpe", "litelama", "lama_manga"}:
-                import numpy as np
-                from src.core.inpainting import inpaint_bubbles
+            elif method in INPAINT_METHODS:
+                from src.core.inpainting import repair_image
 
-                repaired = inpaint_bubbles(
+                repaired = repair_image(
                     parent,
-                    [(0, 0, parent.width, parent.height)],
-                    method="lama",
-                    user_mask=np.array(mask),
-                    lama_model=method,
-                    disable_resize=request["disableResize"],
+                    mask,
+                    method,
+                    reference_image=source,
+                    fill_color=fill_color,
+                    disable_resize=request.get("disableResize", False),
                     regional_inpainting=request.get("regionalInpainting", False),
                 )
             else:
@@ -578,6 +567,7 @@ class PageRepairService:
             "lama_mpe": "LaMA MPE",
             "litelama": "LiteLaMA",
             "lama_manga": "LaMA Manga",
+            "flux3": "FLUX.3",
         }
         log_result(
             "当前页文字修复完成",

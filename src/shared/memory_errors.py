@@ -20,6 +20,7 @@ _ALLOCATION_FAILURE_MARKERS = (
     "cudnn_status_alloc_failed",
     "mps backend out of memory",
     "e_outofmemory",
+    "os error 1455",
     "paging file is too small",
     "页面文件太小",
 )

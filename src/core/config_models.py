@@ -10,6 +10,7 @@ from typing import Any
 
 from src.core.ocr_types import OcrResult
 from src.shared import constants
+from src.shared.repair_methods import INPAINT_METHODS
 
 
 STORED_BUBBLE_FIELDS = frozenset(
@@ -334,7 +335,7 @@ def validate_bubble_payload(
         result["inpaintMethod"] = _choice(
             result["inpaintMethod"],
             field_name="inpaintMethod",
-            choices=frozenset({"lama_mpe", "litelama", "lama_manga", "solid"}),
+            choices=INPAINT_METHODS,
         )
     for name in ("autoFgColor", "autoBgColor"):
         if name in result:

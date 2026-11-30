@@ -37,6 +37,7 @@ from src.backend_v2.content.repository import ContentConflict, ContentLocked
 from src.shared.model_catalog import (
     detector_model_ids, ocr_model_ids, require_local_models, require_inpaint_model,
 )
+from src.shared.repair_methods import INPAINT_METHODS
 
 
 def create_operations_blueprint(
@@ -80,7 +81,7 @@ def create_operations_blueprint(
     def get_masks(page_id: str):
         public_access.require_feature("editMode")
         method = request.args.get("method", "lama_mpe")
-        if method not in {"solid", "lama_mpe", "litelama", "lama_manga"}:
+        if method not in INPAINT_METHODS:
             raise ValueError("invalid repair method")
         public_access.require_inpaint_method(method)
         response = jsonify(masks.preview(page_id=page_id, method=method))

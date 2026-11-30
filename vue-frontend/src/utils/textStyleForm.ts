@@ -18,6 +18,7 @@ export const blockAlignOptions = [
 
 export const inpaintMethodOptions = [
   { label: 'lama漫画(推荐)', value: 'lama_manga' },
+  { label: 'FLUX.3', value: 'flux3' },
   { label: '纯色填充', value: 'solid' },
   { label: 'lama通用', value: 'litelama' },
   { label: 'lama速度', value: 'lama_mpe' },

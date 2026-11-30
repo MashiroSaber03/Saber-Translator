@@ -131,6 +131,7 @@ const modelControls: Array<{
   { key: 'lama_mpe', label: 'LAMA（速度优化）' },
   { key: 'litelama', label: 'LAMA（通用）' },
   { key: 'lama_manga', label: 'LAMA（漫画）' },
+  { key: 'flux3', label: 'FLUX.3' },
 ]
 
 function formatBytes(value: number): string {

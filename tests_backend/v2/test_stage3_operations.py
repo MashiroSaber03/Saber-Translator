@@ -1613,13 +1613,13 @@ def test_lama_page_repair_freezes_and_consumes_disable_resize(
 
     captured: dict[str, object] = {}
 
-    def fake_inpaint(image, _coords, **kwargs):
+    def fake_inpaint(image, _mask, **kwargs):
         captured.update(kwargs)
         return image.copy()
 
     from src.core import inpainting
 
-    monkeypatch.setattr(inpainting, "inpaint_bubbles", fake_inpaint)
+    monkeypatch.setattr(inpainting, "clean_image_with_lama", fake_inpaint)
     repository = OperationRepository(platform["engine"])
     service = PageRepairService(
         data_root=platform["data_root"],

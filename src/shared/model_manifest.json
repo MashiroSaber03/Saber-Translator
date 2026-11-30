@@ -3,7 +3,91 @@
   "githubRepository": "MashiroSaber03/Saber-Translator-Models",
   "modelscope": {
     "repository": "MashiroSaber/Saber-Translator-Models",
-    "revision": "90b3c7a7997fbcd6dcf039ab1bf30f4c7f755f27"
+    "revision": "57c4e89118e65577d310ac589ff4d1d4bf01dc41"
+  },
+  "flux3": {
+    "id": "flux3",
+    "label": "FLUX.3",
+    "description": "漫画背景修复 · Klein 蒸馏版 Q4_K_M，8 步。需 NVIDIA CUDA 和 Python 3.12。",
+    "directory": "flux3",
+    "files": [
+      {
+        "path": "flux3/flux3_image_klein_saber_Q4_K_M.gguf",
+        "size": 3269858080,
+        "sha256": "3fb02c85947a685a5ec38518aff91d0270c41100d0d97ec5cd8cf2f9828fdb3c"
+      },
+      {
+        "path": "flux3/qwen3vl_4b_int8_convrot.safetensors",
+        "size": 4829126213,
+        "sha256": "0455ed10f89789557a1b4f9983e778512cba1ad1268576b676f62f432a00a4dd"
+      },
+      {
+        "path": "flux3/flux2-vae.safetensors",
+        "size": 336211292,
+        "sha256": "868fe7b343cc8f3a19dbcfcafbc3d5f888802be3f89bd81b65b3621a066ce8f3"
+      },
+      {
+        "path": "flux3/ComfyUI.zip",
+        "size": 13486589,
+        "sha256": "a94dc3238eae4f06ac3247b660428276fc23b2a3104284b55d4e9aeae5275928",
+        "url": "https://codeload.github.com/Comfy-Org/ComfyUI/zip/bdc63e72f5ab29fde448c161db3057827148c0ef"
+      },
+      {
+        "path": "flux3/ComfyUI-GGUF.zip",
+        "size": 38051,
+        "sha256": "aad273a0b774684285b4496f6edff7e2293bd29d71ef89926d6861bfdf4947ac",
+        "url": "https://codeload.github.com/city96/ComfyUI-GGUF/zip/6ea2651e7df66d7585f6ffee804b20e92fb38b8a"
+      }
+    ],
+    "archive": {
+      "path": "flux3/flux3.zip",
+      "size": 8448753874,
+      "sha256": "d3279c4da85ab949b3280cf22cb5c43949b3e2c4d3fc51e0e81142531a6303f3"
+    },
+    "githubParts": [
+      {
+        "path": "flux3.zip.001",
+        "size": 1992294400,
+        "sha256": "dc3e0d6dd03955e68b58d39b3abb1b45309d90956f8d2d5749e03a3a1ba5370a"
+      },
+      {
+        "path": "flux3.zip.002",
+        "size": 1992294400,
+        "sha256": "34bd1605da11dfb456b7225773e6f05ad5be2765554fd59dc501c6f38dde0a22"
+      },
+      {
+        "path": "flux3.zip.003",
+        "size": 1992294400,
+        "sha256": "61811841396964abfff20f772fb6ba257e69e392e0916fcd73a8b0a965c27dab"
+      },
+      {
+        "path": "flux3.zip.004",
+        "size": 1992294400,
+        "sha256": "0b47e923c17832fbc8188e79213752f1d1f3e79f9cf8984ad64ac451c78ff143"
+      },
+      {
+        "path": "flux3.zip.005",
+        "size": 479576274,
+        "sha256": "b463f5957d69803a7a935a1e9058a713072b4ac63371ccd896136875d086b7f3"
+      }
+    ],
+    "archiveDocs": [
+      {
+        "path": "flux3/FLUX-KOMMUNITY-LICENSE.txt",
+        "size": 19593,
+        "sha256": "100a3a5af8f1a2943dca0d127671bcaa93ad894a63330825219f1a0a44451f22"
+      },
+      {
+        "path": "flux3/NOTICE.txt",
+        "size": 1400,
+        "sha256": "3c3e5eaab5d974e08703c4ebaf32face5063e94ad85283f2f3a8b981713ed5ed"
+      },
+      {
+        "path": "flux3/APACHE-2.0.txt",
+        "size": 11358,
+        "sha256": "cfc7749b96f63bd31c3c42b5c471bf756814053e847c10f3eb003417bc523d30"
+      }
+    ]
   },
   "models": [
     {

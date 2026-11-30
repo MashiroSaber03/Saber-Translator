@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from contextlib import contextmanager
-from dataclasses import replace
+from dataclasses import asdict, replace
 import hashlib
 import io
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
@@ -63,13 +63,19 @@ def server(catalog, monkeypatch, *, ignore_range=False, range_status=206, corrup
             if not_found or self.path.startswith(f"/{unavailable_source}/"):
                 self.send_error(404)
                 return
-            offset = int(requested.split("=")[1].split("-")[0]) if requested and not ignore_range else 0
-            self.send_response(range_status if offset else 200)
-            self.send_header("Content-Length", str(len(data) - offset))
-            if offset:
-                self.send_header("Content-Range", f"bytes {offset}-{len(data)-1}/{len(data)}")
+            serve_range = bool(requested and not ignore_range)
+            offset, end = 0, len(data) - 1
+            if serve_range:
+                start_text, end_text = requested.split("=")[1].split("-")
+                offset = int(start_text)
+                if end_text:
+                    end = int(end_text)
+            self.send_response(range_status if serve_range else 200)
+            self.send_header("Content-Length", str(end + 1 - offset))
+            if serve_range:
+                self.send_header("Content-Range", f"bytes {offset}-{end}/{len(data)}")
             self.end_headers()
-            payload = data[offset:]
+            payload = data[offset:end + 1]
             if corrupt:
                 payload = bytes([payload[0] ^ 1]) + payload[1:]
             if truncate_once and len(requests) == 1:
@@ -137,12 +143,72 @@ def test_split_download_resumes_a_mirror_prefix_and_installs_the_same_zip(catalo
             installer.close()
 
 
-def test_valen_release_parts_cover_the_pinned_zip():
-    for model in model_catalog.VALEN_MODELS:
+def test_release_parts_cover_the_pinned_zip():
+    for model in (*model_catalog.VALEN_MODELS, model_catalog.FLUX3_MODEL):
         assert sum(part.size for part in model.github_parts) == model.archive.size
         assert [part.asset_name for part in model.github_parts] == [
             f"{model.archive.asset_name}.{index:03}" for index in range(1, len(model.github_parts) + 1)
         ]
+
+
+@pytest.mark.parametrize(("source", "unavailable", "expected_sources"), [
+    ("modelscope", None, ["modelscope"]),
+    ("github", None, ["github", "github"]),
+    ("auto", None, ["modelscope"]),
+    ("auto", "modelscope", ["modelscope", "github", "github"]),
+])
+def test_flux3_prepares_runtime_after_package_install(catalog, monkeypatch, source, unavailable, expected_sources):
+    from src.backend_v2 import flux3_runtime
+
+    models, contents = catalog
+    original = models[0]
+    archive = contents[original.archive.path]
+    boundary = len(archive) // 2
+    parts = []
+    for index, data in enumerate((archive[:boundary], archive[boundary:]), 1):
+        path = f"flux3.zip.{index:03}"
+        contents[path] = data
+        parts.append(asdict(ModelFile(path, len(data), hashlib.sha256(data).hexdigest())))
+    package = model_catalog._catalog_model({
+        "id": "flux3", "label": "FLUX.3", "description": "Hosted model",
+        "directory": original.directory, "files": [asdict(original.files[0])],
+        "archive": asdict(original.archive), "githubParts": parts,
+        "archiveDocs": [asdict(original.files[1])],
+    }, optional=True)
+    for module in (model_catalog, model_installer):
+        monkeypatch.setitem(module.MODELS_BY_ID, "flux3", package)
+    monkeypatch.setattr(model_installer, "download_sources", lambda: {"modelscope": "configured", "github": "configured"})
+    monkeypatch.setattr(flux3_runtime, "require_flux3_cuda", lambda: "cu130")
+    prepared = []
+
+    def prepare(root, check):
+        check()
+        assert all(model_catalog.file_matches(root / file.path, file) for file in original.files)
+        prepared.append(root)
+
+    monkeypatch.setattr(flux3_runtime, "prepare_flux3_runtime", prepare)
+    monkeypatch.setattr(model_catalog, "flux3_runtime_ready", lambda root: root in prepared)
+    selected = []
+    installer = ModelInstaller()
+    try:
+        with server((models, contents), monkeypatch, unavailable_source=unavailable):
+            resolve_urls = model_installer.download_urls
+
+            def track_source(file, provider):
+                selected.append(provider)
+                return resolve_urls(file, provider)
+
+            monkeypatch.setattr(model_installer, "download_urls", track_source)
+            installer.install(["flux3"], source=source)
+            result = wait(installer)
+        assert selected == expected_sources
+        assert prepared == [model_catalog.models_root()]
+        assert result["task"]["status"] == "completed"
+        assert result["task"]["downloadedBytes"] == len(archive)
+        state = next(entry for entry in result["models"] if entry["id"] == "flux3")
+        assert state["optional"] and state["installed"]
+    finally:
+        installer.close()
 
 
 def test_catalog_is_single_authority_and_contains_only_safe_unique_paths():

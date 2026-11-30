@@ -51,6 +51,7 @@ from src.backend_v2.storage.schema import (
 )
 from src.core.config_models import validate_bubble_payload
 from src.core.ocr_types import OcrResult
+from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.image_helpers import encode_vision_image
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 from src.shared.user_logging import (
@@ -1407,7 +1408,7 @@ class CoreTranslationAlgorithms:
             if method == "solid"
             else common_fields
         )
-        if method not in {"solid", "lama"} or set(config) != required_fields:
+        if method not in {"solid", "lama", "flux3"} or set(config) != required_fields:
             raise ValueError("inpainting configuration fields are invalid")
         coords = [payload["coords"] for payload in bubble_payloads]
         polygons = [
@@ -2739,11 +2740,11 @@ class TranslationPipelineService:
                 raise JobConflict("inpainting configuration is invalid")
             inpainting = dict(raw_inpainting)
             method = before["method"]
-            if method not in {"solid", "lama_mpe", "litelama", "lama_manga"}:
+            if method not in INPAINT_METHODS:
                 raise JobConflict("inpainting method is invalid")
-            inpainting["method"] = "solid" if method == "solid" else "lama"
+            inpainting["method"] = "lama" if method in LAMA_METHODS else method
             inpainting["lama_model"] = (
-                method if method != "solid" else "lama_mpe"
+                method if method in LAMA_METHODS else "lama_mpe"
             )
             if method == "solid":
                 inpainting["fill_color"] = validate_page_style(
@@ -2833,7 +2834,7 @@ class TranslationPipelineService:
         log_result(
             "文字修复完成",
             (
-                f"方式：{'纯色填充' if method == 'solid' else inpainting['lama_model']}",
+                f"方式：{'纯色填充' if method == 'solid' else method}",
                 f"处理气泡：{len(input_bubbles)} 个",
                 f"输出尺寸：{source_size[0]}×{source_size[1]}",
             ),

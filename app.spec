@@ -49,6 +49,7 @@ datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'model_manifest.json')
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'valen_manifest.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'backend_v2', 'font_matching', 'valen_child.py'),
               os.path.join('src', 'backend_v2', 'font_matching')))
+datas.append((os.path.join(PROJECT_ROOT, 'src', 'interfaces', 'flux3_child.py'), os.path.join('src', 'interfaces')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'backend_v2', 'plugins', 'plugin_builder_skill.md'), os.path.join('src', 'backend_v2', 'plugins')))
 datas.append((os.path.join(PROJECT_ROOT, 'openapi', 'v2.yaml'), 'openapi'))
 

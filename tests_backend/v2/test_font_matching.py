@@ -122,6 +122,8 @@ def test_reference_trimming_keeps_faint_ink_and_rejects_uniform_background():
 
 @pytest.mark.parametrize(("driver_version", "build"), [(13030, "cu130"), (12080, "cu128"), (12060, "cu126"), (12040, "cpu")])
 def test_valen_runtime_build_follows_the_device_driver(monkeypatch, driver_version, build):
+    from src.backend_v2 import local_runtime
+
     class Driver:
         def cuInit(self, _):
             return 0
@@ -134,9 +136,9 @@ def test_valen_runtime_build_follows_the_device_driver(monkeypatch, driver_versi
             version._obj.value = driver_version
             return 0
 
-    monkeypatch.setattr(valen_runtime.sys, "platform", "win32")
-    monkeypatch.setattr(valen_runtime.ctypes, "WinDLL", lambda _: Driver(), raising=False)
-    monkeypatch.setattr(valen_runtime.ctypes, "CDLL", lambda _: Driver())
+    monkeypatch.setattr(local_runtime.sys, "platform", "win32")
+    monkeypatch.setattr(local_runtime.ctypes, "WinDLL", lambda _: Driver(), raising=False)
+    monkeypatch.setattr(local_runtime.ctypes, "CDLL", lambda _: Driver())
     valen_runtime._torch_build.cache_clear()
     try:
         assert valen_runtime._torch_build() == build
@@ -158,11 +160,13 @@ def test_valen_runtime_built_for_old_device_requires_preparation(tmp_path, monke
 
 @pytest.mark.parametrize("version", [b"Python 3.12.7\n", b"Python 3.13.0\n"])
 def test_packaged_valen_finds_plain_python_and_checks_its_version(monkeypatch, version):
-    monkeypatch.setattr(valen_runtime, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(valen_runtime.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(valen_runtime.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
+    from src.backend_v2 import local_runtime
+
+    monkeypatch.setattr(local_runtime, "os", SimpleNamespace(name="nt"))
+    monkeypatch.setattr(local_runtime.sys, "frozen", True, raising=False)
+    monkeypatch.setattr(local_runtime.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
     executables = {"py": "py.exe", "python": "python.exe"}
-    monkeypatch.setattr(valen_runtime.shutil, "which", executables.get)
+    monkeypatch.setattr(local_runtime.shutil, "which", executables.get)
 
     def probe(command, **kwargs):
         if command[0] == "py.exe":
@@ -171,7 +175,7 @@ def test_packaged_valen_finds_plain_python_and_checks_its_version(monkeypatch, v
         assert command == ["python.exe", "-I", "--version"]
         return version
 
-    monkeypatch.setattr(valen_runtime.subprocess, "check_output", probe)
+    monkeypatch.setattr(local_runtime.subprocess, "check_output", probe)
     if version.startswith(b"Python 3.12."):
         assert valen_runtime._setup_python() == ["python.exe"]
     else:

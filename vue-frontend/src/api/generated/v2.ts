@@ -3863,6 +3863,7 @@ export interface components {
                 lama_mpe: boolean;
                 litelama: boolean;
                 lama_manga: boolean;
+                flux3: boolean;
             };
             settings: {
                 lamaDisableResize: {
@@ -4652,7 +4653,7 @@ export interface components {
             /** @enum {string} */
             blockAlign: "start" | "center" | "end";
             /** @enum {string} */
-            inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga";
+            inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             autoFgColor: components["schemas"]["BubbleRgb"] | null;
             autoBgColor: components["schemas"]["BubbleRgb"] | null;
             colorConfidence: number;
@@ -4685,7 +4686,7 @@ export interface components {
             /** @enum {string} */
             blockAlign?: "start" | "center" | "end";
             /** @enum {string} */
-            inpaintMethod?: "solid" | "lama_mpe" | "litelama" | "lama_manga";
+            inpaintMethod?: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             autoFgColor?: components["schemas"]["BubbleRgb"] | null;
             autoBgColor?: components["schemas"]["BubbleRgb"] | null;
             colorConfidence?: number;
@@ -4719,7 +4720,7 @@ export interface components {
             /** @enum {string} */
             blockAlign: "start" | "center" | "end";
             /** @enum {string} */
-            inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga";
+            inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             autoFgColor: components["schemas"]["BubbleRgb"] | null;
             autoBgColor: components["schemas"]["BubbleRgb"] | null;
             colorConfidence: number;
@@ -4799,7 +4800,7 @@ export interface components {
             textColor?: string;
             fillColor?: string;
             /** @enum {string} */
-            inpaintMethod?: "solid" | "lama_mpe" | "litelama" | "lama_manga";
+            inpaintMethod?: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             useAutoTextColor?: boolean;
             strokeEnabled?: boolean;
             strokeColor?: string;
@@ -4819,7 +4820,7 @@ export interface components {
             textColor: string;
             fillColor: string;
             /** @enum {string} */
-            inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga";
+            inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             useAutoTextColor: boolean;
             strokeEnabled: boolean;
             strokeColor: string;
@@ -4900,7 +4901,7 @@ export interface components {
             mask: string;
             base_revision: number;
             /** @enum {string} */
-            method: "lama_mpe" | "litelama" | "lama_manga";
+            method: "lama_mpe" | "litelama" | "lama_manga" | "flux3";
         };
         MaskRestoreCommand: {
             /** @constant */
@@ -7798,7 +7799,7 @@ export interface operations {
     getPageMasks: {
         parameters: {
             query?: {
-                method?: "solid" | "lama_mpe" | "litelama" | "lama_manga";
+                method?: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             };
             header?: never;
             path: {

@@ -1,15 +1,78 @@
 import logging
+
+import cv2
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageOps
 
+from src.core.repair_mask import build_repair_mask
 from src.interfaces.lama_interface import clean_image_with_lama
-
 from src.shared import constants
+from src.shared.repair_methods import LAMA_METHODS
 
 logger = logging.getLogger("CoreInpainting")
 
 
-from src.core.repair_mask import create_bubble_mask, build_repair_mask
+def _paste_generated_background(image, generated, mask, bounds):
+    """Extend the surrounding color difference through the repair selection."""
+    left, top, right, bottom = bounds
+    # Sample low-frequency color around the selection without borrowing its old ink.
+    sigma = 2
+    margin = 4 * sigma
+    region = (max(left - margin, 0), max(top - margin, 0),
+              min(right + margin, image.width), min(bottom + margin, image.height))
+    with mask.crop(region) as selection:
+        selected = np.asarray(selection)
+        known = (selected == 0).astype(np.float32)
+        if not known.any():
+            return Image.composite(generated, image, mask)
+        with image.crop(region).convert("RGB") as base, generated.crop(region).convert("RGB") as patch:
+            predicted = np.asarray(patch)
+            difference = (np.asarray(base, dtype=np.float32) - predicted) * known[..., None]
+        support = cv2.GaussianBlur(known, (0, 0), sigma)
+        residual = cv2.GaussianBlur(difference, (0, 0), sigma) / np.maximum(support[..., None], 1e-6)
+        correction = cv2.merge([
+            cv2.inpaint(channel, selected, 3, cv2.INPAINT_NS) for channel in cv2.split(residual)
+        ])
+        restored = np.clip(np.rint(predicted + correction), 0, 255).astype(np.uint8)
+        result = image.copy()
+        with Image.fromarray(restored) as patch:
+            result.paste(patch, region[:2], selection)
+    return result
+
+
+def repair_image(
+    image, mask, method, *, reference_image=None, fill_color=None,
+    disable_resize=False, regional_inpainting=False,
+):
+    """Apply one repair to a page using the final binary mask (white repairs)."""
+    bounds = mask.getbbox()
+    if bounds is None:
+        return image.copy()
+    if method in LAMA_METHODS:
+        with ImageOps.invert(mask) as lama_mask:
+            result = clean_image_with_lama(
+                image, lama_mask, lama_model=method, disable_resize=disable_resize,
+                regional_inpainting=regional_inpainting,
+            )
+        if not isinstance(result, Image.Image):
+            raise RuntimeError("LaMA 修复未返回图像")
+        if result.size != image.size:
+            result.close()
+            raise RuntimeError("LaMA 修复结果尺寸与输入图像不一致")
+        return result
+    if method == "flux3":
+        from src.interfaces.flux3_interface import generate_flux3_background
+
+        reference = image if reference_image is None else reference_image
+        with generate_flux3_background(reference) as generated:
+            if generated.size != image.size:
+                raise RuntimeError("FLUX.3 修复结果尺寸与输入图像不一致")
+            return _paste_generated_background(image, generated, mask, bounds)
+    if method == "solid":
+        result = image.convert("RGB")
+        result.paste(fill_color, mask=mask)
+        return result
+    raise ValueError(f"不支持的修复方法: {method}")
 
 
 def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_METHOD, fill_color=None, bubble_polygons=None, precise_mask=None, user_mask=None, mask_dilate_size=0, mask_box_expand_ratio=0, lama_model='lama_mpe', disable_resize=False, regional_inpainting=False):
@@ -19,7 +82,7 @@ def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_M
     Args:
         image_pil (PIL.Image.Image): 原始 PIL 图像。
         bubble_coords (list): 气泡坐标列表 [(x1, y1, x2, y2), ...]。
-        method (str): 修复方法 ('solid', 'lama')。
+        method (str): 修复方法 ('solid', 'lama', 'flux3')。
         fill_color (str | None): 'solid' 方法使用的填充颜色；LaMA 不接受。
         bubble_polygons (list): 可选，气泡多边形坐标列表 [[[x1,y1], [x2,y2], [x3,y3], [x4,y4]], ...]
                                如果提供，将使用多边形而不是矩形来创建掩码和填充
@@ -47,7 +110,7 @@ def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_M
         logger.debug("无气泡坐标，跳过修复")
         return image_pil.copy()
 
-    if method not in {"solid", "lama"}:
+    if method not in {"solid", "lama", "flux3"}:
         raise ValueError(f"不支持的修复方法: {method}")
     if method == "solid":
         if not isinstance(fill_color, str) or not (
@@ -60,8 +123,8 @@ def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_M
         ):
             raise ValueError("填充颜色必须是 #RRGGBB")
     elif fill_color is not None:
-        raise ValueError("LaMA 修复不接受填充颜色")
-    if method == "lama" and lama_model not in {"lama_mpe", "litelama", "lama_manga"}:
+        raise ValueError("模型修复不接受填充颜色")
+    if method == "lama" and lama_model not in LAMA_METHODS:
         raise ValueError("LaMA 模型必须是 lama_mpe、litelama 或 lama_manga")
     if not isinstance(disable_resize, bool):
         raise ValueError("disable_resize 必须是布尔值")
@@ -70,34 +133,9 @@ def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_M
         precise_mask, user_mask, mask_dilate_size, mask_box_expand_ratio,
         method, regional_inpainting,
     )
-    if not np.any(repair_mask):
-        return image_pil.copy()
-    bubble_mask_pil = Image.fromarray(255 - repair_mask)
-    result_img = None
-    try:
-        if method == 'lama':
-            logger.debug(f"使用 LAMA 修复 (模型: {lama_model})")
-            result_img = clean_image_with_lama(
-                image_pil,
-                bubble_mask_pil,
-                lama_model=lama_model,
-                disable_resize=disable_resize,
-                regional_inpainting=regional_inpainting,
-            )
-            if not isinstance(result_img, Image.Image):
-                raise RuntimeError("LaMA 修复未返回图像")
-            if result_img.size != image_pil.size:
-                raise RuntimeError("LaMA 修复结果尺寸与输入图像不一致")
-            logger.debug("LAMA 修复成功")
-        else:
-            result_img = image_pil.convert('RGB')
-            with Image.fromarray(repair_mask) as fill_mask:
-                result_img.paste(fill_color, mask=fill_mask)
-
-        return result_img
-    except Exception:
-        if isinstance(result_img, Image.Image):
-            result_img.close()
-        raise
-    finally:
-        bubble_mask_pil.close()
+    with Image.fromarray(repair_mask) as mask:
+        return repair_image(
+            image_pil, mask, lama_model if method == "lama" else method,
+            fill_color=fill_color, disable_resize=disable_resize,
+            regional_inpainting=regional_inpainting,
+        )

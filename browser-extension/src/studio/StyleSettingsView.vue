@@ -2,6 +2,7 @@
 import { computed, watch } from 'vue'
 import { installedModelOptions, localModelInstalled, INPAINT_MODEL_KEYS } from '../../../vue-frontend/src/utils/localModelAvailability'
 import { useBrowserExtensionSettings } from '../../../vue-frontend/src/composables/useBrowserExtensionSettings'
+import { isInpaintMethod } from '../../../vue-frontend/src/types/bubble'
 import OnlineModelControl from './OnlineModelControl.vue'
 import SelectControl from './SelectControl.vue'
 import ColorControl from './ColorControl.vue'
@@ -55,6 +56,7 @@ const fills = computed(() => installedModelOptions([
   { value: 'lama_mpe', label: 'LAMA 修复' },
   { value: 'litelama', label: 'LiteLAMA 修复' },
   { value: 'lama_manga', label: 'LAMA 漫画修复' },
+  { value: 'flux3', label: 'FLUX.3' },
 ], INPAINT_MODEL_KEYS, props.installedModels))
 function number(event: Event, field: 'fontSize' | 'lineSpacing') {
   const input = event.target as HTMLInputElement
@@ -192,12 +194,7 @@ function number(event: Event, field: 'fontSize' | 'lineSpacing') {
               :model-value="style.inpaintMethod"
               :options="fills"
               label="气泡填充方式"
-              @update:model-value="
-                value =>
-                  changeStyle({
-                    inpaintMethod: value as 'solid' | 'lama_mpe' | 'litelama' | 'lama_manga',
-                  })
-              "
+              @update:model-value="value => { if (isInpaintMethod(value)) changeStyle({ inpaintMethod: value }) }"
           /></label>
         </div>
         <label v-if="style.inpaintMethod === 'solid'" class="field"

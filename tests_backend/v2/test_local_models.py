@@ -11,10 +11,10 @@ from src.backend_v2.local_models import (
 from src.backend_v2.worker.model_lifecycle import unload_loaded_models
 
 
-def test_resident_catalog_covers_each_physical_public_model_once() -> None:
+def test_resident_catalog_excludes_aliases_and_on_demand_flux3() -> None:
     from src.backend_v2.public_policy import MODEL_LABELS
 
-    assert set(LOCAL_MODEL_IDS) == set(MODEL_LABELS) - {"aux_ysg_yolo"}
+    assert set(LOCAL_MODEL_IDS) == set(MODEL_LABELS) - {"aux_ysg_yolo", "flux3"}
     assert set(local_models._DETECTOR_TYPES) | set(
         local_models._SINGLETON_RESETTERS
     ) == set(LOCAL_MODEL_IDS)
