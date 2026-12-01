@@ -3,7 +3,6 @@
 from __future__ import annotations
 
 from copy import deepcopy
-from collections.abc import Callable
 import hashlib
 import logging
 from pathlib import Path
@@ -17,7 +16,7 @@ import zipfile
 import requests
 
 from src.shared.model_catalog import (
-    MODELS_BY_ID, VALEN_MODELS, LocalModel, ModelFile, download_sources, download_urls,
+    MODELS_BY_ID, LocalModel, ModelFile, download_sources, download_urls,
     file_matches, installed_root, model_available, models_root,
 )
 from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock
@@ -65,14 +64,11 @@ class ModelInstaller:
             thread.join(timeout=15)
 
     def snapshot(self) -> dict:
-        from src.backend_v2.font_matching.valen_runtime import runtime_ready
-
         with self._mutex:
             task = deepcopy(self._task)
         root = models_root()
         return {
             "directory": str(root),
-            "valenRuntimeReady": runtime_ready(root),
             "sources": [
                 {"id": "auto", "label": "自动（优先魔搭，失败后使用 GitHub）", "configured": True},
                 {"id": "modelscope", "label": "魔搭社区", "configured": "modelscope" in download_sources()},
@@ -91,9 +87,7 @@ class ModelInstaller:
             "task": task,
         }
 
-    def install(
-        self, model_ids: object, *, source: str = "auto", verify: bool = False, prepare_runtime: bool = False,
-    ) -> dict:
+    def install(self, model_ids: object, *, source: str = "auto", verify: bool = False) -> dict:
         if not isinstance(model_ids, list) or not model_ids:
             raise ValueError("请选择需要安装或校验的模型")
         if any(not isinstance(model_id, str) or model_id not in MODELS_BY_ID for model_id in model_ids):
@@ -103,28 +97,7 @@ class ModelInstaller:
         if source == "modelscope" and source not in download_sources():
             raise ValueError("魔搭仓库尚未配置，请先使用 GitHub 下载源")
         selected = list(dict.fromkeys(model_ids))
-        if prepare_runtime and (verify or not set(selected) <= {model.model_id for model in VALEN_MODELS}):
-            raise ValueError("只能在安装 Valen 模型时同时准备推理环境")
-        return self._start(
-            {"modelIds": selected, "source": source, "verify": verify,
-             "totalBytes": sum(MODELS_BY_ID[key].archive.size for key in selected)},
-            lambda root: self._run(selected, root, source, verify, prepare_runtime),
-        )
-
-    def prepare_valen(self) -> dict:
-        return self._start(
-            {"modelIds": [], "phase": "preparing_runtime"},
-            self._prepare_valen,
-        )
-
-    def _prepare_valen(self, root: Path) -> None:
-        from src.backend_v2.font_matching.valen_runtime import prepare_runtime
-
-        self._check_cancelled()
-        self._update(phase="preparing_runtime")
-        prepare_runtime(root, self._check_cancelled)
-
-    def _start(self, task: dict, run: Callable[[Path], None]) -> dict:
+        total_bytes = sum(MODELS_BY_ID[key].archive.size for key in selected)
         with self._mutex:
             if self._closed:
                 raise ModelInstallBusy("服务正在关闭，请重新打开后重试")
@@ -139,10 +112,11 @@ class ModelInstaller:
             self._cancel.clear()
             self._task = {
                 "status": "running", "currentModelId": None, "currentFile": None,
-                "downloadedBytes": 0, "totalBytes": 0, "results": {}, "error": None, **task,
+                "modelIds": selected, "source": source, "verify": verify,
+                "downloadedBytes": 0, "totalBytes": total_bytes, "results": {}, "error": None,
             }
             self._thread = threading.Thread(
-                target=self._run_task, args=(run, root, lock),
+                target=self._run_task, args=(selected, root, source, verify, lock),
                 name="model-installer", daemon=True,
             )
             try:
@@ -167,9 +141,9 @@ class ModelInstaller:
         if self._cancel.is_set():
             raise InstallCancelled()
 
-    def _run_task(self, run: Callable[[Path], None], root: Path, lock: DataRootLock) -> None:
+    def _run_task(self, model_ids: list[str], root: Path, source: str, verify: bool, lock: DataRootLock) -> None:
         try:
-            run(root)
+            self._run(model_ids, root, source, verify)
             with self._mutex:
                 if self._task["status"] == "running":
                     self._update(status="completed")
@@ -178,12 +152,12 @@ class ModelInstaller:
         except InstallCancelled:
             self._update(status="cancelled")
         except Exception as error:
-            LOGGER.warning("Model setup failed: %s", error)
+            LOGGER.warning("Model installation failed: %s", error)
             self._update(status="failed", error=str(error))
         finally:
             lock.release()
 
-    def _run(self, model_ids: list[str], root: Path, source: str, verify: bool, prepare_runtime: bool) -> None:
+    def _run(self, model_ids: list[str], root: Path, source: str, verify: bool) -> None:
         completed = 0
         failed = False
         for model_id in model_ids:
@@ -206,8 +180,6 @@ class ModelInstaller:
         self._update(currentModelId=None, currentFile=None)
         if failed:
             self._update(status="failed")
-        elif prepare_runtime:
-            self._prepare_valen(root)
 
     def _install_model(self, model: LocalModel, root: Path, source: str, completed: int, verify: bool) -> None:
         source_root = installed_root(model.model_id)

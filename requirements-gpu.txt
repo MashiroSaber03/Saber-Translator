@@ -41,7 +41,7 @@ manga-ocr==0.1.16  # Transformers 5 tokenizer compatibility
 rapidocr==3.9.2  # PP-OCRv6 ONNX runtime wrapper
 onnxruntime-gpu>=1.27,<2  # CUDA 13 ONNX runtime; also includes CPU fallback
 sentencepiece  # for PaddleOCR-VL
-transformers==5.15.0  # native PaddleOCR-VL-1.6 runtime
+transformers==5.17.0  # PaddleOCR-VL, Manga OCR and Valen
 
 # Deep Learning (cu130 PyTorch and torchvision installed per README.md)
 einops

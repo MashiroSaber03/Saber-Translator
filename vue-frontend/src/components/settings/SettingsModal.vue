@@ -128,7 +128,7 @@
           v-show="activeTab === 'font-matching'"
           class="settings-modal__tab-pane"
         >
-          <FontMatchingSettings :active="isOpen && activeTab === 'font-matching'" />
+          <FontMatchingSettings />
         </div>
 
         <div

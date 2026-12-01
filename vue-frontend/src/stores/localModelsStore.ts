@@ -1,7 +1,7 @@
 import { defineStore } from 'pinia'
 import { computed, ref, watch } from 'vue'
 import {
-  cancelLocalModelInstall, getLocalModels, installLocalModels, prepareValenRuntime,
+  cancelLocalModelInstall, getLocalModels, installLocalModels,
   type LocalModelCatalog, type LocalModelInstallRequest, type LocalModelInstallTask,
 } from '@/api/v2/models'
 import { useRuntimeStore } from './runtimeStore'
@@ -78,21 +78,17 @@ export const useLocalModelsStore = defineStore('localModels', () => {
     }
   }
 
-  function install(modelIds: string[], verify = false, prepareRuntime = false) {
+  function install(modelIds: string[], verify = false) {
     if (!busy.value) {
       return run(modelIds, () => installLocalModels({
-        modelIds, source: source.value, verify, ...(prepareRuntime ? { prepareRuntime } : {}),
+        modelIds, source: source.value, verify,
       }))
     }
-  }
-
-  function prepareValen() {
-    if (!busy.value) return run([], prepareValenRuntime)
   }
 
   function cancel() {
     return run([], cancelLocalModelInstall)
   }
 
-  return { catalog, source, loading, busy, progress, error, submission, submitting, task, activeTask, observe, refresh, install, prepareValen, cancel }
+  return { catalog, source, loading, busy, progress, error, submission, submitting, task, activeTask, observe, refresh, install, cancel }
 })

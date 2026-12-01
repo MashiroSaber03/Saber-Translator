@@ -1,12 +1,11 @@
 """Exercise native Score contracts, M7 rules and the real job boundary offline."""
 
-from io import BytesIO
-from contextlib import nullcontext
+from io import BytesIO, StringIO
+from contextlib import contextmanager, nullcontext
 import base64
 import json
 import os
 from pathlib import Path
-import subprocess
 from threading import Event
 from types import SimpleNamespace
 
@@ -120,69 +119,24 @@ def test_reference_trimming_keeps_faint_ink_and_rejects_uniform_background():
     assert cropped.width < image.width and cropped.height < image.height
 
 
-@pytest.mark.parametrize(("driver_version", "build"), [(13030, "cu130"), (12080, "cu128"), (12060, "cu126"), (12040, "cpu")])
-def test_valen_runtime_build_follows_the_device_driver(monkeypatch, driver_version, build):
-    from src.backend_v2 import local_runtime
+def test_valen_starts_with_the_saber_executable_and_existing_weights(tmp_path, monkeypatch):
+    model = SimpleNamespace(directory="Valen-0.8B", revision="pinned", files=())
+    (tmp_path / model.directory).mkdir()
+    monkeypatch.setitem(valen_runtime.MODELS_BY_ID, "valen_08b", model)
+    monkeypatch.setenv("SABER_MODELS_DIR", str(tmp_path))
+    monkeypatch.setattr(valen_runtime, "application_command", lambda: ["Saber-Translator.exe"])
 
-    class Driver:
-        def cuInit(self, _):
-            return 0
+    @contextmanager
+    def child(command, *, env, **_streams):
+        assert command == ["Saber-Translator.exe", "--role", "valen", "--valen-model-dir",
+                           str(tmp_path / model.directory), "--valen-weight-bytes", "0"]
+        assert env["HF_HUB_OFFLINE"] == "1"
+        ready = {"transformers": "5.17.0", "device": "cpu", "precision": "float32", "torch": "2.11.0+cpu"}
+        yield SimpleNamespace(stdin=StringIO(), stdout=StringIO(json.dumps(ready) + "\n"), wait=lambda **_: 0)
 
-        def cuDeviceGetCount(self, count):
-            count._obj.value = 1
-            return 0
-
-        def cuDriverGetVersion(self, version):
-            version._obj.value = driver_version
-            return 0
-
-    monkeypatch.setattr(local_runtime.sys, "platform", "win32")
-    monkeypatch.setattr(local_runtime.ctypes, "WinDLL", lambda _: Driver(), raising=False)
-    monkeypatch.setattr(local_runtime.ctypes, "CDLL", lambda _: Driver())
-    valen_runtime._torch_build.cache_clear()
-    try:
-        assert valen_runtime._torch_build() == build
-    finally:
-        valen_runtime._torch_build.cache_clear()
-
-
-def test_valen_runtime_built_for_old_device_requires_preparation(tmp_path, monkeypatch):
-    monkeypatch.setattr(valen_runtime, "_torch_build", lambda: "cu130")
-    python = valen_runtime.runtime_python(tmp_path)
-    python.parent.mkdir(parents=True)
-    python.touch()
-    marker = python.parent.parent / ".ready"
-    marker.write_text("cpu", encoding="ascii")
-    assert not valen_runtime.runtime_ready(tmp_path)
-    marker.write_text("cu130", encoding="ascii")
-    assert valen_runtime.runtime_ready(tmp_path)
-
-
-@pytest.mark.parametrize("version", [b"Python 3.12.7\n", b"Python 3.13.0\n"])
-def test_packaged_valen_finds_plain_python_and_checks_its_version(monkeypatch, version):
-    from src.backend_v2 import local_runtime
-
-    monkeypatch.setattr(local_runtime, "os", SimpleNamespace(name="nt"))
-    monkeypatch.setattr(local_runtime.sys, "frozen", True, raising=False)
-    monkeypatch.setattr(local_runtime.subprocess, "CREATE_NO_WINDOW", 0, raising=False)
-    executables = {"py": "py.exe", "python": "python.exe"}
-    monkeypatch.setattr(local_runtime.shutil, "which", executables.get)
-
-    def probe(command, **kwargs):
-        if command[0] == "py.exe":
-            assert command[1] == "-3.12"
-            raise subprocess.CalledProcessError(1, command)
-        assert command == ["python.exe", "-I", "--version"]
-        return version
-
-    monkeypatch.setattr(local_runtime.subprocess, "check_output", probe)
-    if version.startswith(b"Python 3.12."):
-        assert valen_runtime._setup_python() == ["python.exe"]
-    else:
-        with pytest.raises(DecisionError, match="Python 3.12"):
-            valen_runtime._setup_python()
-
-
+    monkeypatch.setattr(valen_runtime, "owned_process", child)
+    with valen_runtime.ValenDecisions("Valen-0.8B", lambda: None, scratch=tmp_path).open() as adapter:
+        assert adapter.cache_identity == ("pinned", "valen-native-single-v1", "5.17.0", "cpu", "float32", "2.11.0+cpu")
 
 def test_reference_views_preserve_direction_and_fixed_sample_is_vertical(tmp_path, small_font_bundle):
     from src.backend_v2.storage.font_files import bundled_font_files

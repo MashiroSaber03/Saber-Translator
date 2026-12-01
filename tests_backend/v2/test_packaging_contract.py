@@ -211,4 +211,4 @@ def test_manga_ocr_is_pinned_to_the_transformers_5_compatible_release() -> None:
             for line in (PROJECT_ROOT / filename).read_text(encoding="utf-8").splitlines()
         }
         assert "manga-ocr==0.1.16" in requirements
-        assert "transformers==5.15.0" in requirements
+        assert "transformers==5.17.0" in requirements

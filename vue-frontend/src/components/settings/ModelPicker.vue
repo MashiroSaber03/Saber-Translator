@@ -5,7 +5,7 @@ import type { OnlineModelChoice } from '@/config/onlineModels'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
 import { useLocalModelsStore } from '@/stores/localModelsStore'
 import { useRuntimeStore } from '@/stores/runtimeStore'
-import { requiredLocalModels, requiresValenRuntime, type ManagedModelKey, type ManagedModelKeys } from '@/utils/localModelAvailability'
+import { requiredLocalModels, type ManagedModelKey, type ManagedModelKeys } from '@/utils/localModelAvailability'
 import ModelPickerPanel from './ModelPickerPanel.vue'
 import type { ModelPickerOption, ModelPickerProps } from './modelPickerTypes'
 
@@ -51,22 +51,18 @@ function localRow(option: ModelPickerOption): ModelPickerOption {
   const installed = runtime.capabilities?.installedModels ?? []
   const required: string[] = [...new Set(models.flatMap(requiredLocalModels))]
   const missing = required.filter(id => !installed.includes(id))
-  const prepareRuntime = requiresValenRuntime(key) && (restricted ? !!option.disabled : !localModels.catalog?.valenRuntimeReady)
   const active = restricted ? undefined : localModels.activeTask
   const installing = !active?.verify && active?.modelIds.some(id => required.includes(id) && !active.results[id])
-  if (!missing.length && !prepareRuntime && !installing) return option
+  if (!missing.length && !installing) return option
 
   const row: ModelPickerOption = { ...option, disabled: true }
   if (restricted) {
-    return { ...row, state: missing.length ? '需管理员安装' : '需管理员准备推理环境' }
+    return { ...row, state: '需管理员安装' }
   }
 
   if (localModels.submission?.some(id => missing.includes(id))) return { ...row, state: '正在启动…' }
-  if (active?.phase === 'preparing_runtime' && prepareRuntime && !missing.length) {
-    return { ...row, state: '正在准备推理环境…' }
-  }
   if (active && installing) {
-    const downloadLabel = active.modelIds.includes(key) ? '下载中' : '下载依赖'
+    const downloadLabel = active.modelIds.includes(key) ? '下载中' : '下载配套模型'
     const state = active.status === 'cancelling' ? '正在取消…'
       : !active.currentModelId || !required.includes(active.currentModelId) ? '等待安装'
       : active.phase === 'extracting' ? '正在解压…'
@@ -77,24 +73,19 @@ function localRow(option: ModelPickerOption): ModelPickerOption {
 
   const task = localModels.task
   const problem = missing.map(id => task?.results[id]?.error).find(Boolean)
-    || (prepareRuntime && task?.phase === 'preparing_runtime' ? task.error : undefined)
   const missingModels = localModels.catalog.models.filter(model => missing.includes(model.id))
-  const dependencies = missingModels.filter(model => model.id !== key).map(model => model.label)
+  const companionModels = missingModels.filter(model => model.id !== key).map(model => model.label)
   const partial = missingModels.some(model => model.partialBytes)
-  const title = prepareRuntime ? 'Valen 推理环境需要 Python 3.12'
-    : dependencies.length ? `所需依赖 ${dependencies.join('、')}` : undefined
+  const title = companionModels.length ? `还需下载 ${companionModels.join('、')}` : undefined
   return {
     ...row,
     problem: problem || undefined,
     state: title,
     action: {
-      label: problem ? '重试' : !missing.length ? '准备环境' : partial ? '继续下载' : '下载',
+      label: problem ? '重试' : partial ? '继续下载' : '下载',
       title,
       disabled: localModels.busy,
-      run: () => {
-        if (missing.length) void localModels.install(missing, false, prepareRuntime)
-        else void localModels.prepareValen()
-      },
+      run: () => { void localModels.install(missing) },
     },
   }
 }

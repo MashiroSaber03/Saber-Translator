@@ -20,7 +20,7 @@ from src.backend_v2.font_matching.images import (
     MAX_UPLOAD_BYTES, UnsupportedSample, png, read_reference, reference_views, sample_for_font, trim_reference,
 )
 from src.backend_v2.font_matching.m7 import compare_library
-from src.backend_v2.font_matching.valen_runtime import ValenDecisions, runtime_ready
+from src.backend_v2.font_matching.valen_runtime import ValenDecisions
 from src.backend_v2.jobs.repository import AttemptFence, AttemptFenced, JobConflict, JobItemSpec, JobNotFound, JobQueueRepository, JobSpec
 from src.backend_v2.rendering.fonts import resolve_font_paths
 from src.backend_v2.runtime_profile import RuntimeProfile
@@ -69,8 +69,6 @@ class FontMatching:
         if provider == "valen":
             if not model_available(VALEN_IDS[model]):
                 raise ValueError("所选 Valen 权重尚未安装，请前往设置 → 更多 → 模型管理")
-            if not runtime_ready():
-                raise ValueError("请先在设置 → 更多 → 模型管理中准备 Valen 推理环境")
         else:
             version = config["credentialVersionId"] if config else None
             if not version and self.profile.browser_credentials:
@@ -250,15 +248,11 @@ def create_font_matching_blueprint(*, engine: Engine, data_root: Path, profile: 
 
     @blueprint.get("/configuration")
     def configuration():
-        readiness = {
-            "valenRuntimeReady": runtime_ready(),
-            "installedValen": [name for name, model_id in VALEN_IDS.items() if model_available(model_id)],
-        }
         try:
             service.configuration()
         except ValueError as error:
-            return jsonify({"ready": False, "message": str(error), **readiness})
-        return jsonify({"ready": True, **readiness})
+            return jsonify({"ready": False, "message": str(error)})
+        return jsonify({"ready": True})
 
     @blueprint.post("/jobs")
     def submit():

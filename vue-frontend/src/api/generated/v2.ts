@@ -361,23 +361,6 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
-    "/system/models/prepare-valen": {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        get?: never;
-        put?: never;
-        /** @description Prepare the isolated Valen runtime on demand. Public administrators only. */
-        post: operations["prepareValenRuntime"];
-        delete?: never;
-        options?: never;
-        head?: never;
-        patch?: never;
-        trace?: never;
-    };
     "/system/models/cancel": {
         parameters: {
             query?: never;
@@ -3982,7 +3965,6 @@ export interface components {
         };
         LocalModelCatalog: {
             directory: string;
-            valenRuntimeReady: boolean;
             sources: {
                 /** @enum {string} */
                 id: "auto" | "modelscope" | "github";
@@ -4010,8 +3992,6 @@ export interface components {
             source: "auto" | "modelscope" | "github";
             /** @default false */
             verify: boolean;
-            /** @description Prepare the shared Valen runtime after a successful Valen weights installation. */
-            prepareRuntime?: boolean;
         };
         LocalModelInstallTask: {
             /** @enum {string} */
@@ -4025,7 +4005,7 @@ export interface components {
             downloadedBytes?: number;
             totalBytes?: number;
             /** @enum {string} */
-            phase?: "verifying" | "downloading" | "extracting" | "preparing_runtime";
+            phase?: "verifying" | "downloading" | "extracting";
             downloadHost?: string | null;
             error?: string | null;
             results: {
@@ -4237,8 +4217,6 @@ export interface components {
         FontMatchConfiguration: {
             ready: boolean;
             message?: string;
-            valenRuntimeReady: boolean;
-            installedValen: ("Valen-0.8B" | "Valen-2B")[];
         };
         FontMatchStatus: {
             status: components["schemas"]["JobStatus"];
@@ -7257,36 +7235,6 @@ export interface operations {
                     "application/json": components["schemas"]["LocalModelInstallTask"];
                 };
             };
-            /** @description Another installation is running. */
-            409: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["ErrorEnvelope"];
-                };
-            };
-        };
-    };
-    prepareValenRuntime: {
-        parameters: {
-            query?: never;
-            header?: never;
-            path?: never;
-            cookie?: never;
-        };
-        requestBody?: never;
-        responses: {
-            /** @description Preparation started. */
-            202: {
-                headers: {
-                    [name: string]: unknown;
-                };
-                content: {
-                    "application/json": components["schemas"]["LocalModelInstallTask"];
-                };
-            };
-            403: components["responses"]["Forbidden"];
             /** @description Another installation is running. */
             409: {
                 headers: {

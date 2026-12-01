@@ -11,7 +11,7 @@ import { useLocalModelsStore } from '@/stores/localModelsStore'
 const props = defineProps<{ active: boolean }>()
 const store = useLocalModelsStore()
 const { catalog, source, task, busy, submitting, loading, progress, error } = storeToRefs(store)
-const { refresh, install, cancel, prepareValen } = store
+const { refresh, install, cancel } = store
 const missing = computed(() => catalog.value?.models.filter(model => !model.optional && !model.installed) ?? [])
 const missingBytes = computed(() => missing.value.reduce((sum, model) => sum + model.sizeBytes, 0))
 const sources = computed(() => catalog.value?.sources.map(item => ({ value: item.id,
@@ -44,15 +44,12 @@ watch(() => props.active, (active, _previous, cleanup) => {
     <ProductStatusBanner v-if="error" tone="danger" role="alert">{{ error }}</ProductStatusBanner>
     <ProductStatusBanner v-if="busy && task" tone="info" role="status" aria-live="polite">
       <strong v-if="task.status === 'cancelling'">正在取消</strong>
-      <strong v-else-if="task.phase === 'preparing_runtime'">正在准备 {{ currentLabel || 'Valen' }} 推理环境</strong>
       <strong v-else>{{ task.phase === 'extracting' ? '正在解压安装' : task.phase === 'verifying' ? '正在校验' : '正在下载' }} {{ currentLabel }}</strong>
-      <template v-if="task.phase !== 'preparing_runtime'">
-        <div class="local-models__progress"><progress :value="progress" max="100" aria-label="模型安装进度" /><span>{{ progress }}%</span></div>
-        <p class="local-models__hint">{{ formatBytes(task.downloadedBytes ?? 0) }} / {{ formatBytes(task.totalBytes ?? 0) }} · {{ task.currentFile }}</p>
-      </template>
+      <div class="local-models__progress"><progress :value="progress" max="100" aria-label="模型安装进度" /><span>{{ progress }}%</span></div>
+      <p class="local-models__hint">{{ formatBytes(task.downloadedBytes ?? 0) }} / {{ formatBytes(task.totalBytes ?? 0) }} · {{ task.currentFile }}</p>
       <template #actions><UiButton size="sm" :disabled="task.status === 'cancelling' || submitting" @click="cancel">取消操作</UiButton></template>
     </ProductStatusBanner>
-    <ProductStatusBanner v-else-if="task?.status === 'completed'" tone="success" role="status">{{ task.phase === 'preparing_runtime' && !task.modelIds.length ? 'Valen 推理环境已就绪' : task.verify ? '校验完成' : '安装完成' }}</ProductStatusBanner>
+    <ProductStatusBanner v-else-if="task?.status === 'completed'" tone="success" role="status">{{ task.verify ? '校验完成' : '安装完成' }}</ProductStatusBanner>
     <ProductStatusBanner v-else-if="task?.status === 'cancelled'" tone="neutral" role="status">已取消。已安装的模型不受影响，再次下载会继续未完成的文件。</ProductStatusBanner>
     <ProductStatusBanner v-else-if="task?.status === 'failed'" tone="warning" role="status">部分模型未完成，请查看下方原因并重试。{{ task.error }}</ProductStatusBanner>
     <ProductFormSection v-if="catalog">
@@ -73,15 +70,6 @@ watch(() => props.active, (active, _previous, cleanup) => {
           </div>
         </li>
       </ul>
-      <UiField
-        v-if="catalog.models.some(model => model.id.startsWith('valen_'))"
-        variant="settings" label="Valen 独立推理环境"
-        hint="准备时需要 Python 3.12 和下载依赖。已有对应版本的完整 Valen 模型可放入上述目录的同名文件夹，然后刷新并校验。"
-      >
-        <UiButton :disabled="busy || catalog.valenRuntimeReady" @click="prepareValen()">
-          {{ catalog.valenRuntimeReady ? '推理环境已就绪' : '准备 Valen 推理环境' }}
-        </UiButton>
-      </UiField>
     </ProductFormSection>
   </div>
 </template>

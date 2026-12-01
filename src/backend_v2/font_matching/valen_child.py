@@ -1,4 +1,4 @@
-"""Standalone entrypoint for the pinned Transformers environment."""
+"""Valen inference in a child process of the Saber application."""
 
 import contextlib
 import json
@@ -13,8 +13,6 @@ def load_model(directory, weight_bytes):
     import transformers
     from transformers import AutoModel, AutoProcessor
 
-    if transformers.__version__ != "5.17.0":
-        raise RuntimeError("unexpected Transformers version")
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
@@ -44,10 +42,11 @@ def load_model(directory, weight_bytes):
         "device": str(next(model.backbone.parameters()).device),
         "precision": f"weights={storage},backbone={compute},head=float32",
         "torch": torch.__version__,
+        "transformers": transformers.__version__,
     }
 
 
-def main():
+def run_valen(directory, weight_bytes):
     commands = queue.Queue()
 
     def read():
@@ -63,7 +62,7 @@ def main():
 
     with contextlib.redirect_stdout(sys.stderr):
         try:
-            model, processor, info = load_model(sys.argv[1], int(sys.argv[2]))
+            model, processor, info = load_model(directory, weight_bytes)
             # Windows numerical runtimes initialize their native libraries
             # before the child starts a blocking input-reader thread.
             threading.Thread(target=read, daemon=True).start()
@@ -79,9 +78,5 @@ def main():
             if isinstance(error, MemoryError) or "out of memory" in text or "not enough memory" in text:
                 send({"error": "Valen 运行内存不足，请释放内存或选择较小的模型"})
             else:
-                send({"error": f"Valen 原生推理失败（{type(error).__name__}），请校验模型及运行环境"})
+                send({"error": f"Valen 原生推理失败（{type(error).__name__}），请校验模型及 Saber 依赖"})
             raise
-
-
-if __name__ == "__main__":
-    main()

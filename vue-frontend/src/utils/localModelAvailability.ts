@@ -20,10 +20,6 @@ export const VALEN_MODEL_KEYS = {
   'Valen-2B': 'valen_2b',
 } as const satisfies ManagedModelKeys
 
-export function requiresValenRuntime(model: ManagedModelKey): boolean {
-  return model === 'valen_08b' || model === 'valen_2b'
-}
-
 export function requiredLocalModels(model: ManagedModelKey): ManagedModelKey[] {
   // CTD/YOLO provide boxes; their precise masks still come from Default.
   if (model === 'detector_ctd' || model === 'detector_yolo') {

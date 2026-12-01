@@ -1,4 +1,4 @@
-"""Prepare an optional Python environment and own one offline Valen process."""
+"""Own one offline Valen process using the Saber runtime."""
 
 from __future__ import annotations
 
@@ -15,79 +15,14 @@ import threading
 
 from src.backend_v2.font_matching.config import VALEN_IDS
 from src.backend_v2.font_matching.decisions import Decision, DecisionError, decode_response
-from src.backend_v2.local_runtime import owned_process as _owned_process, setup_python, torch_build as _torch_build
+from src.backend_v2.local_runtime import application_command, owned_process
 from src.shared.model_catalog import MODELS_BY_ID, ModelFile, file_matches, installed_root, models_root
-from src.shared.path_helpers import resource_path
 from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock, reject_links
-
-TRANSFORMERS = "5.17.0"
-
-
-def runtime_python(root: Path) -> Path:
-    directory = root / f".valen-python-{TRANSFORMERS}"
-    return directory / ("Scripts/python.exe" if os.name == "nt" else "bin/python")
-
-
-def runtime_ready(root: Path | None = None) -> bool:
-    root = models_root() if root is None else root
-    python = runtime_python(root)
-    try:
-        return python.is_file() and (python.parent.parent / ".ready").read_text("ascii").strip() == _torch_build()
-    except (OSError, UnicodeError):
-        return False
 
 
 @lru_cache(maxsize=48)
 def _verified_file(path: Path, file: ModelFile, _file_state: tuple[int, ...]) -> bool:
     return file_matches(path, file)
-
-
-def _setup_python() -> list[str]:
-    try:
-        return setup_python("Valen")
-    except RuntimeError as error:
-        raise DecisionError(str(error)) from error
-
-
-def prepare_runtime(root: Path, check: Callable[[], None]) -> None:
-    """Called by an explicit model-management task only."""
-    if runtime_ready(root):
-        return
-    python = runtime_python(root)
-    directory = python.parent.parent
-    reject_links(directory)
-    build = _torch_build()
-    probe = ("import torch, torchvision, transformers, PIL, av; "
-             "from transformers import AutoModel, AutoProcessor; "
-             f"assert transformers.__version__ == {TRANSFORMERS!r}")
-    torch_index = [] if build == "native" else ["--index-url", f"https://download.pytorch.org/whl/{build}"]
-    suffix = "" if build == "native" else f"+{build}"
-    if build.startswith("cu"):
-        probe += "; assert torch.cuda.is_available()"
-    pip = [str(python), "-Im", "pip", "install", "--no-cache-dir", "--only-binary=:all:"]
-    commands = [
-        ("创建独立 Python 环境", [*_setup_python(), "-Im", "venv", str(directory)]),
-        ("安装 PyTorch", [*pip, *torch_index, f"torch==2.11.0{suffix}", f"torchvision==0.26.0{suffix}"]),
-        ("安装 Transformers", [*pip, f"transformers=={TRANSFORMERS}", "pillow", "av"]),
-        ("验证独立环境", [str(python), "-Ic", probe]),
-    ]
-    for label, command in commands:
-        check()
-        try:
-            with _owned_process(command, stdin=subprocess.DEVNULL, stdout=subprocess.DEVNULL,
-                                stderr=subprocess.DEVNULL) as process:
-                while True:
-                    check()
-                    try:
-                        code = process.wait(timeout=0.5)
-                        break
-                    except subprocess.TimeoutExpired:
-                        pass
-        except OSError:
-            raise DecisionError(f"{label}失败，请检查 Python 3.12 是否可用") from None
-        if code != 0:
-            raise DecisionError(f"{label}失败，请检查 Python 3.12、磁盘空间与下载网络")
-    (directory / ".ready").write_text(build, "ascii")
 
 
 class ValenDecisions:
@@ -102,8 +37,6 @@ class ValenDecisions:
 
     @contextmanager
     def open(self):
-        if not runtime_ready(self.root):
-            raise DecisionError("请先在字体匹配设置中准备 Valen 推理环境")
         model_id = VALEN_IDS[self.model]
         model = MODELS_BY_ID[model_id]
         source = installed_root(model_id)
@@ -125,7 +58,7 @@ class ValenDecisions:
             lock.acquire()
         except DataRootAlreadyLocked:
             raise DecisionError("另一个 Saber 实例正在使用 Valen，请稍后重试") from None
-        child = resource_path("src/backend_v2/font_matching/valen_child.py")
+        weight_bytes = sum(file.size for file in model.files if file.path.endswith(".safetensors"))
         # Do not forward public broker credentials, provider keys or PYTHONPATH.
         allowed = {
             "systemroot", "windir", "path", "temp", "tmp", "home", "userprofile",
@@ -142,9 +75,9 @@ class ValenDecisions:
                 env.update(HF_HOME=str(self.images), HF_HUB_OFFLINE="1", TRANSFORMERS_OFFLINE="1",
                            HF_HUB_DISABLE_TELEMETRY="1", TOKENIZERS_PARALLELISM="false",
                            OPENBLAS_NUM_THREADS="1", OMP_NUM_THREADS="4", MKL_NUM_THREADS="4")
-                with _owned_process(
-                    [str(runtime_python(self.root)), "-Iu", child, str(source / model.directory),
-                     str(sum(file.size for file in model.files if file.path.endswith(".safetensors")))],
+                with owned_process(
+                    [*application_command(), "--role", "valen", "--valen-model-dir", str(source / model.directory),
+                     "--valen-weight-bytes", str(weight_bytes)],
                     cwd=self.root, env=env, stdin=subprocess.PIPE, stdout=subprocess.PIPE,
                     stderr=subprocess.DEVNULL, text=True, encoding="utf-8",
                 ) as process:
@@ -154,8 +87,8 @@ class ValenDecisions:
                     reader.start()
                     try:
                         ready = self._reply()
-                        self.cache_identity = (model.revision, "valen-native-single-v1", TRANSFORMERS, ready["device"],
-                                               ready["precision"], ready["torch"])
+                        self.cache_identity = (model.revision, "valen-native-single-v1", ready["transformers"],
+                                               ready["device"], ready["precision"], ready["torch"])
                         yield self
                     finally:
                         if process.stdin:
@@ -180,7 +113,7 @@ class ValenDecisions:
             except queue.Empty:
                 continue
             if raw is None:
-                raise DecisionError("Valen 推理进程退出，请检查设备内存和独立环境")
+                raise DecisionError("Valen 推理进程退出，请检查设备内存和 Saber 运行日志")
             try:
                 reply = json.loads(raw)
             except ValueError:

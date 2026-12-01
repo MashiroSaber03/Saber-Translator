@@ -14,7 +14,6 @@ vi.mock('@/api/v2/models', () => api)
 function catalog(): LocalModelCatalog {
   return {
     directory: 'C:/app/models',
-    valenRuntimeReady: false,
     sources: [{ id: 'auto', label: '自动', configured: true }, { id: 'modelscope', label: '魔搭社区', configured: false }, { id: 'github', label: 'GitHub', configured: true }],
     models: [
       { id: 'detector_default', label: 'Default', description: '文字检测', sizeBytes: 100, installed: true, directory: 'models/default', partialBytes: 0 },

@@ -780,7 +780,6 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
   if (path === '/api/v2/system/models') {
     await fulfillJson({
       directory: 'C:/Saber-Translator/models',
-      valenRuntimeReady: false,
       sources: [
         { id: 'auto', label: '自动（优先魔搭，失败后使用 GitHub）', configured: true },
         { id: 'modelscope', label: '魔搭社区', configured: true },

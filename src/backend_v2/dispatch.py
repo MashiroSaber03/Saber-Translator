@@ -16,7 +16,7 @@ def _parser() -> argparse.ArgumentParser:
     parser = argparse.ArgumentParser(description="Saber Translator backend-first v2")
     parser.add_argument(
         "--role",
-        choices=("desktop", "launcher", "api", "worker", "storage-migrator", "flux3"),
+        choices=("desktop", "launcher", "api", "worker", "storage-migrator", "flux3", "valen"),
         default="desktop",
         help="Process role. The packaged executable defaults to the desktop shell.",
     )
@@ -44,6 +44,8 @@ def _parser() -> argparse.ArgumentParser:
     )
     parser.add_argument("--no-browser", action="store_true")
     parser.add_argument("--flux3-work-dir", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--valen-model-dir", type=Path, help=argparse.SUPPRESS)
+    parser.add_argument("--valen-weight-bytes", type=int, help=argparse.SUPPRESS)
     parser.add_argument(
         "--log-level",
         choices=("DEBUG", "INFO", "WARNING", "ERROR"),
@@ -72,10 +74,17 @@ def dispatch(argv: Sequence[str] | None = None) -> int:
         from src.storage_migrator.entrypoint import run_migrator
         return run_migrator(args)
 
-    if args.role in {"api", "worker", "flux3"}:
+    if args.role in {"api", "worker", "flux3", "valen"}:
         if args.role == "flux3" and args.flux3_work_dir is None:
             parser.error("--role flux3 requires --flux3-work-dir")
         try:
+            if args.role == "valen":
+                if args.valen_model_dir is None or args.valen_weight_bytes is None:
+                    parser.error("--role valen requires --valen-model-dir and --valen-weight-bytes")
+                from src.backend_v2.font_matching.valen_child import run_valen
+
+                run_valen(args.valen_model_dir, args.valen_weight_bytes)
+                return 0
             if args.role == "flux3":
                 from src.interfaces.flux3_child import run_page
 

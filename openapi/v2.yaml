@@ -423,24 +423,6 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorEnvelope"}
-  /system/models/prepare-valen:
-    post:
-      tags: [system]
-      operationId: prepareValenRuntime
-      x-command-mode: transient
-      description: Prepare the isolated Valen runtime on demand. Public administrators only.
-      responses:
-        "202":
-          description: Preparation started.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/LocalModelInstallTask"}
-        "403": {$ref: "#/components/responses/Forbidden"}
-        "409":
-          description: Another installation is running.
-          content:
-            application/json:
-              schema: {$ref: "#/components/schemas/ErrorEnvelope"}
   /system/models/cancel:
     post:
       tags: [system]
@@ -5980,10 +5962,9 @@ components:
     LocalModelCatalog:
       type: object
       additionalProperties: false
-      required: [directory, sources, models, task, valenRuntimeReady]
+      required: [directory, sources, models, task]
       properties:
         directory: {type: string}
-        valenRuntimeReady: {type: boolean}
         sources:
           type: array
           items:
@@ -6021,9 +6002,6 @@ components:
           items: {type: string}
         source: {type: string, enum: [auto, modelscope, github], default: auto}
         verify: {type: boolean, default: false}
-        prepareRuntime:
-          type: boolean
-          description: Prepare the shared Valen runtime after a successful Valen weights installation.
     LocalModelInstallTask:
       type: object
       additionalProperties: false
@@ -6039,7 +6017,7 @@ components:
         currentFile: {type: [string, "null"]}
         downloadedBytes: {type: integer, minimum: 0}
         totalBytes: {type: integer, minimum: 0}
-        phase: {type: string, enum: [verifying, downloading, extracting, preparing_runtime]}
+        phase: {type: string, enum: [verifying, downloading, extracting]}
         downloadHost: {type: [string, "null"]}
         error: {type: [string, "null"]}
         results:
@@ -6409,14 +6387,10 @@ components:
     FontMatchConfiguration:
       type: object
       additionalProperties: false
-      required: [ready, valenRuntimeReady, installedValen]
+      required: [ready]
       properties:
         ready: {type: boolean}
         message: {type: string}
-        valenRuntimeReady: {type: boolean}
-        installedValen:
-          type: array
-          items: {type: string, enum: [Valen-0.8B, Valen-2B]}
     FontMatchStatus:
       type: object
       additionalProperties: false
