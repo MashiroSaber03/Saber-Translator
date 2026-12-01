@@ -16,6 +16,7 @@ from src.backend_v2.content.page_style import (
     validate_text_style_defaults,
     validate_text_style_payload,
 )
+from src.backend_v2.content.repository import upscale_matches_current_base
 from src.backend_v2.jobs.repository import (
     JobItemSpec,
     JobQueueRepository,
@@ -334,30 +335,25 @@ class TransferCommandService:
         if export_format not in EXPORT_FORMATS:
             raise ValueError("export format must be zip, cbz, or pdf")
         chapter = self._chapter(chapter_id)
-        with self.engine.connect() as connection:
-            rows = list(
-                connection.execute(
-                    select(
-                        pages.c.id,
-                        pages.c.logical_source_path,
-                        page_assets.c.role,
-                        page_assets.c.asset_id,
-                    )
-                    .join(
-                        page_assets,
-                        page_assets.c.page_id == pages.c.id,
-                    )
-                    .where(
-                        pages.c.chapter_id == chapter_id,
-                        page_assets.c.role.in_(roles),
-                    )
-                    .order_by(
-                        pages.c.ordinal,
-                        (page_assets.c.role == "translated").desc(),
-                        (page_assets.c.role == "clean").desc(),
-                    )
-                ).mappings()
+        statement = (
+            select(
+                pages.c.id,
+                pages.c.logical_source_path,
+                page_assets.c.role,
+                page_assets.c.asset_id,
             )
+            .join(page_assets, page_assets.c.page_id == pages.c.id)
+            .where(pages.c.chapter_id == chapter_id, page_assets.c.role.in_(roles))
+            .order_by(
+                pages.c.ordinal,
+                (page_assets.c.role == "translated").desc(),
+                (page_assets.c.role == "clean").desc(),
+            )
+        )
+        if image_source == "upscaled":
+            statement = statement.where(upscale_matches_current_base(page_assets))
+        with self.engine.connect() as connection:
+            rows = list(connection.execute(statement).mappings())
         selected = set(page_ids or [])
         if page_ids is not None and (
             not page_ids or len(selected) != len(page_ids)

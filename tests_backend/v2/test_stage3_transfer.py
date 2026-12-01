@@ -34,6 +34,7 @@ from src.backend_v2.storage.schema import (
 from src.backend_v2.storage.seeding import seed_system_records
 from src.backend_v2.transfer.commands import TransferCommandService
 from src.backend_v2.transfer.worker import TransferWorkerService
+from tests_backend.v2.test_stage2_content import _bubble_fields, _image_bytes, content_platform
 
 
 def _png(color: tuple[int, int, int]) -> bytes:
@@ -41,6 +42,72 @@ def _png(color: tuple[int, int, int]) -> bytes:
     with Image.new("RGB", (32, 40), color) as image:
         image.save(output, format="PNG")
     return output.getvalue()
+
+
+def test_upscale_preview_and_export_follow_the_current_base(content_platform) -> None:
+    data_root, engine, content, storage, importer, _, chapter = content_platform
+    chapter_id = chapter["id"]
+    commands = TransferCommandService(data_root=data_root, engine=engine)
+    page_ids = []
+    for index in range(2):
+        result, _ = importer.import_page(
+            chapter_id=chapter_id, logical_path=f"page-{index}.png",
+            text_style=dict(DEFAULT_TEXT_STYLE), upload=BytesIO(_png((20, 40, 60 + index))),
+            idempotency_key=f"import-{index}",
+        )
+        page_ids.append(result["page"]["id"])
+    first, second = page_ids
+
+    def publish(page_id, role, color, *, parent_id=None):
+        size = (64, 80) if role == "upscaled" else (32, 40)
+        with engine.begin() as connection:
+            asset = storage.publish_bytes(
+                _image_bytes(size, color=color), extension="png", mime_type="image/png",
+                width=size[0], height=size[1], connection=connection,
+            )
+            connection.execute(insert(page_assets).prefix_with("OR REPLACE").values(
+                page_id=page_id, role=role, asset_id=asset.id, parent_asset_id=parent_id,
+            ))
+        return asset.id
+
+    def export_assets(key, selected=None):
+        accepted = commands.create_export(
+            chapter_id=chapter_id, export_format="zip", page_ids=selected,
+            preserve_original_filenames=False, idempotency_key=key, image_source="upscaled",
+        )
+        with engine.connect() as connection:
+            config = connection.execute(select(jobs.c.config_json).where(
+                jobs.c.id == accepted["jobIds"][0],
+            )).scalar_one()
+        return {entry["pageId"]: entry["assetId"] for entry in json.loads(config)["entries"]}
+
+    initial = {}
+    for index, page_id in enumerate(page_ids):
+        source_id = content.get_page_summary(page_id)["sourceUrl"].rsplit("/", 1)[-1]
+        initial[page_id] = publish(page_id, "upscaled", (20, 40, 60 + index), parent_id=source_id)
+    assert export_assets("before-clean", page_ids) == initial
+    assert content.get_page_summary(first)["upscaledUrl"] == f"/api/v2/assets/{initial[first]}"
+
+    clean_id = publish(first, "clean", (245, 245, 245))
+    assert content.get_page_summary(first)["upscaledUrl"] is None
+    assert [page["upscaledUrl"] for page in content.list_pages(chapter_id=chapter_id)["items"]] == [
+        None, f"/api/v2/assets/{initial[second]}",
+    ]
+    with pytest.raises(ValueError, match="所选页面需要先完成批量超分"):
+        export_assets("stale-selection", page_ids)
+    assert export_assets("only-current-results") == {second: initial[second]}
+
+    fresh_id = publish(first, "upscaled", (245, 245, 245), parent_id=clean_id)
+    before_edit = content.get_page_summary(first)
+    content.mutate_page_document(
+        page_id=first, base_revision=before_edit["documentRevision"], idempotency_key="edit-text",
+        mutations=[dict(op="create", clientMutationId="text", fields=_bubble_fields(translatedText="译文"))],
+    )
+    after_edit = content.get_page_summary(first)
+    assert after_edit["documentRevision"] > before_edit["documentRevision"]
+    assert after_edit["cleanUrl"] == f"/api/v2/assets/{clean_id}"
+    assert after_edit["upscaledUrl"] == f"/api/v2/assets/{fresh_id}"
+    assert export_assets("after-text-edit", page_ids) == {first: fresh_id, second: initial[second]}
 
 
 def test_container_page_config_does_not_rescan_the_complete_entry_list() -> None:

@@ -13,6 +13,7 @@ import uuid
 from sqlalchemy import Engine, and_, delete, exists, func, insert, or_, select, update
 from sqlalchemy.engine import Connection
 from sqlalchemy.exc import IntegrityError
+from sqlalchemy.sql import ColumnElement, FromClause
 
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.serialization import canonical_json as _json
@@ -104,6 +105,20 @@ _CHAPTER_WORK_STATE_KEYS = frozenset(
         "lamaRegionalInpainting",
     }
 )
+
+
+def upscale_matches_current_base(upscaled: FromClause) -> ColumnElement[bool]:
+    """Standalone upscale results follow the clean asset, or the source when no clean asset exists."""
+    base = page_assets.alias("upscale_base")
+    current_base_id = (
+        select(base.c.asset_id)
+        .where(base.c.page_id == upscaled.c.page_id, base.c.role.in_(("clean", "source")))
+        .order_by((base.c.role == "clean").desc())
+        .limit(1)
+        .correlate(upscaled)
+        .scalar_subquery()
+    )
+    return upscaled.c.parent_asset_id == current_base_id
 
 
 def _auto_text_direction_from_coords(coords: list[int]) -> str:
@@ -2591,10 +2606,10 @@ class ContentRepository:
             latest_failed_translation_job_id().label("failed_translation_job_id"),
         )
         for role, alias in asset_aliases.items():
-            statement = statement.outerjoin(
-                alias,
-                and_(alias.c.page_id == pages.c.id, alias.c.role == role),
-            )
+            on_clause = and_(alias.c.page_id == pages.c.id, alias.c.role == role)
+            if role == "upscaled":
+                on_clause = and_(on_clause, upscale_matches_current_base(alias))
+            statement = statement.outerjoin(alias, on_clause)
         return statement.outerjoin(
             assets,
             assets.c.id == asset_aliases["source"].c.asset_id,
