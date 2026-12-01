@@ -12,6 +12,7 @@ from PySide6.QtWidgets import QApplication, QProgressDialog
 from src.backend_v2.desktop.entrypoint import DesktopStoragePreparation
 from src.backend_v2.desktop.settings import DesktopSettings, DesktopSettingsStore
 from src.backend_v2.desktop.window import DesktopWindow, SettingsPage
+from src.backend_v2.storage.lifecycle import initialize_database
 from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock
 from src.storage_migrator.runner import StorageManager
 
@@ -27,6 +28,13 @@ def app():
 def keep_application_alive():
     application = app()
     yield application
+
+
+@pytest.fixture
+def initialized_storage(tmp_path):
+    root = tmp_path / "data"
+    initialize_database(root)
+    return StorageManager(root, "local")
 
 
 def wait_until(predicate):
@@ -92,9 +100,9 @@ def test_failed_preparation_stays_in_main_window_and_allows_exit(tmp_path):
         QCoreApplication.sendPostedEvents(None, QEvent.Type.DeferredDelete)
 
 
-def test_worker_does_not_block_gui_and_keeps_lock_until_released(tmp_path, monkeypatch):
+def test_worker_does_not_block_gui_and_keeps_lock_until_released(initialized_storage, monkeypatch):
     application = app()
-    manager = StorageManager(tmp_path / "data", "local")
+    manager = initialized_storage
     started, proceed = threading.Event(), threading.Event()
     thread_ids = []
     original_prepare = manager.prepare
@@ -120,7 +128,7 @@ def test_worker_does_not_block_gui_and_keeps_lock_until_released(tmp_path, monke
         proceed.set()
         wait_until(lambda: bool(prepared))
         assert prepared[0][0].port == 60359
-        assert prepared[0][1]["status"] == "created"
+        assert prepared[0][1]["status"] == "current"
         with pytest.raises(DataRootAlreadyLocked):
             DataRootLock(manager.root).acquire()
     finally:
@@ -133,9 +141,9 @@ def test_worker_does_not_block_gui_and_keeps_lock_until_released(tmp_path, monke
         pass
 
 
-def test_failed_settings_load_unwinds_storage_guard_before_reporting(tmp_path, monkeypatch):
+def test_failed_settings_load_unwinds_storage_guard_before_reporting(initialized_storage, monkeypatch):
     app()
-    manager = StorageManager(tmp_path / "data", "local")
+    manager = initialized_storage
     failures = []
     calls = []
     original_failure = manager.startup_failed
@@ -163,9 +171,9 @@ def test_failed_settings_load_unwinds_storage_guard_before_reporting(tmp_path, m
         pass
 
 
-def test_gui_initialization_failure_is_delivered_to_storage_guard(tmp_path):
+def test_gui_initialization_failure_is_delivered_to_storage_guard(initialized_storage):
     app()
-    manager = StorageManager(tmp_path / "data", "local")
+    manager = initialized_storage
     worker = DesktopStoragePreparation(manager, DesktopSettings())
     prepared, failures = [], []
     worker.prepared.connect(lambda *_: prepared.append(True))
