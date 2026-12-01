@@ -1,3 +1,4 @@
+from collections.abc import Callable
 import logging
 
 import cv2
@@ -43,6 +44,7 @@ def _paste_generated_background(image, generated, mask, bounds):
 def repair_image(
     image, mask, method, *, reference_image=None, fill_color=None,
     disable_resize=False, regional_inpainting=False,
+    check_active: Callable[[], None] | None = None,
 ):
     """Apply one repair to a page using the final binary mask (white repairs)."""
     bounds = mask.getbbox()
@@ -64,7 +66,7 @@ def repair_image(
         from src.interfaces.flux3_interface import generate_flux3_background
 
         reference = image if reference_image is None else reference_image
-        with generate_flux3_background(reference) as generated:
+        with generate_flux3_background(reference, check_active=check_active) as generated:
             if generated.size != image.size:
                 raise RuntimeError("FLUX.3 修复结果尺寸与输入图像不一致")
             return _paste_generated_background(image, generated, mask, bounds)
@@ -75,7 +77,12 @@ def repair_image(
     raise ValueError(f"不支持的修复方法: {method}")
 
 
-def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_METHOD, fill_color=None, bubble_polygons=None, precise_mask=None, user_mask=None, mask_dilate_size=0, mask_box_expand_ratio=0, lama_model='lama_mpe', disable_resize=False, regional_inpainting=False):
+def inpaint_bubbles(
+    image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_METHOD, fill_color=None,
+    bubble_polygons=None, precise_mask=None, user_mask=None, mask_dilate_size=0,
+    mask_box_expand_ratio=0, lama_model='lama_mpe', disable_resize=False,
+    regional_inpainting=False, *, check_active: Callable[[], None] | None = None,
+):
     """
     根据指定方法修复或填充图像中的气泡区域。
 
@@ -98,6 +105,7 @@ def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_M
         lama_model (str): 'lama_mpe' (速度优化)、'litelama' (通用) 或 'lama_manga' (漫画)
         disable_resize (bool): 是否禁止 LaMA 自动缩放。
         regional_inpainting (bool): 是否按局部区域保留上下文并分别修复。
+        check_active: FLUX.3 推理期间检查任务是否仍有执行权的回调。
 
     Returns:
         PIL.Image.Image: 处理后的 PIL 图像。
@@ -137,5 +145,5 @@ def inpaint_bubbles(image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_M
         return repair_image(
             image_pil, mask, lama_model if method == "lama" else method,
             fill_color=fill_color, disable_resize=disable_resize,
-            regional_inpainting=regional_inpainting,
+            regional_inpainting=regional_inpainting, check_active=check_active,
         )

@@ -817,6 +817,10 @@ class OperationRepository:
             raise ValueError("fillColor must be a #RRGGBB color")
         return base_revision, method, fill_color
 
+    def assert_attempt_active(self, fence: OperationFence) -> None:
+        with self.engine.connect() as connection:
+            self._assert_fence(connection, fence)
+
     def complete(
         self,
         fence: OperationFence,

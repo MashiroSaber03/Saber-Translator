@@ -2,7 +2,7 @@
 
 from __future__ import annotations
 
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 from dataclasses import dataclass
 import hashlib
 import json
@@ -152,6 +152,7 @@ class TranslationAlgorithms(Protocol):
         *,
         precise_mask: Image.Image | None = None,
         user_mask: Image.Image | None = None,
+        check_active: Callable[[], None] | None = None,
     ) -> Image.Image: ...
 
     def render(
@@ -1388,6 +1389,7 @@ class CoreTranslationAlgorithms:
         *,
         precise_mask: Image.Image | None = None,
         user_mask: Image.Image | None = None,
+        check_active: Callable[[], None] | None = None,
     ) -> Image.Image:
         import numpy as np
 
@@ -1432,6 +1434,7 @@ class CoreTranslationAlgorithms:
             lama_model=config["lama_model"],
             disable_resize=config["disable_resize"],
             regional_inpainting=config["regional_inpainting"],
+            check_active=check_active,
         )
         return repaired
 
@@ -2757,6 +2760,7 @@ class TranslationPipelineService:
                 inpainting,
                 precise_mask=precise_mask,
                 user_mask=user_mask,
+                check_active=lambda: self.jobs.assert_attempt_active(fence),
             )
         finally:
             image.close()

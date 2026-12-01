@@ -1,5 +1,6 @@
 """Run FLUX.3 in a child process using Saber's runtime."""
 
+from collections.abc import Callable
 import json
 import logging
 from pathlib import Path
@@ -18,17 +19,36 @@ LOGGER = logging.getLogger(__name__)
 _inference_lock = Lock()
 
 
-def generate_flux3_background(image: Image.Image) -> Image.Image:
+def _wait_for_inference(
+    process: subprocess.Popen[bytes], check_active: Callable[[], None] | None,
+) -> int:
+    if check_active is None:
+        return process.wait()
+    while True:
+        check_active()
+        try:
+            exit_code = process.wait(timeout=0.25)
+        except subprocess.TimeoutExpired:
+            continue
+        check_active()
+        return exit_code
+
+
+def generate_flux3_background(
+    image: Image.Image, *, check_active: Callable[[], None] | None = None,
+) -> Image.Image:
     require_local_models(("flux3",))
     with _inference_lock, TemporaryDirectory(prefix="saber-flux3-") as temporary:
         directory = Path(temporary)
         with image.convert("RGB") as rgb:
             rgb.save(directory / "source.png")
+        if check_active is not None:
+            check_active()
         with (directory / "comfy.log").open("w+b") as output, owned_process(
             [*application_command(), "--role", "flux3", "--flux3-work-dir", temporary],
             stdin=subprocess.DEVNULL, stdout=output, stderr=subprocess.STDOUT,
         ) as process:
-            exit_code = process.wait()
+            exit_code = _wait_for_inference(process, check_active)
             if exit_code:
                 output.seek(0, 2)
                 output.seek(max(0, output.tell() - 4096))

@@ -1,3 +1,5 @@
+from contextlib import contextmanager
+import sys
 from types import SimpleNamespace
 
 import numpy as np
@@ -6,6 +8,7 @@ import pytest
 import torch
 
 from src.backend_v2.dispatch import dispatch
+from src.backend_v2.jobs.repository import AttemptFenced
 from src.core.inpainting import inpaint_bubbles, repair_image
 from src.interfaces import flux3_child, flux3_interface
 
@@ -24,8 +27,11 @@ def test_flux3_generates_once_and_pastes_only_the_final_page_mask(monkeypatch):
     expected[12, 18] = 255
     seen = []
 
-    def generate(image):
-        seen.append(np.array(image))
+    def check_active():
+        pass
+
+    def generate(image, *, check_active):
+        seen.append((np.array(image), check_active))
         generated = source.copy()
         generated[expected != 0] = (21, 66, 204)
         return Image.fromarray(generated)
@@ -34,16 +40,19 @@ def test_flux3_generates_once_and_pastes_only_the_final_page_mask(monkeypatch):
     with Image.fromarray(source) as image, inpaint_bubbles(
         image, [(2, 1, 8, 5), (12, 7, 17, 11)], method="flux3",
         precise_mask=precise, user_mask=manual, regional_inpainting=True,
+        check_active=check_active,
     ) as result:
         actual = np.asarray(result)
         assert len(seen) == 1
-        np.testing.assert_array_equal(seen[0], source)
+        reference, checker = seen[0]
+        assert checker is check_active
+        np.testing.assert_array_equal(reference, source)
         np.testing.assert_array_equal(actual[expected == 0], source[expected == 0])
         assert np.all(actual[expected != 0] == (21, 66, 204))
 
 
 def test_flux3_references_original_and_pastes_into_current_base(monkeypatch):
-    def generate(image):
+    def generate(image, *, check_active):
         assert image is original
         generated = Image.new("RGB", image.size, "black")
         generated.putpixel((1, 0), (0, 128, 0))
@@ -73,7 +82,10 @@ def test_flux3_blends_color_without_reusing_removed_ink(monkeypatch):
     base = expected.copy()
     base[selected != 0] = 0
 
-    monkeypatch.setattr(flux3_interface, "generate_flux3_background", lambda _: Image.fromarray(predicted))
+    monkeypatch.setattr(
+        flux3_interface, "generate_flux3_background",
+        lambda _image, **_kwargs: Image.fromarray(predicted),
+    )
     with Image.fromarray(base) as source, Image.fromarray(selected) as mask, repair_image(source, mask, "flux3") as result:
         actual = np.asarray(result)
         np.testing.assert_array_equal(actual[selected == 0], base[selected == 0])
@@ -81,13 +93,46 @@ def test_flux3_blends_color_without_reusing_removed_ink(monkeypatch):
 
 
 def test_empty_selection_skips_flux3_loading(monkeypatch):
-    def unexpected(_image):
+    def unexpected(_image, **_kwargs):
         raise AssertionError("FLUX.3 must not load for an empty mask")
 
     monkeypatch.setattr(flux3_interface, "generate_flux3_background", unexpected)
     with Image.new("RGB", (17, 19), "white") as image, Image.new("L", image.size) as mask:
         with repair_image(image, mask, "flux3") as result:
             assert result.tobytes() == image.tobytes()
+
+
+def test_flux3_cancellation_stops_the_owned_inference_process(tmp_path, monkeypatch):
+    started = tmp_path / "sampling-started"
+    child_script = (
+        "from pathlib import Path\n"
+        "import sys, time\n"
+        "Path(sys.argv[1]).touch()\n"
+        "time.sleep(10)\n"
+    )
+    monkeypatch.setattr(flux3_interface, "require_local_models", lambda _models: None)
+    monkeypatch.setattr(
+        flux3_interface, "application_command",
+        lambda: [sys.executable, "-c", child_script, str(started)],
+    )
+    processes = []
+    owned_process = flux3_interface.owned_process
+
+    @contextmanager
+    def capture_process(command, **kwargs):
+        with owned_process(command, **kwargs) as process:
+            processes.append(process)
+            yield process
+
+    def check_active():
+        if started.exists():
+            assert processes[0].poll() is None
+            raise AttemptFenced("inference cancelled")
+
+    monkeypatch.setattr(flux3_interface, "owned_process", capture_process)
+    with Image.new("RGB", (2, 2)) as image, pytest.raises(AttemptFenced, match="inference cancelled"):
+        flux3_interface.generate_flux3_background(image, check_active=check_active)
+    assert len(processes) == 1 and processes[0].poll() is not None
 
 
 def test_flux3_prompt_cache_preserves_conditioning_and_follows_weights(tmp_path, monkeypatch):

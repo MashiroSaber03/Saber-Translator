@@ -518,7 +518,7 @@ class WrongSizedDetectionMaskAlgorithms(DeterministicFakeProvider):
 
 
 class WrongSizedRepairAlgorithms(DeterministicFakeProvider):
-    def repair(self, _image, _payloads, _config, *, precise_mask=None, user_mask=None):
+    def repair(self, _image, _payloads, _config, *, precise_mask=None, user_mask=None, check_active=None):
         return Image.new("RGB", (8, 8), "white")
 
 
@@ -542,7 +542,7 @@ class RepairCloseTrackingAlgorithms(DeterministicFakeProvider):
         super().__init__()
         self.repaired_image: Image.Image | None = None
 
-    def repair(self, image, bubbles, config, *, precise_mask=None, user_mask=None):
+    def repair(self, image, bubbles, config, *, precise_mask=None, user_mask=None, check_active=None):
         self.repaired_image = super().repair(
             image,
             bubbles,
@@ -627,7 +627,7 @@ class PageStyleRecordingAlgorithms(DeterministicFakeProvider):
         self.repair_masks: list[tuple[str, tuple[int, int], int] | None] = []
         self.render_payloads: list[list[dict[str, Any]]] = []
 
-    def repair(self, image, payloads, config, *, precise_mask=None, user_mask=None):
+    def repair(self, image, payloads, config, *, precise_mask=None, user_mask=None, check_active=None):
         self.repair_configs.append(dict(config))
         self.repair_masks.append(
             (
@@ -4195,7 +4195,7 @@ def test_remove_text_reuses_both_saved_mask_layers_without_detection(translation
         def detect(self, _image, _config):
             raise AssertionError("existing masks must not require redetection")
 
-        def repair(self, image, payloads, config, *, precise_mask=None, user_mask=None):
+        def repair(self, image, payloads, config, *, precise_mask=None, user_mask=None, check_active=None):
             self.called = True
             assert np.array_equal(np.array(precise_mask), automatic)
             assert np.array_equal(np.array(user_mask), manual)

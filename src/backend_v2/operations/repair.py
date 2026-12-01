@@ -451,6 +451,7 @@ class PageRepairService:
                     fill_color=fill_color,
                     disable_resize=request.get("disableResize", False),
                     regional_inpainting=request.get("regionalInpainting", False),
+                    check_active=lambda: self.repository.assert_attempt_active(fence),
                 )
             else:
                 raise RuntimeError(f"unsupported repair method: {method}")

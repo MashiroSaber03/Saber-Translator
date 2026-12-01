@@ -627,12 +627,15 @@ def test_lost_executor_epoch_fences_all_late_operation_writes(
     )
     assert claimed is not None
     fence, _operation = claimed
+    repository.assert_attempt_active(fence)
     with platform["engine"].begin() as connection:
         connection.execute(
             update(process_epochs)
             .where(process_epochs.c.id == platform["worker_epoch_id"])
             .values(status="lost")
         )
+    with pytest.raises(OperationFenced):
+        repository.assert_attempt_active(fence)
     with pytest.raises(OperationFenced):
         repository.complete(fence, result={"late": True})
     assert repository.get(str(accepted["operationId"]))["status"] == "running"
