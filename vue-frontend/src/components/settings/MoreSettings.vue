@@ -2,6 +2,23 @@
   <div class="more-settings">
     <ParallelSettings />
 
+    <ProductFormSection>
+      <template #title>图片超分</template>
+      <UiField
+        variant="settings"
+        label="超分模型"
+        control-id="settingsUpscaleModel"
+        hint="翻译中的「超分 2×」和「批量超分」共用此模型。"
+      >
+        <ModelPicker
+          input-id="settingsUpscaleModel" label="超分模型"
+          :local-provider="settingsStore.settings.upscaleModel"
+          :local-options="UPSCALE_MODEL_OPTIONS" :local-model-keys="UPSCALE_MODEL_KEYS"
+          @local="value => { if (isUpscaleModelId(value)) settingsStore.settings.upscaleModel = value }"
+        />
+      </UiField>
+    </ProductFormSection>
+
     <LocalModelsSettings v-if="!publicAccess.restricted()" :active="active" />
 
     <ProductFormSection>
@@ -177,6 +194,8 @@ import {
 } from '@/utils/fontFiles'
 import ParallelSettings from './ParallelSettings.vue'
 import LocalModelsSettings from './LocalModelsSettings.vue'
+import ModelPicker from './ModelPicker.vue'
+import { isUpscaleModelId, UPSCALE_MODEL_KEYS, UPSCALE_MODEL_OPTIONS } from '@/utils/localModelAvailability'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
 
 withDefaults(defineProps<{ active?: boolean }>(), { active: false })

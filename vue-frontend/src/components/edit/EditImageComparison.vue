@@ -329,6 +329,8 @@ defineExpose({
               ref="translatedImageRef"
               class="edit-image-comparison__image"
               :src="processedImageUrl"
+              :width="currentImageWidth || undefined"
+              :height="currentImageHeight || undefined"
               :alt="processedImageLabel"
               @load="emit('imageLoad', 'translated')"
             >

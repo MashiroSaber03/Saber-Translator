@@ -2,6 +2,7 @@ import { computed, getCurrentScope, onScopeDispose, ref, watch, type Ref } from 
 
 import {
   createChapterRemoveTextJob,
+  createChapterUpscaleJob,
   createChapterTranslationJob,
 } from '@/api/v2/translation'
 import {
@@ -31,7 +32,7 @@ import { useToast } from '@/utils/toast'
 import { pageSelectionToPageIndexes } from '@/utils/pageSelection'
 import { normalizeImageTextStyleFields } from '@/defaults/textStyleDefaults'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-type TranslationMode = 'standard' | 'hq' | 'proofread' | 'removeText'
+type TranslationMode = 'standard' | 'hq' | 'proofread' | 'removeText' | 'upscale'
 
 interface PageSelection {
   pages: number[]
@@ -112,6 +113,7 @@ function range(start: number, end: number): number[] {
 const CHAPTER_CONTENT_JOB_KINDS = new Set<V2Job['kind']>([
   'translation',
   'remove_text',
+  'upscale',
   'detect',
   'style_apply',
   'text_import',
@@ -185,7 +187,7 @@ function activeTranslationJob(
   }
   return jobs
     .filter(job => (
-      (job.kind === 'translation' || job.kind === 'remove_text')
+      (job.kind === 'translation' || job.kind === 'remove_text' || job.kind === 'upscale')
       && NONTERMINAL_JOB_STATUSES.has(job.status)
     ))
     .sort((left, right) => (
@@ -215,6 +217,7 @@ export function restoreTranslationFromBootstrap(
     { queuePosition: job.queueRank, status: job.status },
   )
   imageStore.setTranslationInProgress(true)
+  if (job.kind === 'upscale') return
   const pageStates = new Map(job.pages.map(page => [page.pageId, page.status]))
   imageStore.images.forEach((image, index) => {
     const status = pageStates.get(image.id)
@@ -451,9 +454,55 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
     }
   }
 
+  async function createPageJob(
+    chapterId: string,
+    pageIds: string[],
+    mode: TranslationMode,
+    upscale2x: boolean,
+  ) {
+    if (mode === 'upscale') {
+      await prepareJobCreation(pageIds)
+      return { batch: await createChapterUpscaleJob(chapterId, pageIds), executionMode: 'sequential' as const }
+    }
+    const styleSourcePageId = imageStore.currentImage?.id
+    if (!styleSourcePageId) {
+      throw new Error('没有可用的当前页文字样式，未创建任务')
+    }
+    await prepareJobCreation(pageIds, styleSourcePageId)
+    const committedStyleSource = imageStore.images.find(
+      page => page.id === styleSourcePageId,
+    )
+    if (
+      committedStyleSource?.chapterId !== chapterId
+      || !Number.isInteger(committedStyleSource.documentRevision)
+      || Number(committedStyleSource.documentRevision) < 1
+    ) {
+      throw new Error('当前页文字样式尚未写入后端，未创建任务')
+    }
+    const styleSource = {
+      pageId: committedStyleSource.id,
+      documentRevision: Number(committedStyleSource.documentRevision),
+    }
+    const executionMode: TranslationProgress['executionMode'] = settingsStore.settings.parallel.enabled
+      && publicAccess.parallelAllowed()
+      ? 'parallel'
+      : 'sequential'
+    const batch = mode === 'removeText'
+      ? await createChapterRemoveTextJob(chapterId, pageIds, executionMode, styleSource)
+      : await createChapterTranslationJob(chapterId, pageIds, {
+          executionMode,
+          mode,
+          styleSourcePageId: styleSource.pageId,
+          styleSourceDocumentRevision: styleSource.documentRevision,
+          ...(upscale2x ? { upscale2x: true } : {}),
+        })
+    return { batch, executionMode }
+  }
+
   async function translatePages(
     pageIndexes: number[],
     mode: TranslationMode,
+    upscale2x = false,
   ): Promise<boolean> {
     const uniqueIndexes = [...new Set(pageIndexes)]
     if (uniqueIndexes.length === 0) {
@@ -478,42 +527,7 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
     const pageIds = pages.map(page => page!.id)
     imageStore.setTranslationInProgress(true)
     try {
-      const styleSourcePageId = imageStore.currentImage?.id
-      if (!styleSourcePageId) {
-        throw new Error('没有可用的当前页文字样式，未创建任务')
-      }
-      await prepareJobCreation(pageIds, styleSourcePageId)
-      const committedStyleSource = imageStore.images.find(
-        page => page.id === styleSourcePageId,
-      )
-      if (
-        committedStyleSource?.chapterId !== chapterId
-        || !Number.isInteger(committedStyleSource.documentRevision)
-        || Number(committedStyleSource.documentRevision) < 1
-      ) {
-        throw new Error('当前页文字样式尚未写入后端，未创建任务')
-      }
-      const styleSource = {
-        pageId: committedStyleSource.id,
-        documentRevision: Number(committedStyleSource.documentRevision),
-      }
-      const executionMode = settingsStore.settings.parallel.enabled
-        && publicAccess.parallelAllowed()
-        ? 'parallel'
-        : 'sequential'
-      const batch = mode === 'removeText'
-        ? await createChapterRemoveTextJob(
-            chapterId,
-            pageIds,
-            executionMode,
-            styleSource,
-          )
-        : await createChapterTranslationJob(chapterId, pageIds, {
-            executionMode,
-            mode,
-            styleSourcePageId: styleSource.pageId,
-            styleSourceDocumentRevision: styleSource.documentRevision,
-          })
+      const { batch, executionMode } = await createPageJob(chapterId, pageIds, mode, upscale2x)
       const jobId = batch.jobIds[0]
       if (!jobId) throw new Error('后端没有返回任务')
       activeJobId.value = jobId
@@ -529,9 +543,11 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
         status: 'queued',
         pools: [],
       }
-      for (const pageId of pageIds) {
-        const index = imageStore.images.findIndex(image => image.id === pageId)
-        if (index >= 0) imageStore.setTranslationStatus(index, 'processing')
+      if (mode !== 'upscale') {
+        for (const pageId of pageIds) {
+          const index = imageStore.images.findIndex(image => image.id === pageId)
+          if (index >= 0) imageStore.setTranslationStatus(index, 'processing')
+        }
       }
       taskCenterStore.trackJob(jobId)
       toast.success('任务已加入后端任务中心，可安全关闭页面')
@@ -544,16 +560,16 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
     }
   }
 
-  async function translateCurrentImage(): Promise<boolean> {
-    return translatePages([imageStore.currentImageIndex], 'standard')
+  async function translateCurrentImage(upscale2x = false): Promise<boolean> {
+    return translatePages([imageStore.currentImageIndex], 'standard', upscale2x)
   }
 
-  async function translateAllImages(): Promise<boolean> {
-    return translatePages(range(0, imageStore.images.length), 'standard')
+  async function translateAllImages(upscale2x = false): Promise<boolean> {
+    return translatePages(range(0, imageStore.images.length), 'standard', upscale2x)
   }
 
-  async function translateSelectedImages(selection: PageSelection): Promise<boolean> {
-    return translatePages(pageSelectionToPageIndexes(selection.pages), 'standard')
+  async function translateSelectedImages(selection: PageSelection, upscale2x = false): Promise<boolean> {
+    return translatePages(pageSelectionToPageIndexes(selection.pages), 'standard', upscale2x)
   }
 
   async function removeTextOnly(): Promise<boolean> {
@@ -566,6 +582,13 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
 
   async function removeTextSelection(selection: PageSelection): Promise<boolean> {
     return translatePages(pageSelectionToPageIndexes(selection.pages), 'removeText')
+  }
+
+  async function upscalePages(selection?: PageSelection): Promise<boolean> {
+    return translatePages(
+      selection ? pageSelectionToPageIndexes(selection.pages) : range(0, imageStore.images.length),
+      'upscale',
+    )
   }
 
   async function retryFailedImages(): Promise<boolean> {
@@ -615,11 +638,11 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
     }
   }
 
-  async function executeHqTranslation(selection?: PageSelection): Promise<boolean> {
+  async function executeHqTranslation(selection?: PageSelection, upscale2x = false): Promise<boolean> {
     const indexes = selection
       ? pageSelectionToPageIndexes(selection.pages)
       : range(0, imageStore.images.length)
-    return translatePages(indexes, 'hq')
+    return translatePages(indexes, 'hq', upscale2x)
   }
 
   async function executeProofreading(selection?: PageSelection): Promise<boolean> {
@@ -646,6 +669,7 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
     removeTextOnly,
     removeAllTexts,
     removeTextSelection,
+    upscalePages,
     retryFailedImages,
     executeHqTranslation,
     executeProofreading,

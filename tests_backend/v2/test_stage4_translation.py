@@ -3849,6 +3849,149 @@ def test_translation_job_builds_per_page_detection_steps_for_mixed_annotations(
     assert "detect" in validation_calls[0]
 
 
+def test_optional_upscale_follows_repair_and_is_off_by_default():
+    assert "upscale" not in step_kinds_for_mode("standard")
+    assert "upscale2x" not in normalize_translation_command({"upscale2x": False})
+    for mode in ("standard", "hq"):
+        steps = step_kinds_for_mode(mode, upscale2x=True)
+        assert steps[steps.index("repair"):] == ("repair", "upscale", "render", "save")
+    with pytest.raises(ValueError, match="upscale2x"):
+        normalize_translation_command({"mode": "remove_text", "upscale2x": True})
+
+
+def test_upscale_jobs_freeze_the_saved_model_and_retry_with_the_chosen_settings(
+    translation_platform, monkeypatch,
+):
+    from src.interfaces.upscale_interface import UPSCALERS
+
+    platform = translation_platform
+    engine = platform["engine"]
+    chapter_id = str(platform["chapter"]["id"])
+    page_ids = [platform["page_id"]]
+    settings = SettingsRepository(engine)
+    row = settings.load(domains=("translation",))["settings"][0]
+    default_id = model_catalog.DEFAULT_UPSCALE_MODEL_ID
+    assert row["payload"]["upscaleModel"] == default_id
+    with pytest.raises(ValueError, match="upscaleModel"):
+        settings.save_transaction(settings=(SettingMutation(
+            domain="translation", payload={**row["payload"], "upscaleModel": "unknown-model"},
+            base_revision=row["revision"],
+        ),))
+
+    other_id = "fixture-upscaler"
+    monkeypatch.setitem(model_catalog.UPSCALE_MODELS, other_id, model_catalog.WAIFU2X_MODEL)
+    launched = []
+
+    def fail_upscale():
+        launched.append(other_id)
+        raise RuntimeError("fixture upscaler failure")
+
+    monkeypatch.setitem(UPSCALERS, other_id, fail_upscale)
+    settings.save_transaction(settings=(SettingMutation(
+        domain="translation", payload={**row["payload"], "upscaleModel": other_id},
+        base_revision=row["revision"],
+    ),))
+    assert settings.load(domains=("translation",))["settings"][0]["payload"]["upscaleModel"] == other_id
+    commands = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    standalone = commands.create_upscale_job(
+        chapter_id=chapter_id, page_ids=page_ids, idempotency_key="selected-upscaler",
+    )["jobIds"][0]
+    translated = commands.create_chapter_job(
+        chapter_id=chapter_id, page_ids=page_ids, config={"mode": "standard", "upscale2x": True},
+        idempotency_key="selected-translation-upscaler",
+    )["jobIds"][0]
+
+    # An older settings document inherits the default model when it omits the field.
+    legacy = {key: value for key, value in row["payload"].items() if key != "upscaleModel"}
+    settings.save_transaction(settings=(SettingMutation(
+        domain="translation", payload=legacy, base_revision=row["revision"] + 1,
+    ),))
+    assert settings.load(domains=("translation",))["settings"][0]["payload"]["upscaleModel"] == default_id
+
+    def saved_model(job_id):
+        with engine.connect() as connection:
+            config = connection.execute(select(jobs.c.config_json).where(jobs.c.id == job_id)).scalar_one()
+        return json.loads(config)["upscaleModel"]
+
+    assert saved_model(standalone) == saved_model(translated) == other_id
+    assert _run_translation_job(platform, DeterministicFakeProvider()) == standalone
+    assert launched == [other_id]
+    status = JobQueueRepository(engine).get_job(standalone)["status"]
+    assert status in {"failed", "completed_with_errors"}
+    retries = JobRetryService(engine, profile=LOCAL_PROFILE)
+    for strategy, expected_id in (("original", other_id), ("current", default_id)):
+        retried = retries.retry(
+            job_id=standalone, failed_only=status == "completed_with_errors", strategy=strategy,
+            idempotency_key=f"upscale-retry-{strategy}",
+        )
+        assert retried["retryMode"] == strategy
+        assert saved_model(retried["jobIds"][0]) == expected_id
+
+
+def test_batch_upscale_reuses_model_and_freezes_only_original_sized_inputs(
+    translation_platform, monkeypatch,
+):
+    platform = translation_platform
+    engine, data_root = platform["engine"], platform["data_root"]
+    chapter_id = str(platform["chapter"]["id"])
+    content = ContentRepository(engine)
+    importer = ImageImportService(data_root=data_root, repository=content,
+                                  storage=AssetStorageService(data_root, engine))
+    stream = BytesIO()
+    with Image.new("RGB", (65, 63), "red") as image:
+        image.save(stream, format="PNG")
+    stream.seek(0)
+    item, _ = importer.import_page(
+        chapter_id=chapter_id, logical_path="untreated.png", text_style=dict(DEFAULT_TEXT_STYLE),
+        upload=stream, idempotency_key="untreated",
+    )
+    page_ids = [platform["page_id"], item["page"]["id"]]
+    service = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    service.create_chapter_job(chapter_id=chapter_id, page_ids=page_ids[:1],
+                               config={"mode": "remove_text"}, idempotency_key="clean-page")
+    _run_translation_job(platform, DeterministicFakeProvider())
+    source = [content.get_page_summary(page_id) for page_id in page_ids]
+    assert source[0]["cleanUrl"] is not None and source[1]["cleanUrl"] is None
+    lifecycle = []
+
+    class WorkflowTestModel:
+        def __init__(self):
+            lifecycle.append("load")
+
+        def run(self, image, check_active):
+            check_active()
+            lifecycle.append(image.size)
+            return image.resize((image.width * 2, image.height * 2))
+
+        def release(self):
+            lifecycle.append("release")
+
+    from src.interfaces.upscale_interface import UPSCALERS
+
+    monkeypatch.setitem(UPSCALERS, model_catalog.DEFAULT_UPSCALE_MODEL_ID, WorkflowTestModel)
+    repository = JobQueueRepository(engine)
+    for batch in range(2):
+        created = service.create_upscale_job(chapter_id=chapter_id, page_ids=page_ids,
+                                             idempotency_key=f"upscale-{batch}")
+        job_id = _run_translation_job(platform, DeterministicFakeProvider())
+        assert job_id == created["jobIds"][0]
+        assert repository.get_job(job_id)["status"] == "completed"
+        with engine.connect() as connection:
+            rows = connection.execute(select(page_assets.c.page_id, page_assets.c.parent_asset_id,
+                                             assets.c.width, assets.c.height)
+                .join(assets, assets.c.id == page_assets.c.asset_id)
+                .where(page_assets.c.role == "upscaled")).all()
+        by_page = {row.page_id: row for row in rows}
+        for page_id, original, role in zip(page_ids, source, ("cleanUrl", "sourceUrl"), strict=True):
+            summary = content.get_page_summary(page_id)
+            assert summary["upscaledUrl"] is not None
+            assert summary["cleanUrl"] == original["cleanUrl"]
+            assert summary["translatedUrl"] == original["translatedUrl"]
+            assert by_page[page_id].parent_asset_id == original[role].rsplit("/", 1)[-1]
+            assert (by_page[page_id].width, by_page[page_id].height) == (original["width"] * 2, original["height"] * 2)
+    assert lifecycle == ["load", (64, 64), (65, 63), "release"] * 2
+
+
 def _run_translation_job(
     platform: Mapping[str, Any],
     algorithms: DeterministicFakeProvider,
@@ -3874,6 +4017,7 @@ def _run_translation_job(
             "hq_translate",
             "proofread",
             "repair",
+            "upscale",
             "render",
             "save",
             "publish_clean",
@@ -3887,6 +4031,7 @@ def _run_translation_job(
         repository,
         worker_epoch_id=platform["epoch_id"],
         handlers=handlers,
+        on_attempt_finished=service.release_upscaler,
         batch_handlers={
             "hq_translate": service.batch_handler,
             "proofread": service.batch_handler,

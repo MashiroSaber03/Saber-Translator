@@ -311,6 +311,7 @@ export function pageSummaryToImage(page: V2PageSummary): ImageDataLoadInput {
     height: page.height ?? 0,
     sourceAssetUrl: page.sourceUrl,
     cleanAssetUrl: page.cleanUrl ?? null,
+    upscaledAssetUrl: page.upscaledUrl ?? null,
     thumbnailSourceUrl: page.thumbnailSourceUrl,
     translatedAssetUrl: page.translatedUrl ?? null,
     bubbleStates: null,

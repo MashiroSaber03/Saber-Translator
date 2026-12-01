@@ -60,7 +60,7 @@ function updateLockSize(value: number | null): void {
         variant="settings"
         label="深度学习并发数"
         control-id="parallelDeepLearningLockSize"
-        hint="同时运行的深度学习处理池数，共4个：检测/OCR/颜色/修复（建议1-2）"
+        hint="同时运行的深度学习阶段数，建议 1–2。包括检测、OCR、颜色提取、修复和超分。"
         :class="{ 'parallel-settings__field--disabled': !parallelEnabled }"
       >
         <UiNumberField

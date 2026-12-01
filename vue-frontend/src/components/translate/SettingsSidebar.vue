@@ -34,6 +34,8 @@ const {
   canGoPrevious,
   canGoNext,
   canRunWorkflow,
+  showUpscaleToggle,
+  upscale2x,
   isCurrentPageReady,
   textStyle,
   currentImage,
@@ -165,6 +167,8 @@ function updateApplyOption(key: keyof ApplySettingsOptions, value: boolean): voi
         :workflow-mode-options="workflowModeOptions"
         :workflow-mode-tag="workflowModeTag"
         :workflow-start-label="workflowStartLabel"
+        :show-upscale-toggle="showUpscaleToggle"
+        v-model:upscale2x="upscale2x"
         @remember-change="handleRememberWorkflowModeChange"
         @run="handleRunWorkflow"
         @workflow-mode-change="handleWorkflowModeChange"

@@ -34,6 +34,7 @@ const taskCenterStore = useTaskCenterStore()
 const exportImport = useExportImport()
 
 const imageSize = ref(100)
+const previewUpscaled = ref(false)
 
 const showOriginal = computed({
   get: () => currentImage.value?.showOriginal ?? false,
@@ -54,13 +55,17 @@ const downloadProgress = computed(() => exportImport.downloadProgress.value)
 const hasImages = computed(() => imageStore.hasImages)
 
 const currentImage = computed(() => imageStore.currentImage)
+const upscaledPreviewUrl = computed(
+  () => previewUpscaled.value && !showOriginal.value ? currentImage.value?.upscaledAssetUrl : undefined,
+)
+const hasUpscaledPages = computed(() => imageStore.images.some(image => image.upscaledAssetUrl))
 
 const processedImageUrl = computed(
-  () => currentImage.value?.translatedAssetUrl || currentImage.value?.cleanAssetUrl || '',
+  () => upscaledPreviewUrl.value || currentImage.value?.translatedAssetUrl || currentImage.value?.cleanAssetUrl || '',
 )
 
 const processedImageLabel = computed(() =>
-  currentImage.value?.translatedAssetUrl ? '翻译图' : '消字图',
+  upscaledPreviewUrl.value ? '超分图' : currentImage.value?.translatedAssetUrl ? '翻译图' : '消字图',
 )
 
 const hasProcessedImage = computed(() => !!processedImageUrl.value)
@@ -102,7 +107,13 @@ const detectedTexts = computed<DetectedTextItem[]>(() => {
 })
 
 function toggleImageView(): void {
+  previewUpscaled.value = false
   showOriginal.value = !showOriginal.value
+}
+
+function toggleUpscaledPreview(): void {
+  previewUpscaled.value = !upscaledPreviewUrl.value
+  showOriginal.value = false
 }
 
 function toggleEditMode(): void {
@@ -132,7 +143,7 @@ function retryFailed(): void {
 }
 
 function handleDownloadCurrent(): void {
-  exportImport.downloadCurrentImage()
+  exportImport.downloadCurrentImage(upscaledPreviewUrl.value ? 'upscaled' : undefined)
 }
 
 function handleDownloadAll(): void {
@@ -157,6 +168,8 @@ function handleImportText(file: File): void {
     <ResultToolbar
       :failed-image-count="failedImageCount"
       :has-processed-image="hasProcessedImage"
+      :has-upscaled-image="!!currentImage.upscaledAssetUrl"
+      :show-upscaled="!!upscaledPreviewUrl"
       :image-size="imageSize"
       :is-edit-mode="isEditMode"
       :edit-mode-available="editModeAvailable"
@@ -165,6 +178,7 @@ function handleImportText(file: File): void {
       @retry-failed="retryFailed"
       @toggle-edit-mode="toggleEditMode"
       @toggle-image-view="toggleImageView"
+      @toggle-upscaled="toggleUpscaledPreview"
       @update-image-size="updateImageSize"
     />
 
@@ -187,10 +201,12 @@ function handleImportText(file: File): void {
       :download-progress-text="downloadProgressText"
       :has-downloadable-image="hasDownloadableImage"
       :has-images="hasImages"
+      :has-upscaled-pages="hasUpscaledPages"
       :is-downloading="isDownloading"
       :is-importing="isImporting"
       :text-export-format="textExportFormat"
       @download-all="handleDownloadAll"
+      @download-upscaled="exportImport.downloadAllImages(downloadFormat, 'upscaled')"
       @download-current="handleDownloadCurrent"
       @download-psd="exportImport.downloadCurrentPsd"
       @export-text="handleExportText"

@@ -18,6 +18,7 @@ export interface ImageSourceFields {
   sourceAssetUrl: string
   translatedAssetUrl: string | null
   cleanAssetUrl: string | null
+  upscaledAssetUrl?: string | null
   thumbnailSourceUrl: string
 }
 

@@ -12,6 +12,7 @@ import type {
   HybridOcrSettings,
   PaddleOcrVlSettings,
 } from './ocrSettings'
+import type { UpscaleModelId } from '@/utils/localModelAvailability'
 import type { TextStyleSettings } from './textStyleSettings'
 
 export type TranslationMode = 'batch' | 'single'
@@ -90,6 +91,7 @@ export interface TranslationSettings {
   textStyle: TextStyleSettings
   ocrEngine: OcrEngine
   textDetector: TextDetector
+  upscaleModel: UpscaleModelId
   minTextBlockAreaPercent: number
   enableAuxYoloDetection: boolean
   auxYoloConfThreshold: number

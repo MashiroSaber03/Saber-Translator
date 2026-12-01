@@ -11,6 +11,7 @@ import type {
   TranslationSettings,
 } from '@/types/settings'
 import { deepClone } from '@/utils/deepClone'
+import { isUpscaleModelId } from '@/utils/localModelAvailability'
 import type { WorkflowMode } from '@/types/workflow'
 
 import {
@@ -39,6 +40,7 @@ const CURRENT_WORKFLOW_MODES: ReadonlySet<string> = new Set([
   'proofread-batch',
   'remove-current',
   'remove-batch',
+  'upscale-batch',
   'retry-failed',
   'delete-current',
   'clear-all',
@@ -252,7 +254,8 @@ function sanitizeProofreadingRounds(value: unknown): TranslationSettings['proofr
 
 export function parseCurrentSettings(value: unknown): TranslationSettings | null {
   if (!isPlainRecord(value)) return null
-  const sanitized = sanitizeByTemplate(value, createDefaultSettings()) as TranslationSettings | null
+  const defaults = createDefaultSettings()
+  const sanitized = sanitizeByTemplate({ upscaleModel: defaults.upscaleModel, ...value }, defaults) as TranslationSettings | null
   if (!sanitized) return null
   if (!isCurrentProviderForCapability(sanitized.translation.provider, 'translation')) return null
   if (!isCurrentProviderForCapability(sanitized.hqTranslation.provider, 'hqTranslation')) return null
@@ -269,6 +272,7 @@ export function parseCurrentSettings(value: unknown): TranslationSettings | null
     '48px_ocr',
   ].includes(sanitized.ocrEngine)) return null
   if (!['ctd', 'yolo', 'default'].includes(sanitized.textDetector)) return null
+  if (!isUpscaleModelId(sanitized.upscaleModel)) return null
   if (!['standard', 'high_precision'].includes(sanitized.baiduOcr.version)) return null
   if (![
     'auto_detect',

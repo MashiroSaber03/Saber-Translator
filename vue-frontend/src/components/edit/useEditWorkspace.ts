@@ -697,14 +697,16 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
 
     const viewportRect = viewport.getBoundingClientRect()
     if (viewportRect.width <= 0 || viewportRect.height <= 0) return
-    const scaleX = viewportRect.width / img.naturalWidth
-    const scaleY = viewportRect.height / img.naturalHeight
+    const width = img.width || img.naturalWidth
+    const height = img.height || img.naturalHeight
+    const scaleX = viewportRect.width / width
+    const scaleY = viewportRect.height / height
     const fitPadding = 0.95
     const newScale = Math.min(scaleX, scaleY) * fitPadding
     if (!Number.isFinite(newScale) || newScale <= 0) return
 
-    const newTranslateX = (viewportRect.width - img.naturalWidth * newScale) / 2
-    const newTranslateY = (viewportRect.height - img.naturalHeight * newScale) / 2
+    const newTranslateX = (viewportRect.width - width * newScale) / 2
+    const newTranslateY = (viewportRect.height - height * newScale) / 2
 
     // 切换图片时两个视口都需要适应屏幕，无论 syncEnabled 状态。
     const transform = { scale: newScale, translateX: newTranslateX, translateY: newTranslateY }

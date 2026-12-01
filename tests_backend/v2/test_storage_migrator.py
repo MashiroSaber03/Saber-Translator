@@ -71,7 +71,7 @@ def manager(root, **kwargs):
 
 
 def test_version_numeric_and_registry():
-    assert STORAGE_VERSION == "3.5.8"
+    assert STORAGE_VERSION == "3.5.9"
     assert parse_version("3.5.10") > parse_version("3.5.9")
     for value in ("3.5", "3.05.0", "3.6.0-rc1", "v3.5.1"):
         with pytest.raises(ValueError):
@@ -91,6 +91,8 @@ def test_current_check_and_readonly_cli(root):
     add_editor_documents(root)
     add_manual_marker(root)
     add_font_matching(root)
+    from src.storage_migrator.v3_5_9 import convert as add_upscale_assets
+    add_upscale_assets(root)
     with closing(sqlite3.connect(root / "saber.sqlite3")) as db, db:
         db.execute("UPDATE schema_metadata SET storage_version=?", (STORAGE_VERSION,))
     assert StorageManager(root, "local").check()["status"] == "current"
@@ -653,6 +655,8 @@ def test_real_launcher_confirms_candidate_and_cleans_backup(root):
         add_editor_documents(work)
         add_manual_marker(work)
         add_font_matching(work)
+        from src.storage_migrator.v3_5_9 import convert as add_upscale_assets
+        add_upscale_assets(work)
     ready = threading.Event()
     errors = []
     with socket.socket() as listener:

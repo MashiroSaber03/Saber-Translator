@@ -13,6 +13,7 @@ from src.backend_v2.auth.credential_broker import credential_reference
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.shared.ai_providers import get_provider_manifest
+from src.shared.model_catalog import upscale_model_id
 from src.backend_v2.content.translation_constraints import (
     validate_translation_constraints,
 )
@@ -55,6 +56,18 @@ def _deep_merge(
         else:
             result[key] = deepcopy(value)
     return result
+
+
+def _translation_app_row(connection: Connection) -> Mapping[str, Any]:
+    row = connection.execute(
+        select(app_settings.c.payload_json, app_settings.c.revision).where(
+            app_settings.c.domain == "translation",
+            app_settings.c.owner_user_id == effective_owner_id(),
+        )
+    ).mappings().one_or_none()
+    if row is None:
+        raise ValueError("translation settings are missing")
+    return row
 
 
 def _effective_translation_settings(
@@ -407,15 +420,7 @@ class SettingsResolver:
                     "parallel" if effective_settings["parallel"]["enabled"] else "sequential"
                 )}
             else:
-                app_row = connection.execute(
-                    select(
-                        app_settings.c.payload_json,
-                        app_settings.c.revision,
-                    ).where(
-                        app_settings.c.domain == "translation",
-                        app_settings.c.owner_user_id == effective_owner_id(),
-                    )
-                ).mappings().one_or_none()
+                app_row = _translation_app_row(connection)
                 raw_provider_rows = connection.execute(
                     select(
                         provider_settings.c.domain,
@@ -435,8 +440,6 @@ class SettingsResolver:
                 ).mappings()
                 provider_rows = _resolved_provider_rows(connection, raw_provider_rows)
 
-        if app_row is None:
-            raise ValueError("translation settings are missing")
         if constraint_row is None:
             raise ValueError("translation constraints are missing")
         effective = _effective_translation_settings(app_row, chapter_row)
@@ -553,6 +556,10 @@ class SettingsResolver:
             "translation": translation,
             "proofreadingRounds": proofreading_rounds,
             "removeTextWithOcr": effective["removeTextWithOcr"],
+            **(
+                {"upscale2x": True, "upscaleModel": effective["upscaleModel"]}
+                if command.get("upscale2x") else {}
+            ),
             "inpainting": inpainting,
             "render": {},
             "translationConstraints": constraints,
@@ -571,6 +578,11 @@ class SettingsResolver:
                 "providerRevisions": provider_revisions,
             },
         }
+
+    def resolve_upscale_model(self) -> str:
+        with self.engine.connect() as connection:
+            row = _translation_app_row(connection)
+        return upscale_model_id(json.loads(row["payload_json"]))
 
     def resolve_page_repair(self, *, page_id: str) -> dict[str, object]:
         """Freeze the chapter's LaMA resize setting for one repair operation."""

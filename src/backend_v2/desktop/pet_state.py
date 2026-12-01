@@ -24,7 +24,7 @@ class PetState(str, Enum):
 
 
 TRANSLATION_JOB_KINDS = frozenset(
-    {"translation", "remove_text", "detect", "style_apply"}
+    {"translation", "remove_text", "upscale", "detect", "style_apply"}
 )
 ANALYSIS_JOB_KINDS = frozenset(
     {"insight_analysis", "vector_rebuild", "continuation", "derived_rebuild", "plugin_agent"}

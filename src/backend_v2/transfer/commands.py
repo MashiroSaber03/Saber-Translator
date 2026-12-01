@@ -188,7 +188,7 @@ def validate_export_config(value: object) -> dict[str, Any]:
         page_id = _required_text(entry, "pageId")
         asset_id = _required_text(entry, "assetId")
         _required_text(entry, "logicalPath")
-        if entry.get("assetRole") not in {"source", "clean", "translated"}:
+        if entry.get("assetRole") not in {"source", "clean", "translated", "upscaled"}:
             raise TransferDataInvalid(f"export entry {index} asset role is invalid")
         if page_id in page_ids or asset_id in asset_ids:
             raise TransferDataInvalid("export entries contain duplicate page or asset IDs")
@@ -325,8 +325,12 @@ class TransferCommandService:
         preserve_original_filenames: bool,
         idempotency_key: str,
         image_format: str = "jpeg",
+        image_source: str | None = None,
     ) -> dict[str, object]:
         image_format = validate_image_format(image_format)
+        if image_source not in (None, "upscaled"):
+            raise ValueError("imageSource must be upscaled")
+        roles = ("upscaled",) if image_source == "upscaled" else ("source", "clean", "translated")
         if export_format not in EXPORT_FORMATS:
             raise ValueError("export format must be zip, cbz, or pdf")
         chapter = self._chapter(chapter_id)
@@ -345,7 +349,7 @@ class TransferCommandService:
                     )
                     .where(
                         pages.c.chapter_id == chapter_id,
-                        page_assets.c.role.in_(("source", "clean", "translated")),
+                        page_assets.c.role.in_(roles),
                     )
                     .order_by(
                         pages.c.ordinal,
@@ -375,6 +379,8 @@ class TransferCommandService:
                 }
             )
         if page_ids is not None and seen_pages != selected:
+            if image_source == "upscaled":
+                raise ValueError("所选页面需要先完成批量超分")
             raise ValueError("pageIds must all belong to the chapter")
         if not entries:
             raise ValueError("export requires at least one page")

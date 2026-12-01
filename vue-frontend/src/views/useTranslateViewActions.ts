@@ -56,22 +56,22 @@ export function useTranslateViewActions(options: UseTranslateViewActionsOptions)
     await loadChapterSession()
   }
 
-  async function translateCurrentImage() {
+  async function translateCurrentImage(upscale2x?: boolean) {
     if (!imageStore.currentImage) return
     if (!validateBeforeTranslation('normal')) return
-    await translation.translateCurrentImage()
+    await translation.translateCurrentImage(upscale2x)
   }
 
-  async function translateAllImages() {
+  async function translateAllImages(upscale2x?: boolean) {
     if (!imageStore.hasImages) return
     if (!validateBeforeTranslation('normal')) return
-    await translation.translateAllImages()
+    await translation.translateAllImages(upscale2x)
   }
 
-  async function startHqTranslation() {
+  async function startHqTranslation(upscale2x?: boolean) {
     if (!imageStore.hasImages) return
     if (!validateBeforeTranslation('hq')) return
-    await translation.executeHqTranslation()
+    await translation.executeHqTranslation(undefined, upscale2x)
   }
 
   async function startProofreading() {
@@ -90,16 +90,16 @@ export function useTranslateViewActions(options: UseTranslateViewActionsOptions)
     await translation.removeAllTexts()
   }
 
-  async function translateSelectedImages(pages: number[]) {
+  async function translateSelectedImages(pages: number[], upscale2x?: boolean) {
     if (!imageStore.hasImages) return
     if (!validateBeforeTranslation('normal')) return
-    await translation.translateSelectedImages({ pages })
+    await translation.translateSelectedImages({ pages }, upscale2x)
   }
 
-  async function startHqTranslationSelection(pages: number[]) {
+  async function startHqTranslationSelection(pages: number[], upscale2x?: boolean) {
     if (!imageStore.hasImages) return
     if (!validateBeforeTranslation('hq')) return
-    await translation.executeHqTranslation({ pages })
+    await translation.executeHqTranslation({ pages }, upscale2x)
   }
 
   async function startProofreadingSelection(pages: number[]) {
@@ -118,15 +118,15 @@ export function useTranslateViewActions(options: UseTranslateViewActionsOptions)
 
     switch (payload.mode) {
       case 'translate-current':
-        await translateCurrentImage()
+        await translateCurrentImage(payload.upscale2x)
         return
       case 'translate-batch':
-        if (selectedPages?.length) await translateSelectedImages(selectedPages)
-        else await translateAllImages()
+        if (selectedPages?.length) await translateSelectedImages(selectedPages, payload.upscale2x)
+        else await translateAllImages(payload.upscale2x)
         return
       case 'hq-batch':
-        if (selectedPages?.length) await startHqTranslationSelection(selectedPages)
-        else await startHqTranslation()
+        if (selectedPages?.length) await startHqTranslationSelection(selectedPages, payload.upscale2x)
+        else await startHqTranslation(payload.upscale2x)
         return
       case 'proofread-batch':
         if (selectedPages?.length) await startProofreadingSelection(selectedPages)
@@ -138,6 +138,9 @@ export function useTranslateViewActions(options: UseTranslateViewActionsOptions)
       case 'remove-batch':
         if (selectedPages?.length) await removeTextSelection(selectedPages)
         else await removeAllText()
+        return
+      case 'upscale-batch':
+        await translation.upscalePages(payload.pageSelection)
         return
       case 'retry-failed':
         await handleRetryFailed()

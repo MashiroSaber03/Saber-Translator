@@ -4,6 +4,7 @@ type V2Job = components['schemas']['Job']
 const JOB_KIND_LABELS = {
   translation: '翻译',
   remove_text: '去除文字',
+  upscale: '批量超分',
   detect: '文本检测',
   style_apply: '应用样式',
   text_import: '导入文本',
@@ -63,6 +64,7 @@ const STEP_KIND_LABELS: Readonly<Record<string, string>> = {
   continuation_generate_character_sheet: '生成角色三视图',
   continuation_export: '导出续写内容',
   plugin_agent_execute: '执行插件助手',
+  upscale: '超分 2×',
   font_matching_local: '本地字体匹配',
   font_matching_online: '在线字体匹配',
 }

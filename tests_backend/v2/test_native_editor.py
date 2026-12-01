@@ -9,7 +9,7 @@ from zipfile import ZipFile
 
 from PIL import Image
 import pytest
-from sqlalchemy import event, select, update
+from sqlalchemy import event, insert, select, update
 
 from tests_backend.v2.test_stage2_content import content_platform, _image_bytes, _bubble_fields
 from src.backend_v2.content.repository import ContentConflict
@@ -94,6 +94,80 @@ def test_font_fit_measures_character_scale_and_keeps_the_frame(tmp_path, directi
         bounds = image.getchannel('A').getbbox()
     assert bounds is not None
     assert bounds[2] - bounds[0] <= 100 and bounds[3] - bounds[1] <= 100
+
+
+@pytest.mark.parametrize('direction', ['horizontal', 'vertical'])
+def test_upscaled_projection_keeps_editing_geometry_and_doubles_rendered_type(tmp_path, direction):
+    from PIL import ImageChops
+
+    font = Path(__file__).resolve().parents[2] / 'src/backend_v2/resources/fonts/simhei.ttf'
+    source, upscaled = tmp_path / 'source.png', tmp_path / 'upscaled.png'
+    standard, doubled, project = tmp_path / 'standard.png', tmp_path / 'doubled.png', tmp_path / 'page.pcraft'
+    source_color, upscaled_color = (240, 240, 240), (224, 224, 224)
+    Image.new('RGB', (200, 160), source_color).save(source)
+    Image.new('RGB', (400, 320), upscaled_color).save(upscaled)
+    payload = _bubble_fields(translatedText='排版測試，第二行', coords=[26, 20, 136, 140],
+        fontSize=24, textDirection=direction, strokeEnabled=True, strokeWidth=2, lineSpacing=1.12)
+    command = dict(pageId='upscale', source=str(source), fonts=[dict(id='font', path=str(font))],
+        bubbles=[dict(bubbleId='box', fontId='font', payload=payload)])
+    original = NativeEditor.invoke({**command, 'png': str(standard)})
+    rendered = NativeEditor.invoke({**command, 'png': str(doubled), 'output': str(project),
+                                   'upscaledBase': str(upscaled)})
+    assert rendered == original
+    assert (rendered['width'], rendered['height']) == (200, 160)
+    manifest = NativeEditor._project_document(project.read_bytes())
+    assert manifest['size'] == {'width': 200, 'height': 160}
+
+    def ink_bounds(path, size, color):
+        with Image.open(path) as image:
+            assert image.size == size
+            return ImageChops.difference(image.convert('RGB'), Image.new('RGB', size, color)).getbbox()
+
+    one = ink_bounds(standard, (200, 160), source_color)
+    two = ink_bounds(doubled, (400, 320), upscaled_color)
+    assert one and two
+    assert all(abs(a * 2 - b) <= 3 for a, b in zip(one, two, strict=True))
+
+
+def test_render_reuses_upscale_only_for_its_clean_asset(content_platform):
+    _, engine, _, storage, *_ = content_platform
+    page_id = import_page(content_platform)
+    editor = NativeEditor(storage)
+
+    def background(size, color):
+        with Image.new('RGB', size, color) as image, BytesIO() as stream:
+            image.save(stream, 'PNG')
+            return stream.getvalue()
+
+    with engine.begin() as connection:
+        revision = connection.execute(
+            select(pages.c.document_revision).where(pages.c.id == page_id),
+        ).scalar_one()
+        initial = editor.prepare(connection, page_id, background=background((200, 200), 'white'), clean_only=True)
+        editor.publish(connection, page_id, revision, initial)
+        clean_id = connection.execute(select(page_assets.c.asset_id).where(
+            page_assets.c.page_id == page_id, page_assets.c.role == 'clean',
+        )).scalar_one()
+        enlarged = storage.publish_bytes(
+            background((400, 400), 'white'), extension='png', mime_type='image/png',
+            width=400, height=400, connection=connection,
+        )
+        connection.execute(insert(page_assets).values(
+            page_id=page_id, role='upscaled_clean', asset_id=enlarged.id, parent_asset_id=clean_id,
+        ))
+        assert editor.prepare(connection, page_id, render=True).translated_size == (400, 400)
+
+        # Translation can replace the clean image before it reaches its save step.
+        replacement = editor.prepare(connection, page_id, background=background((200, 200), 'red'), clean_only=True)
+        editor.publish(connection, page_id, revision, replacement)
+        result = editor.prepare(connection, page_id, render=True)
+        with Image.open(BytesIO(result.translated)) as rendered:
+            assert rendered.size == (200, 200)
+            assert rendered.convert('RGB').getpixel((0, 0)) == (255, 0, 0)
+        editor.publish(connection, page_id, revision, result)
+        assert connection.execute(select(page_assets.c.asset_id).where(
+            page_assets.c.page_id == page_id, page_assets.c.role == 'upscaled_clean',
+        )).scalar_one_or_none() is None
 
 
 def test_font_fit_keeps_readable_size_when_a_wrapped_line_fills_the_frame():

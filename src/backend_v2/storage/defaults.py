@@ -12,6 +12,7 @@ from src.shared.constants import (
     DEFAULT_TRANSLATE_JSON_PROMPT,
     DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT,
 )
+from src.shared.model_catalog import DEFAULT_UPSCALE_MODEL_ID
 
 
 DEFAULT_FONT_ID = "00000000-0000-0000-0000-000000000010"
@@ -178,6 +179,7 @@ def default_translation_settings() -> dict[str, object]:
     return {
         "ocrEngine": "manga_ocr",
         "textDetector": "default",
+        "upscaleModel": DEFAULT_UPSCALE_MODEL_ID,
         "minTextBlockAreaPercent": 0.05,
         "enableAuxYoloDetection": False,
         "auxYoloConfThreshold": 0.4,

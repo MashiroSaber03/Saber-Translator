@@ -683,6 +683,7 @@ paths:
               - embedding
               - reranker
               - font_matching
+              - upscale
       requestBody:
         required: true
         content:
@@ -2228,6 +2229,28 @@ paths:
       responses:
         "202":
           description: Remove-text job accepted.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/JobBatchAccepted"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /chapters/{chapter_id}/upscale-jobs:
+    post:
+      tags: [jobs]
+      operationId: createChapterUpscaleJob
+      description: Freezes the current user's saved translation setting upscaleModel for the whole batch.
+      parameters:
+        - $ref: "#/components/parameters/ChapterId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/OptionalPageSelectionCommand"}
+      responses:
+        "202":
+          description: Upscale job accepted.
           content:
             application/json:
               schema: {$ref: "#/components/schemas/JobBatchAccepted"}
@@ -6152,7 +6175,10 @@ components:
       required: [domain, payload, baseRevision]
       properties:
         domain: {type: string}
-        payload: {type: object, additionalProperties: true}
+        payload:
+          type: object
+          additionalProperties: true
+          description: The translation domain stores upscaleModel, a local model ID that defaults to waifu2x_art_scan.
         baseRevision: {type: integer, minimum: 0}
     BookSettingMutation:
       type: object
@@ -6265,6 +6291,7 @@ components:
             - proofread-batch
             - remove-current
             - remove-batch
+            - upscale-batch
             - retry-failed
             - delete-current
             - clear-all
@@ -6432,6 +6459,7 @@ components:
         - derived_rebuild
         - plugin_agent
         - font_matching
+        - upscale
     JobProgressCurrentStep:
       type: object
       additionalProperties: false
@@ -6891,6 +6919,9 @@ components:
           type: string
           enum: [sequential, parallel]
         skipCompleted: {type: boolean}
+        upscale2x:
+          type: boolean
+          description: Upscale the clean background 2× with the saved upscaleModel before rendering standard or HQ translation frames.
         styleSourcePageId:
           allOf:
             - {$ref: "#/components/schemas/Uuid"}
@@ -6975,6 +7006,10 @@ components:
       additionalProperties: false
       required: [format, preserveOriginalFilenames]
       properties:
+        imageSource:
+          type: string
+          enum: [upscaled]
+          description: Export the separate batch upscale results for the selected pages.
         imageFormat: {$ref: "#/components/schemas/ExportImageFormat"}
         format:
           type: string
@@ -9062,6 +9097,7 @@ components:
         sourceUrl: {type: string}
         thumbnailSourceUrl: {type: string}
         cleanUrl: {type: [string, "null"]}
+        upscaledUrl: {type: [string, "null"]}
         translatedUrl: {type: [string, "null"]}
         width: {type: [integer, "null"], minimum: 1}
         height: {type: [integer, "null"], minimum: 1}

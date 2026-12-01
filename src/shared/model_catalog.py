@@ -84,10 +84,22 @@ VALEN_MODELS = tuple(
     for item in json.loads(Path(resource_path("src/shared/valen_manifest.json")).read_text("utf-8"))
 )
 FLUX3_MODEL = _catalog_model(_manifest()["flux3"], optional=True)
-MODELS_BY_ID = {model.model_id: model for model in (*LOCAL_MODELS, FLUX3_MODEL, *VALEN_MODELS)}
+WAIFU2X_MODEL = _catalog_model(_manifest()["waifu2x"], optional=True)
+UPSCALE_MODELS = {WAIFU2X_MODEL.model_id: WAIFU2X_MODEL}
+DEFAULT_UPSCALE_MODEL_ID = WAIFU2X_MODEL.model_id
+MODELS_BY_ID = {
+    model.model_id: model for model in (*LOCAL_MODELS, FLUX3_MODEL, *VALEN_MODELS, *UPSCALE_MODELS.values())
+}
 
 DETECTOR_MODELS = {"default": "detector_default", "ctd": "detector_ctd", "yolo": "detector_yolo"}
 OCR_MODELS = {"manga_ocr": "manga_ocr", "48px_ocr": "ocr_48px", "paddle_ocr": "paddle_ocr", "paddleocr_vl": "paddleocr_vl"}
+
+
+def upscale_model_id(config: Mapping[str, object]) -> str:
+    model_id = config.get("upscaleModel", DEFAULT_UPSCALE_MODEL_ID)
+    if not isinstance(model_id, str) or model_id not in UPSCALE_MODELS:
+        raise ValueError("无效的超分模型（upscaleModel）")
+    return model_id
 
 
 def detector_model_ids(config: Mapping[str, object]) -> tuple[str, ...]:

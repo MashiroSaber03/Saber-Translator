@@ -240,6 +240,7 @@ def run_worker(args: object) -> int:
                 "hq_translate",
                 "proofread",
                 "repair",
+                "upscale",
                 "render",
                 "save",
                 "publish_clean",
@@ -493,6 +494,7 @@ def run_worker(args: object) -> int:
                     memory_admitted if scheduling_policy is not None else None
                 ),
                 on_activity=model_lifecycle.note_activity,
+                on_attempt_finished=translation.release_upscaler,
                 on_control_timeout=abort_stalled_attempt,
                 plugin_runtime=plugin_job_runtime,
             )

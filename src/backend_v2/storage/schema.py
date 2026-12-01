@@ -92,6 +92,7 @@ JOB_KINDS = (
     "derived_rebuild",
     "plugin_agent",
     "font_matching",
+    "upscale",
 )
 OPERATION_STATUSES = ("pending", "running", "completed", "failed", "cancelled")
 ACTIVE_OPERATION_STATUSES = OPERATION_STATUSES[:2]
@@ -119,6 +120,8 @@ PAGE_ASSET_ROLES = (
     "source",
     "thumbnail_source",
     "clean",
+    "upscaled_clean",
+    "upscaled",
     "translated",
     "text_mask",
     "user_mask",

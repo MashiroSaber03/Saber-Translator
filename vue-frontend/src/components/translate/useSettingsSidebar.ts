@@ -124,6 +124,13 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
 
   const canGoNext = computed(() => imageStore.canGoNext)
 
+  const upscale2x = ref(false)
+  const showUpscaleToggle = computed(() => (
+    selectedWorkflowMode.value === 'translate-current'
+    || selectedWorkflowMode.value === 'translate-batch'
+    || selectedWorkflowMode.value === 'hq-batch'
+  ))
+
   const canRunWorkflow = computed(() => {
     const mode = selectedWorkflowMode.value
     const isIdle = !imageStore.isTranslationInProgress
@@ -141,6 +148,7 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
       case 'delete-current':
         return !!currentImage.value && isIdle
       case 'remove-batch':
+      case 'upscale-batch':
         return hasImages.value && isIdle && !selectionInvalid
       case 'clear-all':
         return hasImages.value && isIdle
@@ -195,6 +203,7 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
       case 'hq-batch':
       case 'proofread-batch':
       case 'remove-batch':
+      case 'upscale-batch':
       case 'clear-all':
         return '全量'
       case 'retry-failed':
@@ -213,6 +222,8 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
 
   const workflowDescription = computed(() => {
     switch (selectedWorkflowMode.value) {
+      case 'upscale-batch':
+        return '使用 Waifu2x 将消字图或原图放大 2 倍，完成后可预览和下载。'
       case 'delete-current':
         return '删除前会弹出确认，建议先检查当前页是否已保存。'
       case 'clear-all':
@@ -491,6 +502,7 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
 
     const payload: WorkflowRunRequest = {
       mode: selectedWorkflowMode.value,
+      ...(showUpscaleToggle.value && upscale2x.value ? { upscale2x: true } : {}),
     }
 
     if (isPageSelectionActiveForCurrentMode.value && hasValidPageSelection.value) {
@@ -529,6 +541,8 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
     canGoPrevious,
     canGoNext,
     canRunWorkflow,
+    showUpscaleToggle,
+    upscale2x,
     isCurrentPageReady,
     textStyle,
     selectedWorkflowConfig,

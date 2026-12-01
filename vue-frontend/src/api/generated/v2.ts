@@ -1654,6 +1654,23 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chapters/{chapter_id}/upscale-jobs": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Freezes the current user's saved translation setting upscaleModel for the whole batch. */
+        post: operations["createChapterUpscaleJob"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chapters/{chapter_id}/detect-jobs": {
         parameters: {
             query?: never;
@@ -4084,6 +4101,7 @@ export interface components {
         };
         SettingMutation: {
             domain: string;
+            /** @description The translation domain stores upscaleModel, a local model ID that defaults to waifu2x_art_scan. */
             payload: {
                 [key: string]: unknown;
             };
@@ -4151,7 +4169,7 @@ export interface components {
         };
         WorkflowPreferences: {
             /** @enum {string} */
-            lastWorkflowMode: "translate-current" | "translate-batch" | "hq-batch" | "proofread-batch" | "remove-current" | "remove-batch" | "retry-failed" | "delete-current" | "clear-all";
+            lastWorkflowMode: "translate-current" | "translate-batch" | "hq-batch" | "proofread-batch" | "remove-current" | "remove-batch" | "upscale-batch" | "retry-failed" | "delete-current" | "clear-all";
             rememberWorkflowModeEnabled: boolean;
         };
         /**
@@ -4236,7 +4254,7 @@ export interface components {
             };
         };
         /** @enum {string} */
-        JobKind: "translation" | "remove_text" | "detect" | "style_apply" | "text_import" | "container_import" | "web_extract" | "web_import_commit" | "export" | "insight_analysis" | "insight_export" | "vector_rebuild" | "continuation" | "derived_rebuild" | "plugin_agent" | "font_matching";
+        JobKind: "translation" | "remove_text" | "detect" | "style_apply" | "text_import" | "container_import" | "web_extract" | "web_import_commit" | "export" | "insight_analysis" | "insight_export" | "vector_rebuild" | "continuation" | "derived_rebuild" | "plugin_agent" | "font_matching" | "upscale";
         JobProgressCurrentStep: {
             kind: string;
             itemId: components["schemas"]["Uuid"];
@@ -4458,6 +4476,8 @@ export interface components {
             /** @enum {string} */
             executionMode?: "sequential" | "parallel";
             skipCompleted?: boolean;
+            /** @description Upscale the clean background 2× with the saved upscaleModel before rendering standard or HQ translation frames. */
+            upscale2x?: boolean;
             /** @description Page whose persisted text style is frozen for every target page. */
             styleSourcePageId?: components["schemas"]["Uuid"];
             /** @description Optimistic revision of styleSourcePageId; required with it. */
@@ -4490,6 +4510,11 @@ export interface components {
             selectedFields: string[];
         };
         ChapterExportJobCommand: {
+            /**
+             * @description Export the separate batch upscale results for the selected pages.
+             * @enum {string}
+             */
+            imageSource?: "upscaled";
             imageFormat?: components["schemas"]["ExportImageFormat"];
             /** @enum {string} */
             format: "cbz" | "pdf" | "zip";
@@ -5559,6 +5584,7 @@ export interface components {
             sourceUrl: string;
             thumbnailSourceUrl: string;
             cleanUrl: string | null;
+            upscaledUrl?: string | null;
             translatedUrl: string | null;
             width: number | null;
             height: number | null;
@@ -7566,7 +7592,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                kind: "ollama" | "sakura" | "lama_repair" | "baidu_ocr" | "ai_vision_ocr" | "baidu_translate" | "youdao_translate" | "ai_translate" | "firecrawl" | "web_import_agent" | "vlm" | "llm" | "embedding" | "reranker" | "font_matching";
+                kind: "ollama" | "sakura" | "lama_repair" | "baidu_ocr" | "ai_vision_ocr" | "baidu_translate" | "youdao_translate" | "ai_translate" | "firecrawl" | "web_import_agent" | "vlm" | "llm" | "embedding" | "reranker" | "font_matching" | "upscale";
             };
             cookie?: never;
         };
@@ -9812,6 +9838,38 @@ export interface operations {
         };
         responses: {
             /** @description Remove-text job accepted. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["JobBatchAccepted"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    createChapterUpscaleJob: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                chapter_id: components["parameters"]["ChapterId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["OptionalPageSelectionCommand"];
+            };
+        };
+        responses: {
+            /** @description Upscale job accepted. */
             202: {
                 headers: {
                     [name: string]: unknown;

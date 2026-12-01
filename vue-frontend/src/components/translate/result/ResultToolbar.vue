@@ -7,6 +7,8 @@ import UiInput from '@/components/ui/UiInput.vue'
 withDefaults(defineProps<{
   failedImageCount: number
   hasProcessedImage: boolean
+  hasUpscaledImage?: boolean
+  showUpscaled?: boolean
   imageSize: number
   isEditMode: boolean
   editModeAvailable?: boolean
@@ -20,6 +22,7 @@ defineEmits<{
   (e: 'retryFailed'): void
   (e: 'toggleEditMode'): void
   (e: 'toggleImageView'): void
+  (e: 'toggleUpscaled'): void
   (e: 'updateImageSize', value: string | number | boolean): void
 }>()
 </script>
@@ -37,6 +40,16 @@ defineEmits<{
       @click="$emit('toggleImageView')"
     >
       {{ showOriginal ? `查看${processedImageLabel}` : '查看原图' }}
+    </UiButton>
+
+    <UiButton
+      v-if="hasUpscaledImage"
+      class="result-toolbar__control"
+      variant="secondary"
+      :aria-pressed="showUpscaled"
+      @click="$emit('toggleUpscaled')"
+    >
+      {{ showUpscaled ? '返回结果' : '查看超分图' }}
     </UiButton>
 
     <UiButton

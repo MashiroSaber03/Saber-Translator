@@ -54,6 +54,13 @@ export const WORKFLOW_MODE_CONFIGS: WorkflowModeConfig[] = [
     isDangerous: false,
   },
   {
+    mode: 'upscale-batch',
+    label: '批量超分',
+    startLabel: '启动批量超分',
+    supportsPageSelection: true,
+    isDangerous: false,
+  },
+  {
     mode: 'retry-failed',
     label: '重新翻译失败图片',
     startLabel: '启动失败重试',

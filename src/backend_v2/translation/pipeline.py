@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 import hashlib
 import json
 import logging
 import math
 from pathlib import Path
 import re
-from typing import Any, Protocol
+from typing import TYPE_CHECKING, Any, Protocol
 import uuid
 
 from PIL import Image
@@ -53,6 +53,7 @@ from src.core.config_models import validate_bubble_payload
 from src.core.ocr_types import OcrResult
 from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.image_helpers import encode_vision_image
+from src.shared.model_catalog import upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 from src.shared.user_logging import (
     inline_log_text,
@@ -60,6 +61,10 @@ from src.shared.user_logging import (
     user_log,
     user_log_context,
 )
+
+
+if TYPE_CHECKING:
+    from src.interfaces.upscale_interface import Upscaler
 
 
 LOGGER = logging.getLogger("saber.worker.translation")
@@ -1467,6 +1472,12 @@ class TranslationPipelineService:
         self.credentials = SettingsRepository(engine)
         self.algorithms = algorithms or CoreTranslationAlgorithms()
         self.plugin_runtime = plugin_runtime
+        self.upscaler: Upscaler | None = None
+
+    def release_upscaler(self) -> None:
+        if self.upscaler is not None:
+            self.upscaler.release()
+            self.upscaler = None
 
     def handler(
         self,
@@ -1495,6 +1506,8 @@ class TranslationPipelineService:
             raise JobConflict(f"{kind} must run through the durable batch executor")
         elif kind == "repair":
             result = self._repair(fence, step, page_id)
+        elif kind == "upscale":
+            result = self._upscale(fence, step, page_id)
         elif kind == "render":
             result = self._render(fence, step, page_id)
         elif kind == "save":
@@ -2799,11 +2812,16 @@ class TranslationPipelineService:
         if type(self.algorithms) is CoreTranslationAlgorithms:
             from src.backend_v2.editing.native import NativeEditor
 
+            upscale = bool(self._config(step).get("upscale2x"))
             native_editor = NativeEditor(self.storage)
             background = self.storage.resolve_relative_path(record.relative_path).read_bytes()
             with self.engine.connect() as connection:
                 native_result = native_editor.prepare(connection, page_id, background=background,
-                                                       render=step.get("jobKind") == "remove_text")
+                                                       render=step.get("jobKind") == "remove_text",
+                                                       clean_only=upscale)
+            if native_result.clean is not None and upscale:
+                record = self._publish_working_image(step, native_result.clean, mode="RGB")
+                native_result = replace(native_result, clean=None)
 
         def publish(connection: Connection) -> None:
             self._assert_revision(
@@ -2819,8 +2837,6 @@ class TranslationPipelineService:
                 step_id=str(step["stepId"]),
             )
             if native_result is not None:
-                from dataclasses import replace
-
                 native_editor.publish(connection, page_id, snapshot.document_revision,
                                       native_result if step.get("jobKind") == "remove_text" else replace(native_result, translated=None),
                                       job_step_id=str(step["stepId"]))
@@ -2845,6 +2861,50 @@ class TranslationPipelineService:
         )
         return checkpoint
 
+    def _upscale(
+        self,
+        fence: AttemptFence,
+        step: Mapping[str, Any],
+        page_id: str,
+    ) -> Mapping[str, Any]:
+        from src.interfaces.upscale_interface import UPSCALERS
+
+        snapshot = self._snapshot(page_id)
+        standalone = step["jobKind"] == "upscale"
+        if standalone:
+            bound = self.jobs.bind_item_inputs(
+                fence, item_id=str(step["itemId"]), page_id=page_id,
+                roles=("source", "clean"), optional_roles=("clean",),
+            )
+            input_role = "clean" if "clean" in bound else "source"
+            input_id = str(bound[input_role]["id"])
+        else:
+            input_role = "clean"
+            input_id = str(self._bound_asset(fence, step, page_id, input_role)["id"])
+        self.jobs.assert_attempt_active(fence)
+        if self.upscaler is None:
+            self.upscaler = UPSCALERS[upscale_model_id(self._config(step))]()
+        with self._open_asset(input_id, "RGB") as image:
+            with self.upscaler.run(image, lambda: self.jobs.assert_attempt_active(fence)) as output:
+                record = self._publish_working_image(step, output, mode="RGB")
+
+        def publish(connection: Connection) -> None:
+            self._assert_revision(connection, page_id, snapshot.document_revision)
+            if standalone:
+                self._publish_pointer(
+                    connection, page_id=page_id, role="upscaled", asset=record,
+                    source_revision=snapshot.source_revision, document_revision=snapshot.document_revision,
+                    step_id=str(step["stepId"]), parent_asset_id=input_id,
+                )
+            else:
+                connection.execute(insert(job_step_asset_outputs).values(
+                    job_step_id=str(step["stepId"]), role="upscaled", asset_id=record.id,
+                ))
+
+        checkpoint = {"inputRole": input_role, "inputAssetId": input_id, "upscaledAssetId": record.id}
+        self.jobs.complete_step(fence, step_id=str(step["stepId"]), checkpoint=checkpoint, publisher=publish)
+        return checkpoint
+
     def _render(
         self,
         fence: AttemptFence,
@@ -2853,8 +2913,9 @@ class TranslationPipelineService:
     ) -> Mapping[str, Any]:
         snapshot = self._snapshot(page_id)
         style_defaults, task_font_id = self._task_text_style(step, snapshot)
+        config = self._config(step)
         has_task_text_style = isinstance(
-            self._config(step).get("textStyleSnapshot"),
+            config.get("textStyleSnapshot"),
             Mapping,
         )
         from src.backend_v2.rendering.fonts import (
@@ -2940,6 +3001,11 @@ class TranslationPipelineService:
                 raise JobConflict("render configuration is invalid")
         else:
             render_section = {}
+        upscaled_id = None
+        if config.get("upscale2x"):
+            upscaled_id = self._completed_step_asset_id(fence, step, step_kind="upscale", role="upscaled")
+            if upscaled_id is None:
+                raise JobConflict("render step has no completed upscale output")
         before = self._atomic_hook(
             fence,
             phase="before",
@@ -2947,7 +3013,7 @@ class TranslationPipelineService:
             page_id=page_id,
             data={
                 "pageId": page_id,
-                "inputAssetId": str(input_asset["id"]),
+                "inputAssetId": upscaled_id or str(input_asset["id"]),
                 "bubbles": render_payloads,
                 "renderConfig": dict(render_section),
             },
@@ -2965,45 +3031,50 @@ class TranslationPipelineService:
         render_config = before.get("renderConfig")
         if not isinstance(render_config, Mapping):
             raise JobConflict("render plugin configuration is invalid")
-        clean = self._open_asset(input_asset_id, "RGB")
-        clean_size = clean.size
         native_result = None
         native_editor = None
-        try:
-            if type(self.algorithms) is CoreTranslationAlgorithms:
-                from io import BytesIO
-                from src.backend_v2.editing.native import NativeEditor
+        if type(self.algorithms) is CoreTranslationAlgorithms:
+            from src.backend_v2.editing.native import NativeEditor
 
-                if render_config:
-                    raise ValueError("render configuration fields are invalid")
-                native_editor = NativeEditor(self.storage)
-                documents = []
-                for (bubble_id, _, _), render_payload in zip(projected, render_bubbles, strict=True):
-                    value = dict(render_payload)
-                    value.pop("fontFamily")
-                    documents.append(dict(bubbleId=bubble_id, fontId=task_font_id if has_task_text_style else font_ids.get(bubble_id), payload=value))
-                background = None
-                if input_asset_id != str(input_asset["id"]):
-                    with BytesIO() as output:
-                        clean.save(output, format="PNG")
-                        background = output.getvalue()
-                stored_documents = [dict(bubbleId=bubble_id, fontId=font_ids.get(bubble_id), payload=payload)
-                                    for bubble_id, payload in zip(snapshot.bubble_ids, snapshot.bubbles, strict=True)]
-                fields = native_editor.changed_fields(stored_documents, documents)
-                with read_transaction(self.engine) as connection:
-                    native_result = native_editor.prepare(connection, page_id, documents=documents, render=True,
-                                                          background=background, fields=fields)
-                rendered = native_result.translated
-                rendered_size = (native_result.width, native_result.height)
-            else:
+            if render_config:
+                raise ValueError("render configuration fields are invalid")
+            native_editor = NativeEditor(self.storage)
+            documents = []
+            for (bubble_id, _, _), render_payload in zip(projected, render_bubbles, strict=True):
+                value = dict(render_payload)
+                value.pop("fontFamily")
+                documents.append(dict(bubbleId=bubble_id, fontId=task_font_id if has_task_text_style else font_ids.get(bubble_id), payload=value))
+            image_record = self._asset_record(input_asset_id)
+            clean_size = (image_record.width, image_record.height)
+            background = None
+            if upscaled_id is None and input_asset_id != str(input_asset["id"]):
+                from io import BytesIO
+
+                with self._open_asset(input_asset_id, "RGB") as image, BytesIO() as output:
+                    image.save(output, format="PNG")
+                    background = output.getvalue()
+            stored_documents = [dict(bubbleId=bubble_id, fontId=font_ids.get(bubble_id), payload=payload)
+                                for bubble_id, payload in zip(snapshot.bubble_ids, snapshot.bubbles, strict=True)]
+            fields = native_editor.changed_fields(stored_documents, documents)
+            with read_transaction(self.engine) as connection:
+                native_result = native_editor.prepare(connection, page_id, documents=documents, render=True,
+                                                      background=background, fields=fields,
+                                                      upscaled_asset_id=input_asset_id if upscaled_id else None,
+                                                      reuse_upscale=job_kind != "translation" or config.get("mode") == "proofread")
+            rendered = native_result.translated
+            rendered_size = native_result.translated_size
+        else:
+            with self._open_asset(input_asset_id, "RGB") as clean:
+                clean_size = clean.size
                 rendered = self.algorithms.render(clean, render_bubbles, dict(render_config))
                 rendered_size = rendered.size if isinstance(rendered, Image.Image) else None
-        finally:
-            clean.close()
         if not isinstance(rendered, (Image.Image, bytes)):
             raise JobConflict("renderer did not return an image")
         try:
-            if rendered_size != clean_size:
+            expected_size = clean_size
+            if upscaled_id is None and native_result is not None and native_result.upscaled_asset_id is not None:
+                expected_size = (clean_size[0] * 2, clean_size[1] * 2)
+            if rendered_size != expected_size:
                 raise JobConflict("render result size does not match input image")
             translated = self._publish_working_image(step, rendered, mode="RGB")
         finally:
@@ -3031,10 +3102,12 @@ class TranslationPipelineService:
                 connection, page_id, snapshot.document_revision
             )
             if native_result is not None and native_editor is not None:
-                from dataclasses import replace
-
                 native_editor.publish(connection, page_id, snapshot.document_revision,
                                       replace(native_result, translated=None), job_step_id=str(step["stepId"]))
+                if native_result.upscaled_asset_id is not None:
+                    connection.execute(insert(job_step_asset_outputs).values(
+                        job_step_id=str(step["stepId"]), role="upscaled", asset_id=native_result.upscaled_asset_id,
+                    ))
             else:
                 from src.backend_v2.editing.native import NativeEditor
 
@@ -3063,7 +3136,7 @@ class TranslationPipelineService:
             "排版渲染完成",
             (
                 f"渲染气泡：{len(render_bubbles)} 个",
-                f"输出尺寸：{clean_size[0]}×{clean_size[1]}",
+                f"输出尺寸：{translated.width}×{translated.height}",
             ),
         )
         return checkpoint
@@ -3108,7 +3181,7 @@ class TranslationPipelineService:
                         job_items.c.job_id == fence.job_id,
                         job_steps.c.kind == "render",
                         job_steps.c.status == "completed",
-                        job_step_asset_outputs.c.role == "translated",
+                        job_step_asset_outputs.c.role.in_(("translated", "upscaled")),
                     )
                 ).mappings()
             )
@@ -3127,11 +3200,28 @@ class TranslationPipelineService:
         translated = records.get("translated")
         if translated is None:
             raise JobConflict("save step has no complete render asset checkpoint")
+        upscaled = records.get("upscaled")
+        clean_asset_id = str(self._bound_asset(fence, step, page_id, "clean")["id"]) if upscaled is not None else None
 
         def publish(connection: Connection) -> None:
             self._assert_revision(
                 connection, page_id, snapshot.document_revision
             )
+            if upscaled is None:
+                connection.execute(page_assets.delete().where(
+                    page_assets.c.page_id == page_id, page_assets.c.role == "upscaled_clean",
+                ))
+            else:
+                self._publish_pointer(
+                    connection,
+                    page_id=page_id,
+                    role="upscaled_clean",
+                    asset=upscaled,
+                    source_revision=snapshot.source_revision,
+                    document_revision=snapshot.document_revision,
+                    step_id=str(step["stepId"]),
+                    parent_asset_id=clean_asset_id,
+                )
             self._publish_pointer(
                 connection,
                 page_id=page_id,
@@ -3636,6 +3726,7 @@ class TranslationPipelineService:
         source_revision: int,
         document_revision: int,
         step_id: str,
+        parent_asset_id: str | None = None,
     ) -> None:
         existing = connection.execute(
             select(page_assets.c.asset_id).where(
@@ -3647,7 +3738,7 @@ class TranslationPipelineService:
             "asset_id": asset.id,
             "input_source_revision": source_revision,
             "input_document_revision": document_revision,
-            "parent_asset_id": None,
+            "parent_asset_id": parent_asset_id,
             "producer_job_step_id": step_id,
             "producer_operation_id": None,
             "producer_render_request_id": None,

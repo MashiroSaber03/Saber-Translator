@@ -44,17 +44,20 @@ fn process(request: Value) -> Result<Value, String> {
                 .map_err(|e| e.to_string())?;
         }
     }
+    let upscale = request.get("upscaledBase").is_some();
+    let write = |key: &str, bytes: Vec<u8>| -> Result<(), String> {
+        let path = request.get(key).and_then(Value::as_str).ok_or("output path required")?;
+        std::fs::write(path, bytes).map_err(|e| e.to_string())
+    };
     for (key, bytes) in [
         ("output", request.get("output").is_some().then(|| photocraft_saber::snapshot(&session))),
-        ("png", request.get("png").is_some().then(|| photocraft_saber::png(&session, false))),
+        ("png", (request.get("png").is_some() && !upscale).then(|| photocraft_saber::png(&session, false))),
         ("clean", request.get("clean").is_some().then(|| photocraft_saber::png(&session, true))),
         ("text", request.get("text").is_some().then(|| photocraft_saber::text_png(&session))),
         ("psd", request.get("psd").is_some().then(|| photocraft_saber::psd(&session))),
     ] {
         if let Some(bytes) = bytes {
-            let bytes = bytes?;
-            let path = request.get(key).and_then(Value::as_str).ok_or("output path required")?;
-            std::fs::write(path, bytes).map_err(|e| e.to_string())?;
+            write(key, bytes?)?;
         }
     }
     let mut projection = photocraft_saber::project(&session)?;
@@ -63,6 +66,9 @@ fn process(request: Value) -> Result<Value, String> {
         let minimum = request.get("minFontSize").and_then(Value::as_u64).unwrap_or(1).clamp(1, 1000) as u32;
         let maximum = request.get("maxFontSize").and_then(Value::as_u64).unwrap_or(80).clamp(1, 1000) as u32;
         projection["fontFits"] = photocraft_saber::fit_text(&session, &ids, minimum, maximum)?;
+    }
+    if upscale {
+        write("png", photocraft_saber::upscaled_png(&mut session, &read("upscaledBase")?)?)?;
     }
     Ok(projection)
 }

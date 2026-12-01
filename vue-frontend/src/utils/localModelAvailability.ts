@@ -1,7 +1,13 @@
 import type { PublicModelKey } from '../api/v2/auth'
 import type { UiSelectOption } from '../components/ui/selectTypes'
 
-export type ManagedModelKey = PublicModelKey | 'valen_08b' | 'valen_2b'
+export const UPSCALE_MODEL_OPTIONS = [
+  { value: 'waifu2x_art_scan', label: 'Waifu2x SwinUNet Art/Scan' },
+] as const
+export type UpscaleModelId = typeof UPSCALE_MODEL_OPTIONS[number]['value']
+export const DEFAULT_UPSCALE_MODEL_ID: UpscaleModelId = 'waifu2x_art_scan'
+
+export type ManagedModelKey = PublicModelKey | 'valen_08b' | 'valen_2b' | UpscaleModelId
 export type ManagedModelKeys = Partial<Record<string, ManagedModelKey>>
 
 export const OCR_MODEL_KEYS: Partial<Record<string, PublicModelKey>> = {
@@ -19,6 +25,14 @@ export const VALEN_MODEL_KEYS = {
   'Valen-0.8B': 'valen_08b',
   'Valen-2B': 'valen_2b',
 } as const satisfies ManagedModelKeys
+
+export const UPSCALE_MODEL_KEYS = Object.fromEntries(
+  UPSCALE_MODEL_OPTIONS.map(({ value }) => [value, value]),
+) satisfies ManagedModelKeys
+
+export function isUpscaleModelId(value: unknown): value is UpscaleModelId {
+  return UPSCALE_MODEL_OPTIONS.some(option => option.value === value)
+}
 
 export function requiredLocalModels(model: ManagedModelKey): ManagedModelKey[] {
   // CTD/YOLO provide boxes; their precise masks still come from Default.

@@ -46,6 +46,7 @@ datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'prompt_defaults_facto
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'ai_provider_manifest.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'online_model_capabilities.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'model_manifest.json'), os.path.join('src', 'shared')))
+datas.append((os.path.join(PROJECT_ROOT, 'src', 'vendor', 'nunif_swin', 'LICENSE'), os.path.join('src', 'vendor', 'nunif_swin')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'valen_manifest.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'backend_v2', 'plugins', 'plugin_builder_skill.md'), os.path.join('src', 'backend_v2', 'plugins')))
 datas.append((os.path.join(PROJECT_ROOT, 'openapi', 'v2.yaml'), 'openapi'))

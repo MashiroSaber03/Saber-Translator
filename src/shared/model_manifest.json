@@ -3,7 +3,7 @@
   "githubRepository": "MashiroSaber03/Saber-Translator-Models",
   "modelscope": {
     "repository": "MashiroSaber/Saber-Translator-Models",
-    "revision": "57c4e89118e65577d310ac589ff4d1d4bf01dc41"
+    "revision": "1b789437e6d79da29c68141c83994e0b4e256b32"
   },
   "flux3": {
     "id": "flux3",
@@ -378,5 +378,35 @@
         "sha256": "b43c46265d287c2c5f51c21522ab32d4d20b415d29b291869deac3a5c09e73bb"
       }
     }
-  ]
+  ],
+  "waifu2x": {
+    "id": "waifu2x_art_scan",
+    "label": "Waifu2x SwinUNet Art/Scan",
+    "description": "用于漫画网点、细线和扫描图的 2× 超分。",
+    "directory": "waifu2x_art_scan",
+    "files": [
+      {
+        "path": "waifu2x_art_scan/scale4x.pth",
+        "size": 17415945,
+        "sha256": "492ba5410416851c0525f54be44ede7891e3b1c403e1941c9ce1c472d47eea45"
+      }
+    ],
+    "archive": {
+      "path": "waifu2x_art_scan/waifu2x_art_scan.zip",
+      "size": 16000135,
+      "sha256": "b4237dc6822beb66a5d1b1fa45c36cc39f6bf83df48a23eba9a48255152ed107"
+    },
+    "archiveDocs": [
+      {
+        "path": "waifu2x_art_scan/LICENSE.txt",
+        "size": 1105,
+        "sha256": "813687b749276fce3ef04b0f1948298967cf333c67a214d8754127d07c412b58"
+      },
+      {
+        "path": "waifu2x_art_scan/NOTICE.txt",
+        "size": 576,
+        "sha256": "7dc69f6ed566fb52ba9dd7433c6cba080c1e4dadd2e15260653df6460acd5993"
+      }
+    ]
+  }
 }

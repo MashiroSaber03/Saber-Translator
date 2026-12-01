@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 
+import ModelPicker from '@/components/settings/ModelPicker.vue'
 import MoreSettings from '@/components/settings/MoreSettings.vue'
 import UiFileInput from '@/components/ui/UiFileInput.vue'
 
@@ -26,6 +27,7 @@ const mocks = vi.hoisted(() => ({
       preserveOriginalFilenames: false,
     },
     settings: {
+      upscaleModel: 'waifu2x_art_scan',
       removeTextWithOcr: false,
       compressVisionImages: true,
       lamaDisableResize: false,
@@ -68,6 +70,7 @@ function mountSettings() {
       stubs: {
         ParallelSettings: true,
         LocalModelsSettings: true,
+        ModelPicker: true,
       },
     },
   })
@@ -115,6 +118,16 @@ describe('MoreSettings backend controls', () => {
       isDefault: false,
     })
     mocks.cleanTemp.mockResolvedValue({ recovered: 2 })
+  })
+
+  it('uses the shared model picker for the saved upscale model', () => {
+    const wrapper = mountSettings()
+    const picker = wrapper.getComponent(ModelPicker)
+    expect(picker.props('localProvider')).toBe('waifu2x_art_scan')
+    expect(picker.props('localModelKeys')).toEqual({ waifu2x_art_scan: 'waifu2x_art_scan' })
+    expect(picker.props('localOptions')).toEqual([
+      { value: 'waifu2x_art_scan', label: 'Waifu2x SwinUNet Art/Scan' },
+    ])
   })
 
   it('uploads fonts through the v2 backend asset endpoint', async () => {

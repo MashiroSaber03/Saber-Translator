@@ -30,6 +30,7 @@ STREAM_FRAME_PREFIX: Final = "@@SABER_STREAM@@"
 
 JOB_LABELS: Final = {
     "translation": "漫画翻译",
+    "upscale": "批量超分",
     "remove_text": "批量去字",
     "detect": "文本检测",
     "style_apply": "样式应用",
@@ -92,6 +93,7 @@ STEP_LABELS: Final = {
     "insight_qa_retrieve": "检索问答资料",
     "insight_qa_answer": "生成问答回复",
     "plugin_agent_execute": "执行插件任务",
+    "upscale": "超分 2×",
     "font_matching_local": "本地字体匹配",
     "font_matching_online": "在线字体匹配",
     "bubble_ocr": "单气泡文字识别",

@@ -19,7 +19,7 @@ export const DOWNLOAD_FORMATS = ['zip', 'pdf', 'cbz'] as const
 export type DownloadFormat = (typeof DOWNLOAD_FORMATS)[number]
 export const TEXT_EXPORT_FORMATS = ['json', 'labelplus'] as const
 export type TextExportFormat = (typeof TEXT_EXPORT_FORMATS)[number]
-export type DownloadImageType = 'translated' | 'clean' | 'original'
+export type DownloadImageType = 'translated' | 'clean' | 'original' | 'upscaled'
 
 export function resolveDownloadFileName(
   originalFileName: string,
@@ -131,9 +131,9 @@ export function useExportImport() {
     }
   }
 
-  function downloadCurrentImage(): void {
+  function downloadCurrentImage(imageSource?: 'upscaled'): void {
     const image = imageStore.currentImage
-    const assetUrl = (
+    const assetUrl = imageSource === 'upscaled' ? image?.upscaledAssetUrl : (
       image?.translatedAssetUrl
       || image?.cleanAssetUrl
       || image?.sourceAssetUrl
@@ -142,11 +142,11 @@ export function useExportImport() {
       toast.warning('没有可下载的图片')
       return
     }
-    const type: DownloadImageType = image.translatedAssetUrl
+    const type: DownloadImageType = imageSource ?? (image.translatedAssetUrl
       ? 'translated'
       : image.cleanAssetUrl
         ? 'clean'
-        : 'original'
+        : 'original')
     const filename = resolveDownloadFileName(
       image.fileName,
       imageStore.currentImageIndex,
@@ -196,12 +196,19 @@ export function useExportImport() {
     }
   }
 
-  async function downloadAllImages(format: DownloadFormat = 'zip'): Promise<void> {
+  async function downloadAllImages(format: DownloadFormat = 'zip', imageSource?: 'upscaled'): Promise<void> {
     if (isDownloading.value) {
       toast.info('已有导出任务正在等待后端完成')
       return
     }
-    const chapterId = chapterIdFor(imageStore.images)
+    const targets = imageSource === 'upscaled'
+      ? imageStore.images.filter(image => image.upscaledAssetUrl)
+      : imageStore.images
+    if (!targets.length) {
+      toast.warning('没有可下载的图片')
+      return
+    }
+    const chapterId = chapterIdFor(targets)
     if (!chapterId) {
       toast.warning('当前图片不属于同一个后端章节')
       return
@@ -211,13 +218,13 @@ export function useExportImport() {
     downloadProgressText.value = '正在创建后端导出任务'
     let queuedToastId: number | null = null
     try {
-      const accepted = await createChapterExportJob(
-        chapterId,
+      const accepted = await createChapterExportJob(chapterId, {
         format,
-        settingsStore.exportPreferences.preserveOriginalFilenames,
-        imageStore.images.map(image => image.id),
-        settingsStore.exportPreferences.imageFormat ?? 'jpeg',
-      )
+        preserveOriginalFilenames: settingsStore.exportPreferences.preserveOriginalFilenames,
+        pageIds: targets.map(image => image.id),
+        imageFormat: settingsStore.exportPreferences.imageFormat ?? 'jpeg',
+        ...(imageSource ? { imageSource } : {}),
+      })
       const jobId = accepted.jobIds[0]
       if (!jobId) throw new Error('后端没有返回导出任务')
       taskCenterStore.trackJob(jobId)
@@ -229,7 +236,7 @@ export function useExportImport() {
       downloadProgress.value = 100
       downloadProgressText.value = '导出完成，下载已开始'
       triggerUrlDownload(
-        withDownloadFileName(artifact.url, `chapter-export.${format}`),
+        withDownloadFileName(artifact.url, `${imageSource === "upscaled" ? "upscaled" : "chapter-export"}.${format}`),
       )
       if (job.status === 'completed_with_errors') {
         toast.warning('后端导出已完成，但有部分页面失败；已下载可用结果')

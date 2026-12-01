@@ -48,6 +48,17 @@ export async function createChapterRemoveTextJob(
   )
 }
 
+export function createChapterUpscaleJob(
+  chapterId: string,
+  pageIds: string[],
+): Promise<V2TranslationBatchAccepted> {
+  return apiClient.post<V2TranslationBatchAccepted>(
+    `/api/v2/chapters/${encodeURIComponent(chapterId)}/upscale-jobs`,
+    { pageIds },
+    { headers: { 'Idempotency-Key': newIdempotencyKey() } },
+  )
+}
+
 export function createTranslationBatch(
   target: { bookIds: string[] } | { chapterIds: string[] },
   config: TranslationJobConfig = { mode: 'standard' },
@@ -87,14 +98,11 @@ export async function createChapterStyleApplyJob(
 
 export function createChapterExportJob(
   chapterId: string,
-  format: 'cbz' | 'pdf' | 'zip',
-  preserveOriginalFilenames: boolean,
-  pageIds?: string[],
-  imageFormat: 'jpeg' | 'png' = 'jpeg',
+  command: components['schemas']['ChapterExportJobCommand'],
 ): Promise<V2TranslationBatchAccepted> {
   return apiClient.post<V2TranslationBatchAccepted>(
     `/api/v2/chapters/${encodeURIComponent(chapterId)}/export-jobs`,
-    { format, preserveOriginalFilenames, imageFormat, ...(pageIds ? { pageIds } : {}) },
+    command,
     { headers: { 'Idempotency-Key': newIdempotencyKey() } },
   )
 }

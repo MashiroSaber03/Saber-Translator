@@ -788,19 +788,45 @@ pub fn repair(session: &mut Session, bytes: &[u8]) -> Result<()> {
     Ok(())
 }
 
-pub fn text_png(session: &Session) -> Result<Vec<u8>> {
+fn text_document(session: &Session, background: Option<LayerId>) -> Result<Document> {
     let mut doc = active(session)?.clone();
     let ids = doc
         .walk()
         .into_iter()
-        .filter_map(|(_, _, l)| (!matches!(l.content, LayerContent::Text(_) | LayerContent::Group(_))).then_some(l.id))
+        .filter_map(|(_, _, layer)| {
+            (Some(layer.id) != background && !matches!(layer.content, LayerContent::Text(_) | LayerContent::Group(_)))
+                .then_some(layer.id)
+        })
         .collect::<Vec<_>>();
     for id in ids {
         if let Some(layer) = doc.layer_mut(id) {
             layer.visible = false;
         }
     }
-    photocraft_io::export(&doc, "text.png", &Default::default()).map(|r| r.bytes).map_err(|e| e.to_string())
+    Ok(doc)
+}
+
+pub fn text_png(session: &Session) -> Result<Vec<u8>> {
+    photocraft_io::export(&text_document(session, None)?, "text.png", &Default::default()).map(|r| r.bytes).map_err(|e| e.to_string())
+}
+
+/// Render a transient, scaled copy after the editable page has been saved in its source coordinates.
+pub fn upscaled_png(session: &mut Session, bytes: &[u8]) -> Result<Vec<u8>> {
+    let clean = photocraft_io::import("clean.png", bytes).map_err(|e| e.to_string())?.document;
+    let original = active(session)?;
+    if original.size.width.checked_mul(2) != Some(clean.size.width)
+        || original.size.height.checked_mul(2) != Some(clean.size.height)
+    {
+        return Err("超分底图必须是原图尺寸的两倍".into());
+    }
+    let background = metadata(original)["background"].as_u64().map(LayerId).ok_or("页面缺少背景图层")?;
+    session
+        .execute("image.imageSize", json!({"percent": 200, "resample": "nearest"}))
+        .map_err(|e| e.to_string())?;
+    let mut doc = text_document(session, Some(background))?;
+    // The clean image already includes the page's non-text layers.
+    replace_background(&mut doc, background, &clean)?;
+    photocraft_io::export(&doc, "translated.png", &Default::default()).map(|r| r.bytes).map_err(|e| e.to_string())
 }
 
 pub fn selection_png(session: &Session) -> Result<Vec<u8>> {

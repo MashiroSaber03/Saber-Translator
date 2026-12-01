@@ -142,6 +142,17 @@ class JobRetryService:
                 idempotency_key=idempotency_key,
                 require_current_failure=page_ids is not None,
             )
+        elif strategy == "current" and kind == "upscale":
+            chapter_id = source.get("chapter_id")
+            if not chapter_id:
+                raise JobConflict("upscale retry target chapter no longer exists")
+            response = TranslationJobCommandService(self.engine, profile=self.profile).create_upscale_job(
+                chapter_id=str(chapter_id),
+                page_ids=self._page_ids(selected_items),
+                idempotency_key=idempotency_key,
+                retry_of_job_id=job_id,
+                idempotency_scope=f"job-retry:{job_id}:{'failed' if failed_only else 'all'}",
+            )
         elif strategy == "current" and kind == "detect":
             response = self._retry_detection(
                 source,
@@ -172,7 +183,7 @@ class JobRetryService:
         }
 
     def _require_feature(self, kind: str) -> None:
-        if kind in {"translation", "remove_text", "detect", "text_import"}:
+        if kind in {"translation", "remove_text", "upscale", "detect", "text_import"}:
             self.public_access.require_feature("translation")
         elif kind == "style_apply":
             self.public_access.require_feature("translation")
@@ -675,6 +686,7 @@ class JobRetryService:
             config={
                 "mode": mode,
                 "executionMode": execution_mode,
+                "upscale2x": config.get("upscale2x", False),
                 "skipCompleted": False,
                 **style_source,
             },

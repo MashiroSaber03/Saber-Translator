@@ -106,6 +106,7 @@ class JobWorkerLoop:
         scheduling_policy: Callable[[], Mapping[str, Any]] | None = None,
         admission_check: Callable[[], bool] | None = None,
         on_activity: Callable[[], None] | None = None,
+        on_attempt_finished: Callable[[], None] | None = None,
         on_control_timeout: ControlTimeoutHandler | None = None,
         control_timeout_seconds: float = DEFAULT_CONTROL_TIMEOUT_SECONDS,
         control_poll_seconds: float = DEFAULT_CONTROL_POLL_SECONDS,
@@ -124,6 +125,7 @@ class JobWorkerLoop:
         self.scheduling_policy = scheduling_policy
         self.admission_check = admission_check
         self.on_activity = on_activity
+        self.on_attempt_finished = on_attempt_finished
         self.on_control_timeout = on_control_timeout
         if control_timeout_seconds <= 0:
             raise ValueError("control timeout must be positive")
@@ -264,6 +266,8 @@ class JobWorkerLoop:
                 watchdog.join(timeout=max(1.0, self.control_poll_seconds * 2))
             if self.plugin_runtime is not None:
                 self.plugin_runtime.release_job_state(fence.job_id)
+            if self.on_attempt_finished is not None:
+                self.on_attempt_finished()
             self._note_activity()
             LOGGER.debug(
                 "任务轮次结束：job=%s attempt=%s duration=%.2fs",

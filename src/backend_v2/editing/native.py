@@ -51,6 +51,12 @@ class EditingResult:
     text: bytes | None = None
     user_mask: bytes | None = None
     clean_asset_id: str | None = None
+    upscaled_asset_id: str | None = None
+
+    @property
+    def translated_size(self) -> tuple[int, int]:
+        factor = 2 if self.upscaled_asset_id is not None else 1
+        return self.width * factor, self.height * factor
 
 
 class NativeEditor:
@@ -266,11 +272,12 @@ class NativeEditor:
     def prepare(self, connection, page_id: str, *, documents=None, uploaded: bytes | None = None,
                 render: bool = False, repair: bytes | None = None, text_only: bool = False,
                 mask_override: bytes | None = None, background: bytes | None = None, fields=None,
-                layer_style: dict[str, object] | None = None) -> EditingResult:
+                layer_style: dict[str, object] | None = None, clean_only: bool = False,
+                upscaled_asset_id: str | None = None, reuse_upscale: bool = True) -> EditingResult:
         page = connection.execute(select(pages).where(pages.c.id == page_id)).mappings().one()
         pointer_rows = list(connection.execute(select(page_assets.c.role, page_assets.c.asset_id,
                             page_assets.c.input_source_revision, page_assets.c.input_document_revision,
-                            assets.c.relative_path, assets.c.width, assets.c.height)
+                            page_assets.c.parent_asset_id, assets.c.relative_path, assets.c.width, assets.c.height)
                     .join(assets, assets.c.id == page_assets.c.asset_id)
                     .where(page_assets.c.page_id == page_id)))
         pointers = {row.role: self.storage.resolve_relative_path(row.relative_path) for row in pointer_rows}
@@ -345,8 +352,19 @@ class NativeEditor:
                 request["repair"] = str(root / "repair.png")
             if render:
                 request["png"] = str(root / "translated.png")
-                if writing or not clean_is_current:
-                    request["clean"] = str(root / "clean.png")
+                upscaled_clean = records.get("upscaled_clean")
+                if upscaled_asset_id is not None:
+                    record = self.storage.get_record(upscaled_asset_id)
+                    if record is None:
+                        raise ValueError("超分底图资源不存在")
+                    request["upscaledBase"] = str(self.storage.resolve_relative_path(record.relative_path))
+                elif (reuse_upscale and clean_is_current and upscaled_clean is not None
+                      and upscaled_clean.parent_asset_id == clean.asset_id
+                      and uploaded is None and repair is None and background is None and layer_style is None):
+                    upscaled_asset_id = upscaled_clean.asset_id
+                    request["upscaledBase"] = str(pointers["upscaled_clean"])
+            if clean_only or (render and upscaled_asset_id is None and (writing or not clean_is_current)):
+                request["clean"] = str(root / "clean.png")
             if text_only:
                 request["text"] = str(root / "text.png")
             projection = self.invoke(request)
@@ -386,7 +404,7 @@ class NativeEditor:
                                  (root / "translated.png").read_bytes() if render else None,
                                  (root / "clean.png").read_bytes() if "clean" in request else None,
                                  (root / "text.png").read_bytes() if text_only else None, user_mask,
-                                 clean_asset_id)
+                                 clean_asset_id, upscaled_asset_id)
 
     def publish(self, connection, page_id: str, revision: int, result: EditingResult,
                 *, render_request_id=None, operation_id=None, job_step_id=None):
@@ -397,6 +415,10 @@ class NativeEditor:
                 page_assets.c.input_source_revision == source_revision).values(input_document_revision=revision))
         if result.document is not None:
             self._publish_bubbles(connection, page_id, revision, result.bubbles)
+        if result.translated is not None and result.upscaled_asset_id is None:
+            connection.execute(page_assets.delete().where(
+                page_assets.c.page_id == page_id, page_assets.c.role == "upscaled_clean",
+            ))
         current_mask = connection.execute(select(page_assets.c.asset_id, assets.c.checksum).join(
             assets, assets.c.id == page_assets.c.asset_id).where(page_assets.c.page_id == page_id,
                                                               page_assets.c.role == "user_mask")).first()
@@ -417,8 +439,9 @@ class NativeEditor:
         ):
             if payload is None:
                 continue
+            size = result.translated_size if role == "translated" else (result.width, result.height)
             asset = self.storage.publish_bytes(payload, extension=extension, mime_type=mime,
-                                              width=result.width, height=result.height, connection=connection)
+                                              width=size[0], height=size[1], connection=connection)
             values = dict(asset_id=asset.id, input_source_revision=source_revision,
                           input_document_revision=revision, parent_asset_id=None,
                           producer_job_step_id=job_step_id, producer_operation_id=operation_id,

@@ -61,7 +61,7 @@ def create_transfer_blueprint(*, data_root: Path, engine: Engine) -> Blueprint:
     @blueprint.post("/chapters/<chapter_id>/export-jobs")
     def create_export(chapter_id: str):
         body = _json_body(
-            allowed_keys={"format", "pageIds", "preserveOriginalFilenames", "imageFormat"}
+            allowed_keys={"format", "pageIds", "preserveOriginalFilenames", "imageFormat", "imageSource"}
         )
         page_ids = body.get("pageIds")
         if page_ids is not None and (
@@ -73,6 +73,7 @@ def create_transfer_blueprint(*, data_root: Path, engine: Engine) -> Blueprint:
             chapter_id=chapter_id,
             export_format=_required_string(body, "format"),
             image_format=body.get("imageFormat", "jpeg"),
+            image_source=body.get("imageSource"),
             page_ids=page_ids,
             preserve_original_filenames=_required_boolean(
                 body,

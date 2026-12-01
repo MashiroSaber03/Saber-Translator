@@ -124,6 +124,19 @@ def create_translation_blueprint(
         )
         return jsonify(result), 202
 
+    @blueprint.post("/chapters/<chapter_id>/upscale-jobs")
+    def create_upscale_job(chapter_id: str):
+        body = _json_body(allowed_keys={"pageIds"})
+        page_ids = body.get("pageIds")
+        if page_ids is not None and not isinstance(page_ids, list):
+            raise ValueError("pageIds must be a string array")
+        result = service.create_upscale_job(
+            chapter_id=chapter_id,
+            page_ids=page_ids,
+            idempotency_key=_require_idempotency_key(),
+        )
+        return jsonify(result), 202
+
     @blueprint.post("/chapters/<chapter_id>/detect-jobs")
     def create_detect_job(chapter_id: str):
         body = _json_body(allowed_keys={"pageIds"})

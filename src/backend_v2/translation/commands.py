@@ -40,6 +40,7 @@ from src.shared.ai_providers import (
     get_provider_manifest,
     provider_requires_api_key,
 )
+from src.shared.model_catalog import require_local_models, upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 
 
@@ -50,6 +51,7 @@ ALLOWED_CONFIG_KEYS = frozenset(
         "mode",
         "executionMode",
         "skipCompleted",
+        "upscale2x",
         "styleSourcePageId",
         "styleSourceDocumentRevision",
     }
@@ -357,6 +359,46 @@ class TranslationJobCommandService:
             raise ValueError("selected books contain no chapters")
         return resolved
 
+    def create_upscale_job(
+        self,
+        *,
+        chapter_id: str,
+        page_ids: Sequence[str] | None,
+        idempotency_key: str,
+        retry_of_job_id: str | None = None,
+        idempotency_scope: str | None = None,
+    ) -> dict[str, object]:
+        chapter, ordered_pages = resolve_chapter_pages(
+            self.engine, chapter_id=chapter_id, requested_page_ids=page_ids,
+            empty_message="upscale task requires at least one page",
+        )
+        scope = idempotency_scope or f"chapter-upscale:{chapter_id}"
+        request_payload = {"chapterId": chapter_id, "pageIds": ordered_pages}
+        replay = self.jobs.idempotency_replay(scope=scope, key=idempotency_key, payload=request_payload)
+        if replay is not None:
+            return replay
+        config = {"executionMode": "sequential", "upscaleModel": self.settings.resolve_upscale_model()}
+        validate_translation_job_requirements(config, ("upscale",))
+        spec = JobSpec(
+            kind="upscale",
+            book_id=str(chapter["book_id"]),
+            chapter_id=chapter_id,
+            config=config,
+            retry_of_job_id=retry_of_job_id,
+            retry_mode="current" if retry_of_job_id else None,
+            items=tuple(JobItemSpec(page_id=page_id, step_kinds=("upscale",)) for page_id in ordered_pages),
+            target_display={
+                "book": chapter["book_title"], "chapter": chapter["title"], "pageCount": len(ordered_pages),
+            },
+        )
+        return self.jobs.create_batch(
+            display_name=f"{chapter['book_title']} / {chapter['title']}",
+            specs=[spec],
+            idempotency_scope=scope,
+            idempotency_key=idempotency_key,
+            idempotency_payload=request_payload,
+        )
+
     def _translation_spec(
         self,
         *,
@@ -398,6 +440,7 @@ class TranslationJobCommandService:
                 skip_detection=page_id in skip_detection_page_ids,
                 proofreading_rounds=len(normalized.get("proofreadingRounds", ())),
                 remove_text_with_ocr=bool(normalized["removeTextWithOcr"]),
+                upscale2x=bool(normalized.get("upscale2x")),
             )
             for page_id in ordered_pages
         }
@@ -682,6 +725,11 @@ def normalize_translation_command(config: Mapping[str, Any]) -> dict[str, Any]:
         "executionMode": execution_mode,
         "skipCompleted": skip_completed,
     }
+    upscale = config.get("upscale2x", False)
+    if not isinstance(upscale, bool) or (upscale and mode not in {"standard", "hq"}):
+        raise ValueError("upscale2x must be a boolean and is only supported for translation")
+    if upscale:
+        normalized["upscale2x"] = True
     if source_page_id is not None:
         normalized.update(
             {
@@ -709,27 +757,17 @@ def step_kinds_for_mode(
     skip_detection: bool = False,
     proofreading_rounds: int = 1,
     remove_text_with_ocr: bool = False,
+    upscale2x: bool = False,
 ) -> tuple[str, ...]:
-    if mode == "standard":
+    if mode in {"standard", "hq"}:
         steps = (
             "detect",
             "ocr",
             "color",
             "auto_terms",
-            "translate",
+            "translate" if mode == "standard" else "hq_translate",
             "repair",
-            "render",
-            "save",
-        )
-        return steps[1:] if skip_detection else steps
-    if mode == "hq":
-        steps = (
-            "detect",
-            "ocr",
-            "color",
-            "auto_terms",
-            "hq_translate",
-            "repair",
+            *(("upscale",) if upscale2x else ()),
             "render",
             "save",
         )
@@ -760,6 +798,8 @@ def validate_translation_job_requirements(
     """Reject incomplete backend settings before a durable job is admitted."""
 
     steps = set(step_kinds)
+    if "upscale" in steps:
+        require_local_models((upscale_model_id(config),))
     translation_step = next(
         (step for step in ("translate", "hq_translate") if step in steps),
         None,

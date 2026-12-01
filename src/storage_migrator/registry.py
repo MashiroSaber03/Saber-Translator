@@ -14,6 +14,7 @@ from .v3_5_5 import convert as manual_edit_marker
 from .v3_5_6 import convert as font_matching_jobs
 from .v3_5_7 import convert as online_models
 from .v3_5_8 import convert as independent_model_cards
+from .v3_5_9 import convert as upscale_assets
 
 
 @dataclass(frozen=True)
@@ -33,6 +34,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("3.5.5", "3.5.6", font_matching_jobs),
     Migration("3.5.6", "3.5.7", online_models),
     Migration("3.5.7", "3.5.8", independent_model_cards),
+    Migration("3.5.8", "3.5.9", upscale_assets),
 )
 SOURCE_PREPARERS = {"3.5.0": stop_unfinished, "3.5.1": stop_unfinished, "3.5.2": stop_unfinished, "3.5.3": stop_unfinished}
 SOURCE_PREPARERS["3.5.4"] = stop_unfinished
@@ -40,12 +42,14 @@ SOURCE_PREPARERS["3.5.5"] = stop_unfinished
 SOURCE_PREPARERS["3.5.6"] = stop_unfinished
 SOURCE_PREPARERS["3.5.7"] = stop_unfinished
 SOURCE_PREPARERS["3.5.8"] = stop_unfinished
+SOURCE_PREPARERS["3.5.9"] = stop_unfinished
 VERSION_VALIDATORS = {"3.5.0": validate, "3.5.1": validate_directory_fonts, "3.5.2": validate_directory_fonts, "3.5.3": validate_directory_fonts}
 VERSION_VALIDATORS["3.5.4"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.5"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.6"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.7"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.8"] = validate_directory_fonts
+VERSION_VALIDATORS["3.5.9"] = validate_directory_fonts
 
 
 def migration_chain(source: str, target: str, steps=MIGRATIONS) -> list[Migration]:

@@ -17,7 +17,10 @@ const props = defineProps<{
   workflowModeOptions: UiSelectOption[]
   workflowModeTag: string
   workflowStartLabel: string
+  showUpscaleToggle?: boolean
 }>()
+
+const upscale2x = defineModel<boolean>('upscale2x')
 
 defineEmits<{
   (event: 'rememberChange', value: boolean): void
@@ -65,6 +68,12 @@ const workflowChipItems = computed<ProductChipItem[]>(() => [
       class="workflow-section__meta"
       aria-label="当前操作模式"
       :items="workflowChipItems"
+    />
+    <UiCheckbox
+      v-if="showUpscaleToggle"
+      v-model="upscale2x"
+      input-id="translationUpscale2x"
+      label="超分 2×"
     />
     <UiButton
       class="workflow-section__run-action"

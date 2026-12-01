@@ -112,6 +112,6 @@ describe('ParallelSettings', () => {
 
     expect(fieldByLabel('启用并行模式')?.props('hint')).toContain('流水线并行处理')
     expect(fieldByLabel('深度学习并发数')?.props('controlId')).toBe('parallelDeepLearningLockSize')
-    expect(fieldByLabel('深度学习并发数')?.props('hint')).toContain('建议1-2')
+    expect(fieldByLabel('深度学习并发数')?.props('hint')).toContain('超分')
   })
 })

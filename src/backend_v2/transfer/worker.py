@@ -735,14 +735,8 @@ class TransferWorkerService:
         preserve_original_filename: bool,
     ) -> str:
         logical = PurePosixPath(str(entry["logicalPath"]))
-        role = str(entry.get("assetRole") or "")
-        prefix = (
-            "translated"
-            if role == "translated"
-            else "clean"
-            if role == "clean"
-            else "original"
-        )
+        role = str(entry["assetRole"])
+        prefix = "original" if role == "source" else role
         parent = "" if str(logical.parent) == "." else f"{logical.parent.as_posix()}/"
         name_prefix = "" if preserve_original_filename else f"{prefix}_"
         base = f"{parent}{name_prefix}{logical.stem}{extension}"

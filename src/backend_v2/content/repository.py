@@ -2576,6 +2576,7 @@ class ContentRepository:
                 "source",
                 "thumbnail_source",
                 "clean",
+                "upscaled",
                 "translated",
             )
         }
@@ -2622,6 +2623,7 @@ class ContentRepository:
             "sourceUrl": url("source"),
             "thumbnailSourceUrl": url("thumbnail_source"),
             "cleanUrl": url("clean"),
+            "upscaledUrl": url("upscaled"),
             "translatedUrl": url("translated"),
             **({"failedTranslationJobId": failure_job_id} if failure_job_id else {}),
         }

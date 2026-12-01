@@ -27,6 +27,7 @@ defineProps<{
   downloadProgressText: string
   hasDownloadableImage: boolean
   hasImages: boolean
+  hasUpscaledPages?: boolean
   isDownloading: boolean
   isImporting: boolean
   textExportFormat: TextExportFormat
@@ -35,6 +36,7 @@ defineProps<{
 
 const emit = defineEmits<{
   (e: 'downloadAll'): void
+  (e: 'downloadUpscaled'): void
   (e: 'downloadCurrent'): void
   (e: 'downloadPsd'): void
   (e: 'exportText'): void
@@ -157,7 +159,10 @@ function handleImportFile(files: File[]): void {
             @update:model-value="updateDownloadFormat"
           />
         </div>
-        <div class="result-export-actions__buttons result-export-actions__buttons--single">
+        <div
+          class="result-export-actions__buttons"
+          :class="{ 'result-export-actions__buttons--single': !hasUpscaledPages }"
+        >
           <UiButton
             class="result-export-actions__button"
             size="sm"
@@ -167,9 +172,19 @@ function handleImportFile(files: File[]): void {
           >
             下载全部
           </UiButton>
+          <UiButton
+            v-if="hasUpscaledPages"
+            class="result-export-actions__button"
+            size="sm"
+            variant="secondary"
+            :disabled="isDownloading || isImporting || isSavingImageFormat"
+            @click="$emit('downloadUpscaled')"
+          >
+            下载超分图
+          </UiButton>
         </div>
       </ProductActionRow>
-      <p class="result-export-actions__hint">JPG 高质量压缩，PNG 无损保存；均保持原图尺寸。</p>
+      <p class="result-export-actions__hint">JPG 高质量压缩，PNG 无损保存。导出保持结果图的尺寸。</p>
 
       <div class="result-export-actions__text">
         <ProductActionRow class="result-export-actions__row" aria-label="文本交换操作" justify="start">

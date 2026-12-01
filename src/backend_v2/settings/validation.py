@@ -36,6 +36,7 @@ from src.shared.ai_providers import (
     get_provider_manifest,
     provider_supports_capability,
 )
+from src.shared.model_catalog import upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 
 
@@ -86,6 +87,7 @@ _WORKFLOW_MODES = frozenset(
         "proofread-batch",
         "remove-current",
         "remove-batch",
+        "upscale-batch",
         "retry-failed",
         "delete-current",
         "clear-all",
@@ -387,6 +389,7 @@ def _validate_proofreading_rounds(payload: Mapping[str, object]) -> None:
 
 
 def _validate_translation(payload: dict[str, Any]) -> None:
+    payload["upscaleModel"] = upscale_model_id(payload)
     _validate_shape(payload, default_translation_settings(), "translation")
     _validate_proofreading_rounds(payload)
     if payload["ocrEngine"] not in {

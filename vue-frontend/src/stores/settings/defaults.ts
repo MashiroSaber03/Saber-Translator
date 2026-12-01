@@ -29,6 +29,7 @@ import {
 } from '@/constants'
 import { createDefaultOpenAiOptions } from '@/utils/openaiOptions'
 import { deepClone } from '@/utils/deepClone'
+import { DEFAULT_UPSCALE_MODEL_ID } from '@/utils/localModelAvailability'
 
 
 export function createDefaultTextStyle(): TextStyleSettings {
@@ -151,6 +152,7 @@ export function createDefaultSettings(): TranslationSettings {
     textStyle: createDefaultTextStyle(),
     ocrEngine: 'manga_ocr',
     textDetector: 'default',
+    upscaleModel: DEFAULT_UPSCALE_MODEL_ID,
     minTextBlockAreaPercent: 0.05,
     enableAuxYoloDetection: false,
     auxYoloConfThreshold: 0.4,

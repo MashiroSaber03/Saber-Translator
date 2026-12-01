@@ -9,4 +9,5 @@ export interface WorkflowPageSelection {
 export interface WorkflowRunRequest {
   mode: WorkflowMode
   pageSelection?: WorkflowPageSelection
+  upscale2x?: boolean
 }

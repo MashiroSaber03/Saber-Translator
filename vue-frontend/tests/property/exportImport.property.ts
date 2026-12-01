@@ -270,13 +270,12 @@ describe('backend-owned export/import contracts', () => {
 
     await useExportImport().downloadAllImages('cbz')
 
-    expect(mocks.createChapterExportJob).toHaveBeenCalledWith(
-      'chapter-1',
-      'cbz',
-      false,
-      ['page-1', 'page-2'],
-      'jpeg',
-    )
+    expect(mocks.createChapterExportJob).toHaveBeenCalledWith('chapter-1', {
+      format: 'cbz',
+      preserveOriginalFilenames: false,
+      pageIds: ['page-1', 'page-2'],
+      imageFormat: 'jpeg',
+    })
     expect(mocks.jobGet).toHaveBeenCalledWith('job-export-1')
     expect(mocks.triggerUrlDownload).toHaveBeenCalledWith(
       '/api/v2/assets/asset-export?download=1&filename=chapter-export.cbz',

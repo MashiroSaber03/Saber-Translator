@@ -102,6 +102,7 @@ WRITE_JOB_KINDS = frozenset(
     {
         "translation",
         "remove_text",
+        "upscale",
         "detect",
         "style_apply",
         "text_import",
