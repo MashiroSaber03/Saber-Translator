@@ -41,14 +41,17 @@ def create_transfer_blueprint(*, data_root: Path, engine: Engine) -> Blueprint:
         upload = request.files.get("file")
         if upload is None:
             raise ValueError("multipart field 'file' is required")
-        try:
-            text_style = json.loads(request.form.get("textStyle", ""))
-        except json.JSONDecodeError as exc:
-            raise ValueError(
-                "multipart field 'textStyle' must be a JSON object"
-            ) from exc
-        if not isinstance(text_style, dict):
-            raise ValueError("multipart field 'textStyle' must be a JSON object")
+        text_style = None
+        raw_style = request.form.get("textStyle")
+        if raw_style is not None:
+            try:
+                text_style = json.loads(raw_style)
+            except json.JSONDecodeError as exc:
+                raise ValueError(
+                    "multipart field 'textStyle' must be a JSON object"
+                ) from exc
+            if not isinstance(text_style, dict):
+                raise ValueError("multipart field 'textStyle' must be a JSON object")
         result = service.create_container_import(
             chapter_id=chapter_id,
             upload=upload.stream,

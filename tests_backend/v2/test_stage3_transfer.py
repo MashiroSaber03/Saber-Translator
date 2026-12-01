@@ -357,13 +357,19 @@ def test_container_route_requires_and_freezes_the_current_text_style(
     )
     client = app.test_client()
 
-    missing = client.post(
+    default = client.post(
         f"/api/v2/chapters/{chapter['id']}/container-import-jobs",
         data={"file": (BytesIO(payload), "pages.cbz")},
         headers={"Idempotency-Key": "missing-container-style"},
     )
-    assert missing.status_code == 422
-    assert missing.get_json()["error"]["code"] == "validation_error"
+    assert default.status_code == 202
+    default_job = default.get_json()["jobIds"][0]
+    invalid = client.post(
+        f"/api/v2/chapters/{chapter['id']}/container-import-jobs",
+        data={"file": (BytesIO(payload), "pages.cbz"), "textStyle": ""},
+        headers={"Idempotency-Key": "invalid-container-style"},
+    )
+    assert invalid.status_code == 422
 
     text_style = {**DEFAULT_TEXT_STYLE, "fontSize": 41}
     accepted = client.post(
@@ -377,11 +383,17 @@ def test_container_route_requires_and_freezes_the_current_text_style(
     assert accepted.status_code == 202
     job_id = accepted.get_json()["jobIds"][0]
     with engine.connect() as connection:
+        default_config = json.loads(
+            connection.execute(
+                select(jobs.c.config_json).where(jobs.c.id == default_job)
+            ).scalar_one()
+        )
         config = json.loads(
             connection.execute(
                 select(jobs.c.config_json).where(jobs.c.id == job_id)
             ).scalar_one()
         )
+    assert default_config["textStyle"]["fontSize"] == DEFAULT_TEXT_STYLE["fontSize"]
     assert config["textStyle"]["fontSize"] == 41
     engine.dispose()
 

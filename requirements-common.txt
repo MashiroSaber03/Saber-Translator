@@ -1,0 +1,42 @@
+# Shared Saber runtime dependencies for desktop, source and Docker.
+flask
+waitress>=3.0,<4
+argon2-cffi>=25.1,<26
+SQLAlchemy>=2.0,<2.1
+psutil>=7.0,<8
+
+pyyaml
+pillow>=11.0.0
+numpy
+opencv-python
+requests
+colorama>=0.4.6,<1
+packaging
+networkx
+shapely
+pyclipper
+pandas
+freetype-py
+fonttools
+img2pdf
+reportlab
+
+-r requirements-flux3.txt
+
+openai
+manga-ocr==0.1.16  # Transformers 5 tokenizer compatibility
+rapidocr==3.9.2
+sentencepiece
+transformers==5.17.0  # PaddleOCR-VL, Manga OCR and Valen
+einops
+ultralytics
+seaborn
+litelama==0.1.7
+kornia==0.8.2
+
+dill
+mobi>=0.4.0
+PyMuPDF>=1.23.0
+chromadb>=0.4.0
+httpx[http2]>=0.25.0
+gallery-dl>=1.26.0

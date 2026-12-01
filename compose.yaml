@@ -1,0 +1,15 @@
+services:
+  saber:
+    image: docker.io/mashirosaber0309/saber-translator:${SABER_IMAGE_TAG:-dev-cpu}
+    init: true
+    restart: unless-stopped
+    stop_grace_period: 30s
+    ports:
+      - "127.0.0.1:${SABER_PORT:-5000}:5000"
+    volumes:
+      - saber-data:/var/lib/saber
+      - saber-models:/var/lib/saber/models
+
+volumes:
+  saber-data:
+  saber-models:

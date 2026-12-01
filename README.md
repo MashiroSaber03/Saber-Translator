@@ -176,6 +176,33 @@ Saber-Translator 提供了一站式的漫画翻译与管理解决方案，集成
 
 ## ✨ 使用方式
 
+### Docker 部署
+
+Docker 预览版提供 `linux/amd64` CPU 和 NVIDIA CUDA 13.0 镜像。下载仓库 `dev` 分支的 [compose.yaml](compose.yaml) 后，在文件所在目录运行 `docker compose up -d --wait`，再打开 `http://127.0.0.1:5000`。GPU 版还需要 [compose.gpu.yaml](compose.gpu.yaml)，运行以下命令。
+
+```sh
+docker compose -f compose.yaml -f compose.gpu.yaml up -d --wait
+```
+
+Windows GPU 部署使用 Docker Desktop 的 WSL 2 后端。Linux GPU 部署需要兼容驱动和 NVIDIA Container Toolkit。镜像已包含网页和编辑内核。进入「设置 → 更多 → 模型管理」按需安装模型，也可以用容器内的 CLI 下载。
+
+Compose 默认监听宿主机回环地址，可用 `SABER_PORT` 指定本机端口。数据卷包含工程、配置和存储升级备份，模型卷单独保存权重。升级时用相同的 Compose 项目执行 `docker compose pull` 和 `docker compose up -d --wait`。`SABER_IMAGE_TAG` 可固定到 Docker Hub 上的指定标签。
+
+需要账号和远程访问的部署沿用公开模式。给 Launcher 设置 `--profile public --host 127.0.0.1 --data-dir /var/lib/saber/data-v2` 及 `SABER_V2_PUBLIC_HOST`，由同一网络命名空间内的 HTTPS 反向代理对外提供服务。
+
+### 通过 CLI 和 Agent 使用
+
+打包版在 `Saber-Translator.exe` 同级提供 `saber.exe`。源码版运行 `python -m saber_cli`，容器内运行 `docker compose exec -T saber saber`。同一实例的网页与 CLI 共用工程、任务和设置。
+
+```sh
+saber --json status
+saber --json chapters import <chapter-id> <folder-or-archive>
+saber --json jobs submit translate <chapter-id>
+saber --json jobs wait <job-id>
+```
+
+用 `saber serve` 从本机安装启动服务。连接其他实例时在子命令前传 `--server <origin>`，账号服务通过 HTTPS 执行 `saber auth login <username>`。使用 `saber ops list` 和 `saber ops describe <operationId>` 查看可调用的能力。将 [官方 Saber Skill](skills/saber-translator/SKILL.md) 的目录交给 Agent，即可按同一套命令配置模型、校对、分析和导出。
+
 ### 快速上手
 
 1.  **下载最新版本**: 前往 [Releases](https://github.com/MashiroSaber03/Saber-Translator/releases) 页面，或加入 QQ 群下载 Windows CPU/GPU 包。没有可用 NVIDIA 显卡时选择 CPU 版；GPU 版使用 CUDA 13.0，需要兼容的 NVIDIA 显卡和驱动。其他系统暂未提供自动构建的安装包。

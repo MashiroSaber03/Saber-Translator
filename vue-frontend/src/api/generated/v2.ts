@@ -4533,8 +4533,8 @@ export interface components {
         ContainerImportUploadCommand: {
             /** Format: binary */
             file: string;
-            /** @description JSON-encoded complete text style frozen for every imported page. */
-            textStyle: string;
+            /** @description JSON-encoded complete text style frozen for every imported page. If omitted, the server freezes the saved text style defaults. */
+            textStyle?: string;
         };
         /** @enum {string} */
         OperationStatus: "pending" | "running" | "completed" | "failed" | "cancelled";

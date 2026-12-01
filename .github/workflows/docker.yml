@@ -1,0 +1,69 @@
+name: Verify Docker Images
+
+on:
+  push:
+    branches: [dev]
+  pull_request:
+    branches: [dev]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: docker-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  image:
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    strategy:
+      fail-fast: false
+      matrix:
+        torch: [cpu, cu130]
+    env:
+      SABER_IMAGE_TAG: ci-${{ matrix.torch }}
+      TORCH_VARIANT: ${{ matrix.torch }}
+      IMAGE: docker.io/mashirosaber0309/saber-translator:ci-${{ matrix.torch }}
+    steps:
+      - uses: actions/checkout@v6
+        with:
+          persist-credentials: false
+
+      - name: Build runtime
+        run: |
+          docker buildx build --platform linux/amd64 --load --tag "$IMAGE" \
+            --build-arg "TORCH_VARIANT=$TORCH_VARIANT" .
+
+      - name: Verify installed runtime
+        run: |
+          docker run --rm --entrypoint python -e TORCH_VARIANT "$IMAGE" -c '
+          import os
+          import cv2
+          import onnxruntime
+          import torch
+          from src.backend_v2.editor_runtime import ensure_editor_runtime
+          variant = os.environ["TORCH_VARIANT"]
+          assert torch.__version__ == "2.11.0+" + variant, torch.__version__
+          assert torch.version.cuda == ("13.0" if variant == "cu130" else None)
+          ensure_editor_runtime()
+          '
+
+      - name: Start and exercise service
+        run: |
+          docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
+          docker compose up -d --wait --wait-timeout 180
+          curl --retry 2 --fail --silent http://127.0.0.1:5000/ > /dev/null
+          docker compose exec -T saber saber --json status
+          docker compose exec -T saber saber --json books list
+          docker compose exec -T saber saber --json ops describe updatePageDocument > /dev/null
+          docker compose restart
+          docker compose up -d --wait --wait-timeout 180
+          docker compose exec -T saber saber --json books list
+
+      - name: Collect logs and stop instance
+        if: always()
+        run: |
+          docker compose logs --tail 300
+          docker compose down --volumes

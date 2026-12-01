@@ -7041,13 +7041,13 @@ components:
     ContainerImportUploadCommand:
       type: object
       additionalProperties: false
-      required: [file, textStyle]
+      required: [file]
       properties:
         file: {type: string, format: binary}
         textStyle:
           type: string
           minLength: 1
-          description: JSON-encoded complete text style frozen for every imported page.
+          description: JSON-encoded complete text style frozen for every imported page. If omitted, the server freezes the saved text style defaults.
     OperationStatus:
       type: string
       enum: [pending, running, completed, failed, cancelled]

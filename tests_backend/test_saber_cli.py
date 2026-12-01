@@ -1,0 +1,129 @@
+import json
+from pathlib import Path
+
+import httpx
+import pytest
+import yaml
+
+from saber_cli.cli import main
+from saber_cli.client import CommandError, SaberClient
+
+
+@pytest.fixture(scope="module")
+def contract():
+    return yaml.safe_load((Path(__file__).resolve().parents[1] / "openapi" / "v2.yaml").read_text("utf-8"))
+
+
+def test_discovers_existing_settings_and_editing_contracts(contract):
+    def handle(request):
+        assert request.url.path == "/api/v2/openapi.json"
+        return httpx.Response(200, json=contract)
+
+    with SaberClient("http://127.0.0.1:5000", transport=httpx.MockTransport(handle)) as client:
+        assert client.operation("createContainerImportJob").idempotent
+        assert not client.operation("createBook").idempotent
+        details = client.describe("updatePageDocument")
+        assert details["method"] == "PATCH"
+        assert details["requestBody"]["content"]["application/json"]["schema"]["required"]
+        assert client.operation("getSettings").target({"domains": "translation"}) == (
+            "/settings", {"domains": "translation"},
+        )
+        with pytest.raises(CommandError, match="requires the path parameter"):
+            client.operation("getPageDocument").target({"page_id": ".."})
+
+
+def test_lost_response_reuses_idempotency_key_and_request(contract):
+    writes = []
+    payload = {"settings": [{"domain": "workflow_preferences", "baseRevision": 1, "payload": {}}]}
+
+    def handle(request):
+        if request.url.path.endswith("openapi.json"):
+            return httpx.Response(200, json=contract)
+        writes.append((request.headers["idempotency-key"], json.loads(request.read())))
+        if len(writes) == 1:
+            raise httpx.ReadError("response lost", request=request)
+        return httpx.Response(200, json={"revision": 2})
+
+    with SaberClient("http://127.0.0.1:5000", transport=httpx.MockTransport(handle)) as client:
+        assert client.call("saveSettingsTransaction", body=payload) == {"revision": 2}
+    assert writes[0] == writes[1]
+    assert writes[1][1] == payload
+
+
+def test_studio_revision_header_uses_the_operation_contract(contract):
+    def handle(request):
+        if request.url.path.endswith("openapi.json"):
+            return httpx.Response(200, json=contract)
+        assert request.headers["If-Match"] == "7"
+        assert request.headers["Idempotency-Key"]
+        return httpx.Response(200, json={"revision": 8})
+
+    with SaberClient("http://127.0.0.1:5000", transport=httpx.MockTransport(handle)) as client:
+        assert client.call("importStudioWorldbook", arguments={"document_id": "example"},
+                           headers={"If-Match": 7}, body={"entries": []}) == {"revision": 8}
+        with pytest.raises(CommandError, match="does not accept the header"):
+            client.call("importStudioWorldbook", arguments={"document_id": "example"},
+                        headers={"Authorization": "example"})
+
+
+def test_lost_mutation_without_idempotency_is_not_replayed(contract):
+    writes = []
+
+    def handle(request):
+        if request.url.path.endswith("openapi.json"):
+            return httpx.Response(200, json=contract)
+        writes.append(request.url.path)
+        raise httpx.ReadError("response lost", request=request)
+
+    with SaberClient("http://127.0.0.1:5000", transport=httpx.MockTransport(handle)) as client:
+        with pytest.raises(CommandError) as error:
+            client.call("createBook", body={"title": "Example"})
+    assert error.value.code == "request_unknown"
+    assert writes == ["/api/v2/books"]
+
+
+def test_public_session_is_origin_scoped_and_csrf_is_private(monkeypatch, tmp_path):
+    monkeypatch.setenv("SABER_CLI_CONFIG_DIR", str(tmp_path))
+    sent = []
+
+    def handle(request):
+        if request.url.path.endswith("/login"):
+            return httpx.Response(200, json={"user": {"id": "test"}, "csrfToken": "test-csrf"},
+                                  headers={"Set-Cookie": "saber_session=test-session; Secure; Path=/"})
+        sent.append((request.headers.get("cookie"), request.headers.get("X-CSRF-Token")))
+        return httpx.Response(200, json={"status": "ok"})
+
+    transport = httpx.MockTransport(handle)
+    with SaberClient("https://saber.example", transport=transport) as client:
+        assert client.login("test", "test-password") == {"user": {"id": "test"}}
+    with SaberClient("https://other.example", transport=transport) as client:
+        client.request("GET", "/health")
+    with SaberClient("https://saber.example", transport=transport) as client:
+        client.logout()
+    assert sent == [(None, None), ("saber_session=test-session", "test-csrf")]
+    assert list(tmp_path.iterdir()) == []
+
+
+def test_binary_output_does_not_overwrite_without_request(tmp_path):
+    response = b"image bytes"
+    destination = tmp_path / "image.png"
+
+    with SaberClient("http://localhost:5000", transport=httpx.MockTransport(
+        lambda _: httpx.Response(200, content=response, headers={"Content-Type": "image/png"}),
+    )) as client:
+        result = client.request("GET", "/assets/sample", output=destination)
+        assert result["bytes"] == len(response) and destination.read_bytes() == response
+        destination.write_bytes(b"local edit")
+        with pytest.raises(CommandError, match="already exists"):
+            client.request("GET", "/assets/sample", output=destination)
+        assert destination.read_bytes() == b"local edit"
+        client.request("GET", "/assets/sample", output=destination, overwrite=True)
+        assert destination.read_bytes() == response
+    assert list(tmp_path.iterdir()) == [destination]
+
+
+def test_json_argument_errors_are_machine_readable(capsys):
+    assert main(["--json", "ops", "call"]) == 2
+    output = json.loads(capsys.readouterr().out)
+    assert output["ok"] is False
+    assert output["error"]["code"] == "invalid_arguments"

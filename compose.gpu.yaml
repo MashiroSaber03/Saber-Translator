@@ -1,0 +1,10 @@
+services:
+  saber:
+    image: docker.io/mashirosaber0309/saber-translator:${SABER_IMAGE_TAG:-dev-gpu}
+    deploy:
+      resources:
+        reservations:
+          devices:
+            - driver: nvidia
+              count: 1
+              capabilities: [gpu]

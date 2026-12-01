@@ -309,8 +309,24 @@ exe = EXE(
     icon=os.path.join(PROJECT_ROOT, 'src', 'backend_v2', 'desktop', 'assets', 'app-icon.ico'),
 )
 
+cli = Analysis(
+    [os.path.join(PROJECT_ROOT, 'saber_cli', '__main__.py')],
+    pathex=[PROJECT_ROOT],
+)
+cli_exe = EXE(
+    PYZ(cli.pure),
+    cli.scripts,
+    cli.binaries,
+    cli.datas,
+    [('X utf8', None, 'OPTION')],
+    name='saber',
+    console=True,
+    upx=False,
+)
+
 coll = COLLECT(
     exe,
+    cli_exe,
     a.binaries,
     a.zipfiles,
     a.datas,

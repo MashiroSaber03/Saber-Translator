@@ -14,6 +14,7 @@ import logging
 import os
 from pathlib import Path
 import secrets
+import signal
 import subprocess
 import sys
 import threading
@@ -1096,8 +1097,14 @@ def run_launcher(args: object) -> int:
             resident_models=resident_models,
         )
     )
+    previous_sigterm = None
+    if os.name != "nt":
+        previous_sigterm = signal.signal(signal.SIGTERM, lambda *_: supervisor.request_stop())
     try:
         return supervisor.run()
     except _ApiBindFailed:
         # Supervisor already logged the cause; do not open a frozen CLI dialog.
         return API_BIND_FAILED_EXIT_CODE
+    finally:
+        if previous_sigterm is not None:
+            signal.signal(signal.SIGTERM, previous_sigterm)

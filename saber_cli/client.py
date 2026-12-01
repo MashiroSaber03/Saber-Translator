@@ -1,0 +1,321 @@
+"""Saber HTTP contract, streaming transfers and same-origin login sessions."""
+
+from __future__ import annotations
+
+from contextlib import ExitStack
+from dataclasses import dataclass
+from hashlib import sha256
+import json
+import os
+from pathlib import Path
+import re
+import sys
+from tempfile import NamedTemporaryFile
+from urllib.parse import quote
+from uuid import uuid4
+
+import httpx
+
+
+SESSION_COOKIE = "saber_session"
+HTTP_METHODS = {"get", "post", "put", "patch", "delete"}
+
+
+class CommandError(Exception):
+    def __init__(self, code: str, message: str, *, details=None, exit_code=1):
+        super().__init__(message)
+        self.code = code
+        self.details = details
+        self.exit_code = exit_code
+
+    def result(self) -> dict:
+        error = {"code": self.code, "message": str(self)}
+        if self.details is not None:
+            error["details"] = self.details
+        return {"ok": False, "error": error}
+
+
+def usage(message: str):
+    raise CommandError("invalid_arguments", message, exit_code=2)
+
+
+def _json(value) -> str:
+    return json.dumps(value, ensure_ascii=False, separators=(",", ":"))
+
+
+def _api_error(response: httpx.Response) -> CommandError:
+    response.read()
+    try:
+        error = response.json()["error"]
+        message = error["message"]
+        code = error["code"]
+        if isinstance(message, str) and isinstance(code, str):
+            details = {key: value for key, value in error.items() if key not in {"code", "message"}}
+            return CommandError(code, message, details={"status": response.status_code, **details})
+    except (ValueError, KeyError, TypeError):
+        pass
+    return CommandError("http_error", f"Saber returned HTTP {response.status_code}.",
+                        details={"status": response.status_code})
+
+
+def _download(response: httpx.Response, destination: Path, *, overwrite: bool) -> dict:
+    destination = destination.expanduser().absolute()
+    if destination.exists() and not overwrite:
+        usage(f"Output already exists: {destination}. Use --overwrite to replace it.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    temporary = None
+    try:
+        with NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
+            temporary = Path(handle.name)
+            for chunk in response.iter_bytes(chunk_size=1024 * 1024):
+                handle.write(chunk)
+            size = handle.tell()
+        if overwrite:
+            temporary.replace(destination)
+        elif os.name == "nt":
+            temporary.rename(destination)
+        else:
+            os.link(temporary, destination)
+    finally:
+        if temporary is not None:
+            temporary.unlink(missing_ok=True)
+    result = {
+        "path": str(destination),
+        "bytes": size,
+        "contentType": response.headers.get("content-type", ""),
+    }
+    if revision := response.headers.get("X-Document-Revision"):
+        result["revision"] = int(revision)
+    return result
+
+
+@dataclass(frozen=True, slots=True)
+class Operation:
+    id: str
+    method: str
+    template: str
+    contract: dict
+    parameters: tuple[dict, ...]
+
+    def summary(self) -> dict:
+        return {"operationId": self.id, "method": self.method, "path": self.template,
+                "tags": self.contract.get("tags", [])}
+
+    def target(self, arguments: dict) -> tuple[str, dict]:
+        path = self.template
+        names = re.findall(r"\{([^}]+)\}", path)
+        for name in names:
+            value = arguments.get(name)
+            if not isinstance(value, (str, int)) or isinstance(value, bool) or str(value) in {"", ".", ".."}:
+                usage(f"{self.id} requires the path parameter {name}.")
+            path = path.replace("{" + name + "}", quote(str(value), safe=""))
+        query = {key: value for key, value in arguments.items() if key not in names}
+        allowed = {item["name"] for item in self.parameters if item.get("in") == "query"}
+        if unexpected := sorted(query.keys() - allowed):
+            usage(f"Unknown query parameters for {self.id}: {', '.join(unexpected)}.")
+        return path, query
+
+    @property
+    def idempotent(self) -> bool:
+        return any(item.get("in") == "header" and item.get("name", "").lower() == "idempotency-key"
+                   for item in self.parameters)
+
+
+class SaberClient:
+    def __init__(self, server: str, *, transport=None):
+        try:
+            url = httpx.URL(server)
+        except httpx.InvalidURL as error:
+            raise CommandError("invalid_arguments", "Provide a valid Saber server URL.", exit_code=2) from error
+        if (url.scheme not in {"http", "https"} or not url.host or url.userinfo
+                or url.path != "/" or url.query or url.fragment):
+            usage("--server must be an HTTP(S) origin such as http://127.0.0.1:5000.")
+        self.origin = str(url).rstrip("/")
+        config = Path(os.environ.get("SABER_CLI_CONFIG_DIR") or Path.home() / ".saber-cli")
+        self.session_file = config / f"{sha256(self.origin.encode()).hexdigest()}.json"
+        self.http = httpx.Client(base_url=self.origin, timeout=httpx.Timeout(60, connect=10),
+                                 transport=transport)
+        self._spec = None
+        self._operations = None
+        if url.scheme == "https" and self.session_file.is_file():
+            try:
+                state = json.loads(self.session_file.read_text("utf-8"))
+                self.http.cookies.set(SESSION_COOKIE, state["session"])
+                self.http.headers["X-CSRF-Token"] = state["csrfToken"]
+            except (OSError, ValueError, KeyError, TypeError):
+                self.http.close()
+                raise CommandError("session_invalid", "The CLI login is invalid. Sign in again.")
+
+    def __enter__(self):
+        return self
+
+    def __exit__(self, *_):
+        self.http.close()
+
+    def _save_login(self, session: str, csrf: str) -> None:
+        self.session_file.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
+        temporary = None
+        try:
+            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.session_file.parent,
+                                    delete=False) as handle:
+                temporary = Path(handle.name)
+                json.dump({"session": session, "csrfToken": csrf}, handle)
+            temporary.replace(self.session_file)
+        finally:
+            if temporary is not None:
+                temporary.unlink(missing_ok=True)
+
+    def login(self, username: str, password: str) -> dict:
+        if not self.origin.startswith("https://"):
+            usage("For account login use the Saber deployment's HTTPS address.")
+        self.http.cookies.clear()
+        self.http.headers.pop("X-CSRF-Token", None)
+        result = self.request("POST", "/auth/login", body={"username": username, "password": password})
+        session = self.http.cookies.get(SESSION_COOKIE)
+        csrf = result.pop("csrfToken", None)
+        if not session or not csrf:
+            raise CommandError("session_invalid", "Saber did not return a login session.")
+        self._save_login(session, csrf)
+        self.http.headers["X-CSRF-Token"] = csrf
+        return result
+
+    def logout(self) -> dict:
+        result = self.request("POST", "/auth/logout")
+        self.session_file.unlink(missing_ok=True)
+        self.http.cookies.clear()
+        self.http.headers.pop("X-CSRF-Token", None)
+        return result
+
+    def request(
+        self, method: str, path: str, *, query=None, body=None, files=None,
+        headers=None, key=None, output=None, overwrite=False,
+    ):
+        headers = dict(headers or {})
+        if key:
+            headers["Idempotency-Key"] = key
+        attempts = 2 if method == "GET" or key else 1
+        for attempt in range(attempts):
+            response_started = False
+            try:
+                with ExitStack() as stack:
+                    uploads = {
+                        name: (file_path.name, stack.enter_context(file_path.open("rb")))
+                        for name, file_path in (files or {}).items()
+                    }
+                    if uploads:
+                        data = {name: value if isinstance(value, str) else _json(value)
+                                for name, value in (body or {}).items()}
+                        arguments = {"data": data, "files": uploads}
+                    else:
+                        arguments = {"json": body}
+                    with self.http.stream(method, "/api/v2" + path, params=query,
+                                          headers=headers, **arguments) as response:
+                        response_started = True
+                        if not response.is_success:
+                            raise _api_error(response)
+                        if output is not None:
+                            return _download(response, output, overwrite=overwrite)
+                        if response.status_code == 204:
+                            return None
+                        content_type = response.headers.get("content-type", "")
+                        if "json" in content_type:
+                            response.read()
+                            try:
+                                return response.json()
+                            except ValueError as error:
+                                raise CommandError("invalid_response", "Saber returned invalid JSON.") from error
+                        if content_type.startswith("text/event-stream"):
+                            count = 0
+                            for line in response.iter_lines():
+                                if line.startswith("data:"):
+                                    print(line[5:].lstrip(), file=sys.stderr, flush=True)
+                                    count += 1
+                            return {"events": count}
+                        raise CommandError("output_required", "This operation returns a file. Set --output.")
+            except httpx.TransportError as error:
+                if not response_started and attempt + 1 < attempts:
+                    continue
+                code = "request_unknown" if method != "GET" and not isinstance(error, httpx.ConnectError) else "network_error"
+                raise CommandError(
+                    code,
+                    f"Communication with Saber failed ({type(error).__name__}).",
+                    details={"idempotencyKey": key} if key else None,
+                ) from error
+
+    @property
+    def spec(self) -> dict:
+        if self._spec is None:
+            self._spec = self.request("GET", "/openapi.json")
+        return self._spec
+
+    def reference(self, value: dict) -> dict:
+        if "$ref" not in value:
+            return value
+        result = self.spec
+        for component in value["$ref"].removeprefix("#/").split("/"):
+            result = result[component]
+        return result
+
+    @property
+    def operations(self) -> dict[str, Operation]:
+        if self._operations is None:
+            self._operations = {}
+            for path, item in self.spec["paths"].items():
+                # Extension pairing and authentication have their own client entry points.
+                if path.startswith(("/browser-extension/", "/auth/")):
+                    continue
+                for method, contract in item.items():
+                    if method not in HTTP_METHODS or "operationId" not in contract:
+                        continue
+                    parameters = (*item.get("parameters", ()), *contract.get("parameters", ()))
+                    operation = Operation(contract["operationId"], method.upper(), path, contract,
+                                          tuple(self.reference(value) for value in parameters))
+                    self._operations[operation.id] = operation
+        return self._operations
+
+    def operation(self, operation_id: str) -> Operation:
+        try:
+            return self.operations[operation_id]
+        except KeyError as error:
+            raise CommandError("operation_unavailable", f"Saber does not expose {operation_id}.") from error
+
+    def describe(self, operation_id: str) -> dict:
+        operation = self.operation(operation_id)
+        contract = {"parameters": operation.parameters}
+        for name in ("summary", "description", "requestBody", "responses"):
+            if name in operation.contract:
+                contract[name] = operation.contract[name]
+
+        def expand(node, ancestors=frozenset()):
+            if isinstance(node, list) or isinstance(node, tuple):
+                return [expand(item, ancestors) for item in node]
+            if isinstance(node, dict):
+                if (ref := node.get("$ref")) and ref not in ancestors:
+                    return expand(self.reference(node), ancestors | {ref})
+                return {key: expand(value, ancestors) for key, value in node.items()}
+            return node
+
+        return {**operation.summary(), **expand(contract)}
+
+    def call(self, operation_id: str, *, arguments=None, body=None, files=None,
+             headers=None, key=None, output=None, overwrite=False):
+        operation = self.operation(operation_id)
+        path, query = operation.target(arguments or {})
+        allowed_headers = {
+            parameter["name"].lower()
+            for parameter in operation.parameters
+            if parameter.get("in") == "header"
+        } - {"idempotency-key"}
+        request_headers = {}
+        for name, value in (headers or {}).items():
+            if name.lower() not in allowed_headers:
+                usage(f"{operation_id} does not accept the header {name} through --headers.")
+            if not isinstance(value, (int, str)) or isinstance(value, bool):
+                usage(f"Header {name} requires an integer or string value.")
+            request_headers[name] = str(value)
+        if key and not operation.idempotent:
+            usage(f"{operation_id} does not accept an idempotency key.")
+        if operation.idempotent and key is None:
+            key = uuid4().hex
+        return self.request(operation.method, path, query=query, body=body, files=files,
+                            headers=request_headers, key=key, output=output, overwrite=overwrite)

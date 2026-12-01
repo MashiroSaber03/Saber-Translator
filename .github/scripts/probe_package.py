@@ -51,6 +51,13 @@ def probe_model_install(command: list[str], directory: Path) -> None:
                         raise TimeoutError("Packaged launcher did not become ready")
                     time.sleep(.5)
             assert api("system/capabilities")["installedModels"] == []
+            cli = Path(command[0]).with_name("saber.exe")
+            result = subprocess.run(
+                [str(cli), "--server", base, "--json", "books", "list"],
+                cwd=directory, capture_output=True, text=True, encoding="utf-8",
+                timeout=60, check=True,
+            )
+            assert json.loads(result.stdout)["ok"], result.stdout
             assert not any(model["installed"] for model in api("system/models")["models"])
             api("system/models/install", {"modelIds": ["detector_yolo"], "source": "github"})
             deadline = time.monotonic() + 180
