@@ -188,6 +188,8 @@ Windows GPU 部署使用 Docker Desktop 的 WSL 2 后端。Linux GPU 部署需�
 
 Compose 默认监听宿主机回环地址，可用 `SABER_PORT` 指定本机端口。数据卷包含工程、配置和存储升级备份，模型卷单独保存权重。升级时用相同的 Compose 项目执行 `docker compose pull` 和 `docker compose up -d --wait`。`SABER_IMAGE_TAG` 可固定到 Docker Hub 上的指定标签。
 
+用 `docker compose ps` 查看服务健康状态，用 `docker compose logs -f saber` 查看启动或任务日志。`docker compose down` 移除容器并保留命名卷。GPU 部署在这些命令中沿用启动时的两份 Compose 文件。
+
 需要账号和远程访问的部署沿用公开模式。给 Launcher 设置 `--profile public --host 127.0.0.1 --data-dir /var/lib/saber/data-v2` 及 `SABER_V2_PUBLIC_HOST`，由同一网络命名空间内的 HTTPS 反向代理对外提供服务。
 
 ### 通过 CLI 和 Agent 使用
@@ -202,6 +204,15 @@ saber --json jobs wait <job-id>
 ```
 
 用 `saber serve` 从本机安装启动服务。连接其他实例时在子命令前传 `--server <origin>`，账号服务通过 HTTPS 执行 `saber auth login <username>`。使用 `saber ops list` 和 `saber ops describe <operationId>` 查看可调用的能力。将 [官方 Saber Skill](skills/saber-translator/SKILL.md) 的目录交给 Agent，即可按同一套命令配置模型、校对、分析和导出。
+
+只安装了 Docker 时，直接用 Compose 传输宿主机文件。以下命令在 Compose 文件所在目录执行。`export asset` 使用导出任务完成后返回的 `assetId`。
+
+```sh
+docker compose cp ./manga saber:/tmp/saber-input
+docker compose exec -T saber saber --json chapters import <chapter-id> /tmp/saber-input
+docker compose exec -T saber saber --json export asset <asset-id> --output /tmp/saber-export.zip
+docker compose cp saber:/tmp/saber-export.zip ./chapter.zip
+```
 
 ### 快速上手
 

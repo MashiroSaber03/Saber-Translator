@@ -313,7 +313,8 @@ def main(argv: list[str] | None = None) -> int:
         args = _parser().parse_args(arguments)
         if args.command == "serve":
             return _serve(args)
-        with SaberClient(args.server) as client:
+        signing_in = args.command == "auth" and args.action == "login"
+        with SaberClient(args.server, load_session=not signing_in) as client:
             result = args.run(client, args)
     except KeyboardInterrupt:
         error = CommandError("interrupted", "Command interrupted.", exit_code=130)

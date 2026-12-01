@@ -642,7 +642,7 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/ProviderDiagnosticRequest"}
+            schema: {$ref: "#/components/schemas/ModelCatalogRequest"}
       responses:
         "200":
           description: Provider model catalog; result is not persisted.
@@ -4685,7 +4685,7 @@ paths:
         content:
           application/json:
             schema:
-              $ref: '#/components/schemas/ProviderDiagnosticRequest'
+              $ref: '#/components/schemas/ModelCatalogRequest'
       responses:
         '200':
           description: Provider model catalog; result is not persisted.
@@ -6343,6 +6343,18 @@ components:
         items:
           type: array
           items: {$ref: "#/components/schemas/PromptResource"}
+    ModelCatalogRequest:
+      type: object
+      additionalProperties: false
+      required: [provider]
+      properties:
+        provider: {type: string}
+        domain: {type: string}
+        baseUrl: {type: string, format: uri}
+        secret:
+          type: object
+          additionalProperties: {type: string}
+          writeOnly: true
     ProviderDiagnosticRequest:
       type: object
       additionalProperties: false

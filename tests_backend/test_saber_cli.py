@@ -1,4 +1,5 @@
 import json
+from io import StringIO
 from pathlib import Path
 
 import httpx
@@ -25,6 +26,10 @@ def test_discovers_existing_settings_and_editing_contracts(contract):
         details = client.describe("updatePageDocument")
         assert details["method"] == "PATCH"
         assert details["requestBody"]["content"]["application/json"]["schema"]["required"]
+        catalog = client.describe("fetchModelCatalog")
+        schema = catalog["requestBody"]["content"]["application/json"]["schema"]
+        assert schema["required"] == ["provider"]
+        assert set(schema["properties"]) == {"provider", "domain", "baseUrl", "secret"}
         assert client.operation("getSettings").target({"domains": "translation"}) == (
             "/settings", {"domains": "translation"},
         )
@@ -102,6 +107,28 @@ def test_public_session_is_origin_scoped_and_csrf_is_private(monkeypatch, tmp_pa
         client.logout()
     assert sent == [(None, None), ("saber_session=test-session", "test-csrf")]
     assert list(tmp_path.iterdir()) == []
+
+
+def test_sign_in_replaces_invalid_saved_session(monkeypatch, tmp_path, capsys):
+    monkeypatch.setenv("SABER_CLI_CONFIG_DIR", str(tmp_path))
+    server = "https://saber.example"
+    with SaberClient(server) as client:
+        session_file = client.session_file
+    session_file.write_text("{}", encoding="utf-8")
+
+    def handle(request):
+        assert request.url.path == "/api/v2/auth/login"
+        assert "Cookie" not in request.headers
+        return httpx.Response(200, json={"user": {"id": "test"}, "csrfToken": "replacement"},
+                              headers={"Set-Cookie": "saber_session=replacement; Secure; Path=/"})
+
+    monkeypatch.setattr("saber_cli.cli.SaberClient", lambda origin, **kwargs: SaberClient(
+        origin, transport=httpx.MockTransport(handle), **kwargs,
+    ))
+    monkeypatch.setattr("sys.stdin", StringIO("test-password\n"))
+    assert main(["--server", server, "--json", "auth", "login", "test", "--password-stdin"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"] == {"user": {"id": "test"}}
+    assert json.loads(session_file.read_text("utf-8"))["session"] == "replacement"
 
 
 def test_binary_output_does_not_overwrite_without_request(tmp_path):

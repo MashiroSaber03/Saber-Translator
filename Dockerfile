@@ -37,19 +37,19 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
 COPY requirements-common.txt requirements-flux3.txt ./
+# PyMuPDF and Chroma require the CPU distribution. Install the CUDA wheel last so it supplies the shared module.
 RUN --mount=from=installer,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \
     export UV_LINK_MODE=copy UV_HTTP_TIMEOUT=180 UV_CONCURRENT_DOWNLOADS=8 \
     && case "$TORCH_VARIANT" in \
-      cpu) onnx='onnxruntime>=1.20,<2' ;; \
-      cu130) onnx='onnxruntime-gpu>=1.27,<2' ;; \
+      cpu|cu130) ;; \
       *) exit 2 ;; \
     esac \
     && uv pip install --system --index-url "https://download.pytorch.org/whl/$TORCH_VARIANT" \
       "torch==2.11.0+$TORCH_VARIANT" "torchvision==0.26.0+$TORCH_VARIANT" \
-    && uv pip install --system -r requirements-common.txt "$onnx" \
+    && uv pip install --system -r requirements-common.txt 'onnxruntime>=1.20,<2' \
     && if [ "$TORCH_VARIANT" = cu130 ]; then \
-      uv pip install --system --reinstall --no-deps "$onnx"; \
+      uv pip install --system 'onnxruntime-gpu>=1.27,<2'; \
     fi
 
 FROM dependencies AS runtime
@@ -60,6 +60,7 @@ COPY saber_cli saber_cli
 COPY openapi openapi
 COPY plugins plugins
 COPY scripts/docker_health.py scripts/
+COPY third_party/photocraft/crates/saber/src/manga_styles.json third_party/photocraft/crates/saber/src/
 COPY --from=editor /build/native native
 COPY --from=editor /build/src/backend_v2/static/photocraft src/backend_v2/static/photocraft
 COPY --from=web /build/src/backend_v2/static/vue src/backend_v2/static/vue

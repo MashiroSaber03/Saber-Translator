@@ -47,6 +47,7 @@ jobs:
           variant = os.environ["TORCH_VARIANT"]
           assert torch.__version__ == "2.11.0+" + variant, torch.__version__
           assert torch.version.cuda == ("13.0" if variant == "cu130" else None)
+          assert ("CUDAExecutionProvider" in onnxruntime.get_available_providers()) == (variant == "cu130")
           ensure_editor_runtime()
           '
 
@@ -55,6 +56,7 @@ jobs:
           docker compose -f compose.yaml -f compose.gpu.yaml config --quiet
           docker compose up -d --wait --wait-timeout 180
           curl --retry 2 --fail --silent http://127.0.0.1:5000/ > /dev/null
+          curl --fail --silent http://127.0.0.1:5000/api/v2/editor/layer-styles > /dev/null
           docker compose exec -T saber saber --json status
           docker compose exec -T saber saber --json books list
           docker compose exec -T saber saber --json ops describe updatePageDocument > /dev/null

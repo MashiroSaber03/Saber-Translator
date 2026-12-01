@@ -4195,6 +4195,15 @@ export interface components {
         PromptList: {
             items: components["schemas"]["PromptResource"][];
         };
+        ModelCatalogRequest: {
+            provider: string;
+            domain?: string;
+            /** Format: uri */
+            baseUrl?: string;
+            secret?: {
+                [key: string]: string;
+            };
+        };
         ProviderDiagnosticRequest: {
             provider?: string;
             domain?: string;
@@ -7567,7 +7576,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProviderDiagnosticRequest"];
+                "application/json": components["schemas"]["ModelCatalogRequest"];
             };
         };
         responses: {
@@ -13367,7 +13376,7 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["ProviderDiagnosticRequest"];
+                "application/json": components["schemas"]["ModelCatalogRequest"];
             };
         };
         responses: {

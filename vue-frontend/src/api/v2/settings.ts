@@ -20,6 +20,7 @@ export type V2WorkflowPreferences = components['schemas']['WorkflowPreferences']
 export type V2ExportPreferences = components['schemas']['ExportPreferences']
 
 type V2FontList = components['schemas']['FontList']
+type V2ModelCatalogRequest = components['schemas']['ModelCatalogRequest']
 type V2ModelCatalogResponse = components['schemas']['ModelCatalogResponse']
 type V2PromptList = components['schemas']['PromptList']
 
@@ -107,7 +108,7 @@ export function resetV2Prompt(prompt: V2Prompt): Promise<V2Prompt> {
 }
 
 export function fetchV2ModelCatalog(
-  request: V2DiagnosticRequest,
+  request: V2ModelCatalogRequest,
 ): Promise<V2ModelCatalogResponse> {
   return apiClient.post('/api/v2/model-catalog', request)
 }

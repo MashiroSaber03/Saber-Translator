@@ -122,7 +122,7 @@ class Operation:
 
 
 class SaberClient:
-    def __init__(self, server: str, *, transport=None):
+    def __init__(self, server: str, *, transport=None, load_session=True):
         try:
             url = httpx.URL(server)
         except httpx.InvalidURL as error:
@@ -137,7 +137,7 @@ class SaberClient:
                                  transport=transport)
         self._spec = None
         self._operations = None
-        if url.scheme == "https" and self.session_file.is_file():
+        if load_session and url.scheme == "https" and self.session_file.is_file():
             try:
                 state = json.loads(self.session_file.read_text("utf-8"))
                 self.http.cookies.set(SESSION_COOKIE, state["session"])
