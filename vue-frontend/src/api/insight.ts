@@ -59,9 +59,9 @@ import {
   restoreBrowserCredentialLeases,
 } from '@/services/browserCredentials'
 import { deepClone } from '@/utils/deepClone'
-import { appendProviderSettingChange, boundProviderCredential, mergeCredentialSummaries, sameSettingValue } from '@/utils/providerSettings'
+import { appendProviderSettingChange, boundProviderCredential, findProviderSetting, mergeCredentialSummaries, providerSettingIdentity, sameSettingValue } from '@/utils/providerSettings'
 import { getProviderDefaultModel } from '@/config/aiProviders'
-import { ONLINE_MODELS_DOMAIN, readCatalogChoices } from '@/config/onlineModels'
+import { modelSelectionValue } from '@/config/onlineModels'
 import {
   createV2Prompt,
   deleteV2Prompt,
@@ -240,6 +240,7 @@ const INSIGHT_DOMAINS = [
   'insight_embedding',
   'insight_reranker',
   'insight_image_gen',
+  'insight_image_edit',
 ]
 const INSIGHT_PROVIDER_DOMAINS = {
   vlm: 'insight_vlm',
@@ -247,9 +248,11 @@ const INSIGHT_PROVIDER_DOMAINS = {
   embedding: 'insight_embedding',
   reranker: 'insight_reranker',
   imageGen: 'insight_image_gen',
+  imageEdit: 'insight_image_edit',
 } as const
 type InsightProviderDomain =
   (typeof INSIGHT_PROVIDER_DOMAINS)[keyof typeof INSIGHT_PROVIDER_DOMAINS]
+const RETRIED_MODEL_FIELDS = ['modelName', 'customBaseUrl', 'transportRetries', 'businessRetries', 'timeoutSeconds']
 const INSIGHT_PROVIDER_PAYLOAD_FIELDS: Record<InsightProviderDomain, readonly string[]> = {
   insight_vlm: ['modelName', 'customBaseUrl', 'openaiOptions', 'imageMaxSize'],
   insight_chat: ['modelName', 'customBaseUrl', 'openaiOptions'],
@@ -261,20 +264,9 @@ const INSIGHT_PROVIDER_PAYLOAD_FIELDS: Record<InsightProviderDomain, readonly st
     'businessRetries',
     'timeoutSeconds',
   ],
-  insight_reranker: [
-    'modelName',
-    'customBaseUrl',
-    'transportRetries',
-    'businessRetries',
-    'timeoutSeconds',
-  ],
-  insight_image_gen: [
-    'modelName',
-    'customBaseUrl',
-    'transportRetries',
-    'businessRetries',
-    'timeoutSeconds',
-  ],
+  insight_reranker: RETRIED_MODEL_FIELDS,
+  insight_image_gen: RETRIED_MODEL_FIELDS,
+  insight_image_edit: RETRIED_MODEL_FIELDS,
 }
 const OVERVIEW_TEMPLATES = [
   'no_spoiler',
@@ -1328,7 +1320,7 @@ function readRerankerDraft(row: V2ProviderSettingEntry): InsightRerankerProvider
 
 function readImageGenDraft(row: V2ProviderSettingEntry): InsightImageGenProviderDraft {
   const label = `${row.domain}.${row.provider}`
-  const payload = requireProviderPayload('insight_image_gen', row)
+  const payload = requireProviderPayload(row.domain as InsightProviderDomain, row)
   return {
     ...providerCommonDraft(payload, label),
     transportRetries: requireProviderInteger(payload, 'transportRetries', label),
@@ -1347,12 +1339,13 @@ function readProviderDrafts(document: V2SettingsDocument): InsightProviderDrafts
     embedding: {},
     reranker: {},
     imageGen: {},
+    imageEdit: {},
   }
   for (const row of document.providerSettings) {
     if (typeof row.provider !== 'string' || !row.provider || row.provider !== row.provider.trim()) {
       throw new Error('后端 Insight provider 名称格式无效')
     }
-    const provider = row.provider
+    const provider = providerSettingIdentity(row)
     if (row.domain === 'insight_vlm') {
       if (drafts.vlm[provider]) throw new Error(`后端 insight_vlm provider 重复：${provider}`)
       drafts.vlm[provider] = readVlmDraft(row)
@@ -1369,11 +1362,12 @@ function readProviderDrafts(document: V2SettingsDocument): InsightProviderDrafts
         throw new Error(`后端 insight_reranker provider 重复：${provider}`)
       }
       drafts.reranker[provider] = readRerankerDraft(row)
-    } else if (row.domain === 'insight_image_gen') {
-      if (drafts.imageGen[provider]) {
-        throw new Error(`后端 insight_image_gen provider 重复：${provider}`)
+    } else if (row.domain === 'insight_image_gen' || row.domain === 'insight_image_edit') {
+      const target = row.domain === 'insight_image_gen' ? drafts.imageGen : drafts.imageEdit
+      if (target[provider]) {
+        throw new Error(`后端 ${row.domain} provider 重复：${provider}`)
       }
-      drafts.imageGen[provider] = readImageGenDraft(row)
+      target[provider] = readImageGenDraft(row)
     } else {
       throw new Error(`后端 Insight provider domain 格式无效：${row.domain}`)
     }
@@ -1387,10 +1381,11 @@ function readProviderDrafts(document: V2SettingsDocument): InsightProviderDrafts
     ['insight_embedding', drafts.embedding],
     ['insight_reranker', drafts.reranker],
     ['insight_image_gen', drafts.imageGen],
+    ['insight_image_edit', drafts.imageEdit],
   ]
   for (const [domain, providerDrafts] of domains) {
     for (const [provider, draft] of Object.entries(providerDrafts)) {
-      const stored = document.providerSettings.find(row => row.domain === domain && row.provider === provider)
+      const stored = findProviderSetting(document.providerSettings, domain, provider)
       const value = boundProviderCredential(document.credentials, stored, domain, provider)?.secret.api_key
       draft.apiKey = typeof value === 'string' ? value : ''
     }
@@ -1399,17 +1394,17 @@ function readProviderDrafts(document: V2SettingsDocument): InsightProviderDrafts
 }
 
 function activeProviderDraft<T>(
-  provider: string,
+  selection: InsightProviderSelection,
   drafts: Record<string, T>,
   createDefault: (provider: string) => T
 ): T {
-  const draft = drafts[provider] ?? createDefault(provider)
-  if (provider && !drafts[provider]) drafts[provider] = deepClone(draft)
-  return deepClone(draft)
+  const key = modelSelectionValue(selection)
+  return { ...deepClone(drafts[key] ?? createDefault(selection.provider)), onlineModelId: selection.onlineModelId }
 }
 
 type InsightProviderSelection = {
   provider: string
+  onlineModelId?: string
 }
 
 type InsightAppPayload = {
@@ -1426,10 +1421,11 @@ type InsightAppPayload = {
     }
   }
   vlm: InsightProviderSelection
-  chat: InsightProviderSelection & { useSameAsVlm: boolean }
+  chat: InsightProviderSelection
   embedding: InsightProviderSelection
   reranker: InsightProviderSelection
   imageGen: InsightProviderSelection
+  imageEdit: InsightProviderSelection
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {
@@ -1449,7 +1445,7 @@ function requireInsightAppPayload(value: unknown): InsightAppPayload {
     throw new Error('后端 Insight 设置格式无效')
   }
   const payload = value as Record<string, unknown>
-  const required = ['analysis', 'vlm', 'chat', 'embedding', 'reranker', 'imageGen']
+  const required = ['analysis', ...INSIGHT_MODEL_SECTIONS]
   if (!hasExactKeys(payload, required)) {
     throw new Error('后端 Insight 设置字段不完整')
   }
@@ -1494,28 +1490,22 @@ function requireInsightAppPayload(value: unknown): InsightAppPayload {
   ) {
     throw new Error('后端 Insight 批量设置字段类型无效')
   }
-  for (const key of ['vlm', 'embedding', 'reranker', 'imageGen'] as const) {
+  for (const key of INSIGHT_MODEL_SECTIONS) {
     const section = payload[key]
     if (
       !isRecord(section) ||
-      !hasExactKeys(section, ['provider']) ||
+      !hasExactKeys(section, ['provider', ...('onlineModelId' in section ? ['onlineModelId'] : [])]) ||
+      ('onlineModelId' in section && typeof section.onlineModelId !== 'string') ||
       typeof section.provider !== 'string' ||
       section.provider !== section.provider.trim()
     ) {
       throw new Error(`后端 Insight ${key} 设置格式无效`)
     }
   }
-  if (
-    !isRecord(payload.chat) ||
-    !hasExactKeys(payload.chat, ['provider', 'useSameAsVlm']) ||
-    typeof payload.chat.provider !== 'string' ||
-    payload.chat.provider !== payload.chat.provider.trim() ||
-    typeof payload.chat.useSameAsVlm !== 'boolean'
-  ) {
-    throw new Error('后端 Insight chat 设置格式无效')
-  }
   return payload as InsightAppPayload
 }
+
+const INSIGHT_MODEL_SECTIONS = ['vlm', 'chat', 'embedding', 'reranker', 'imageGen', 'imageEdit'] as const
 
 export async function getGlobalConfig(): Promise<InsightSettingsSnapshot> {
   const [document, prompts] = await Promise.all([getV2Settings(INSIGHT_DOMAINS), listV2Prompts()])
@@ -1527,20 +1517,20 @@ export async function getGlobalConfig(): Promise<InsightSettingsSnapshot> {
   if (!appEntry) throw new Error('后端 Insight 设置缺失')
   const app = requireInsightAppPayload(appEntry.payload)
   const providerDrafts = readProviderDrafts(document)
-  const vlm = activeProviderDraft(app.vlm.provider, providerDrafts.vlm, defaultVlmDraft)
-  const llm = activeProviderDraft(app.chat.provider, providerDrafts.llm, defaultLlmDraft)
+  const vlm = activeProviderDraft(app.vlm, providerDrafts.vlm, defaultVlmDraft)
+  const llm = activeProviderDraft(app.chat, providerDrafts.llm, defaultLlmDraft)
   const embedding = activeProviderDraft(
-    app.embedding.provider,
+    app.embedding,
     providerDrafts.embedding,
     defaultEmbeddingDraft
   )
   const reranker = activeProviderDraft(
-    app.reranker.provider,
+    app.reranker,
     providerDrafts.reranker,
     defaultRerankerDraft
   )
   const imageGen = activeProviderDraft(
-    app.imageGen.provider,
+    app.imageGen,
     providerDrafts.imageGen,
     defaultImageGenDraft
   )
@@ -1550,12 +1540,15 @@ export async function getGlobalConfig(): Promise<InsightSettingsSnapshot> {
       vlm: { provider: app.vlm.provider, ...vlm },
       llm: {
         provider: app.chat.provider,
-        useSameAsVlm: app.chat.useSameAsVlm,
         ...llm,
       },
       embedding: { provider: app.embedding.provider, ...embedding },
       reranker: { provider: app.reranker.provider, ...reranker },
       imageGen: { provider: app.imageGen.provider, ...imageGen },
+      imageEdit: {
+        provider: app.imageEdit.provider,
+        ...activeProviderDraft(app.imageEdit, providerDrafts.imageEdit, defaultImageGenDraft),
+      },
       batch: {
         pagesPerBatch: batch.pagesPerBatch,
         contextBatchCount: batch.contextBatchCount,
@@ -1631,11 +1624,8 @@ function serializeRetriedProviderDraft(
   }
 }
 
-function requireActiveProvider(domain: InsightProviderDomain, provider: unknown): string {
-  if (typeof provider !== 'string' || !provider || provider !== provider.trim()) {
-    throw new Error(`${domain} provider 不能为空且不能包含首尾空格`)
-  }
-  return provider
+function modelBinding(config: InsightProviderSelection) {
+  return { provider: modelSelectionValue(config) }
 }
 
 function serializeInsightApp(config: InsightSettingsSnapshot['config']): InsightAppPayload {
@@ -1652,14 +1642,12 @@ function serializeInsightApp(config: InsightSettingsSnapshot['config']): Insight
         })),
       },
     },
-    vlm: { provider: requireActiveProvider(INSIGHT_PROVIDER_DOMAINS.vlm, config.vlm.provider) },
-    chat: {
-      provider: requireActiveProvider(INSIGHT_PROVIDER_DOMAINS.llm, config.llm.provider),
-      useSameAsVlm: config.llm.useSameAsVlm,
-    },
-    embedding: { provider: requireActiveProvider(INSIGHT_PROVIDER_DOMAINS.embedding, config.embedding.provider) },
-    reranker: { provider: requireActiveProvider(INSIGHT_PROVIDER_DOMAINS.reranker, config.reranker.provider) },
-    imageGen: { provider: requireActiveProvider(INSIGHT_PROVIDER_DOMAINS.imageGen, config.imageGen.provider) },
+    vlm: modelBinding(config.vlm),
+    chat: modelBinding(config.llm),
+    embedding: modelBinding(config.embedding),
+    reranker: modelBinding(config.reranker),
+    imageGen: modelBinding(config.imageGen),
+    imageEdit: modelBinding(config.imageEdit),
   })
 }
 
@@ -1668,7 +1656,7 @@ export async function saveGlobalConfig(
   baseline: InsightSettingsSnapshot,
 ): Promise<InsightSettingsSnapshot> {
   const [document, currentPrompts] = await Promise.all([
-    getV2Settings([...INSIGHT_DOMAINS, ONLINE_MODELS_DOMAIN]),
+    getV2Settings(INSIGHT_DOMAINS),
     listV2Prompts(),
   ])
   document.credentials = mergeCredentialSummaries(
@@ -1679,7 +1667,6 @@ export async function saveGlobalConfig(
   if (!currentApp) throw new Error('后端 Insight 设置缺失')
   const { config, providerDrafts } = snapshot
   const currentProviderDrafts = readProviderDrafts(document)
-  const availableModels = new Set(readCatalogChoices(document).map(model => model.id))
   const providerSettings: V2ProviderSettingMutation[] = []
   const credentialEdits: V2CredentialEdit[] = []
   const promptEdits: V2PromptMutation[] = []
@@ -1692,9 +1679,15 @@ export async function saveGlobalConfig(
   const embeddingProvider = appPayload.embedding.provider
   const rerankerProvider = appPayload.reranker.provider
   const imageGenProvider = appPayload.imageGen.provider
+  const imageEditProvider = appPayload.imageEdit.provider
+  const currentSelections = requireInsightAppPayload(currentApp.payload)
+  const currentBinding = {
+    analysis: currentSelections.analysis,
+    ...Object.fromEntries(INSIGHT_MODEL_SECTIONS.map(key => [key, modelBinding(currentSelections[key])])),
+  }
   const conflictMessage = '设置已被其他页面更新，请关闭并重新打开设置后再编辑'
-  if (appChanged && !sameSettingValue(currentApp.payload, baselineApp)
-    && !sameSettingValue(currentApp.payload, appPayload)) throw new Error(conflictMessage)
+  if (appChanged && !sameSettingValue(currentBinding, baselineApp)
+    && !sameSettingValue(currentBinding, appPayload)) throw new Error(conflictMessage)
 
   function appendProviderMutations<TDraft extends { apiKey: string }>(
     kind: keyof InsightSettingsSnapshot['providerDrafts'],
@@ -1707,17 +1700,16 @@ export async function saveGlobalConfig(
     const mergedDrafts = new Map(Object.entries(drafts))
     mergedDrafts.set(activeProvider, activeDraft)
     for (const [provider, draft] of mergedDrafts) {
+      if (provider === 'online') continue
       if (!provider || provider !== provider.trim() || !isRecord(draft)) {
         throw new Error(`${domain} provider draft 格式无效`)
       }
       if (typeof draft.apiKey !== 'string') {
         throw new Error(`${domain}.${provider}.apiKey 格式无效`)
       }
-      const existingRow = document.providerSettings.find(
-        row => row.domain === domain && row.provider === provider
-      )
+      const existingRow = findProviderSetting(document.providerSettings, domain, provider)
       const payload = serialize(draft, `${domain}.${provider}`)
-      const previous = baseline.config[kind].provider === provider
+      const previous = modelSelectionValue(baseline.config[kind]) === provider
         ? baseline.config[kind] : baseline.providerDrafts[kind][provider]
       const previousPayload = previous && serialize(previous as unknown as TDraft, `${domain}.${provider}`)
       // Compare with the loaded form, so an untouched cache cannot overwrite another page.
@@ -1728,13 +1720,8 @@ export async function saveGlobalConfig(
       const currentKey = current?.apiKey ?? ''
       if (existingRow && sameSettingValue(payload, currentPayload)
         && draft.apiKey.trim() === currentKey) continue
-      let expected = previousPayload
-      if (expected && typeof expected.onlineModelId === 'string' && !availableModels.has(expected.onlineModelId)) {
-        const { onlineModelId: _removed, ...options } = expected
-        expected = { ...options, modelName: '', customBaseUrl: '' }
-      }
       if (existingRow && (!previous
-        || !sameSettingValue(expected, currentPayload)
+        || !sameSettingValue(previousPayload, currentPayload)
         || previous.apiKey.trim() !== currentKey)) throw new Error(conflictMessage)
       appendProviderSettingChange(providerSettings, credentialEdits, {
         domain, provider, payload,
@@ -1744,10 +1731,11 @@ export async function saveGlobalConfig(
   }
 
   const { provider: _vlmProvider, ...vlmDraft } = config.vlm
-  const { provider: _llmProvider, useSameAsVlm: _useSameAsVlm, ...llmDraft } = config.llm
+  const { provider: _llmProvider, ...llmDraft } = config.llm
   const { provider: _embeddingProvider, ...embeddingDraft } = config.embedding
   const { provider: _rerankerProvider, ...rerankerDraft } = config.reranker
   const { provider: _imageGenProvider, ...imageGenDraft } = config.imageGen
+  const { provider: _imageEditProvider, ...imageEditDraft } = config.imageEdit
   appendProviderMutations(
     'vlm',
     INSIGHT_PROVIDER_DOMAINS.vlm,
@@ -1786,6 +1774,14 @@ export async function saveGlobalConfig(
     providerDrafts.imageGen,
     imageGenProvider,
     imageGenDraft,
+    serializeRetriedProviderDraft
+  )
+  appendProviderMutations(
+    'imageEdit',
+    INSIGHT_PROVIDER_DOMAINS.imageEdit,
+    providerDrafts.imageEdit,
+    imageEditProvider,
+    imageEditDraft,
     serializeRetriedProviderDraft
   )
 
@@ -1860,14 +1856,8 @@ export function testEmbeddingConnection(
   return diagnosticRequest('embedding', 'insight_embedding', config)
 }
 
-export function testRerankerConnection(
-  config: InsightConnectionTestConfig
-): Promise<V2ConnectionTestResult> {
-  return diagnosticRequest('reranker', 'insight_reranker', config)
-}
-
 export function testLlmConnection(
-  config: InsightConnectionTestConfig & { use_same_as_vlm: boolean }
+  config: InsightConnectionTestConfig
 ): Promise<V2ConnectionTestResult> {
   return diagnosticRequest('llm', 'insight_chat', config)
 }

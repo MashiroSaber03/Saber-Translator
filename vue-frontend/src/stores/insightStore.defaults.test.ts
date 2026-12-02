@@ -17,7 +17,7 @@ describe('useInsightStore factory defaults', () => {
     expect(store.config.vlm.openaiOptions.execution.businessRetries).toBe(3)
     expect(store.config.vlm.imageMaxSize).toBe(0)
 
-    expect(store.config.llm.useSameAsVlm).toBe(false)
+    expect(store.config.llm.onlineModelId).toBeUndefined()
     expect(store.config.llm.openaiOptions.execution.rpmLimit).toBe(0)
     expect(store.config.llm.openaiOptions.execution.transportRetries).toBe(3)
     expect(store.config.llm.openaiOptions.execution.businessRetries).toBe(3)

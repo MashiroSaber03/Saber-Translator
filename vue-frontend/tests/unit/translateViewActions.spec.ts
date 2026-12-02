@@ -53,6 +53,7 @@ function createOptions() {
       translateCurrentImage: vi.fn(),
       translateAllImages: vi.fn(),
       executeHqTranslation: vi.fn(),
+      executeImageTranslation: vi.fn(),
       executeProofreading: vi.fn(),
       removeTextOnly: vi.fn(),
       removeAllTexts: vi.fn(),
@@ -103,7 +104,7 @@ describe('useTranslateViewActions', () => {
     expect(options.translateInit.switchImage).not.toHaveBeenCalled()
   })
 
-  it('validates translation settings before starting a failed-page retry', async () => {
+  it('lets the server validate the original workflow when retrying failed pages', async () => {
     const options = createOptions()
     const actions = useTranslateViewActions(
       options as unknown as Parameters<typeof useTranslateViewActions>[0],
@@ -111,20 +112,20 @@ describe('useTranslateViewActions', () => {
 
     await actions.handleRetryFailed()
 
-    expect(options.validateBeforeTranslation).toHaveBeenCalledWith('normal')
+    expect(options.validateBeforeTranslation).not.toHaveBeenCalled()
     expect(options.translation.retryFailedImages).toHaveBeenCalledOnce()
   })
 
-  it('does not retry when translation settings fail validation', async () => {
+  it('validates only the image translation model and forwards the page selection', async () => {
     const options = createOptions()
-    options.validateBeforeTranslation.mockReturnValue(false)
     const actions = useTranslateViewActions(
       options as unknown as Parameters<typeof useTranslateViewActions>[0],
     )
 
-    await actions.handleRetryFailed()
+    await actions.handleRunWorkflow({ mode: 'image-translate-batch', pageSelection: { pages: [2, 4] } })
 
-    expect(options.translation.retryFailedImages).not.toHaveBeenCalled()
+    expect(options.validateBeforeTranslation).toHaveBeenCalledExactlyOnceWith('image')
+    expect(options.translation.executeImageTranslation).toHaveBeenCalledWith({ pages: [2, 4] })
   })
 
   it('uses backend deletion APIs after product confirmation', async () => {

@@ -4068,7 +4068,7 @@ export interface components {
             revision: number;
         };
         /** @enum {string} */
-        OnlineModelTag: "text" | "vision" | "embedding" | "rerank" | "imageGen" | "decision" | "tools";
+        OnlineModelOperation: "text" | "vision" | "translation" | "ocr" | "embedding" | "rerank" | "textToImage" | "imageToImage" | "decision" | "tools";
         OnlineModelConnection: {
             /** @description Reference to a saved credential. */
             id: components["schemas"]["Uuid"];
@@ -4080,7 +4080,7 @@ export interface components {
             id: components["schemas"]["Uuid"];
             connection: components["schemas"]["OnlineModelConnection"];
             modelName: string;
-            tags: components["schemas"]["OnlineModelTag"][];
+            operation: components["schemas"]["OnlineModelOperation"];
             extraBody: {
                 [key: string]: unknown;
             };
@@ -4169,7 +4169,7 @@ export interface components {
         };
         WorkflowPreferences: {
             /** @enum {string} */
-            lastWorkflowMode: "translate-current" | "translate-batch" | "hq-batch" | "proofread-batch" | "remove-current" | "remove-batch" | "upscale-batch" | "retry-failed" | "delete-current" | "clear-all";
+            lastWorkflowMode: "translate-current" | "translate-batch" | "hq-batch" | "image-translate-batch" | "proofread-batch" | "remove-current" | "remove-batch" | "upscale-batch" | "retry-failed" | "delete-current" | "clear-all";
             rememberWorkflowModeEnabled: boolean;
         };
         /**
@@ -4206,6 +4206,10 @@ export interface components {
         };
         ProviderDiagnosticRequest: {
             provider?: string;
+            operation?: components["schemas"]["OnlineModelOperation"];
+            extraBody?: {
+                [key: string]: unknown;
+            };
             domain?: string;
             secret?: {
                 [key: string]: string;
@@ -4481,7 +4485,7 @@ export interface components {
         };
         TranslationJobConfig: {
             /** @enum {string} */
-            mode?: "standard" | "hq" | "proofread" | "remove_text";
+            mode?: "standard" | "hq" | "image" | "proofread" | "remove_text";
             /** @enum {string} */
             executionMode?: "sequential" | "parallel";
             skipCompleted?: boolean;
@@ -5593,6 +5597,8 @@ export interface components {
             detectionState: "unprocessed" | "processed";
             /** @description Whether this page has a successfully saved manual edit. */
             isManuallyAnnotated?: boolean;
+            /** @description The current translation result is a whole-page raster from an image model. */
+            isImageTranslation?: boolean;
             /** @description Retry source when the page's latest completed or failed translation item is a failure. */
             failedTranslationJobId?: components["schemas"]["Uuid"];
             sourceUrl: string;
@@ -7606,7 +7612,7 @@ export interface operations {
             };
             header?: never;
             path: {
-                kind: "ollama" | "sakura" | "lama_repair" | "baidu_ocr" | "ai_vision_ocr" | "baidu_translate" | "youdao_translate" | "ai_translate" | "firecrawl" | "web_import_agent" | "vlm" | "llm" | "embedding" | "reranker" | "font_matching" | "upscale";
+                kind: "ollama" | "sakura" | "lama_repair" | "baidu_ocr" | "ai_vision_ocr" | "baidu_translate" | "youdao_translate" | "ai_translate" | "firecrawl" | "web_import_agent" | "vlm" | "llm" | "embedding" | "reranker" | "online_model" | "font_matching" | "upscale";
             };
             cookie?: never;
         };

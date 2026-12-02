@@ -99,6 +99,7 @@ function updateApplyOption(key: keyof ApplySettingsOptions, value: boolean): voi
       <h2 class="settings-sidebar__title">翻译设置</h2>
 
       <TextStyleSection
+        v-if="selectedWorkflowMode !== 'image-translate-batch' && !currentImage?.isImageTranslation"
         :apply-options="applyOptions"
         :font-select-options="fontSelectOptions"
         :font-match-scope="currentImage?.id ?? 'quick-translation-default'"
@@ -152,6 +153,7 @@ function updateApplyOption(key: keyof ApplySettingsOptions, value: boolean): voi
       />
 
       <BookConstraintSection
+        v-if="selectedWorkflowMode !== 'image-translate-batch'"
         :can-use-book-constraints="canUseBookConstraints"
         @open-glossary="handleOpenGlossary"
         @open-non-translate="handleOpenNonTranslate"

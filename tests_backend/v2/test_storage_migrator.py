@@ -71,7 +71,7 @@ def manager(root, **kwargs):
 
 
 def test_version_numeric_and_registry():
-    assert STORAGE_VERSION == "3.5.9"
+    assert STORAGE_VERSION == "3.5.10"
     assert parse_version("3.5.10") > parse_version("3.5.9")
     for value in ("3.5", "3.05.0", "3.6.0-rc1", "v3.5.1"):
         with pytest.raises(ValueError):
@@ -129,17 +129,20 @@ def test_manual_marker_upgrade_preserves_existing_pages_and_artwork(root):
 
 
 def test_online_model_upgrade_reuses_connection_and_preserves_feature_overrides(root):
+    from hashlib import sha256
+    from uuid import uuid4
+
     from src.backend_v2.storage.database import create_sqlite_engine
     from src.backend_v2.storage.defaults import default_translation_settings
-    from src.backend_v2.storage.platform_repositories import (
-        CredentialEdit, ProviderSettingMutation, SettingsRepository,
-    )
+    from src.backend_v2.storage.platform_repositories import SettingsRepository
 
     with StorageManager(root, "local", target="3.5.6") as migration:
         migration.prepare(initialize_database)
         migration.before_start()
         migration.confirm_ready()
     database = root / "saber.sqlite3"
+    first_key = "fixture-shared-credential"
+    versions = {}
     with closing(sqlite3.connect(database)) as db, db:
         db.execute("DELETE FROM app_settings WHERE domain='online_models'")
         db.execute(
@@ -149,28 +152,30 @@ def test_online_model_upgrade_reuses_connection_and_preserves_feature_overrides(
                 "kind": "chatVision", "model": "vision-preset", "baseUrl": "https://preset.invalid/v1",
             }]}),),
         )
-    engine = create_sqlite_engine(database)
-    first_key = "fixture-shared-credential"
-    try:
-        repository = SettingsRepository(engine)
         defaults = default_translation_settings()
-        edits = []
-        rows = []
         for domain, field, section, temperature_hint in (
             ("translation", "api_key", "translation", "low"),
             ("ai_vision_ocr", "ai_vision_api_key", "aiVisionOcr", "high"),
         ):
             options = defaults[section]["openaiOptions"]
             options["request"]["extraBody"] = {"service_tier": "auto", "reasoning_effort": temperature_hint}
-            edits.append(CredentialEdit(domain=domain, provider="custom", base_revision=0,
-                                        client_ref=domain, secret={field: first_key}))
-            rows.append(ProviderSettingMutation(
-                domain=domain, provider="custom", base_revision=0, credential_edit_ref=domain,
-                payload={"modelName": "same-model", "customBaseUrl": "https://legacy.invalid/v1", "openaiOptions": options},
-            ))
-        version = repository.save_transaction(providers=tuple(rows), credentials_edits=tuple(edits))["credentials"][0]
-    finally:
-        engine.dispose()
+            settings = {"modelName": "same-model", "customBaseUrl": "https://legacy.invalid/v1", "openaiOptions": options}
+            credential_id, version_id = str(uuid4()), str(uuid4())
+            versions[domain] = version_id
+            secret = json.dumps({field: first_key})
+            db.execute("INSERT INTO credentials(id,domain,provider) VALUES(?,?,'custom')", (credential_id, domain))
+            db.execute("INSERT INTO credential_versions(id,credential_id,version,secret_json,key_fingerprint) VALUES(?,?,1,?,?)",
+                       (version_id, credential_id, secret, sha256(secret.encode()).hexdigest()))
+            db.execute("INSERT INTO credential_current_versions(credential_id,credential_version_id,revision) VALUES(?,?,1)",
+                       (credential_id, version_id))
+            db.execute("INSERT INTO provider_settings(domain,provider,payload_json,credential_version_id) VALUES(?,'custom',?,?)",
+                       (domain, json.dumps(settings), version_id))
+        saved = json.loads(db.execute("SELECT payload_json FROM app_settings WHERE domain='translation'").fetchone()[0])
+        saved["translation"]["provider"] = saved["aiVisionOcr"]["provider"] = "custom"
+        db.execute("UPDATE app_settings SET payload_json=? WHERE domain='translation'", (json.dumps(saved),))
+        db.execute("UPDATE chapters SET settings_memory_json=?", (json.dumps({"translation": {
+            "provider": "custom", "modelName": "obsolete", "customBaseUrl": "https://obsolete.invalid/v1",
+        }}),))
 
     with StorageManager(root, "local", target="3.5.7") as migration:
         assert migration.prepare(initialize_database)["status"] == "awaiting_health"
@@ -196,16 +201,17 @@ def test_online_model_upgrade_reuses_connection_and_preserves_feature_overrides(
         repository = SettingsRepository(engine)
         ui = repository.load(domains=("online_models", "translation", "ai_vision_ocr"))
         catalog = next(row["payload"] for row in ui["settings"] if row["domain"] == "online_models")
-        saved = {row["modelName"]: row for row in catalog["models"]}
-        model, other = saved["same-model"], saved["other-model"]
-        assert saved["vision-preset"]["tags"] == ["text", "vision"]
+        saved = {(row["modelName"], row["operation"]): row for row in catalog["models"]}
+        text_card, vision_card = saved["same-model", "text"], saved["same-model", "vision"]
+        assert {operation for model, operation in saved if model == "vision-preset"} == {"text", "vision"}
         assert catalog["providerDefaults"] == {"custom": recent}
-        assert model["id"] == original["id"]
-        assert other["id"] == peer["id"]
-        assert model["connection"] == other["connection"] == connection
-        assert model["tags"] == ["text", "vision"]
-        assert model["extraBody"] == {"service_tier": "auto"}
-        assert all(row["payload"]["onlineModelId"] == model["id"] for row in ui["providerSettings"])
+        assert original["id"] in {text_card["id"], vision_card["id"]}
+        assert peer["id"] in {saved["other-model", "text"]["id"], saved["other-model", "vision"]["id"]}
+        assert text_card["connection"] == vision_card["connection"] == connection
+        assert text_card["extraBody"] == vision_card["extraBody"] == {"service_tier": "auto"}
+        app = next(row["payload"] for row in ui["settings"] if row["domain"] == "translation")
+        assert app["translation"]["onlineModelId"] == text_card["id"]
+        assert app["aiVisionOcr"]["onlineModelId"] == vision_card["id"]
         resolved = repository.load(domains=("translation", "ai_vision_ocr"), runtime=True)
         assert {
             row["domain"]: row["payload"]["openaiOptions"]["request"]["extraBody"]
@@ -217,7 +223,266 @@ def test_online_model_upgrade_reuses_connection_and_preserves_feature_overrides(
         assert {row["payload"]["customBaseUrl"] for row in resolved["providerSettings"]} == {connection["baseUrl"]}
         assert all(repository.resolve_secret(row["credentialVersionId"]) == {"api_key": first_key}
                    for row in resolved["providerSettings"])
-        assert repository.resolve_secret(version["credentialVersionId"]) == {"api_key": first_key}
+        assert repository.resolve_secret(versions["translation"]) == {"api_key": first_key}
+        with closing(sqlite3.connect(database)) as db:
+            memory, = db.execute("SELECT settings_memory_json FROM chapters").fetchone()
+        assert json.loads(memory)["translation"] == {"provider": text_card["id"]}
+    finally:
+        engine.dispose()
+
+
+def test_atomic_upgrade_preserves_insight_images_and_vlm_reuse(root):
+    from copy import deepcopy
+    from uuid import uuid4
+
+    from src.backend_v2.jobs.repository import JobItemSpec, JobQueueRepository, JobSpec
+    from src.backend_v2.settings.resolver import SettingsResolver
+    from src.backend_v2.settings.validation import insight_model_options
+    from src.backend_v2.storage.database import create_sqlite_engine
+    from src.backend_v2.storage.platform_repositories import SettingsRepository
+    from src.backend_v2.storage.seeding import QUICK_WORKSPACE_BOOK_ID
+    from src.storage_migrator.v3_5_7 import _insert_secret
+
+    with StorageManager(root, "local", target="3.5.9") as migration:
+        migration.prepare(initialize_database)
+        migration.before_start()
+        migration.confirm_ready()
+    database = root / "saber.sqlite3"
+    connection_id = str(uuid4())
+    supplier = {"id": connection_id, "provider": "openai", "baseUrl": ""}
+    vision_supplier = {**supplier, "id": str(uuid4())}
+    image_card = {"id": str(uuid4()), "connection": supplier, "tags": ["imageGen"],
+                  "modelName": "same-image-model", "extraBody": {}}
+    vision_card = {**image_card, "id": str(uuid4()), "connection": vision_supplier,
+                   "tags": ["vision"], "modelName": "vision-and-chat"}
+    catalog = {"providerDefaults": {"openai": vision_supplier}, "models": [image_card, vision_card]}
+    with closing(sqlite3.connect(database)) as db, db:
+        owner, raw = db.execute("SELECT owner_user_id,payload_json FROM app_settings WHERE domain='insight'").fetchone()
+        payload = json.loads(raw)
+        payload.pop("imageEdit")
+        payload.update(vlm={"provider": "openai"}, chat={"provider": "gemini", "useSameAsVlm": True},
+                       imageGen={"provider": "openai"})
+        db.execute("UPDATE app_settings SET payload_json=? WHERE domain='insight'", (json.dumps(payload),))
+        book_payload = deepcopy(payload)
+        book_payload["analysis"]["batch"]["pagesPerBatch"] = 8
+        db.execute("INSERT INTO book_settings(book_id,domain,payload_json) VALUES(?,'insight',?)",
+                   (QUICK_WORKSPACE_BOOK_ID, json.dumps(book_payload)))
+        db.execute("UPDATE app_settings SET payload_json=? WHERE domain='online_models'", (json.dumps(catalog),))
+        _insert_secret(db, owner, connection_id, json.dumps({"api_key": "fixture-image-key"}))
+        _insert_secret(db, owner, vision_supplier["id"], json.dumps({"api_key": "fixture-vision-key"}))
+        version_id, = db.execute(
+            "SELECT v.credential_version_id FROM credential_current_versions v "
+            "JOIN credentials c ON c.id=v.credential_id WHERE c.provider=?", (connection_id,),
+        ).fetchone()
+        for domain, card in (("insight_vlm", vision_card), ("insight_image_gen", image_card)):
+            options = {**insight_model_options(domain), "onlineModelId": card["id"]}
+            db.execute("INSERT INTO provider_settings(domain,provider,payload_json) VALUES(?,'openai',?)",
+                       (domain, json.dumps(options)))
+
+    old_engine = create_sqlite_engine(database)
+    frozen_image = {"provider": "openai", "model_name": "old-task-model", "credentialVersionId": version_id}
+    try:
+        job_id, = JobQueueRepository(old_engine).create_batch(
+            display_name="Legacy image task",
+            specs=(JobSpec(
+                kind="continuation", book_id=QUICK_WORKSPACE_BOOK_ID,
+                config={"continuationAction": "images", "imageGen": frozen_image},
+                items=(JobItemSpec(page_id=None, step_kinds=("continuation_generate_image",)),),
+            ),),
+        )["jobIds"]
+    finally:
+        old_engine.dispose()
+    with StorageManager(root, "local") as migration:
+        migration.prepare(initialize_database)
+        migration.before_start()
+        migration.confirm_ready()
+
+    engine = create_sqlite_engine(database)
+    try:
+        config = SettingsResolver(engine).resolve_insight(book_id=QUICK_WORKSPACE_BOOK_ID, scope="book")
+        assert config["analysis"]["pagesPerBatch"] == 8
+        assert config["chat"]["model_name"] == config["vlm"]["model_name"] == "vision-and-chat"
+        assert config["imageGen"]["model_name"] == config["imageEdit"]["model_name"] == "same-image-model"
+        repository = SettingsRepository(engine)
+        for section, key in (("vlm", "fixture-vision-key"), ("chat", "fixture-vision-key"),
+                             ("imageGen", "fixture-image-key"), ("imageEdit", "fixture-image-key")):
+            assert repository.resolve_secret(config[section]["credentialVersionId"]) == {"api_key": key}
+        document = repository.load(domains=("insight", "online_models"), book_id=QUICK_WORKSPACE_BOOK_ID)
+        cli = next(row["payload"] for row in document["settings"] if row["domain"] == "online_models")
+        book = document["bookSettings"][0]["payload"]
+        operations = {card["id"]: card["operation"] for card in cli["models"]}
+        assert operations[book["imageGen"]["onlineModelId"]] == "textToImage"
+        assert operations[book["imageEdit"]["onlineModelId"]] == "imageToImage"
+        with closing(sqlite3.connect(database)) as db:
+            raw, = db.execute("SELECT config_json FROM jobs WHERE id=?", (job_id,)).fetchone()
+            config = json.loads(raw)
+            assert config["imageGen"] == config["imageEdit"] == frozen_image
+            assert dict(db.execute(
+                "SELECT role,credential_version_id FROM job_credential_snapshots WHERE job_id=?", (job_id,),
+            )) == {"imageGen": version_id, "imageEdit": version_id}
+    finally:
+        engine.dispose()
+
+
+def test_atomic_upgrade_keeps_workflow_bindings_for_independent_cards(root):
+    from functools import reduce
+    from operator import getitem
+    from uuid import uuid4
+
+    from src.backend_v2.browser_extension.dom_agent import BrowserDomAgentProviderResolver
+    from src.backend_v2.content.repository import ContentRepository
+    from src.backend_v2.font_matching.jobs import FontMatching
+    from src.backend_v2.runtime_profile import resolve_runtime_profile
+    from src.backend_v2.settings.resolver import SettingsResolver
+    from src.backend_v2.settings.validation import model_option_defaults
+    from src.backend_v2.storage.database import create_sqlite_engine
+    from src.backend_v2.storage.defaults import default_translation_settings
+    from src.backend_v2.storage.platform_repositories import SettingsRepository
+    from src.backend_v2.storage.seeding import QUICK_WORKSPACE_BOOK_ID, QUICK_WORKSPACE_CHAPTER_ID
+    from src.storage_migrator.v3_5_7 import _insert_secret
+
+    with StorageManager(root, "local", target="3.5.9") as migration:
+        migration.prepare(initialize_database)
+        migration.before_start()
+        migration.confirm_ready()
+    database = root / "saber.sqlite3"
+    round_id = str(uuid4())
+    proofreading_role = f"proofreading_{round_id}"
+    bindings = [
+        ("translation", ("translation",), "translation", "text", "text"),
+        ("translation", ("hqTranslation",), "hq", "vision", "vision"),
+        ("translation", ("aiVisionOcr",), "ai_vision_ocr", "vision", "vision"),
+        ("translation", ("baiduOcr",), "ocr", "vision", "ocr"),
+        ("translation", ("proofreading", "rounds", 0), proofreading_role, "vision", "vision"),
+        ("translation", ("pluginAgent",), "plugin_agent", "text", "text"),
+        ("insight", ("embedding",), "insight_embedding", "embedding", "embedding"),
+        ("insight", ("reranker",), "insight_reranker", "rerank", "rerank"),
+        ("web_import", ("agent",), "web_import_agent", "tools", "tools"),
+        ("font_matching", (), "font_matching", "decision", "decision"),
+        ("browser_extension:browser_dom_agent", (), "browser_extension:browser_dom_agent", "text", "text"),
+    ]
+    expected = {}
+    cards = []
+    with closing(sqlite3.connect(database)) as db, db:
+        owner = db.execute("SELECT owner_user_id FROM app_settings LIMIT 1").fetchone()[0]
+        settings = {domain: json.loads(raw) for domain, raw in db.execute(
+            "SELECT domain,payload_json FROM app_settings WHERE owner_user_id=?", (owner,),
+        )}
+        settings["translation"]["ocrEngine"] = "ai_vision"
+        settings["translation"]["proofreading"] = {
+            "enabled": True, "rounds": [{"id": round_id, "name": "校对一轮", "provider": "custom"}],
+        }
+        for domain, path, role, old_tag, operation in bindings:
+            payload = settings.setdefault(domain, {})
+            selector = reduce(getitem, path, payload)
+            supplier, provider, model = {
+                "ocr": ("baidu_ocr", "baidu", "high_precision"),
+                "font_matching": ("openai_decisions", "openai", "gpt-6-luna"),
+                "insight_embedding": ("deepseek", "deepseek", "legacy-gateway-embedding"),
+                "insight_reranker": ("volcano", "volcano", "legacy-gateway-reranker"),
+            }.get(role, ("custom", "custom", f"legacy-{role}"))
+            selector["provider"] = provider
+            service = {"id": str(uuid4()), "provider": supplier,
+                       "baseUrl": "https://legacy.invalid/v1" if supplier in {"custom", "deepseek", "volcano"} else ""}
+            role_options = model_option_defaults(role.removeprefix("browser_extension:"))
+            if role == proofreading_role:
+                defaults = default_translation_settings()["hqTranslation"]
+                role_options = {key: defaults[key] for key in ("openaiOptions", "batchSize", "prompt")}
+            card = {"id": str(uuid4()), "connection": service, "modelName": model, "tags": [old_tag], "extraBody": {}}
+            cards.append(card)
+            db.execute("INSERT INTO provider_settings(domain,provider,payload_json) VALUES(?,?,?)",
+                       (role, provider, json.dumps({**role_options, "onlineModelId": card["id"]})))
+            secret = {"api_key": f"fixture-key-{role}"} if role != "ocr" else {
+                "baidu_api_key": "fixture-baidu-key", "baidu_secret_key": "fixture-baidu-secret",
+            }
+            _insert_secret(db, owner, service["id"], json.dumps(secret))
+            expected[role] = card["id"], model, operation, secret
+        for domain in {row[0] for row in bindings}:
+            db.execute(
+                "INSERT INTO app_settings(owner_user_id,domain,payload_json) VALUES(?,?,?) "
+                "ON CONFLICT(owner_user_id,domain) DO UPDATE SET payload_json=excluded.payload_json",
+                (owner, domain, json.dumps(settings[domain])),
+            )
+        prefills = {"custom": cards[-1]["connection"]}
+        unsupported_id = str(uuid4())
+        cards.append({
+            "id": unsupported_id, "connection": {"id": str(uuid4()), "provider": "deepseek", "baseUrl": ""},
+            "modelName": "unsupported-native-reranker", "tags": ["rerank"], "extraBody": {},
+        })
+        db.execute("INSERT INTO provider_settings(domain,provider,payload_json) VALUES(?,?,?)", (
+            "insight_reranker", "deepseek", json.dumps({**model_option_defaults("insight_reranker"), "onlineModelId": unsupported_id}),
+        ))
+        db.execute("UPDATE app_settings SET payload_json=? WHERE owner_user_id=? AND domain='online_models'",
+                   (json.dumps({"providerDefaults": prefills, "models": cards}), owner))
+
+    with StorageManager(root, "local") as migration:
+        assert migration.prepare(initialize_database)["status"] == "awaiting_health"
+        migration.before_start()
+        migration.confirm_ready()
+
+    engine = create_sqlite_engine(database)
+    try:
+        repository = SettingsRepository(engine)
+        global_document = repository.load(domains=("translation", "insight", "online_models", "web_import", "font_matching"))
+        extension_document = SettingsRepository(engine, browser_extension=True).load(domains=("browser_dom_agent",))
+        presented = {row["domain"]: row["payload"] for row in [
+            *global_document["settings"], *extension_document["settings"],
+        ]}
+        operations = {card["id"]: card["operation"] for card in presented["online_models"]["models"]}
+        assert unsupported_id not in operations
+        for domain, path, role, _, _ in bindings:
+            payload = presented[domain.removeprefix("browser_extension:")]
+            selected = reduce(getitem, path, payload)
+            card_id, _, operation, _ = expected[role]
+            assert selected["onlineModelId"] == card_id
+            assert operations[card_id] == operation
+
+        resolver = SettingsResolver(engine)
+        command = {"mode": "standard", "executionMode": "sequential", "skipCompleted": False}
+        translation = resolver.resolve_translation(chapter_id=QUICK_WORKSPACE_CHAPTER_ID, command=command)
+        hq = resolver.resolve_translation(
+            chapter_id=QUICK_WORKSPACE_CHAPTER_ID, command={**command, "mode": "hq"},
+        )
+        proofread = resolver.resolve_translation(
+            chapter_id=QUICK_WORKSPACE_CHAPTER_ID, command={**command, "mode": "proofread"},
+        )
+        insight = resolver.resolve_insight(book_id=QUICK_WORKSPACE_BOOK_ID, scope="full")
+        assert insight["embedding"]["provider"] == "custom"
+        assert insight["reranker"]["provider"] == "custom"
+        agent = resolver.resolve_web_import(source_url="https://example.invalid/")["agent"]
+        font = FontMatching(engine, root, resolve_runtime_profile("local")).configuration()
+        for role, config in (
+            ("translation", translation["translation"]), ("hq", hq["translation"]),
+            ("ai_vision_ocr", {**translation["ocr"], "model_name": translation["ocr"]["ai_vision_model_name"]}),
+            (proofreading_role, proofread["translation"]),
+            ("insight_embedding", insight["embedding"]), ("insight_reranker", insight["reranker"]),
+            ("web_import_agent", agent),
+            ("font_matching", {**font, "model_name": font["model"]}),
+        ):
+            _, model, _, secret = expected[role]
+            assert config["model_name"] == model
+            assert repository.resolve_secret(config["credentialVersionId"]) == secret
+        _, model, _, secret = expected["browser_extension:browser_dom_agent"]
+        extension = BrowserDomAgentProviderResolver(engine).runtime_config()
+        assert (extension["model_name"], extension["api_key"]) == (model, secret["api_key"])
+
+        with closing(sqlite3.connect(database)) as db:
+            revision, = db.execute(
+                "SELECT settings_memory_revision FROM chapters WHERE id=?", (QUICK_WORKSPACE_CHAPTER_ID,),
+            ).fetchone()
+            for role, (card_id, _, _, _) in expected.items():
+                raw, credential = db.execute(
+                    "SELECT payload_json,credential_version_id FROM provider_settings WHERE domain=? AND provider=?",
+                    (role, card_id),
+                ).fetchone()
+                assert not {"onlineModelId", "modelName", "customBaseUrl", "version"} & json.loads(raw).keys()
+                assert credential is None
+        ContentRepository(engine).update_chapter_settings_memory(
+            chapter_id=QUICK_WORKSPACE_CHAPTER_ID, base_revision=revision, payload={"ocrEngine": "baidu_ocr"},
+        )
+        ocr = resolver.resolve_translation(chapter_id=QUICK_WORKSPACE_CHAPTER_ID, command=command)["ocr"]
+        assert ocr["baidu_version"] == "high_precision"
+        assert repository.resolve_secret(ocr["credentialVersionId"]) == expected["ocr"][3]
     finally:
         engine.dispose()
 

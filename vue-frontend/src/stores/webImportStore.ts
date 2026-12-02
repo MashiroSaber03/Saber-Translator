@@ -17,6 +17,7 @@ import {
 } from '@/api/v2/settings'
 import { deepClone } from '@/utils/deepClone'
 import { appendProviderSettingChange, boundProviderCredential, mergeCredentialSummaries } from '@/utils/providerSettings'
+import { modelSelectionValue } from '@/config/onlineModels'
 import {
   createDefaultWebImportProviderConfigs,
   createDefaultWebImportSettings,
@@ -62,7 +63,6 @@ function hydrateBackendWebImportSettings(value: unknown): unknown {
   }
   if (payload.agent && typeof payload.agent === 'object') {
     const agent = payload.agent as Record<string, unknown>
-    delete agent.onlineModelId
     agent.apiKey = ''
   }
   if (payload.advanced && typeof payload.advanced === 'object') {
@@ -169,7 +169,7 @@ export const useWebImportStore = defineStore('webImport', () => {
       credentialSummaries.value = response.credentials
       const loadedAgentProviderConfigs: Record<string, unknown> = {}
       for (const row of response.providerSettings) {
-        if (row.domain !== 'web_import_agent') continue
+        if (row.domain !== 'web_import_agent' || row.payload.onlineModelId) continue
         loadedAgentProviderConfigs[row.provider] = {
           apiKey: credentialText(
             credentialSummaries.value,
@@ -198,7 +198,7 @@ export const useWebImportStore = defineStore('webImport', () => {
         'firecrawl',
         'api_key',
       )
-      const activeAgent = providerConfigs.value.agent[settings.value.agent.provider]
+      const activeAgent = settings.value.agent.onlineModelId ? undefined : providerConfigs.value.agent[settings.value.agent.provider]
       if (activeAgent) Object.assign(settings.value.agent, activeAgent)
       settings.value.advanced.customCookie = credentialText(
         credentialSummaries.value,
@@ -245,6 +245,7 @@ export const useWebImportStore = defineStore('webImport', () => {
       }
 
       for (const [provider, config] of Object.entries(providerConfigs.value.agent)) {
+        if (modelSelectionValue({ provider }) === 'online') continue
         addProvider(
           'web_import_agent',
           provider,
@@ -274,6 +275,7 @@ export const useWebImportStore = defineStore('webImport', () => {
 
       const payload = deepClone(settings.value)
       delete (payload.firecrawl as Partial<typeof payload.firecrawl>).apiKey
+      payload.agent.provider = modelSelectionValue(payload.agent) as typeof payload.agent.provider
       delete payload.agent.onlineModelId
       delete (payload.agent as Partial<typeof payload.agent>).apiKey
       delete (payload.advanced as Partial<typeof payload.advanced>).customCookie

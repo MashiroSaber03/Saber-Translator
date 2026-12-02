@@ -14,7 +14,7 @@ const mocks = vi.hoisted(() => ({
 const deepseek: OnlineModelChoice = {
   id: '11111111-1111-4111-8111-111111111111',
   connection: { id: 'test-deepseek', provider: 'deepseek', baseUrl: '' },
-  modelName: 'deepseek-chat', tags: ['text', 'tools'], extraBody: {},
+  modelName: 'deepseek-chat', operation: 'tools', extraBody: {},
 }
 
 vi.mock('@/api/v2/settings', () => ({
@@ -183,17 +183,11 @@ describe('webImportStore backend settings workflow', () => {
             secret: { api_key: 'firecrawl-key' },
           }),
         ]),
-        providerSettings: expect.arrayContaining([
-          expect.objectContaining({
-            domain: 'web_import_agent',
-            provider: 'deepseek',
-            payload: { onlineModelId: deepseek.id },
-          }),
-        ]),
         settings: [
           expect.objectContaining({
             baseRevision: 2,
             domain: 'web_import',
+            payload: expect.objectContaining({ agent: expect.objectContaining({ provider: deepseek.id }) }),
           }),
         ],
       })
@@ -236,6 +230,7 @@ describe('webImportStore backend settings workflow', () => {
 
   it('loads the card reference for an existing web import agent', async () => {
     const document = settingsDocument('deepseek', 'deepseek-chat')
+    Object.assign(document.settings[0]!.payload.agent, { onlineModelId: deepseek.id })
     document.providerSettings[0]!.payload.onlineModelId = deepseek.id
     document.credentials = []
     mocks.getSettings.mockResolvedValue(document)

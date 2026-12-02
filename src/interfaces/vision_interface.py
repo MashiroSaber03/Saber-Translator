@@ -33,6 +33,7 @@ from src.shared.image_helpers import encode_vision_image
 logger = logging.getLogger("VisionInterface")
 _transport = OpenAICompatibleChatTransport()
 _sync_executor = OpenAICompatibleSyncExecutor(_transport)
+_NO_TEXT = "<NO_TEXT>"
 
 
 def _parse_ai_vision_ocr_response(content: str, *, use_json_format: bool) -> str:
@@ -51,7 +52,9 @@ def _parse_ai_vision_ocr_response(content: str, *, use_json_format: bool) -> str
             raise OpenAICompatibleBusinessRetryableError(
                 "AI视觉OCR extracted_text 必须是字符串"
             )
-        text = extracted_text.strip()
+        return extracted_text.strip()
+    if text == _NO_TEXT:
+        return ""
     if not text:
         raise OpenAICompatibleBusinessRetryableError("AI视觉OCR 返回空结果")
     return text
@@ -108,6 +111,15 @@ def call_ai_vision_ocr_service(image_pil, provider='siliconflow', api_key=None, 
                 prompt = constants.DEFAULT_AI_VISION_OCR_PROMPT
             logger.debug("使用默认AI视觉OCR提示词")
 
+        use_json_format = effective_options.request.force_json_output
+        if prompt_mode != "paddleocr_vl":
+            no_text_output = '{"extracted_text": ""}' if use_json_format else _NO_TEXT
+            prompt += (
+                "\n\n按图中原顺序逐字转录可辨认的文字，包括小字，保留原有字符、标点和换行。"
+                "忽略无字形的边框、装饰线和纹理。跳过无法辨认的字符，看到文字结束就停止，"
+                f"不要纠正、补全或续写。确实没有可辨认的文字时，只输出 {no_text_output}。"
+            )
+
         logger.debug(
             "[AI视觉OCR-请求] provider=%s, model=%s, prompt_mode=%s, json_mode=%s, base_url=%s",
             provider_lower,
@@ -117,7 +129,6 @@ def call_ai_vision_ocr_service(image_pil, provider='siliconflow', api_key=None, 
             resolved_base_url,
         )
         logger.debug("[AI视觉OCR-请求] 实际提示词开始\n%s\n[AI视觉OCR-请求] 实际提示词结束", prompt)
-        use_json_format = effective_options.request.force_json_output
         result = _sync_executor.execute(
             UnifiedVisionRequest(
                 provider=provider_lower,
@@ -142,9 +153,8 @@ def call_ai_vision_ocr_service(image_pil, provider='siliconflow', api_key=None, 
             logger_instance=logger,
         )
         content = result.parsed
-        if not isinstance(content, str) or not content.strip():
+        if not isinstance(content, str):
             raise RuntimeError("AI视觉OCR 执行器返回了无效结果")
-        content = content.strip()
 
         elapsed_time = time.time() - start_time
         logger.debug(f"{provider_lower} 视觉OCR识别成功，耗时: {elapsed_time:.2f}秒")

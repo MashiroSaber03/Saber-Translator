@@ -316,6 +316,7 @@ export function pageSummaryToImage(page: V2PageSummary): ImageDataLoadInput {
     translatedAssetUrl: page.translatedUrl ?? null,
     bubbleStates: null,
     translationStatus: status,
+    isImageTranslation: page.isImageTranslation === true,
     failedTranslationJobId: page.failedTranslationJobId,
     hasUnsavedChanges: false,
     isManuallyAnnotated: page.isManuallyAnnotated ?? false,

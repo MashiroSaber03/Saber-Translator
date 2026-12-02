@@ -54,6 +54,7 @@ STEP_LABELS: Final = {
     "color": "颜色分析",
     "auto_terms": "术语提取",
     "translate": "文本翻译",
+    "image_translate": "生图翻译",
     "hq_translate": "高质量翻译",
     "proofread": "AI 校对",
     "repair": "文字修复",

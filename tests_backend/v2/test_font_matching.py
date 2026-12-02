@@ -27,7 +27,7 @@ from src.backend_v2.jobs.retry import JobRetryService
 from src.backend_v2.jobs.worker_loop import JobWorkerLoop
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.backend_v2.storage import font_files, platform_repositories
-from src.backend_v2.storage.platform_repositories import CredentialEdit, ProviderSettingMutation, SettingMutation
+from src.backend_v2.storage.platform_repositories import SettingMutation
 from src.backend_v2.storage.schema import job_asset_inputs
 from tests_backend.v2.test_editor_render_reuse import small_font_bundle
 from tests_backend.v2.test_stage3_jobs import job_platform
@@ -224,17 +224,16 @@ def test_full_catalog_never_promotes_a_partial_score_and_cache_respects_model(tm
 
 def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform, monkeypatch):
     from src.backend_v2.font_matching import jobs as matching_jobs
+    from tests_backend.v2.online_model_fixture import add_model_card
 
     engine, queue, _, _, worker_epoch_id = job_platform
     root = Path(engine.url.database).parent
     profile = resolve_runtime_profile("local")
     service = FontMatching(engine, root, profile)
+    card = add_model_card(service.settings, "jev", "jev-1.14.0", "decision", api_key="test-only-credential")
     service.settings.save_transaction_idempotent(
         idempotency_key="settings", request_body={},
-        settings=(SettingMutation(DOMAIN, {"provider": "jev"}, 0),),
-        providers=(ProviderSettingMutation(DOMAIN, "jev", {"modelName": "jev-1.14.0", "customBaseUrl": ""}, 0,
-                                           credential_edit_ref="existing"),),
-        credentials_edits=(CredentialEdit(DOMAIN, "jev", {"api_key": "test-only-credential"}, 0, client_ref="existing"),),
+        settings=(SettingMutation(DOMAIN, {"provider": card}, 0),),
     )
     app = Flask(__name__)
     app.register_blueprint(create_font_matching_blueprint(engine=engine, data_root=root, profile=profile))
@@ -275,7 +274,7 @@ def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform
     assert "test-only-credential" not in json.dumps(detail)
     service.settings.save_transaction_idempotent(
         idempotency_key="reset-settings", request_body={},
-        settings=(SettingMutation(DOMAIN, {"provider": "jev"}, 2),),
+        settings=(SettingMutation(DOMAIN, {"provider": card}, 2),),
     )
     cancel_id = submit("cancel-match").json["jobIds"][0]
     next_fence = queue.claim_next(worker_epoch_id=worker_epoch_id)
@@ -285,19 +284,19 @@ def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform
 
 
 def test_font_match_retry_uses_current_settings_or_original_snapshot(job_platform, monkeypatch):
+    from tests_backend.v2.online_model_fixture import add_model_card
+
     engine, queue, _, _, worker_epoch_id = job_platform
     monkeypatch.setattr(platform_repositories, "bundled_font_files", font_files.bundled_font_files)
     profile = resolve_runtime_profile("local")
     service = FontMatching(engine, Path(engine.url.database).parent, profile)
 
     def configure(provider, model, revision):
+        supplier = "openai_decisions" if provider == "openai" else provider
+        card = add_model_card(service.settings, supplier, model, "decision", api_key=f"test-{provider}")
         service.settings.save_transaction_idempotent(
             idempotency_key=f"settings-{provider}", request_body={},
-            settings=(SettingMutation(DOMAIN, {"provider": provider}, revision),),
-            providers=(ProviderSettingMutation(DOMAIN, provider, {"modelName": model, "customBaseUrl": ""}, 0,
-                                               credential_edit_ref="key"),),
-            credentials_edits=(CredentialEdit(DOMAIN, provider, {"api_key": f"test-{provider}"}, 0,
-                                              client_ref="key"),),
+            settings=(SettingMutation(DOMAIN, {"provider": card}, revision),),
         )
 
     configure("openai", "gpt-6-luna", 0)

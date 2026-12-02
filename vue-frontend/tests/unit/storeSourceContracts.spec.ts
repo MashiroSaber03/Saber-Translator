@@ -93,21 +93,14 @@ describe('store source contracts', () => {
     expect(storeSource).not.toContain('applyActiveInsightConfigFromApi')
   })
 
-  it('keeps insight provider cache manager on shared current option types', () => {
+  it('keys any Insight model drafts by the selected model rather than a supplier', () => {
     const source = readFileSync(
-      resolve(process.cwd(), 'src/stores/insight/useInsightConfigManager.ts'),
+      resolve(process.cwd(), 'src/stores/insightStore.ts'),
       'utf8'
     )
 
-    expect(source).toContain('StoreVlmConfig')
     expect(source).toContain('InsightProviderDrafts')
-    expect(source).toContain('InsightVlmProviderDraft')
-    expect(source).not.toContain('export type VlmProviderDraft')
-    expect(source).toContain("import { cloneOpenAiOptions } from '@/utils/openaiOptions'")
-    expect(source).not.toContain('Partial<VlmProviderDraft>')
-    expect(source).not.toContain('Partial<LlmProviderDraft>')
-    expect(source).not.toContain('JSON.parse(JSON.stringify')
-
+    expect(source).toContain('providerConfigs.value[section][model.id]')
   })
 
   it('keeps the insight QA composable API limited to QA state ownership', () => {

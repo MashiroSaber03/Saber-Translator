@@ -7,7 +7,7 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import {
   ONLINE_MODEL_LABELS, onlineModelLabel, onlineModelName, onlineSupplierLabel,
-  type OnlineModelChoice, type OnlineModelTag,
+  type OnlineModelChoice, type OnlineModelOperation,
 } from '@/config/onlineModels'
 import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import OnlineModelEditor from './OnlineModelEditor.vue'
@@ -15,19 +15,19 @@ import OnlineModelTags from './OnlineModelTags.vue'
 
 const store = useOnlineModelsStore()
 const query = ref('')
-const filters = ref<OnlineModelTag[]>([])
+const filters = ref<OnlineModelOperation[]>([])
 const editing = ref<OnlineModelChoice | null>()
 
 const tagItems = computed<ProductChipItem[]>(() => Object.entries(ONLINE_MODEL_LABELS).map(([id, label]) => ({
   id,
   label,
   interactive: true,
-  selected: filters.value.includes(id as OnlineModelTag),
+  selected: filters.value.includes(id as OnlineModelOperation),
 })))
 const models = computed(() => {
   const search = query.value.trim().toLocaleLowerCase()
   return store.choices.filter(model =>
-    filters.value.every(tag => model.tags.includes(tag))
+    (!filters.value.length || filters.value.includes(model.operation))
     && onlineModelLabel(model).toLocaleLowerCase().includes(search),
   )
 })
@@ -35,7 +35,7 @@ const models = computed(() => {
 onMounted(() => void store.load())
 
 function toggleTag(id: string | number) {
-  const tag = id as OnlineModelTag
+  const tag = id as OnlineModelOperation
   filters.value = filters.value.includes(tag)
     ? filters.value.filter(value => value !== tag)
     : [...filters.value, tag]
@@ -78,7 +78,7 @@ function closeEditor() {
           {{ onlineSupplierLabel(model.connection.provider) }}
         </span>
         <span v-if="onlineModelName(model)" class="online-models__name">{{ onlineModelName(model) }}</span>
-        <OnlineModelTags class="online-models__card-tags" :tags="model.tags" :per-row="3" />
+        <OnlineModelTags class="online-models__card-tags" :operation="model.operation" />
       </UiButton>
     </div>
     <p v-else class="online-models__empty">

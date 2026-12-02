@@ -15,7 +15,7 @@ from src.core.detector.aux_yolo import maybe_merge_with_aux_yolo
 from src.core.detector.data_types import TextBlock, DetectionResult
 from src.core.detector.base import BaseTextDetector
 from src.core.detector.textline_merge import merge_textlines
-from src.core.detector.postprocess import postprocess_blocks
+from src.core.detector.postprocess import filter_panel_rules, postprocess_blocks
 from src.utils.image_rearrange import (
     check_needs_rearrange,
     slice_image_for_detection,
@@ -176,6 +176,7 @@ class LargeImageDetectorWrapper:
             line for line in all_textlines
             if line.area > 16 and all(0 <= pt[0] <= im_w and 0 <= pt[1] <= im_h for pt in line.pts)
         ]
+        valid_textlines = filter_panel_rules(img_cv, valid_textlines)
         
         logger.debug(f"有效文本行: {len(valid_textlines)} / {len(all_textlines)}")
         

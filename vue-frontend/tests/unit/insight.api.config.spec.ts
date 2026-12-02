@@ -17,6 +17,7 @@ vi.mock('@/api/client', () => {
   return { apiClient, default: apiClient }
 })
 
+const visionId = '11111111-1111-4111-8111-111111111111'
 const settingsDocument = {
   settings: [
     {
@@ -30,11 +31,12 @@ const settingsDocument = {
             customLayers: [],
           },
         },
-        vlm: { provider: 'gemini' },
-        chat: { provider: 'gemini', useSameAsVlm: false },
+        vlm: { provider: 'gemini', onlineModelId: visionId },
+        chat: { provider: 'gemini' },
         embedding: { provider: 'openai' },
         reranker: { provider: 'jina' },
         imageGen: { provider: 'gpt2api' },
+        imageEdit: { provider: 'gpt2api' },
       },
       revision: 3,
     },
@@ -45,6 +47,7 @@ const settingsDocument = {
       domain: 'insight_vlm',
       provider: 'gemini',
       payload: {
+        onlineModelId: visionId,
         modelName: 'old-model',
         customBaseUrl: '',
         openaiOptions: {
@@ -121,9 +124,10 @@ describe('insight v2 settings ownership', () => {
     expect(config.config.vlm).toMatchObject({
       provider: 'gemini',
       model: 'old-model',
-      apiKey: 'stored-gemini-key',
+      apiKey: '',
+      onlineModelId: visionId,
     })
-    expect(config.providerDrafts.vlm.gemini).toMatchObject({
+    expect(config.providerDrafts.vlm[visionId]).toMatchObject({
       model: 'old-model',
       imageMaxSize: 0,
     })
@@ -136,6 +140,7 @@ describe('insight v2 settings ownership', () => {
           'insight_embedding',
           'insight_reranker',
           'insight_image_gen',
+          'insight_image_edit',
         ].join(','),
       },
     })
@@ -154,12 +159,12 @@ describe('insight v2 settings ownership', () => {
 
     const snapshot = await getGlobalConfig()
 
-    expect(snapshot.config.vlm.model).toBe('gemini-2.0-flash')
-    expect(snapshot.config.llm.model).toBe('gemini-2.0-flash')
+    expect(snapshot.config.vlm.model).toBe('gemini-4-hydrogen')
+    expect(snapshot.config.llm.model).toBe('gemini-4-hydrogen')
     expect(snapshot.config.embedding.model).toBe('text-embedding-3-small')
     expect(snapshot.config.reranker.model).toBe('jina-reranker-v2-base-multilingual')
     expect(snapshot.config.imageGen.model).toBe('gpt-image-2')
-    expect(snapshot.providerDrafts.vlm.gemini?.model).toBe('gemini-2.0-flash')
+    expect(snapshot.providerDrafts.vlm).toEqual({})
   })
 
   it('reads the prompt catalog from the backend for each independent view', async () => {
@@ -284,187 +289,39 @@ describe('insight v2 settings ownership', () => {
     await expect(getGlobalConfig()).rejects.toThrow('Insight 批量设置字段类型无效')
   })
 
-  it('saves configuration atomically with CAS revisions and a credential edit', async () => {
+  it('saves options under the active card ID and leaves its credentials in the catalog', async () => {
     const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')
-    const current = await getGlobalConfig()
-
-    const saved = await saveGlobalConfig({
-      ...current,
-      config: {
-        ...current.config,
-        vlm: {
-          ...current.config.vlm,
-          provider: 'gemini',
-          apiKey: 'replacement-secret',
-          model: 'gemini-2.0-flash',
-        },
-      },
-    }, current)
-
-    expect(putMock).toHaveBeenCalledWith(
-      '/api/v2/settings/transactions',
-      expect.objectContaining({
-        settings: [],
-        providerSettings: expect.arrayContaining([
-          expect.objectContaining({
-            domain: 'insight_vlm',
-            provider: 'gemini',
-            baseRevision: 4,
-            credentialEditRef: 'credential:insight_vlm:gemini',
-          }),
-        ]),
-        credentialEdits: [
-          expect.objectContaining({
-            domain: 'insight_vlm',
-            provider: 'gemini',
-            credentialId: 'credential-1',
-            baseRevision: 5,
-            secret: { api_key: 'replacement-secret' },
-          }),
-        ],
-      }),
-      { headers: { 'Idempotency-Key': expect.any(String) } }
-    )
-    expect(saved.config.vlm.apiKey).toBe('replacement-secret')
-    expect(getMock.mock.calls.filter(([url]) => url === '/api/v2/settings')).toHaveLength(2)
-    expect(getMock.mock.calls.filter(([url]) => url === '/api/v2/prompts')).toHaveLength(2)
+    const baseline = await getGlobalConfig()
+    const draft = structuredClone(baseline)
+    draft.config.vlm.imageMaxSize = 1024
+    await saveGlobalConfig(draft, baseline)
+    const request = putMock.mock.calls.at(-1)?.[1]
+    expect(request.settings).toEqual([])
+    expect(request.credentialEdits).toEqual([])
+    expect(request.providerSettings).toEqual([expect.objectContaining({
+      domain: 'insight_vlm', provider: visionId, baseRevision: 4,
+      payload: expect.objectContaining({ imageMaxSize: 1024 }),
+    })])
+    expect(request.providerSettings[0].payload).not.toHaveProperty('modelName')
+    expect(request.providerSettings[0].payload).not.toHaveProperty('customBaseUrl')
   })
 
-  it('only sends OpenAI execution options for Insight providers that own them', async () => {
+  it('saves separate bindings for text-to-image and image-to-image with the same model name', async () => {
     const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')
-    const current = await getGlobalConfig()
-
-    await saveGlobalConfig({
-      ...current,
-      config: {
-        ...current.config,
-        vlm: {
-          ...current.config.vlm,
-          provider: 'siliconflow',
-          model: 'vlm-model',
-          openaiOptions: {
-            request: { forceJsonOutput: true, temperature: 0.3 },
-            execution: {
-              useStream: false,
-              rpmLimit: 30,
-              transportRetries: 2,
-              businessRetries: 1,
-            },
-          },
-        },
-        llm: {
-          ...current.config.llm,
-          provider: 'siliconflow',
-          model: 'chat-model',
-          openaiOptions: {
-            request: { forceJsonOutput: false },
-            execution: {
-              useStream: true,
-              rpmLimit: 60,
-              transportRetries: 3,
-              businessRetries: 2,
-            },
-          },
-        },
-        embedding: {
-          ...current.config.embedding,
-          provider: 'siliconflow',
-          model: 'embedding-model',
-        },
-        reranker: {
-          ...current.config.reranker,
-          provider: 'siliconflow',
-          model: 'reranker-model',
-        },
-      },
-    }, current)
-
-    const request = putMock.mock.calls.at(-1)?.[1] as {
-      providerSettings: Array<{
-        domain: string
-        payload: Record<string, unknown>
-      }>
-    }
-    const byDomain = Object.fromEntries(
-      request.providerSettings.map(row => [row.domain, row.payload])
-    )
-
-    expect(byDomain.insight_vlm).toHaveProperty('openaiOptions')
-    expect(byDomain.insight_chat).toHaveProperty('openaiOptions')
-    expect(byDomain.insight_embedding).not.toHaveProperty('openaiOptions')
-    expect(byDomain.insight_reranker).not.toHaveProperty('openaiOptions')
-  })
-
-  it('persists inactive provider drafts together with the active selections', async () => {
-    putMock.mockResolvedValue({
-      settings: [],
-      bookSettings: [],
-      providerSettings: [],
-      credentials: [
-        {
-          credentialId: 'credential-openai',
-          credentialVersionId: 'credential-openai-version',
-          currentVersion: 1,
-          domain: 'insight_vlm',
-          hasKey: true,
-          provider: 'openai',
-          revision: 1,
-          secret: { api_key: 'inactive-secret' },
-        },
-      ],
-      prompts: [],
+    const baseline = await getGlobalConfig()
+    const draft = structuredClone(baseline)
+    Object.assign(draft.config.imageGen, { provider: 'openai', model: 'same-image', onlineModelId: 'generations-card' })
+    Object.assign(draft.config.imageEdit, { provider: 'openai', model: 'same-image', onlineModelId: 'edits-card' })
+    await saveGlobalConfig(draft, baseline)
+    const request = putMock.mock.calls.at(-1)?.[1]
+    expect(request.settings[0]).toMatchObject({
+      domain: 'insight', baseRevision: 3,
+      payload: { imageGen: { provider: 'generations-card' }, imageEdit: { provider: 'edits-card' } },
     })
-    const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')
-    const current = await getGlobalConfig()
-    const baseline = structuredClone(current)
-    current.providerDrafts.vlm.openai = {
-      apiKey: 'inactive-secret',
-      model: 'gpt-4.1-mini',
-      baseUrl: '',
-      openaiOptions: {
-        request: { forceJsonOutput: true, temperature: 0.3 },
-        execution: {
-          useStream: false,
-          rpmLimit: 10,
-          transportRetries: 2,
-          businessRetries: 1,
-        },
-      },
-      imageMaxSize: 1536,
-    }
-
-    const saved = await saveGlobalConfig(current, baseline)
-
-    const request = putMock.mock.calls.at(-1)?.[1] as {
-      providerSettings: Array<{
-        domain: string
-        provider: string
-        payload: Record<string, unknown>
-      }>
-      credentialEdits: Array<{
-        domain: string
-        provider: string
-        secret: Record<string, unknown>
-      }>
-    }
-    expect(request.providerSettings).toContainEqual(
-      expect.objectContaining({
-        domain: 'insight_vlm',
-        provider: 'openai',
-        payload: expect.objectContaining({
-          modelName: 'gpt-4.1-mini',
-          imageMaxSize: 1536,
-        }),
-      })
-    )
-    expect(request.credentialEdits).toContainEqual(
-      expect.objectContaining({
-        domain: 'insight_vlm',
-        provider: 'openai',
-        secret: { api_key: 'inactive-secret' },
-      })
-    )
-    expect(saved.providerDrafts.vlm.openai?.apiKey).toBe('inactive-secret')
+    expect(request.providerSettings.map((row: { domain: string; provider: string }) => [row.domain, row.provider])).toEqual([
+      ['insight_image_gen', 'generations-card'], ['insight_image_edit', 'edits-card'],
+    ])
+    expect(request.credentialEdits).toEqual([])
   })
 
   it('commits changed factory prompts in the same settings transaction', async () => {
@@ -533,7 +390,7 @@ describe('insight v2 settings ownership', () => {
     const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')
     const baseline = await getGlobalConfig()
     const draft = structuredClone(baseline)
-    draft.config.vlm.model = 'my-vlm-change'
+    draft.config.vlm.imageMaxSize = 1024
     const newer = {
       ...structuredClone(settingsDocument),
       providerSettings: [
@@ -542,7 +399,7 @@ describe('insight v2 settings ownership', () => {
           domain: 'insight_embedding', provider: 'openai', revision: 7,
           credentialVersionId: null,
           payload: {
-            modelName: 'peer-embedding', customBaseUrl: '',
+            modelName: 'peer-embedding', customBaseUrl: '', onlineModelId: 'peer-embedding-card',
             rpmLimit: 0, transportRetries: 3, businessRetries: 3, timeoutSeconds: 0,
           },
         },
@@ -554,7 +411,7 @@ describe('insight v2 settings ownership', () => {
     await saveGlobalConfig(draft, baseline)
     const body = putMock.mock.calls.at(-1)?.[1]
     expect(body.providerSettings).toHaveLength(1)
-    expect(body.providerSettings[0]).toMatchObject({ domain: 'insight_vlm', payload: { modelName: 'my-vlm-change' } })
+    expect(body.providerSettings[0]).toMatchObject({ domain: 'insight_vlm', payload: { imageMaxSize: 1024 } })
     expect(body.settings).toEqual([])
   })
 
@@ -562,9 +419,9 @@ describe('insight v2 settings ownership', () => {
     const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')
     const baseline = await getGlobalConfig()
     const draft = structuredClone(baseline)
-    draft.config.vlm.model = 'my-change'
+    draft.config.vlm.imageMaxSize = 1024
     const newer = structuredClone(settingsDocument)
-    newer.providerSettings[0]!.payload.modelName = 'peer-change'
+    newer.providerSettings[0]!.payload.imageMaxSize = 512
     getMock.mockImplementation((url: string) => Promise.resolve(
       url === '/api/v2/settings' ? newer : { items: insightFactoryPrompts },
     ))
@@ -576,7 +433,7 @@ describe('insight v2 settings ownership', () => {
     const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')
     const baseline = await getGlobalConfig()
     const draft = structuredClone(baseline)
-    draft.config.vlm.model = 'my-change'
+    draft.config.vlm.imageMaxSize = 1024
     const newer = insightFactoryPrompts.map(prompt => ({ ...prompt, content: 'peer prompt' }))
     getMock.mockImplementation((url: string) => Promise.resolve(
       url === '/api/v2/settings' ? settingsDocument : { items: newer },

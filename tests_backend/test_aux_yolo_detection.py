@@ -29,6 +29,7 @@ from src.core.detector.backends.yolo_backend import (
     DEFAULT_DETECT_SIZE as DEFAULT_YOLO_DETECT_SIZE,
     YoloBackend,
 )
+from src.core.detector.postprocess import filter_panel_rules
 from src.core.detector.textline_merge import build_text_block_from_lines
 from src.core.large_image_detection import LargeImageDetectorWrapper
 from src.utils.image_rearrange import (
@@ -54,6 +55,25 @@ class AuxYoloDetectionTests(unittest.TestCase):
 
     def tearDown(self) -> None:
         self.image.close()
+
+    def test_panel_rules_are_filtered_without_losing_tiny_marks(self) -> None:
+        pixels = np.full((80, 192, 3), 235, dtype=np.uint8)
+        pixels[6:21] = (96, 116, 133)
+        for row in range(18, 25):
+            pixels[row, row % 3::5] = (31, 43, 51)
+        pixels[38:40] = 35
+        pixels[37, 112] = 20  # A tiny glyph breaks an otherwise straight rule.
+        pixels[61, 25:165] = 25  # A bounded dash has endpoints inside the box.
+        coords = [(12, 20, 180, 24), (12, 37, 180, 41), (12, 60, 180, 63)]
+        for vertical in (False, True):
+            with self.subTest(vertical=vertical):
+                image = pixels.swapaxes(0, 1) if vertical else pixels
+                lines = [
+                    make_line(y1, x1, y2, x2) if vertical else make_line(x1, y1, x2, y2)
+                    for x1, y1, x2, y2 in coords
+                ]
+                actual = filter_panel_rules(image, lines)
+                self.assertEqual([line.xyxy for line in actual], [line.xyxy for line in lines[1:]])
 
     def test_merge_aux_detection_adds_non_overlapping_box(self) -> None:
         main_lines = [make_line(10, 20, 40, 60)]

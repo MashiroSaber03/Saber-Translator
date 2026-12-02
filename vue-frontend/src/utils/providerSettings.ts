@@ -42,10 +42,21 @@ export function mergeCredentialSummaries(
 
 function storedOnlinePayload(payload: Record<string, unknown>): Record<string, unknown> {
   const copy = { ...payload }
+  delete copy.onlineModelId
   delete copy.modelName
   delete copy.customBaseUrl
   delete copy.version
   return copy
+}
+
+export function providerSettingIdentity(row: Pick<V2ProviderSettingEntry, 'provider' | 'payload'>): string {
+  return typeof row.payload.onlineModelId === 'string' ? row.payload.onlineModelId : row.provider
+}
+
+export function findProviderSetting(
+  rows: readonly V2ProviderSettingEntry[], domain: string, selector: string,
+): V2ProviderSettingEntry | undefined {
+  return rows.find(row => row.domain === domain && providerSettingIdentity(row) === selector)
 }
 
 export function appendProviderSettingChange(
@@ -65,7 +76,7 @@ export function appendProviderSettingChange(
     const persisted = storedOnlinePayload(payload)
     if (stored && sameSettingValue(persisted, storedOnlinePayload(stored.payload))) return false
     providerSettings.push({
-      domain, provider, payload: persisted, baseRevision: stored?.revision ?? 0, credentialVersionId: null,
+      domain, provider: payload.onlineModelId, payload: persisted, baseRevision: stored?.revision ?? 0, credentialVersionId: null,
     })
     return true
   }

@@ -32,9 +32,9 @@ describe('translation page AI provider manifest', () => {
     expect(providerRequiresApiKeyForBaseUrl('custom', 'https://example.com/v1')).toBe(true)
   })
 
-  it('does not expose deepseek in AI vision OCR options', () => {
+  it('uses the vision protocol for OCR discovery', () => {
     const options = getProviderOptionsForCapability('visionOcr')
-    expect(options.map(option => option.value)).not.toContain('deepseek')
+    expect(options.map(option => option.value)).toContain('openai')
     expect(options.map(option => option.value)).toContain('custom')
   })
 

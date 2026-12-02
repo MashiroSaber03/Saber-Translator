@@ -79,6 +79,8 @@ def contract_sql(version: str) -> str:
     # These versions only change settings JSON.
     if version in {"3.5.7", "3.5.8"}:
         version = "3.5.6"
+    elif version == "3.5.10":
+        version = "3.5.9"
     path = Path(__file__).parent / "schemas" / f"{version}.sql"
     if not path.is_file():
         raise StorageError(f"没有存储版本 {version} 的格式定义")

@@ -1,6 +1,7 @@
 import { defineStore } from 'pinia'
 import { ref } from 'vue'
 import type { TextStyleSettings, TranslationSettings } from '@/types/settings'
+import { modelSelectionValue, onlineModelProvider } from '@/config/onlineModels'
 import { STORAGE_KEY_THEME } from '@/constants'
 import {
   getV2Settings,
@@ -24,6 +25,7 @@ import {
   boundProviderCredential,
   mergeCredentialSummaries,
   providerKeyField,
+  providerSettingIdentity,
   sameSettingValue,
 } from '@/utils/providerSettings'
 import {
@@ -46,6 +48,7 @@ import {
 } from './schema'
 import { useThemePreference } from './useThemePreference'
 import { proofreadingProviderDomain } from './proofreadingIdentity'
+import { useOnlineModelsStore } from '../onlineModelsStore'
 import {
   useOcrSettings,
   useTranslationSettings,
@@ -130,25 +133,6 @@ function mergeObjects(
   const result = deepClone(base)
   for (const [key, value] of Object.entries(override)) {
     const current = result[key]
-    if (Array.isArray(current) && Array.isArray(value)) {
-      result[key] = value.map((item, index) => {
-        const baseItem = current[index]
-        return (
-          baseItem
-          && item
-          && typeof baseItem === 'object'
-          && typeof item === 'object'
-          && !Array.isArray(baseItem)
-          && !Array.isArray(item)
-        )
-          ? mergeObjects(
-              baseItem as Record<string, unknown>,
-              item as Record<string, unknown>,
-            )
-          : deepClone(item)
-      })
-      continue
-    }
     result[key] = (
       current
       && value
@@ -194,13 +178,20 @@ function proofreadingProviderPayload(
   return payload as unknown as Record<string, unknown>
 }
 
-function stripModelReferences(value: TranslationSettings): void {
-  const rounds = value.proofreading?.rounds
-  for (const section of [
-    value.translation, value.hqTranslation, value.pluginAgent, value.aiVisionOcr,
-    value.baiduOcr, ...(Array.isArray(rounds) ? rounds : []),
-  ]) {
-    if (section && typeof section === 'object') delete section.onlineModelId
+function modelSections(value: TranslationSettings) {
+  return [
+    ['translation', value.translation], ['hq', value.hqTranslation], ['plugin_agent', value.pluginAgent],
+    ['image_translation', value.imageTranslation],
+    ['ai_vision_ocr', value.aiVisionOcr], ['ocr', value.baiduOcr],
+    ...value.proofreading.rounds.map(round => [proofreadingProviderDomain(round.id), round] as const),
+  ] as const
+}
+
+function persistModelSelections(value: TranslationSettings): void {
+  for (const [, section] of modelSections(value)) {
+    const selector = modelSelectionValue(section)
+    Object.assign(section, { provider: selector })
+    delete section.onlineModelId
   }
 }
 
@@ -214,7 +205,7 @@ function sanitizedSettingsPayload(
   delete (payload.aiVisionOcr as Partial<typeof payload.aiVisionOcr>).apiKey
   delete (payload.baiduOcr as Partial<typeof payload.baiduOcr>).apiKey
   delete (payload.baiduOcr as Partial<typeof payload.baiduOcr>).secretKey
-  stripModelReferences(payload)
+  persistModelSelections(payload)
   payload.proofreading.rounds.forEach((round) => {
     delete (round as Partial<typeof round>).apiKey
   })
@@ -374,7 +365,10 @@ export const useSettingsStore = defineStore('settings', () => {
     const fontMatchingEntry = document.settings.find(row => row.domain === 'font_matching')
     fontMatchingProvider.value = String(fontMatchingEntry?.payload.provider ?? '')
     fontMatchingRevision = fontMatchingEntry?.revision ?? 0
-    savedPayloads.set('font_matching', { provider: fontMatchingProvider.value })
+    const fontModelId = fontMatchingEntry?.payload.onlineModelId
+    savedPayloads.set('font_matching', { provider: modelSelectionValue({
+      provider: fontMatchingProvider.value, onlineModelId: typeof fontModelId === 'string' ? fontModelId : undefined,
+    }) })
     if (!translationEntry) {
       throw new Error('后端翻译设置缺失')
     }
@@ -429,10 +423,11 @@ export const useSettingsStore = defineStore('settings', () => {
     workflowPreferences.value = parsedWorkflowPreferences
     exportPreferences.value = parsedExportPreferences
     providerConfigs.value = emptyProviderConfigs()
-    providerEntries = new Map(document.providerSettings.map(row => [credentialIdentity(row.domain, row.provider), deepClone(row)]))
+    providerEntries = new Map(document.providerSettings.map(row => [credentialIdentity(row.domain, providerSettingIdentity(row)), deepClone(row)]))
     for (const row of document.providerSettings) {
       const cacheDomain = CACHE_BY_PROVIDER_DOMAIN[row.domain]
-      if (cacheDomain) {
+      const id = row.payload.onlineModelId
+      if (cacheDomain && (!id || (cacheDomain === 'fontMatching' && id === fontModelId))) {
         providerConfigs.value[cacheDomain][row.provider] = {
           ...deepClone(row.payload),
           apiKey: credentialText(
@@ -447,11 +442,6 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     credentialSummaries.value = document.credentials
 
-    translationModule.restoreTranslationProviderConfig(settings.value.translation.provider)
-    hqTranslationModule.restoreHqProviderConfig(settings.value.hqTranslation.provider)
-    pluginAgentModule.restorePluginAgentProviderConfig(settings.value.pluginAgent.provider)
-    ocrModule.restoreAiVisionOcrProviderConfig(settings.value.aiVisionOcr.provider)
-    hydrateModelReferences(settings.value)
     if (activeChapterWorkState && currentChapterWorkState) {
       activeChapterWorkState.payload = deepClone(currentChapterWorkState)
       applyChapterWorkState(currentChapterWorkState)
@@ -476,13 +466,15 @@ export const useSettingsStore = defineStore('settings', () => {
   }
 
   function seedProviderEntry(domain: string, provider: string, payload: Record<string, unknown>): void {
-    const identity = credentialIdentity(domain, provider)
+    const identity = credentialIdentity(domain, providerSettingIdentity({ provider, payload }))
     const stored = providerEntries.get(identity)
     providerEntries.set(identity, { domain, provider, payload, revision: stored?.revision ?? 0, credentialVersionId: stored?.credentialVersionId ?? null })
   }
 
   function chapterWorkStatePayload(): Record<string, unknown> {
-    const source = settings.value as unknown as Record<string, unknown>
+    const serialized = deepClone(settings.value)
+    persistModelSelections(serialized)
+    const source = serialized as unknown as Record<string, unknown>
     return Object.fromEntries(
       CHAPTER_WORK_STATE_KEYS.map(key => [
         key,
@@ -491,25 +483,8 @@ export const useSettingsStore = defineStore('settings', () => {
     )
   }
 
-  function hydrateModelReferences(target: TranslationSettings): void {
-    const hydrate = (domain: string, provider: string, selection: { onlineModelId?: string }) => {
-      const payload = providerEntries.get(credentialIdentity(domain, provider))?.payload
-      if (typeof payload?.onlineModelId !== 'string') return
-      selection.onlineModelId = payload.onlineModelId
-      if (typeof payload.version === 'string' && domain === 'ocr') {
-        Object.assign(selection, { version: payload.version })
-      } else if (typeof payload.modelName === 'string' && typeof payload.customBaseUrl === 'string') {
-        Object.assign(selection, { modelName: payload.modelName, customBaseUrl: payload.customBaseUrl })
-      }
-    }
-    hydrate('translation', target.translation.provider, target.translation)
-    hydrate('hq', target.hqTranslation.provider, target.hqTranslation)
-    hydrate('ai_vision_ocr', target.aiVisionOcr.provider, target.aiVisionOcr)
-    hydrate('plugin_agent', target.pluginAgent.provider, target.pluginAgent)
-    hydrate('ocr', 'baidu', target.baiduOcr)
-    for (const round of target.proofreading.rounds) {
-      hydrate(proofreadingProviderDomain(round.id), round.provider, round)
-    }
+  function getModelOptions(domain: string, id: string): Record<string, unknown> {
+    return deepClone(providerEntries.get(credentialIdentity(domain, id))?.payload ?? {})
   }
 
   function applyChapterWorkState(payload: Record<string, unknown>): boolean {
@@ -518,13 +493,30 @@ export const useSettingsStore = defineStore('settings', () => {
     )
     if (unknown.length > 0) return false
     const current = settings.value as unknown as Record<string, unknown>
-    const candidate = mergeObjects(current, scrubChapterWorkState(payload) as Record<string, unknown>)
+    const canonical = deepClone(current) as unknown as TranslationSettings
+    persistModelSelections(canonical)
+    const candidate = mergeObjects(canonical as unknown as Record<string, unknown>, scrubChapterWorkState(payload) as Record<string, unknown>)
     candidate.textStyle = deepClone(settings.value.textStyle)
     candidate.pluginAgent = deepClone(settings.value.pluginAgent)
-    stripModelReferences(candidate as unknown as TranslationSettings)
+    const defaults = createDefaultSettings()
+    const workflow = candidate as unknown as TranslationSettings
+    const { modelName, customBaseUrl } = defaults.hqTranslation
+    workflow.proofreading.rounds = workflow.proofreading.rounds.map(round =>
+      Object.assign({ apiKey: '', modelName, customBaseUrl }, round),
+    )
+    const fallback = new Map(modelSections(defaults).map(([role, section]) => [role, section.provider]))
+    for (const [role, section] of modelSections(workflow)) {
+      const source = providerEntries.get(credentialIdentity(role, section.provider ?? ''))
+      if (source?.payload.onlineModelId) {
+        const { modelName, customBaseUrl, version, onlineModelId } = source.payload
+        const model = role === 'ocr' ? { version } : { modelName, customBaseUrl }
+        Object.assign(section, model, { provider: source.provider, onlineModelId })
+      } else if (section.provider === 'online' || (section.provider && /^[\da-f-]{36}$/.test(section.provider))) {
+        Object.assign(section, { provider: fallback.get(role) ?? defaults.hqTranslation.provider })
+      }
+    }
     const parsed = parseCurrentSettings(candidate)
     if (!parsed) return false
-    hydrateModelReferences(parsed)
     settings.value = parsed
     return true
   }
@@ -626,7 +618,8 @@ export const useSettingsStore = defineStore('settings', () => {
   function hydrateCredentialInputs(): void {
     const credentials = credentialSummaries.value
     const key = (domain: string, provider: string, field = providerKeyField(domain)) =>
-      credentialText(credentials, providerEntries.get(credentialIdentity(domain, provider)), domain, provider, field)
+      modelSelectionValue({ provider }) === 'online' ? '' :
+        credentialText(credentials, providerEntries.get(credentialIdentity(domain, provider)), domain, provider, field)
     const providerTargets = [
       ['translation', settings.value.translation],
       ['hq', settings.value.hqTranslation],
@@ -636,8 +629,8 @@ export const useSettingsStore = defineStore('settings', () => {
     providerTargets.forEach(([domain, target]) => {
       target.apiKey = key(domain, target.provider)
     })
-    settings.value.baiduOcr.apiKey = key('ocr', 'baidu', 'baidu_api_key')
-    settings.value.baiduOcr.secretKey = key('ocr', 'baidu', 'baidu_secret_key')
+    settings.value.baiduOcr.apiKey = ''
+    settings.value.baiduOcr.secretKey = ''
     settings.value.proofreading.rounds.forEach((round) => {
       round.apiKey = key(proofreadingProviderDomain(round.id), round.provider)
     })
@@ -664,9 +657,19 @@ export const useSettingsStore = defineStore('settings', () => {
       const change = submitted.providerSettings?.find(row => row.domain === entry.domain && row.provider === entry.provider)
       if (!change) return
       const updated = result.credentials.find(row => row.domain === entry.domain && row.provider === entry.provider)
+      const identity = credentialIdentity(entry.domain, entry.provider)
+      const baseline = providerEntries.get(identity)
+      const model = useOnlineModelsStore().choices.find(card => card.id === entry.provider)
+      const fields = model ? {
+        onlineModelId: model.id,
+        ...(entry.domain === 'ocr' ? { version: model.modelName }
+          : { modelName: model.modelName, customBaseUrl: model.connection.baseUrl }),
+      } : {}
       providerEntries.set(credentialIdentity(entry.domain, entry.provider), {
-        domain: entry.domain, provider: entry.provider, revision: entry.revision,
-        payload: deepClone(change.payload), credentialVersionId: updated?.credentialVersionId ?? change.credentialVersionId ?? null,
+        domain: entry.domain, provider: model ? onlineModelProvider(model.connection.provider) : baseline?.provider ?? entry.provider,
+        revision: entry.revision,
+        payload: { ...deepClone(baseline?.payload ?? {}), ...deepClone(change.payload), ...fields },
+        credentialVersionId: updated?.credentialVersionId ?? change.credentialVersionId ?? null,
       })
     })
     credentialSummaries.value = mergeCredentialSummaries(
@@ -697,9 +700,11 @@ export const useSettingsStore = defineStore('settings', () => {
       credentials?: V2CredentialSummary[]
     } = {},
   ): void {
+    const selector = providerSettingIdentity({ provider, payload: rawPayload })
+    if (selector === provider && modelSelectionValue({ provider }) === 'online') return
     appendProviderSettingChange(providerSettings, credentialEdits, {
       domain, provider, payload: withoutApiKey(rawPayload), secret,
-      stored: providerEntries.get(credentialIdentity(domain, provider)),
+      stored: providerEntries.get(credentialIdentity(domain, selector)),
       credentials: source.credentials ?? credentialSummaries.value,
     })
   }
@@ -777,7 +782,10 @@ export const useSettingsStore = defineStore('settings', () => {
         },
         {
           domain: 'font_matching',
-          payload: { provider: fontMatchingProvider.value },
+          payload: { provider: modelSelectionValue({
+            provider: fontMatchingProvider.value,
+            onlineModelId: providerConfigs.value.fontMatching[fontMatchingProvider.value]?.onlineModelId,
+          }) },
           baseRevision: fontMatchingRevision,
         },
       ].filter(row => !sameSettingValue(row.payload, savedPayloads.get(row.domain))),
@@ -833,9 +841,13 @@ export const useSettingsStore = defineStore('settings', () => {
         settings.value.pluginAgent.provider,
       )
       const translationPayload = deepClone(translationEntry.payload)
+      persistModelSelections(translationPayload as unknown as TranslationSettings)
+      const previousAgent = translationPayload.pluginAgent
       const agentPayload = withoutApiKey(deepClone(settings.value.pluginAgent) as unknown as Record<string, unknown>)
+      agentPayload.provider = modelSelectionValue(settings.value.pluginAgent)
       delete agentPayload.onlineModelId
-      if (!sameSettingValue(agentPayload, savedPayloads.get('translation')?.pluginAgent)) {
+      const loadedAgent = savedPayloads.get('translation')?.pluginAgent as { provider?: string } | undefined
+      if (agentPayload.provider !== loadedAgent?.provider) {
         translationPayload.pluginAgent = agentPayload
       }
       const providerSettings: V2ProviderSettingMutation[] = []
@@ -844,7 +856,7 @@ export const useSettingsStore = defineStore('settings', () => {
         providerConfigs.value.pluginAgent,
       )) {
         const config = deepClone(rawConfig) as Record<string, unknown>
-        const baseline = providerEntries.get(credentialIdentity('plugin_agent', provider))
+        const baseline = providerEntries.get(credentialIdentity('plugin_agent', providerSettingIdentity({ provider, payload: config })))
         const previousKey = boundProviderCredential(credentialSummaries.value, baseline, 'plugin_agent', provider)?.secret.api_key ?? ''
         const keyChanged = String(config.apiKey ?? '').trim() !== previousKey
         if (!keyChanged && sameSettingValue(withoutApiKey(config), baseline?.payload)) continue
@@ -864,7 +876,7 @@ export const useSettingsStore = defineStore('settings', () => {
       }
 
       const submitted: V2SettingsTransaction = {
-        settings: sameSettingValue(translationPayload, translationEntry.payload) ? [] : [{
+        settings: sameSettingValue(translationPayload.pluginAgent, previousAgent) ? [] : [{
           domain: 'translation',
           payload: translationPayload,
           baseRevision: settingsRevision,
@@ -900,6 +912,7 @@ export const useSettingsStore = defineStore('settings', () => {
     textStyleDefaults,
     providerConfigs,
     fontMatchingProvider,
+    getModelOptions,
     credentialSummaries,
     fontCatalog,
     promptCatalog,

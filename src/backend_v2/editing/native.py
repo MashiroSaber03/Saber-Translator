@@ -25,7 +25,7 @@ from src.backend_v2.rendering.fonts import (
     character_font_style, resolve_font_path, resolve_font_paths,
 )
 from src.backend_v2.serialization import canonical_json
-from src.backend_v2.storage.assets import AssetStorageService
+from src.backend_v2.storage.assets import AssetStorageService, is_image_translation_pointer
 from src.backend_v2.storage.schema import assets, bubbles, page_assets, pages
 from src.backend_v2.timestamps import utcnow
 from src.core.config_models import BubbleState, validate_bubble_payload
@@ -253,11 +253,19 @@ class NativeEditor:
     def export_psd(self, connection, page_id: str) -> bytes:
         temporary_root = self.storage.data_root / "temp" / "editing"
         temporary_root.mkdir(parents=True, exist_ok=True)
+        image_translation = connection.execute(
+            select(assets.c.relative_path).join(page_assets, page_assets.c.asset_id == assets.c.id)
+            .where(page_assets.c.page_id == page_id, is_image_translation_pointer(page_assets))
+        ).scalar_one_or_none()
         with TemporaryDirectory(dir=temporary_root) as directory:
             root = Path(directory)
-            (root / "document.pcraft").write_bytes(self.read_document(connection, page_id))
-            self.invoke(dict(pageId=page_id, project=str(root / "document.pcraft"),
-                             fonts=self.font_files(connection), psd=str(root / "page.psd")))
+            request = dict(pageId=page_id, psd=str(root / "page.psd"))
+            if image_translation is not None:
+                request.update(source=str(self.storage.resolve_relative_path(image_translation)), fonts=[])
+            else:
+                (root / "document.pcraft").write_bytes(self.read_document(connection, page_id))
+                request.update(project=str(root / "document.pcraft"), fonts=self.font_files(connection))
+            self.invoke(request)
             return (root / "page.psd").read_bytes()
 
     def _legacy_typography(self, connection, item, previous, default_font, fields):

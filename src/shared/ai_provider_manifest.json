@@ -4,7 +4,7 @@
     "label": "SiliconFlow",
     "kind": "openai_compatible",
     "defaultBaseUrl": "https://api.siliconflow.cn/v1",
-    "capabilities": ["translation", "hqTranslation", "visionOcr", "modelFetch", "connectionTest", "pluginAgent", "vlm", "chat", "embedding", "rerank", "webImportAgent"],
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "rerank", "tools"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": false,
@@ -21,7 +21,7 @@
     "label": "DeepSeek",
     "kind": "openai_compatible",
     "defaultBaseUrl": "https://api.deepseek.com/v1",
-    "capabilities": ["translation", "hqTranslation", "modelFetch", "connectionTest", "pluginAgent", "vlm", "chat", "embedding", "rerank", "webImportAgent"],
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "tools"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": false,
@@ -29,11 +29,11 @@
     "supportsStream": true,
     "supportsJsonResponse": true,
     "defaultModels": {
-      "vlm": "deepseek-chat",
-      "chat": "deepseek-chat"
+      "vlm": "deepseek-flash",
+      "chat": "deepseek-flash"
     },
     "modelCatalogs": {
-      "vlm": ["deepseek-chat"]
+      "vlm": ["deepseek-flash"]
     }
   },
   {
@@ -41,7 +41,7 @@
     "label": "火山引擎",
     "kind": "openai_compatible",
     "defaultBaseUrl": "https://ark.cn-beijing.volces.com/api/v3",
-    "capabilities": ["translation", "hqTranslation", "visionOcr", "modelFetch", "connectionTest", "pluginAgent", "vlm", "chat", "embedding", "rerank", "webImportAgent"],
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "tools"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": false,
@@ -49,8 +49,9 @@
     "supportsStream": true,
     "supportsJsonResponse": true,
     "defaultModels": {
-      "vlm": "doubao-1.5-vision-pro-32k",
-      "chat": "doubao-1.5-pro-32k"
+      "vlm": "doubao-seed-2-1-pro-260915",
+      "chat": "doubao-seed-2-1-pro-260915",
+      "embedding": "doubao-embedding-vision-251215"
     }
   },
   {
@@ -58,7 +59,7 @@
     "label": "Google Gemini",
     "kind": "openai_compatible",
     "defaultBaseUrl": "https://generativelanguage.googleapis.com/v1beta/openai/",
-    "capabilities": ["translation", "hqTranslation", "visionOcr", "modelFetch", "connectionTest", "pluginAgent", "vlm", "chat", "embedding", "webImportAgent"],
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "tools"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": false,
@@ -66,19 +67,19 @@
     "supportsStream": true,
     "supportsJsonResponse": true,
     "defaultModels": {
-      "vlm": "gemini-2.0-flash",
-      "chat": "gemini-2.0-flash",
-      "embedding": "text-embedding-004"
+      "vlm": "gemini-4-hydrogen",
+      "chat": "gemini-4-hydrogen",
+      "embedding": "gemini-embedding-001"
     },
     "modelCatalogs": {
-      "vlm": ["gemini-2.0-flash", "gemini-1.5-pro", "gemini-1.5-flash"]
+      "vlm": ["gemini-4-hydrogen"]
     }
   },
   {
     "id": "custom",
     "label": "自定义 OpenAI 兼容服务",
     "kind": "openai_compatible",
-    "capabilities": ["translation", "hqTranslation", "visionOcr", "modelFetch", "connectionTest", "pluginAgent", "vlm", "chat", "embedding", "rerank", "imageGen", "webImportAgent"],
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "rerank", "textToImage", "imageToImage", "tools"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": true,
@@ -91,7 +92,7 @@
     "label": "Ollama (本地)",
     "kind": "openai_compatible",
     "defaultBaseUrl": "http://localhost:11434/v1",
-    "capabilities": ["translation", "hqTranslation", "visionOcr", "modelFetch", "connectionTest", "pluginAgent", "vlm", "chat", "embedding", "webImportAgent"],
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "tools"],
     "requiresApiKey": false,
     "requiresModel": true,
     "requiresBaseUrl": false,
@@ -153,7 +154,7 @@
     "label": "OpenAI",
     "kind": "openai_compatible",
     "defaultBaseUrl": "https://api.openai.com/v1",
-    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "webImportAgent"],
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "textToImage", "imageToImage", "tools"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": false,
@@ -163,7 +164,8 @@
     "defaultModels": {
       "vlm": "gpt-4o",
       "chat": "gpt-4o",
-      "embedding": "text-embedding-3-small"
+      "embedding": "text-embedding-3-small",
+      "imageGen": "gpt-image-2.6-sunburst"
     },
     "modelCatalogs": {
       "vlm": ["gpt-4o", "gpt-4-turbo", "gpt-4o-mini"]
@@ -174,7 +176,9 @@
     "label": "通义千问",
     "kind": "openai_compatible",
     "defaultBaseUrl": "https://dashscope.aliyuncs.com/compatible-mode/v1",
-    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "rerank"],
+    "capabilityBaseUrls": {"rerank": "https://dashscope.aliyuncs.com/api/v1"},
+    "capabilityEndpoints": {"rerank": "/services/rerank/text-rerank/text-rerank"},
+    "capabilities": ["modelFetch", "connectionTest", "vlm", "chat", "embedding", "rerank", "tools"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": false,
@@ -184,7 +188,8 @@
     "defaultModels": {
       "vlm": "qwen-vl-max",
       "chat": "qwen-plus",
-      "embedding": "text-embedding-v3"
+      "embedding": "text-embedding-v3",
+      "reranker": "qwen3-rerank"
     },
     "modelCatalogs": {
       "vlm": ["qwen-vl-max", "qwen-vl-plus"]
@@ -194,7 +199,7 @@
     "id": "gpt2api",
     "label": "gpt2api",
     "kind": "adapter",
-    "capabilities": ["imageGen"],
+    "capabilities": ["textToImage", "imageToImage"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": true,
@@ -209,7 +214,7 @@
     "id": "newapi",
     "label": "New API",
     "kind": "adapter",
-    "capabilities": ["imageGen"],
+    "capabilities": ["textToImage", "imageToImage"],
     "requiresApiKey": true,
     "requiresModel": true,
     "requiresBaseUrl": true,

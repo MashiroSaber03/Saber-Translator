@@ -11,6 +11,7 @@ import math
 import random
 from dataclasses import dataclass, field
 from typing import Any, Awaitable, Callable, Dict, List, Optional
+from urllib.parse import urlsplit
 
 import httpx
 
@@ -404,6 +405,23 @@ def _build_rerank_body(request: UnifiedRerankRequest) -> Dict[str, Any]:
     return body
 
 
+def _rerank_target(request: UnifiedRerankRequest, base_url: str) -> tuple[str, str, bool]:
+    endpoint = request.endpoint or resolve_provider_endpoint_for_capability(request.provider, RERANK_CAPABILITY)
+    if not endpoint:
+        raise ValueError("重排服务缺少 endpoint")
+    if request.endpoint or normalize_provider_id(request.provider) != "qwen":
+        return base_url, endpoint, False
+
+    url = urlsplit(base_url.rstrip("/"))
+    if url.path.endswith("/compatible-api/v1"):
+        return base_url, "/reranks", False
+    if url.path.endswith("/api/v1"):
+        return base_url, endpoint, True
+    if url.hostname and url.hostname.endswith(".aliyuncs.com") and url.path in {"", "/compatible-mode/v1"}:
+        return url._replace(path="/api/v1").geturl(), endpoint, True
+    return base_url, "/rerank", False
+
+
 def _extract_chat_content_from_payload(payload: Dict[str, Any]) -> str:
     if not isinstance(payload, dict):
         raise ValueError("AI 响应必须是 JSON 对象")
@@ -680,9 +698,6 @@ class OpenAICompatibleChatTransport:
             raise ValueError(f"{request.provider} 不支持模型列表")
         base_url = resolve_provider_base_url(request.provider, request.base_url)
         _require_provider_api_key(provider, request.api_key, base_url)
-        if provider == "gemini":
-            return self._list_gemini_models(request)
-
         if not base_url:
             raise ValueError("该服务商需要提供 Base URL")
         models_url = _build_models_url(base_url)
@@ -762,35 +777,6 @@ class OpenAICompatibleChatTransport:
         return asyncio.run(AsyncOpenAICompatibleTransport()._complete_stream(
             request, base_url, invocation, prepare_request,
         ))
-
-    def _list_gemini_models(self, request: ProviderModelListRequest) -> List[Dict[str, str]]:
-        url = "https://generativelanguage.googleapis.com/v1beta/models"
-        with httpx.Client(**build_httpx_kwargs(url, request.timeout)) as client:
-            response = client.get(url, params={"key": request.api_key})
-            response.raise_for_status()
-            data = response.json()
-        if not isinstance(data, dict) or not isinstance(data.get("models"), list):
-            raise ValueError("Gemini 模型列表响应格式错误")
-        models: List[Dict[str, str]] = []
-        for model in data["models"]:
-            if not isinstance(model, dict):
-                raise ValueError("Gemini 模型列表条目格式错误")
-            supported_methods = model.get("supportedGenerationMethods")
-            if not isinstance(supported_methods, list) or any(
-                not isinstance(method, str) for method in supported_methods
-            ):
-                raise ValueError("Gemini 模型支持方法格式错误")
-            if "generateContent" not in supported_methods:
-                continue
-            model_name = model.get("name")
-            if not isinstance(model_name, str) or not model_name:
-                raise ValueError("Gemini 模型条目缺少有效 name")
-            model_id = model_name.removeprefix("models/")
-            display_name = model.get("displayName", model_id)
-            if not isinstance(display_name, str) or not display_name:
-                raise ValueError("Gemini 模型条目的 displayName 格式错误")
-            models.append({"id": model_id, "name": display_name})
-        return sorted(models, key=lambda item: item["id"])
 
 
 class AsyncOpenAICompatibleTransport:
@@ -896,22 +882,42 @@ class AsyncOpenAICompatibleTransport:
         _require_provider_api_key(request.provider, request.api_key, base_url)
         if not base_url:
             raise ValueError("缺少 Base URL")
-        url = f"{base_url.rstrip('/')}/embeddings"
+        base_url = base_url.rstrip("/")
         limiter = SharedRPMLimiter(
             request.rpm_limit,
             provider=request.provider,
             credential_version_id=request.credential_version_id,
         )
-        payload = await self._request_json(
-            base_url=base_url,
-            timeout=request.timeout,
-            method="POST",
-            url=url,
-            api_key=request.api_key,
-            body=_build_embedding_body(request),
-            max_retries=self.max_retries,
-            before_request=limiter.wait,
-        )
+        async def send(url: str, body: Dict[str, Any]) -> Dict[str, Any]:
+            return await self._request_json(
+                base_url=base_url,
+                timeout=request.timeout,
+                method="POST",
+                url=url,
+                api_key=request.api_key,
+                body=body,
+                max_retries=self.max_retries,
+                before_request=limiter.wait,
+            )
+
+        if normalize_provider_id(request.provider) == "volcano":
+            endpoint = "/embeddings/multimodal"
+            host = urlsplit(base_url).hostname or ""
+            if base_url.endswith(endpoint) or (
+                host.endswith(".volces.com") and request.model.startswith("doubao-embedding-vision-")
+            ):
+                url = base_url if base_url.endswith(endpoint) else base_url + endpoint
+                items = []
+                # Ark returns one vector for the combined contents of each request.
+                for index, value in enumerate(request.inputs):
+                    result = await send(url, {"model": request.model, "input": [{"type": "text", "text": value}]})
+                    data = result.get("data")
+                    if not isinstance(data, dict):
+                        raise ValueError("火山方舟向量化响应缺少 data")
+                    items.append({"index": index, "embedding": data.get("embedding")})
+                return _extract_embeddings({"data": items}, expected_count=len(request.inputs))
+
+        payload = await send(f"{base_url}/embeddings", _build_embedding_body(request))
         return _extract_embeddings(payload, expected_count=len(request.inputs))
 
     async def rerank(self, request: UnifiedRerankRequest) -> Dict[str, Any]:
@@ -925,28 +931,36 @@ class AsyncOpenAICompatibleTransport:
         _require_provider_api_key(request.provider, request.api_key, base_url)
         if not base_url:
             raise ValueError("缺少 Base URL")
-        endpoint = request.endpoint or resolve_provider_endpoint_for_capability(
-            request.provider,
-            RERANK_CAPABILITY,
-        )
-        if endpoint is None:
-            raise ValueError("重排服务缺少 endpoint")
+        base_url, endpoint, dashscope = _rerank_target(request, base_url)
         url = f"{base_url.rstrip('/')}{endpoint}"
+        body = _build_rerank_body(request)
+        if dashscope:
+            body = {
+                "model": request.model,
+                "input": {"query": request.query, "documents": request.documents},
+                "parameters": {"top_n": request.top_n},
+            }
         limiter = SharedRPMLimiter(
             request.rpm_limit,
             provider=request.provider,
             credential_version_id=request.credential_version_id,
         )
-        return await self._request_json(
+        response = await self._request_json(
             base_url=base_url,
             timeout=request.timeout,
             method="POST",
             url=url,
             api_key=request.api_key,
-            body=_build_rerank_body(request),
+            body=body,
             max_retries=self.max_retries,
             before_request=limiter.wait,
         )
+        if dashscope:
+            output = response.get("output")
+            if not isinstance(output, dict):
+                raise ValueError("百炼重排响应缺少 output")
+            return output
+        return response
 
     async def _request_json(
         self,

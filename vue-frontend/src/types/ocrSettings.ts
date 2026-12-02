@@ -2,6 +2,7 @@ import type { OpenAICompatibleOptions } from './openaiSettings'
 import type { HybridOcrEngine } from './settingsProviders'
 
 export interface BaiduOcrSettings {
+  provider?: string
   onlineModelId?: string
   apiKey: string
   secretKey: string

@@ -348,7 +348,7 @@ function selectOcrModel(model: OnlineModelChoice): void {
     return
   }
   handleAiVisionProviderChange(onlineModelProvider(model.connection.provider))
-  settingsStore.updateAiVisionOcr(onlineSelection(model))
+  settingsStore.updateAiVisionOcr({ ...settingsStore.getModelOptions('ai_vision_ocr', model.id), ...onlineSelection(model) })
   settingsStore.setOcrEngine('ai_vision')
 }
 function updateAiVisionModel(value: UiSelectValue): void {

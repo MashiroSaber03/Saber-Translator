@@ -10,7 +10,7 @@ import { useInsightStore } from '@/stores/insightStore'
 import * as insightApi from '@/api/insight'
 import type { StoreVlmConfig } from '@/types/insight'
 import InsightModelProviderSection from './InsightModelProviderSection.vue'
-import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import InsightSettingsPanel from './InsightSettingsPanel.vue'
 import { useInsightSettingsDraft } from './useInsightSettingsDraft'
 import { useInsightModelFetch } from './useInsightModelFetch'
@@ -82,16 +82,12 @@ function selectLocal(value: string): void {
 function onProviderChange(): void {
   invalidateModelFetch()
 
-  applyDraftConfig(insightStore.switchVlmProviderDraft(buildDraftConfig()))
+  applyDraftConfig(insightStore.localModelDraft('vlm', provider.value, buildDraftConfig()))
 }
 
 function applyOnlineModel(choice: OnlineModelChoice): void {
-  provider.value = onlineModelProvider(choice.connection.provider)
-  onProviderChange()
-  onlineModelId.value = choice.id
-  apiKey.value = ''
-  model.value = choice.modelName
-  baseUrl.value = choice.connection.baseUrl
+  invalidateModelFetch()
+  applyDraftConfig(insightStore.onlineModelDraft('vlm', choice, buildDraftConfig()))
 }
 
 function buildDraftConfig(): StoreVlmConfig {

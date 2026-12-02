@@ -233,7 +233,7 @@ function updateHqString(
 
 function selectOnlineModel(model: OnlineModelChoice) {
   handleProviderChange(onlineModelProvider(model.connection.provider))
-  settingsStore.updateHqTranslation(onlineSelection(model))
+  settingsStore.updateHqTranslation({ ...settingsStore.getModelOptions('hq', model.id), ...onlineSelection(model) })
 }
 
 function updateHqModel(value: UiSelectValue): void {

@@ -19,6 +19,7 @@ function document() {
         payload: {
           textDetector: 'default',
           ocrEngine: 'manga_ocr',
+          pluginAgent: { provider: 'siliconflow' },
           proofreading: { enabled: true, rounds: [{ id: 'keep' }] },
           translation: {
             provider: 'ollama',
@@ -159,21 +160,21 @@ it('persists a saved model by ID and restores the local model when switching bac
   const api = vi.fn(async (_path, method, body) => (method === 'PUT' ? result(body) : document()))
   await mount(api)
   const choice = {
-    id: 'cloud', modelName: 'cloud-model', tags: ['text' as const],
+    id: 'cloud', modelName: 'cloud-model', operation: 'text' as const,
     connection: { id: 'account', provider: 'siliconflow', baseUrl: '' }, extraBody: {},
   }
   state.selectOnlineModel('translation', choice)
   state.selectProvider('translation', 'ollama')
   expect(state.settings.value!.translation.modelName).toBe('cached-model')
-  state.selectProvider('translation', 'siliconflow')
+  state.selectOnlineModel('translation', choice)
   expect(state.settings.value!.translation.onlineModelId).toBe(choice.id)
   expect(await state.save()).toBe(true)
   const body = api.mock.calls.find(call => call[1] === 'PUT')![2]
   expect(body.settings[0].payload.translation.onlineModelId).toBeUndefined()
+  expect(body.settings[0].payload.translation.provider).toBe(choice.id)
   expect(body.credentialEdits).toEqual([])
   expect(body.providerSettings).toEqual([expect.objectContaining({
-    domain: 'translation', provider: 'siliconflow',
-    payload: expect.objectContaining({ onlineModelId: choice.id }),
+    domain: 'translation', provider: choice.id,
   })])
   expect(body.providerSettings[0].payload.modelName).toBeUndefined()
 })
@@ -192,14 +193,14 @@ it('binds the Baidu variant card without changing the OCR language', async () =>
   await mount(api)
   state.selectOnlineModel('baiduOcr', {
     id: 'baidu-ocr', modelName: 'high_precision',
-    tags: ['vision'], extraBody: {},
+    operation: 'ocr', extraBody: {},
     connection: { id: 'baidu', provider: 'baidu_ocr', baseUrl: '' },
   })
   expect(await state.save()).toBe(true)
   const transaction = api.mock.calls.find(call => call[1] === 'PUT')![2]
   expect(transaction.credentialEdits).toEqual([])
   expect(transaction.providerSettings).toEqual([expect.objectContaining({
-    domain: 'ocr', provider: 'baidu',
-    payload: { onlineModelId: 'baidu-ocr', sourceLanguage: 'JAP' },
+    domain: 'ocr', provider: 'baidu-ocr',
+    payload: { sourceLanguage: 'JAP' },
   })])
 })

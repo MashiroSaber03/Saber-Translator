@@ -4,7 +4,7 @@ import UiButton from '../ui/UiButton.vue'
 import UiInput from '../ui/UiInput.vue'
 import type { UiSelectOption, UiSelectValue } from '../ui/selectTypes'
 import {
-  matchesOnlineModel, onlineModelLabel, onlineModelName, onlineSupplierLabel, requiredOnlineModelTags,
+  acceptedOnlineOperations, matchesOnlineModel, onlineModelLabel, onlineModelName, onlineSupplierLabel,
   ONLINE_MODEL_LABELS,
   type OnlineModelChoice,
 } from '../../config/onlineModels'
@@ -31,7 +31,7 @@ const search = ref<InstanceType<typeof UiInput>>()
 const open = ref(false)
 const query = ref('')
 const filter = computed(() => query.value.trim().toLocaleLowerCase())
-const requirements = computed(() => props.role && requiredOnlineModelTags(props.role).map(tag => ONLINE_MODEL_LABELS[tag]).join('、'))
+const requirements = computed(() => props.role && acceptedOnlineOperations(props.role).map(operation => ONLINE_MODEL_LABELS[operation]).join(' / '))
 const eligible = computed(() => {
   const role = props.role
   return role ? props.models.filter(model => matchesOnlineModel(model, role)) : []
@@ -215,7 +215,7 @@ function add() {
               <strong>{{ onlineModelName(model) || onlineSupplierLabel(model.connection.provider) }}</strong>
               <span class="model-picker__metadata">
                 <span v-if="onlineModelName(model)" class="model-picker__supplier">{{ onlineSupplierLabel(model.connection.provider) }}</span>
-                <OnlineModelTags :tags="model.tags" />
+                <OnlineModelTags :operation="model.operation" />
               </span>
             </span>
             <span v-if="model.id === modelId" class="model-picker__check" aria-hidden="true">✓</span>

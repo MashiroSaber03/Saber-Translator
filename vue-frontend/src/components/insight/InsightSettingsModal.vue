@@ -213,12 +213,15 @@ onBeforeUnmount(() => {
         @show-message="showMessage"
       />
 
-      <ImageGenSettingsTab
-        v-if="hasVisitedSettingsTab('imagegen')"
-        v-show="activeSettingsTab === 'imagegen'"
-        @update:config="insightStore.updateImageGenConfig($event)"
-        @show-message="showMessage"
-      />
+      <template v-if="hasVisitedSettingsTab('imagegen')">
+        <ImageGenSettingsTab
+          v-for="section in (['imageGen', 'imageEdit'] as const)"
+          v-show="activeSettingsTab === 'imagegen'"
+          :key="section"
+          :section="section"
+          @update:config="insightStore.updateImageGenConfig($event, section)"
+        />
+      </template>
     </fieldset>
 
     <template #footer>

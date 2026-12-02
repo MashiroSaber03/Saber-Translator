@@ -2848,22 +2848,24 @@ class DefaultContinuationAlgorithms:
         reference_paths: Sequence[Path],
         config: Mapping[str, Any],
     ) -> bytes:
-        from src.core.manga_insight.clients.image_gen_client import (
-            ImageGenClient,
-        )
-        client = ImageGenClient(frozen_image_gen_config(config))
+        from src.shared.ai_image_transport import ImageGenClient
+
+        section = "imageEdit" if reference_paths else "imageGen"
+        provider_config = frozen_image_gen_config(config, section)
 
         async def execute() -> bytes:
-            try:
-                return await client.generate(
-                    prompt,
-                    reference_images=[
-                        {"path": str(path), "type": "style"}
-                        for path in reference_paths
-                    ],
-                )
-            finally:
-                await client.close()
+            async with ImageGenClient(
+                provider=provider_config.provider,
+                api_key=provider_config.api_key,
+                model=provider_config.model,
+                base_url=provider_config.base_url,
+                timeout_seconds=provider_config.timeout_seconds,
+                transport_retries=provider_config.transport_retries,
+                business_retries=provider_config.business_retries,
+            ) as client:
+                if reference_paths:
+                    return await client.edit(prompt, reference_paths)
+                return await client.generate(prompt)
 
         return asyncio.run(execute())
 
@@ -2899,7 +2901,7 @@ class ContinuationWorkerService:
             "continuation_generate_character_sheet",
             "continuation_generate_image",
         }:
-            credential_sections = ("imageGen",)
+            credential_sections = ()
         elif kind == "continuation_export":
             credential_sections = ()
         else:
@@ -3123,7 +3125,7 @@ class ContinuationWorkerService:
             image_bytes = self.algorithms.generate_image(
                 prompt=prompt,
                 reference_paths=reference_paths,
-                config=config,
+                config=self._with_credentials(config, section_names=("imageEdit" if reference_paths else "imageGen",)),
             )
             asset, thumbnail_asset = self._publish_generated_image(image_bytes)
             checkpoint = {}
@@ -3258,7 +3260,7 @@ class ContinuationWorkerService:
                 image_bytes = self.algorithms.generate_image(
                     prompt=target_payload["finalPrompt"],
                     reference_paths=reference_paths,
-                    config=config,
+                    config=self._with_credentials(config, section_names=("imageEdit" if reference_paths else "imageGen",)),
                 )
                 asset, thumbnail_asset = self._publish_generated_image(
                     image_bytes

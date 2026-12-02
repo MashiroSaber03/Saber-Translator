@@ -12,13 +12,18 @@ from src.backend_v2.font_matching.config import DOMAIN as FONT_MATCHING, ONLINE_
 from src.backend_v2.settings.online_models import (
     CREDENTIAL_DOMAIN as ONLINE_CONNECTION,
     DOMAIN as ONLINE_MODELS,
+    INSIGHT_ROLES,
     REFERENCE as ONLINE_MODEL_ID,
+    SLOT as ONLINE_SLOT,
     identifier as online_model_identifier,
+    is_card_id,
+    role_operations,
     validate_catalog,
 )
 from src.backend_v2.jobs import MAX_DEEP_LEARNING_CONCURRENCY
 from src.backend_v2.storage.defaults import (
     DEFAULT_BROWSER_DOM_AGENT,
+    DEFAULT_INSIGHT_SETTINGS,
     DEFAULT_WEB_IMPORT_SETTINGS,
     default_translation_settings,
 )
@@ -27,6 +32,7 @@ from src.shared.ai_providers import (
     EMBEDDING_CAPABILITY,
     HQ_TRANSLATION_CAPABILITY,
     IMAGE_GEN_CAPABILITY,
+    IMAGE_TO_IMAGE_CAPABILITY,
     PLUGIN_AGENT_CAPABILITY,
     RERANK_CAPABILITY,
     TRANSLATION_CAPABILITY,
@@ -47,6 +53,7 @@ APP_SETTING_DOMAINS = frozenset({
 })
 PROVIDER_CAPABILITIES = {
     "translation": TRANSLATION_CAPABILITY,
+    "image_translation": IMAGE_TO_IMAGE_CAPABILITY,
     "hq": HQ_TRANSLATION_CAPABILITY,
     "plugin_agent": PLUGIN_AGENT_CAPABILITY,
     "browser_dom_agent": PLUGIN_AGENT_CAPABILITY,
@@ -57,6 +64,7 @@ PROVIDER_CAPABILITIES = {
     "insight_embedding": EMBEDDING_CAPABILITY,
     "insight_reranker": RERANK_CAPABILITY,
     "insight_image_gen": IMAGE_GEN_CAPABILITY,
+    "insight_image_edit": IMAGE_TO_IMAGE_CAPABILITY,
 }
 _UUID_ID = re.compile(
     r"^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-"
@@ -84,6 +92,7 @@ _WORKFLOW_MODES = frozenset(
         "translate-current",
         "translate-batch",
         "hq-batch",
+        "image-translate-batch",
         "proofread-batch",
         "remove-current",
         "remove-batch",
@@ -95,6 +104,7 @@ _WORKFLOW_MODES = frozenset(
 )
 _PROVIDER_PAYLOAD_FIELDS_BY_DOMAIN = {
     "ocr": frozenset({"version", "sourceLanguage"}),
+    "image_translation": frozenset({"modelName", "customBaseUrl"}),
     "translation": frozenset(
         {"modelName", "customBaseUrl", "openaiOptions", "translationMode"}
     ),
@@ -123,6 +133,7 @@ _PROOFREADING_PROVIDER_PAYLOAD_FIELDS = frozenset(
 )
 TRANSLATION_PROVIDER_SECTIONS = {
     "translation": "translation",
+    "imageTranslation": "image_translation",
     "hqTranslation": "hq",
     "pluginAgent": "plugin_agent",
     "aiVisionOcr": "ai_vision_ocr",
@@ -166,6 +177,7 @@ _INSIGHT_PROVIDER_PAYLOAD_FIELDS = {
         }
     ),
 }
+_INSIGHT_PROVIDER_PAYLOAD_FIELDS["insight_image_edit"] = _INSIGHT_PROVIDER_PAYLOAD_FIELDS["insight_image_gen"]
 _WEB_IMPORT_AGENT_PROVIDER_PAYLOAD_FIELDS = frozenset(
     {"modelName", "customBaseUrl"}
 )
@@ -341,16 +353,18 @@ def _validate_shape(value: object, template: object, path: str) -> None:
         raise ValueError(f"{path} must be a string")
 
 
-def _require_provider(value: object, capability: str, path: str) -> str:
+def _require_provider(value: object, capability: str, path: str, *, model_selection: bool = True) -> str:
     if not isinstance(value, str):
         raise ValueError(f"{path} must be a provider ID")
+    if model_selection and (value == ONLINE_SLOT or is_card_id(value)):
+        return value
     manifest = get_provider_manifest(value)
     if not provider_supports_capability(manifest.id, capability):
         raise ValueError(f"{path} provider does not support {capability}")
     return manifest.id
 
 
-def _validate_proofreading_rounds(payload: Mapping[str, object]) -> None:
+def _validate_proofreading_rounds(payload: dict[str, Any], model_defaults: Mapping[str, Any]) -> None:
     proofreading = _object(payload["proofreading"], "translation.proofreading")
     rounds = proofreading["rounds"]
     if not isinstance(rounds, list):
@@ -368,7 +382,12 @@ def _validate_proofreading_rounds(payload: Mapping[str, object]) -> None:
     round_ids: set[str] = set()
     for index, value in enumerate(rounds):
         path = f"translation.proofreading.rounds[{index}]"
-        round_config = _object(value, path)
+        # Chapter memory stores the card reference without its model name or URL.
+        round_config = {
+            "modelName": model_defaults["modelName"],
+            "customBaseUrl": model_defaults["customBaseUrl"],
+            **_object(value, path),
+        }
         _exact_keys(round_config, expected, path)
         round_id = round_config["id"]
         if not isinstance(round_id, str) or not _UUID_ID.fullmatch(round_id):
@@ -386,12 +405,16 @@ def _validate_proofreading_rounds(payload: Mapping[str, object]) -> None:
                 raise ValueError(f"{path}.{key} must be a string")
         _validate_openai_options(round_config["openaiOptions"], f"{path}.openaiOptions")
         _integer(round_config["batchSize"], f"{path}.batchSize", minimum=1)
+        rounds[index] = round_config
+    payload["proofreading"] = proofreading
 
 
 def _validate_translation(payload: dict[str, Any]) -> None:
     payload["upscaleModel"] = upscale_model_id(payload)
-    _validate_shape(payload, default_translation_settings(), "translation")
-    _validate_proofreading_rounds(payload)
+    defaults = default_translation_settings()
+    payload.setdefault("imageTranslation", defaults["imageTranslation"])
+    _validate_shape(payload, defaults, "translation")
+    _validate_proofreading_rounds(payload, defaults["hqTranslation"])
     if payload["ocrEngine"] not in {
         "manga_ocr",
         "paddle_ocr",
@@ -492,6 +515,11 @@ def _validate_translation(payload: dict[str, Any]) -> None:
         payload["translation"]["provider"],
         TRANSLATION_CAPABILITY,
         "translation.translation.provider",
+    )
+    _require_provider(
+        payload["imageTranslation"]["provider"],
+        IMAGE_TO_IMAGE_CAPABILITY,
+        "translation.imageTranslation.provider",
     )
     _require_provider(
         payload["hqTranslation"]["provider"],
@@ -664,7 +692,7 @@ def _validate_web_import(payload: dict[str, Any]) -> None:
 def _validate_insight(payload: dict[str, Any]) -> None:
     _exact_keys(
         payload,
-        {"analysis", "vlm", "chat", "embedding", "reranker", "imageGen"},
+        {"analysis", *INSIGHT_ROLES},
         "insight",
     )
     analysis = _object(payload["analysis"], "insight.analysis")
@@ -728,20 +756,17 @@ def _validate_insight(payload: dict[str, Any]) -> None:
         "embedding": EMBEDDING_CAPABILITY,
         "reranker": RERANK_CAPABILITY,
         "imageGen": IMAGE_GEN_CAPABILITY,
+        "imageEdit": IMAGE_TO_IMAGE_CAPABILITY,
     }
     for key, capability in capability_by_key.items():
         section = _object(payload[key], f"insight.{key}")
-        expected = {"provider", "useSameAsVlm"} if key == "chat" else {"provider"}
+        expected = {"provider"}
         _exact_keys(section, expected, f"insight.{key}")
         provider = section["provider"]
         if provider:
             _require_provider(provider, capability, f"insight.{key}.provider")
         elif not isinstance(provider, str):
             raise ValueError(f"insight.{key}.provider must be a string")
-        if key == "chat" and not isinstance(section["useSameAsVlm"], bool):
-            raise ValueError("insight.chat.useSameAsVlm must be boolean")
-
-
 def validate_setting_payload(
     domain: str,
     payload: object,
@@ -750,7 +775,10 @@ def validate_setting_payload(
         raise ValueError(f"unsupported setting domain: {domain}")
     result = _object(payload, f"{domain} setting")
     _reject_secret_fields(result, domain)
+    normalize_model_references(domain, result)
     if domain == "translation":
+        result["baiduOcr"] = _object(result.get("baiduOcr"), "translation.baiduOcr")
+        result["baiduOcr"].setdefault("provider", "baidu")
         _validate_translation(result)
     elif domain == "browser_dom_agent":
         provider = result.get("provider")
@@ -770,7 +798,9 @@ def validate_setting_payload(
         _validate_insight(result)
     elif domain == FONT_MATCHING:
         _exact_keys(result, {"provider"}, domain)
-        if not isinstance(result["provider"], str) or result["provider"] not in PROVIDERS:
+        if not isinstance(result["provider"], str) or (
+            result["provider"] not in {*PROVIDERS, ONLINE_SLOT} and not is_card_id(result["provider"])
+        ):
             raise ValueError("无效的字体匹配服务商")
     elif domain == "text_style_defaults":
         font_id, style = validate_text_style_payload(result)
@@ -784,13 +814,15 @@ def validate_provider_setting_payload(
     payload: object,
 ) -> dict[str, Any]:
     result = _object(payload, "provider setting payload")
-    if ONLINE_MODEL_ID not in result:
+    if ONLINE_MODEL_ID not in result and not is_card_id(provider):
         return _validate_provider_parameters(domain, provider, result)
-    model_id = online_model_identifier(result.pop(ONLINE_MODEL_ID))
+    model_id = online_model_identifier(result.pop(ONLINE_MODEL_ID, provider))
+    if not role_operations(domain) or (is_card_id(provider) and provider != model_id):
+        raise ValueError("功能的模型卡引用无效")
     model_fields = {"version": "standard"} if domain == "ocr" else {
         "modelName": "", "customBaseUrl": "",
     }
-    result = _validate_provider_parameters(domain, provider, {**result, **model_fields})
+    result = _validate_provider_parameters(domain, ONLINE_SLOT, {**result, **model_fields})
     return {**{key: value for key, value in result.items() if key not in model_fields},
             ONLINE_MODEL_ID: model_id}
 
@@ -803,7 +835,7 @@ def _validate_provider_parameters(
     _reject_secret_fields(result, f"provider_settings.{domain}.{provider}")
     if domain == FONT_MATCHING:
         _exact_keys(result, {"modelName", "customBaseUrl"}, domain)
-        if provider not in PROVIDERS or not all(isinstance(value, str) for value in result.values()):
+        if provider not in {*PROVIDERS, ONLINE_SLOT} or not all(isinstance(value, str) for value in result.values()):
             raise ValueError("无效的字体匹配配置")
         if provider == "valen":
             if result["customBaseUrl"] or result["modelName"] not in {"", *VALEN_IDS}:
@@ -818,7 +850,7 @@ def _validate_provider_parameters(
     if capability is None and is_proofreading_provider_domain(domain):
         capability = HQ_TRANSLATION_CAPABILITY
     if capability is None:
-        if domain == "ocr" and provider == "baidu":
+        if domain == "ocr" and provider in {"baidu", ONLINE_SLOT}:
             _exact_keys(
                 result,
                 {"version", "sourceLanguage"},
@@ -943,6 +975,7 @@ def validate_credential_secret(
             provider,
             VISION_OCR_CAPABILITY,
             "credential.ai_vision_ocr.provider",
+            model_selection=False,
         )
         allowed = {"ai_vision_api_key"}
     elif domain == "web_import_http" and provider == "headers":
@@ -961,6 +994,7 @@ def validate_credential_secret(
             provider,
             PROVIDER_CAPABILITIES[domain],
             f"credential.{domain}.provider",
+            model_selection=False,
         )
         allowed = {"api_key"}
     elif is_proofreading_provider_domain(domain):
@@ -968,6 +1002,7 @@ def validate_credential_secret(
             provider,
             HQ_TRANSLATION_CAPABILITY,
             f"credential.{domain}.provider",
+            model_selection=False,
         )
         allowed = {"api_key"}
     else:
@@ -1014,13 +1049,79 @@ def validate_book_setting_payload(
         raise ValueError(f"unsupported book setting domain: {domain}")
     result = _object(payload, "book setting payload")
     _reject_secret_fields(result, f"book_settings.{domain}")
+    normalize_model_references(domain, result)
     _validate_insight(result)
     return result
 
 
+def model_selections(domain: str, payload: Mapping[str, Any]):
+    """Yield the model selectors owned by a workflow setting."""
+    if domain == "translation":
+        for section, role in TRANSLATION_PROVIDER_SECTIONS.items():
+            if isinstance(payload.get(section), dict):
+                yield role, payload[section]
+        proofreading = payload.get("proofreading")
+        if isinstance(proofreading, dict) and isinstance(proofreading.get("rounds"), list):
+            for row in proofreading["rounds"]:
+                if isinstance(row, dict) and "id" in row:
+                    yield f"proofreading_{row['id']}", row
+    elif domain == "insight":
+        for section, role in INSIGHT_ROLES.items():
+            if isinstance(payload.get(section), dict):
+                yield role, payload[section]
+    elif domain == "web_import":
+        if isinstance(payload.get("agent"), dict):
+            yield "web_import_agent", payload["agent"]
+    elif domain in {"browser_dom_agent", FONT_MATCHING}:
+        yield domain, payload
+
+
+def normalize_model_references(domain: str, payload: dict[str, Any]) -> None:
+    for _, selection in model_selections(domain, payload):
+        if ONLINE_MODEL_ID in selection:
+            model_id = online_model_identifier(selection.pop(ONLINE_MODEL_ID))
+            previous = selection.get("provider")
+            if is_card_id(previous) and previous != model_id:
+                raise ValueError("功能的模型卡引用不一致")
+            selection["provider"] = model_id
+
+
+def default_model_provider(role: str) -> str:
+    if role == "ocr":
+        return ONLINE_SLOT
+    for section, domain in INSIGHT_ROLES.items():
+        if domain == role:
+            return DEFAULT_INSIGHT_SETTINGS[section]["provider"]
+    for section, domain in TRANSLATION_PROVIDER_SECTIONS.items():
+        if domain == role and role != "ocr":
+            return default_translation_settings()[section]["provider"]
+    if is_proofreading_provider_domain(role):
+        return default_translation_settings()["hqTranslation"]["provider"]
+    if role == "web_import_agent":
+        return DEFAULT_WEB_IMPORT_SETTINGS["agent"]["provider"]
+    if role == "browser_dom_agent":
+        return DEFAULT_BROWSER_DOM_AGENT["provider"]
+    return "openai" if role == FONT_MATCHING else ""
+
+
+def project_model_selections(
+    domain: str, payload: dict[str, Any], providers: Mapping[str, str],
+) -> dict[str, Any]:
+    for role, selected in model_selections(domain, payload):
+        reference = selected["provider"]
+        if reference in providers:
+            selected[ONLINE_MODEL_ID] = reference
+            selected["provider"] = providers[reference]
+        elif reference == ONLINE_SLOT or is_card_id(reference):
+            selected["provider"] = default_model_provider(role)
+    return payload
+
+
 def setting_storage_payload(domain: str, payload: Mapping[str, Any]) -> dict[str, Any]:
-    """Keep provider parameters in provider_settings only."""
+    """Store the card reference or local engine as the existing selection scalar."""
     result = deepcopy(dict(payload))
+    for _, selection in model_selections(domain, result):
+        selection["provider"] = stored_model_selection(selection["provider"])
     if domain == "browser_dom_agent":
         return {"provider": result["provider"]}
     if domain == "web_import":
@@ -1037,6 +1138,43 @@ def setting_storage_payload(domain: str, payload: Mapping[str, Any]) -> dict[str
             for row in result["proofreading"]["rounds"]
         ]
     return result
+
+
+def stored_model_selection(provider: str) -> str:
+    if is_card_id(provider) or provider in {ONLINE_SLOT, "valen"}:
+        return provider
+    if provider and provider not in {"baidu", *ONLINE_PROVIDERS} and get_provider_manifest(provider).is_local:
+        return provider
+    return ONLINE_SLOT
+
+
+def insight_model_options(domain: str) -> dict[str, Any]:
+    if domain in {"insight_vlm", "insight_chat"}:
+        options = {"openaiOptions": {
+            "request": {
+                "force_json_output": False,
+                "temperature": 0.3 if domain == "insight_vlm" else None,
+                "extra_body": {},
+            },
+            "execution": {"use_stream": True, "rpm_limit": 0, "transport_retries": 3, "business_retries": 3},
+        }}
+        if domain == "insight_vlm":
+            options["imageMaxSize"] = 0
+        return options
+    options = {"transportRetries": 3, "businessRetries": 3, "timeoutSeconds": 0}
+    if domain == "insight_embedding":
+        options["rpmLimit"] = 0
+    return options
+
+
+def model_option_defaults(domain: str) -> dict[str, Any]:
+    if domain in INSIGHT_ROLES.values():
+        return insight_model_options(domain)
+    if domain == "ocr":
+        return {"sourceLanguage": default_translation_settings()["baiduOcr"]["sourceLanguage"]}
+    if domain == "browser_dom_agent":
+        return {"openaiOptions": deepcopy(DEFAULT_BROWSER_DOM_AGENT["openaiOptions"])}
+    return {}
 
 
 def compose_editable_settings(
@@ -1069,11 +1207,14 @@ def compose_editable_settings(
         }
     if domain == "translation":
         defaults = default_translation_settings()
+        result.setdefault("imageTranslation", {"provider": ONLINE_SLOT})
         for section, provider_domain in TRANSLATION_PROVIDER_SECTIONS.items():
             selected = _object(result[section], f"translation.{section}")
+            if provider_domain == "ocr":
+                selected.setdefault("provider", ONLINE_SLOT)
             fields = _PROVIDER_PAYLOAD_FIELDS_BY_DOMAIN[provider_domain]
             _exact_keys(selected, set(defaults[section]) - fields, f"translation.{section}")
-            provider = "baidu" if provider_domain == "ocr" else selected["provider"]
+            provider = selected["provider"]
             result[section] = {
                 **{key: deepcopy(defaults[section][key]) for key in fields},
                 **selected,

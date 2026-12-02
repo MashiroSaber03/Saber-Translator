@@ -23,6 +23,7 @@ function backendDocument(
   const settings = createDefaultSettings()
   settings.translation.modelName = 'backend-translation-model'
   settings.pluginAgent.provider = 'siliconflow'
+  settings.pluginAgent.onlineModelId = 'plugin-card'
   settings.pluginAgent.modelName = agentModel
   return {
     settings: [
@@ -55,7 +56,7 @@ function backendDocument(
       domain: 'plugin_agent',
       provider: 'siliconflow',
       payload: {
-        modelName: agentModel,
+        onlineModelId: 'plugin-card', modelName: agentModel,
         customBaseUrl: '',
         openaiOptions: settings.pluginAgent.openaiOptions,
       },
@@ -172,74 +173,22 @@ describe('settings store plugin agent configuration', () => {
     expect((store.settings.pluginAgent as Record<string, unknown>).useStream).toBeUndefined()
   })
 
-  it('saves only plugin agent settings against a fresh backend revision', async () => {
-    settingsApiMocks.getV2Settings
-      .mockResolvedValueOnce(backendDocument())
-      .mockResolvedValueOnce(pluginAgentDocument())
-
+  it('saves plugin card options without overwriting pending translation settings', async () => {
     const store = useSettingsStore()
     expect(await store.loadFromBackend()).toBe(true)
-    store.settings.translation.modelName = 'unsaved-local-translation-change'
-    store.updatePluginAgent({
-      apiKey: 'agent-key',
-      modelName: 'agent-model',
-      customBaseUrl: 'https://agent.example/v1',
-    })
-
+    store.settings.translation.modelName = 'pending-change'
+    store.updatePluginAgent({ rpmLimit: 17 })
     expect(await store.savePluginAgentSettings()).toBe(true)
-
-    expect(settingsApiMocks.getV2Settings).toHaveBeenNthCalledWith(
-      2,
-      ['translation', 'plugin_agent'],
-    )
-    expect(settingsApiMocks.getV2Settings).toHaveBeenCalledTimes(2)
-    const transaction = (
-      settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]?.[0]
-    ) as V2SettingsTransaction
-    expect(transaction.settings).toHaveLength(1)
-    expect(transaction.settings?.[0]).toMatchObject({
-      domain: 'translation',
-      baseRevision: 5,
-    })
-    expect(transaction.settings?.[0]?.payload).toMatchObject({
-      translation: { modelName: 'backend-translation-model' },
-      pluginAgent: {
-        modelName: 'agent-model',
-        customBaseUrl: 'https://agent.example/v1',
-      },
-    })
-    expect(
-      (transaction.settings?.[0]?.payload.pluginAgent as Record<string, unknown>)
-        .apiKey,
-    ).toBeUndefined()
-    expect(transaction.providerSettings).toEqual([
-      expect.objectContaining({
-        domain: 'plugin_agent',
-        provider: 'siliconflow',
-        baseRevision: 3,
-        credentialEditRef: 'credential:plugin_agent:siliconflow',
-        payload: expect.objectContaining({
-          modelName: 'agent-model',
-          customBaseUrl: 'https://agent.example/v1',
-        }),
-      }),
-    ])
-    expect(transaction.credentialEdits).toEqual([{
-      domain: 'plugin_agent',
-      provider: 'siliconflow',
-      secret: { api_key: 'agent-key' },
-      baseRevision: 2,
-      credentialId: 'credential-1',
-      clientRef: 'credential:plugin_agent:siliconflow',
-    }])
-    expect(store.settings.translation.modelName).toBe('unsaved-local-translation-change')
-    expect(store.settings.pluginAgent.modelName).toBe('agent-model')
-    expect(store.settings.pluginAgent.apiKey).toBe('agent-key')
-    expect(store.credentialSummaries).toContainEqual(expect.objectContaining({
-      domain: 'translation',
-      provider: 'siliconflow',
-      secret: { api_key: 'stored-translation-key' },
-    }))
+    const transaction = settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]?.[0] as V2SettingsTransaction
+    expect(transaction.settings).toEqual([])
+    expect(transaction.providerSettings).toEqual([expect.objectContaining({
+      domain: 'plugin_agent', provider: 'plugin-card', baseRevision: 3,
+      payload: expect.objectContaining({ openaiOptions: expect.objectContaining({
+        execution: expect.objectContaining({ rpmLimit: 17 }),
+      }) }),
+    })])
+    expect(transaction.credentialEdits).toEqual([])
+    expect(store.settings.translation.modelName).toBe('pending-change')
   })
 
   it('resets plugin agent openai options to defaults for an uncached provider', () => {
@@ -291,41 +240,37 @@ describe('settings store plugin agent configuration', () => {
     expect(store.backendError).toContain('其他页面')
     expect(store.settings.pluginAgent.openaiOptions.execution.rpmLimit).toBe(17)
     const transaction = settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]?.[0] as V2SettingsTransaction
-    expect(transaction.settings?.[0]?.baseRevision).toBe(5)
+    expect(transaction.settings).toEqual([])
     expect(transaction.providerSettings?.[0]?.baseRevision).toBe(3)
   })
 
-  it('keeps the loaded provider revision when only its key is edited', async () => {
+  it('keeps the loaded card-options revision for a concurrent edit', async () => {
     const current = pluginAgentDocument()
     current.providerSettings[0]!.revision = 4
-    settingsApiMocks.getV2Settings
-      .mockResolvedValueOnce(backendDocument())
-      .mockResolvedValueOnce(current)
+    settingsApiMocks.getV2Settings.mockResolvedValueOnce(backendDocument()).mockResolvedValueOnce(current)
     settingsApiMocks.saveV2SettingsTransaction.mockRejectedValueOnce(new Error('provider setting conflict'))
     const store = useSettingsStore()
     await store.loadFromBackend()
-    store.updatePluginAgent({ apiKey: '' })
-
+    store.updatePluginAgent({ rpmLimit: 15 })
     expect(await store.savePluginAgentSettings()).toBe(false)
     const transaction = settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]?.[0] as V2SettingsTransaction
-    expect(transaction.providerSettings?.[0]?.baseRevision).toBe(3)
-    expect(transaction.credentialEdits?.[0]?.secret).toEqual({ api_key: '' })
-    expect(store.settings.pluginAgent.apiKey).toBe('')
+    expect(transaction.providerSettings?.[0]).toMatchObject({ provider: 'plugin-card', baseRevision: 3 })
+    expect(transaction.credentialEdits).toEqual([])
   })
 
-  it('does not refresh the global revision after saving only the plugin key', async () => {
+  it('does not refresh the global revision after saving only plugin options', async () => {
     const current = pluginAgentDocument()
     current.settings[0]!.revision = 6
     settingsApiMocks.getV2Settings
       .mockResolvedValueOnce(backendDocument())
       .mockResolvedValueOnce(current)
     settingsApiMocks.saveV2SettingsTransaction.mockResolvedValueOnce({
-      settings: [], bookSettings: [], providerSettings: [{ domain: 'plugin_agent', provider: 'siliconflow', revision: 4 }],
+      settings: [], bookSettings: [], providerSettings: [{ domain: 'plugin_agent', provider: 'plugin-card', revision: 4 }],
       credentials: [], prompts: [],
     })
     const store = useSettingsStore()
     await store.loadFromBackend()
-    store.updatePluginAgent({ apiKey: '' })
+    store.updatePluginAgent({ rpmLimit: 15 })
     expect(await store.savePluginAgentSettings()).toBe(true)
 
     store.settings.translation.modelName = 'pending-model'

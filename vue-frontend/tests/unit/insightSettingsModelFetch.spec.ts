@@ -11,7 +11,7 @@ import ImageGenSettingsTab from '@/components/insight/settings/ImageGenSettingsT
 import InsightSettingsPanel from '@/components/insight/settings/InsightSettingsPanel.vue'
 import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
 import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
-import { requiredOnlineModelTags, type OnlineModelChoice, type OnlineModelRole } from '@/config/onlineModels'
+import { acceptedOnlineOperations, type OnlineModelChoice, type OnlineModelRole } from '@/config/onlineModels'
 import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
@@ -111,7 +111,7 @@ const settingsFormIdCases = [
     name: 'ImageGen',
     component: ImageGenSettingsTab,
     domain: 'insight_image_gen' as const,
-    expectedProviderInputId: 'insight-imagegen-provider',
+    expectedProviderInputId: 'insight_image_gen-provider',
   },
 ]
 
@@ -126,7 +126,7 @@ describe('Insight settings model selection', () => {
   function choice(role: OnlineModelRole): OnlineModelChoice {
     return {
       id: 'catalog-model', connection, modelName: 'review-model',
-      tags: requiredOnlineModelTags(role), extraBody: {},
+      operation: acceptedOnlineOperations(role)[0]!, extraBody: {},
     }
   }
 

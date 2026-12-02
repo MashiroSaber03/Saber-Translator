@@ -33,6 +33,8 @@ VLM_CAPABILITY = "vlm"
 EMBEDDING_CAPABILITY = "embedding"
 RERANK_CAPABILITY = "rerank"
 IMAGE_GEN_CAPABILITY = "image_gen"
+TEXT_TO_IMAGE_CAPABILITY = "text_to_image"
+IMAGE_TO_IMAGE_CAPABILITY = "image_to_image"
 
 _CAPABILITY_NAME_MAP = {
     "hqTranslation": HQ_TRANSLATION_CAPABILITY,
@@ -40,6 +42,8 @@ _CAPABILITY_NAME_MAP = {
     "modelFetch": MODEL_FETCH_CAPABILITY,
     "connectionTest": CONNECTION_TEST_CAPABILITY,
     "imageGen": IMAGE_GEN_CAPABILITY,
+    "textToImage": TEXT_TO_IMAGE_CAPABILITY,
+    "imageToImage": IMAGE_TO_IMAGE_CAPABILITY,
     "webImportAgent": WEB_IMPORT_AGENT_CAPABILITY,
     "pluginAgent": PLUGIN_AGENT_CAPABILITY,
 }
@@ -95,6 +99,9 @@ _MANIFEST_CAPABILITIES = frozenset(
         "embedding",
         "rerank",
         "imageGen",
+        "textToImage",
+        "imageToImage",
+        "tools",
     }
 )
 _MANIFEST_MODEL_TYPES = frozenset(
@@ -122,6 +129,10 @@ class ProviderManifest:
 
 
 _MANIFEST_PATH = Path(__file__).with_name("ai_provider_manifest.json")
+ONLINE_MODEL_RULES = json.loads(
+    _MANIFEST_PATH.with_name("online_model_capabilities.json").read_text(encoding="utf-8"),
+)
+_PROTOCOL_ALIASES = ONLINE_MODEL_RULES["protocolAliases"]
 
 
 def _load_provider_manifest_data() -> list[dict]:
@@ -156,6 +167,8 @@ def _default_capability_endpoints() -> Dict[str, str]:
         EMBEDDING_CAPABILITY: "/embeddings",
         RERANK_CAPABILITY: "/rerank",
         IMAGE_GEN_CAPABILITY: "/images/generations",
+        TEXT_TO_IMAGE_CAPABILITY: "/images/generations",
+        IMAGE_TO_IMAGE_CAPABILITY: "/images/edits",
     }
 
 
@@ -212,6 +225,9 @@ def _build_provider_manifest(entry: dict) -> ProviderManifest:
     capabilities = frozenset(
         _normalize_capability_name(capability)
         for capability in raw_capabilities
+    ) | frozenset(
+        _normalize_capability_name(alias) for alias, protocols in _PROTOCOL_ALIASES.items()
+        if any(protocol in raw_capabilities for protocol in protocols)
     )
     for field_name in (
         "capabilityBaseUrls",
@@ -314,6 +330,11 @@ def provider_supports_capability(provider: Optional[str], capability: str) -> bo
     canonical = normalize_provider_id(provider)
     manifest = _PROVIDERS.get(canonical)
     return _normalize_capability_name(capability) in manifest.capabilities if manifest else False
+
+
+def is_local_provider(provider: object) -> bool:
+    manifest = _PROVIDERS.get(normalize_provider_id(provider)) if isinstance(provider, str) else None
+    return manifest.is_local if manifest else False
 
 
 def provider_requires_model(provider: Optional[str]) -> bool:

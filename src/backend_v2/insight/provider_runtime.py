@@ -211,12 +211,12 @@ def frozen_reranker_config(config: Mapping[str, Any]) -> RerankerConfig:
     )
 
 
-def frozen_image_gen_config(config: Mapping[str, Any]) -> ImageGenConfig:
+def frozen_image_gen_config(config: Mapping[str, Any], section_name: str) -> ImageGenConfig:
     from src.core.manga_insight.config_models import ImageGenConfig
 
     section = _section(
         config,
-        "imageGen",
+        section_name,
         {
             "provider",
             "model_name",
@@ -226,10 +226,10 @@ def frozen_image_gen_config(config: Mapping[str, Any]) -> ImageGenConfig:
             "timeout_seconds",
         },
     )
-    api_key, credential_version_id = _credential_values(
-        section,
-        name="imageGen",
-    )
+    if not section["provider"]:
+        label = "图生图" if section_name == "imageEdit" else "文生图"
+        raise InsightConflict(f"请先在漫画分析的生图设置中选择{label}模型")
+    api_key, credential_version_id = _credential_values(section, name=section_name)
     return _parse_config(
         ImageGenConfig,
         {
@@ -242,5 +242,5 @@ def frozen_image_gen_config(config: Mapping[str, Any]) -> ImageGenConfig:
             "business_retries": section["business_retries"],
             "timeout_seconds": section["timeout_seconds"],
         },
-        name="imageGen",
+        name=section_name,
     )

@@ -34,8 +34,9 @@ from src.backend_v2.jobs.repository import (
     decode_job_progress,
     latest_failed_translation_job_id,
 )
-from src.backend_v2.settings.validation import validate_setting_payload
-from src.backend_v2.storage.assets import AssetRecord, AssetStorageService
+from src.backend_v2.settings.online_models import SLOT, is_card_id
+from src.backend_v2.settings.validation import model_selections, normalize_model_references, stored_model_selection, validate_setting_payload
+from src.backend_v2.storage.assets import AssetRecord, AssetStorageService, is_image_translation_pointer
 from src.backend_v2.storage.database import immediate_transaction, read_transaction
 from src.backend_v2.storage.defaults import (
     default_translation_settings,
@@ -1120,7 +1121,16 @@ class ContentRepository:
         base_revision: int,
         payload: dict[str, object],
     ) -> dict[str, object]:
+        from src.backend_v2.storage.platform_repositories import prepare_model_options
+
         _validate_chapter_settings_memory(payload)
+        normalize_model_references("translation", payload)
+        for _, selected in model_selections("translation", payload):
+            if "provider" in selected:
+                selected["provider"] = stored_model_selection(selected["provider"])
+            if selected.get("provider") == SLOT or is_card_id(selected.get("provider")):
+                for field in ("modelName", "customBaseUrl", "version"):
+                    selected.pop(field, None)
         with immediate_transaction(self.engine) as connection:
             changed = connection.execute(
                 update(chapters)
@@ -1140,6 +1150,7 @@ class ContentRepository:
                 ).scalar_one_or_none() is None:
                     raise ContentNotFound("chapter not found")
                 raise ContentConflict("chapter settings memory revision changed")
+            prepare_model_options(connection, "translation", payload)
         return {
             "chapterId": chapter_id,
             "revision": base_revision + 1,
@@ -2603,6 +2614,7 @@ class ContentRepository:
             ],
             assets.c.width.label("source_width"),
             assets.c.height.label("source_height"),
+            is_image_translation_pointer(asset_aliases["translated"]).label("is_image_translation"),
             latest_failed_translation_job_id().label("failed_translation_job_id"),
         )
         for role, alias in asset_aliases.items():
@@ -2640,6 +2652,7 @@ class ContentRepository:
             "cleanUrl": url("clean"),
             "upscaledUrl": url("upscaled"),
             "translatedUrl": url("translated"),
+            **({"isImageTranslation": True} if row.get("is_image_translation") else {}),
             **({"failedTranslationJobId": failure_job_id} if failure_job_id else {}),
         }
 

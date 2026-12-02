@@ -13,9 +13,10 @@ from src.backend_v2.api.app import ApiSettings, create_api_app
 from src.backend_v2.editing import style_imitation
 from src.backend_v2.editing.style_reference import refine_reference_style
 from src.backend_v2.runtime_identity import RuntimeIdentity
-from src.backend_v2.storage.platform_repositories import CredentialEdit, ProviderSettingMutation, SettingMutation, SettingsRepository
+from src.backend_v2.storage.platform_repositories import SettingMutation, SettingsRepository
 from src.shared.openai_options import OpenAICompatibleOptions
 from tests_backend.v2.test_native_editor import _pre_native_page, layer_style_fonts
+from tests_backend.v2.online_model_fixture import add_model_card
 from tests_backend.v2.test_stage2_content import content_platform
 
 
@@ -48,12 +49,15 @@ def test_style_imitation_requires_a_saved_vision_model_and_commits_editable_effe
         translation = settings.load(domains=('translation',))['settings'][0]
         insight = settings.load(domains=('insight',))['settings'][0]
         payload = insight['payload']
-        payload['vlm']['provider'] = 'custom'
-        settings.save_transaction(settings=(SettingMutation('insight', payload, insight['revision']),),
-            credentials_edits=(CredentialEdit('insight_vlm', 'custom', {'api_key': 'sample-key'}, 0, client_ref='vision'),),
-            providers=(ProviderSettingMutation('insight_vlm', 'custom',
-                {'modelName': vision_model, 'customBaseUrl': 'https://example.invalid/v1', 'imageMaxSize': 0,
-                 'openaiOptions': OpenAICompatibleOptions().to_dict()}, 0, credential_edit_ref='vision'),))
+        other = add_model_card(settings, 'custom', 'different-model', 'vision',
+                               api_key='other-key', base_url='https://example.invalid/v1')
+        chosen = add_model_card(settings, 'custom', vision_model, 'vision',
+                                api_key='sample-key', base_url='https://example.invalid/v1')
+        payload['vlm']['provider'] = other
+        settings.save_transaction(settings=(SettingMutation('insight', payload, insight['revision']),))
+        assert client.get(endpoint).get_json() == {'ready': True, 'model': 'different-model'}
+        payload['vlm']['provider'] = chosen
+        settings.save_transaction(settings=(SettingMutation('insight', payload, insight['revision'] + 1),))
         assert client.get(endpoint).get_json() == {'ready': True, 'model': vision_model}
         invalid = client.post(endpoint, data={'reference': (BytesIO(b'not an image'), 'fake.png')})
         assert invalid.status_code == 422
@@ -417,8 +421,8 @@ def test_only_supported_style_requests_default_to_instant_inference(provider, ex
     payload = {'modelName': 'Pro/moonshotai/Kimi-K2.6', 'customBaseUrl': 'https://example.invalid/v1',
                'openaiOptions': options.to_dict()}
     settings = SimpleNamespace(load=lambda **_: {'settings': [{'domain': 'insight', 'payload': {'vlm': {'provider': provider}}}],
-        'providerSettings': [{'provider': provider, 'payload': payload}]},
-        resolve_provider_secret=lambda **_: {'api_key': 'sample-key'})
+        'providerSettings': [{'provider': provider, 'payload': payload, 'credentialVersionId': 'test-version'}]},
+        resolve_secret=lambda _: {'api_key': 'sample-key'})
     request = style_imitation.vision_request(settings)
     assert request is not None and request.openai_options.request.extra_body == expected
     assert payload['openaiOptions']['request']['extra_body'] == extra

@@ -10,37 +10,39 @@ import {
 export type OnlineModelChoice = components['schemas']['OnlineModel']
 export type OnlineModelConnection = components['schemas']['OnlineModelConnection']
 export type OnlineModelCatalog = components['schemas']['OnlineModelCatalog']
-export type OnlineModelTag = components['schemas']['OnlineModelTag']
-const pickerRoles = { ...rules.roles, ocr_picker: rules.roles.ai_vision_ocr }
-export type OnlineModelRole = keyof typeof pickerRoles
+export type OnlineModelOperation = components['schemas']['OnlineModelOperation']
+export type OnlineModelRole = keyof typeof rules.roles
 
-const tagRules = Object.entries(rules.tags) as [OnlineModelTag, { label: string; capabilities: ProviderCapability[] }][]
-const roleRules = pickerRoles as Record<OnlineModelRole, { tags: OnlineModelTag[]; capability?: ProviderCapability }>
-export const ONLINE_MODEL_LABELS = Object.fromEntries(tagRules.map(([tag, rule]) => [tag, rule.label])) as Record<OnlineModelTag, string>
+const operations = Object.entries(rules.operations) as [
+  OnlineModelOperation, { label: string; protocol?: ProviderCapability; providers?: string[] },
+][]
+const roleRules = rules.roles as Record<OnlineModelRole, OnlineModelOperation[]>
+export const ONLINE_MODEL_LABELS = Object.fromEntries(
+  operations.map(([operation, rule]) => [operation, rule.label]),
+) as Record<OnlineModelOperation, string>
 export const ONLINE_MODELS_DOMAIN = 'online_models'
 export const ONLINE_CONNECTION_DOMAIN = 'online_model_connection'
 
 const special = {
-  openai_decisions: { label: 'OpenAI Decisions', baseUrl: 'https://api.openai.com/v1', tag: 'decision' },
-  jev: { label: 'TypeSafe', baseUrl: 'https://api.typesafe.ai/v1', tag: 'decision' },
-  baidu_ocr: { label: '百度 OCR', baseUrl: '', tag: 'vision' },
+  openai_decisions: { label: 'OpenAI Decisions', baseUrl: 'https://api.openai.com/v1' },
+  jev: { label: 'TypeSafe', baseUrl: 'https://api.typesafe.ai/v1' },
+  baidu_ocr: { label: '百度 OCR', baseUrl: '' },
 } as const
-export const FIXED_TRANSLATION_SERVICES = new Set(['baidu_translate', 'youdao_translate', 'caiyun'])
+export const FIXED_TRANSLATION_SERVICES = new Set(rules.operations.translation.providers)
 
 function specialProvider(provider: string) {
   return special[provider as keyof typeof special]
 }
 
 export const ONLINE_SUPPLIERS = [
-  ...AI_PROVIDER_MANIFEST.filter(p => !p.isLocal).map(p => ({ value: p.id, label: p.label })),
+  ...AI_PROVIDER_MANIFEST.filter(p => onlineModelOperations(p.id).length).map(p => ({ value: p.id, label: p.label })),
   ...Object.entries(special).map(([value, { label }]) => ({ value, label })),
 ]
 
-export function onlineModelTags(provider: string): OnlineModelTag[] {
-  const adapter = specialProvider(provider)
-  if (adapter) return [adapter.tag]
-  return tagRules.filter(([, rule]) => rule.capabilities.some(capability => providerSupportsCapability(provider, capability)))
-    .map(([tag]) => tag)
+export function onlineModelOperations(provider: string): OnlineModelOperation[] {
+  if (getProviderManifest(provider)?.isLocal) return []
+  return operations.filter(([, rule]) => rule.providers?.includes(provider)
+    || (rule.protocol && providerSupportsCapability(provider, rule.protocol))).map(([operation]) => operation)
 }
 
 export function defaultOnlineAddress(provider: string): string {
@@ -55,20 +57,17 @@ export function isOnlineModelRole(value: unknown): value is OnlineModelRole {
   return typeof value === 'string' && Object.hasOwn(roleRules, value)
 }
 
-export function requiredOnlineModelTags(role: OnlineModelRole): OnlineModelTag[] {
-  return roleRules[role].tags
+export function acceptedOnlineOperations(role: OnlineModelRole): OnlineModelOperation[] {
+  return roleRules[role]
 }
 
 export function supportsOnlineModelRole(provider: string, role: OnlineModelRole): boolean {
-  if (role === 'font_matching') return specialProvider(provider)?.tag === 'decision'
-  if ((role === 'ocr' || role === 'ocr_picker') && provider === 'baidu_ocr') return true
-  const capability = roleRules[role].capability
-  return !!capability && providerSupportsCapability(provider, capability)
+  return onlineModelOperations(provider).some(operation => roleRules[role].includes(operation))
 }
 
 export function matchesOnlineModel(model: OnlineModelChoice, role: OnlineModelRole): boolean {
-  return supportsOnlineModelRole(model.connection.provider, role)
-    && requiredOnlineModelTags(role).every(tag => model.tags.includes(tag))
+  return roleRules[role].includes(model.operation)
+    && onlineModelOperations(model.connection.provider).includes(model.operation)
 }
 
 export function onlineSupplierLabel(provider: string): string {
@@ -94,6 +93,12 @@ export function onlineSelection(model: OnlineModelChoice) {
     customBaseUrl: model.connection.baseUrl,
     apiKey: '',
   }
+}
+
+export function modelSelectionValue(selection: { provider?: string; onlineModelId?: string }): string {
+  const { provider, onlineModelId } = selection
+  if (onlineModelId) return onlineModelId
+  return provider && (provider === 'valen' || getProviderManifest(provider)?.isLocal) ? provider : 'online'
 }
 
 export function connectionSecretFields(provider: string): Array<{ key: string; label: string }> {

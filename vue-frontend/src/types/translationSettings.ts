@@ -103,6 +103,12 @@ export interface TranslationSettings {
   aiVisionOcr: AiVisionOcrSettings
   hybridOcr: HybridOcrSettings
   translation: TranslationServiceSettings
+  imageTranslation: {
+    onlineModelId?: string
+    provider: string
+    modelName: string
+    customBaseUrl: string
+  }
   targetLanguage: string
   translatePrompt: string
   useTextboxPrompt: boolean

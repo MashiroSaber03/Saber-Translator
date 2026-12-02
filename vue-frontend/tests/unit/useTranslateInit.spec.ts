@@ -197,6 +197,7 @@ describe('useTranslateInit', () => {
     const opening = state.initializeBookChapterContext()
     const newer = createDefaultSettings()
     newer.translation.provider = 'deepseek'
+    newer.translation.onlineModelId = 'selected-model'
     const settingsStore = useSettingsStore()
     expect(settingsStore.hydrateFromBackendDocument({
       ...older.settings,

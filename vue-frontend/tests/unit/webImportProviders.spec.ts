@@ -21,7 +21,7 @@ describe('web import provider settings', () => {
     expect(providers).toContain('volcano')
     expect(providers).toContain('gemini')
     expect(providers).toContain('custom')
-    expect(providers).not.toContain('qwen')
+    expect(providers).toContain('qwen')
   })
 
   it('uses the current custom provider id when saving settings', () => {
@@ -41,7 +41,7 @@ describe('web import provider settings', () => {
     selectOnlineModel({
       id: '11111111-1111-4111-8111-111111111111',
       connection: { id: 'local-test-connection', provider: 'openai', baseUrl: 'https://openai.example/v1' },
-      modelName: 'gpt-web-import', tags: ['text', 'tools'], extraBody: {},
+      modelName: 'gpt-web-import', operation: 'tools', extraBody: {},
     })
 
     setAgentProvider('deepseek')

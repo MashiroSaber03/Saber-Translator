@@ -9,11 +9,18 @@ import math
 from typing import List
 import numpy as np
 
-from .data_types import TextBlock
+from src.shared.image_helpers import is_panel_rule
+
+from .data_types import TextBlock, TextLine
 from .geometry import box_area, box_intersection_area, is_box_contained
 from .smart_sort import sort_blocks_by_reading_order
 
 logger = logging.getLogger("DetectorPostprocess")
+
+
+def filter_panel_rules(image: np.ndarray, lines: list[TextLine]) -> list[TextLine]:
+    """Remove definite panel edges before their detections merge with text."""
+    return [line for line in lines if not is_panel_rule(image, line.xyxy)]
 
 
 def remove_contained_blocks(blocks: List[TextBlock]) -> List[TextBlock]:

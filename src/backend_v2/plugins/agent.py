@@ -26,6 +26,7 @@ from src.backend_v2.plugins.repository import (
     PluginNotFound,
     PluginRegistry,
 )
+from src.backend_v2.settings.online_models import REFERENCE
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.core.plugin_agent.controller import PluginAgentController
 from src.core.plugin_agent.models import (
@@ -55,11 +56,13 @@ class PluginAgentProviderResolver:
             raise ValueError("translation settings are missing")
         app_payload = app_row["payload"]["pluginAgent"]
         selected = app_payload["provider"]
+        selector = app_payload.get(REFERENCE, selected)
         row = next(
             (
                 candidate
                 for candidate in document["providerSettings"]
-                if candidate["domain"] == "plugin_agent" and candidate["provider"] == selected
+                if candidate["domain"] == "plugin_agent"
+                and candidate["payload"].get(REFERENCE, candidate["provider"]) == selector
             ),
             None,
         )

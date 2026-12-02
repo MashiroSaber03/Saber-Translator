@@ -16,7 +16,7 @@ from src.shared.user_logging import user_log
 
 from .data_types import TextLine, TextBlock, DetectionResult
 from .textline_merge import merge_textlines
-from .postprocess import postprocess_blocks
+from .postprocess import filter_panel_rules, postprocess_blocks
 
 logger = logging.getLogger("BaseDetector")
 
@@ -178,6 +178,7 @@ class BaseTextDetector(ABC):
                 overlap_threshold=aux_yolo_overlap_threshold,
             )
         
+        textlines = filter_panel_rules(img_cv, textlines)
         if not textlines:
             logger.debug("未检测到文本区域")
             return DetectionResult(blocks=[], mask=mask, raw_lines=[])

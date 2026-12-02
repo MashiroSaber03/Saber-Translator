@@ -2,11 +2,10 @@ import { getCurrentInstance, onUnmounted, ref } from 'vue'
 import {
   getProviderDisplayName,
   isLocalProviderId,
-  normalizeProviderId,
-  providerRequiresApiKeyForBaseUrl,
   providerRequiresBaseUrl,
   providerRequiresModel,
   providerSupportsCapability,
+  type ProviderCapability,
 } from '@/config/aiProviders'
 import { useSettingsStore } from '@/stores/settings'
 import { useToast } from '@/utils/toast'
@@ -19,7 +18,7 @@ interface ValidationResult {
   missingItems?: string[]
 }
 
-type ValidationType = 'normal' | 'hq' | 'proofread' | 'ocr'
+type ValidationType = 'normal' | 'hq' | 'image' | 'proofread' | 'ocr'
 
 interface ValidationOptions {
   proofreadingRounds?: ProofreadingRound[]
@@ -49,48 +48,9 @@ export function useValidation() {
 
     const validateEngineConfig = (ocrEngine: string, prefix = '') => {
       if (ocrEngine === 'baidu_ocr' && !baiduOcr.onlineModelId) {
-        const apiKey = baiduOcr?.apiKey?.trim() ?? ''
-        const secretKey = baiduOcr?.secretKey?.trim() ?? ''
-        if (!apiKey) {
-          missingItems.push(`${prefix}百度OCR 的 API Key`)
-        }
-        if (!secretKey) {
-          missingItems.push(`${prefix}百度OCR 的 Secret Key`)
-        }
-      }
-
-      if (ocrEngine === 'ai_vision' && !aiVisionOcr.onlineModelId) {
-        if (
-          !aiVisionOcr?.provider
-          || !providerSupportsCapability(aiVisionOcr.provider, 'visionOcr')
-        ) {
-          missingItems.push(`${prefix}AI视觉OCR 的服务商`)
-        }
-        if (
-          aiVisionOcr?.provider &&
-          providerRequiresApiKeyForBaseUrl(
-            normalizeProviderId(aiVisionOcr.provider),
-            aiVisionOcr.customBaseUrl,
-          ) &&
-          !aiVisionOcr?.apiKey?.trim()
-        ) {
-          missingItems.push(`${prefix}AI视觉OCR 的 API Key`)
-        }
-        if (
-          aiVisionOcr?.provider
-          && providerRequiresModel(aiVisionOcr.provider)
-          && (!aiVisionOcr?.modelName || aiVisionOcr.modelName.trim() === '')
-        ) {
-          missingItems.push(`${prefix}AI视觉OCR 的模型名称`)
-        }
-        if (
-          aiVisionOcr?.provider
-          && providerRequiresBaseUrl(aiVisionOcr.provider)
-          &&
-          (!aiVisionOcr?.customBaseUrl || aiVisionOcr.customBaseUrl.trim() === '')
-        ) {
-          missingItems.push(`${prefix}AI视觉OCR 的自定义 Base URL`)
-        }
+        missingItems.push(`${prefix}百度 OCR 模型`)
+      } else if (ocrEngine === 'ai_vision') {
+        missingItems.push(...missingModel(aiVisionOcr, 'visionOcr', `${prefix}AI 视觉 OCR`))
       }
     }
 
@@ -118,151 +78,49 @@ export function useValidation() {
     return { valid: true, message: '' }
   }
 
+  function missingModel(
+    selection: { onlineModelId?: string; provider: string; modelName: string; customBaseUrl: string },
+    capability: ProviderCapability,
+    label: string,
+  ): string[] {
+    if (selection.onlineModelId) return []
+    const { provider, modelName, customBaseUrl } = selection
+    if (!isLocalProviderId(provider) || !providerSupportsCapability(provider, capability)) {
+      return [`${label}模型`]
+    }
+    const name = getProviderDisplayName(provider)
+    const missing: string[] = []
+    if (providerRequiresModel(provider) && !modelName.trim()) missing.push(`${name} 的模型名称`)
+    if (providerRequiresBaseUrl(provider) && !customBaseUrl.trim()) missing.push(`${name} 的服务地址`)
+    return missing
+  }
+
   function validateTranslationConfig(): ValidationResult {
-    const { translation } = settingsStore.settings
-    if (translation.onlineModelId) return { valid: true, message: '' }
-    const { provider, apiKey, modelName, customBaseUrl } = translation
-    const missingItems: string[] = []
-
-    if (!provider || !providerSupportsCapability(provider, 'translation')) {
-      return {
-        valid: false,
-        message: '请在设置的翻译服务中选择模型',
-        missingItems: ['翻译服务商']
-      }
-    }
-
-    if (providerRequiresApiKeyForBaseUrl(provider, customBaseUrl)) {
-      if (!apiKey?.trim()) {
-        missingItems.push(`${getProviderDisplayName(provider)} 的 API Key`)
-      }
-    }
-
-    if (
-      providerRequiresModel(provider)
-      && (!modelName || modelName.trim() === '')
-    ) {
-      missingItems.push(`${getProviderDisplayName(provider)} 的模型名称`)
-    }
-
-    if (providerRequiresBaseUrl(provider)) {
-      if (!customBaseUrl || customBaseUrl.trim() === '') {
-        missingItems.push('自定义 OpenAI 服务的 Base URL')
-      }
-    }
-
-    if (missingItems.length > 0) {
-      return {
-        valid: false,
-        message: isLocalProviderId(provider)
-          ? `请先在设置中填写 ${missingItems[0]}`
-          : '请在设置的翻译服务中选择已配置的模型',
-        missingItems
-      }
-    }
-
-    return { valid: true, message: '' }
+    const missingItems = missingModel(settingsStore.settings.translation, 'translation', '翻译')
+    return { valid: !missingItems.length, message: '请在设置的翻译服务中选择已配置的模型', missingItems }
   }
 
   function validateHqTranslationConfig(): ValidationResult {
-    const { hqTranslation } = settingsStore.settings
-    if (hqTranslation.onlineModelId) return { valid: true, message: '' }
-    const { provider, apiKey, modelName, customBaseUrl } = hqTranslation
-    const missingItems: string[] = []
-
-    if (!provider || !providerSupportsCapability(provider, 'hqTranslation')) {
-      return {
-        valid: false,
-        message: '请在设置的高质量翻译中选择模型',
-        missingItems: ['高质量翻译服务商']
-      }
-    }
-
-    if (
-      providerRequiresApiKeyForBaseUrl(provider, customBaseUrl)
-      && !apiKey?.trim()
-    ) {
-      missingItems.push('高质量翻译的 API Key')
-    }
-
-    if (providerRequiresModel(provider) && (!modelName || modelName.trim() === '')) {
-      missingItems.push('高质量翻译的模型名称')
-    }
-
-    if (providerRequiresBaseUrl(provider)) {
-      if (!customBaseUrl || customBaseUrl.trim() === '') {
-        missingItems.push('高质量翻译的 Base URL')
-      }
-    }
-
-    if (missingItems.length > 0) {
-      return {
-        valid: false,
-        message: isLocalProviderId(provider)
-          ? `请先在设置中填写 ${missingItems[0]}`
-          : '请在设置的高质量翻译中选择已配置的模型',
-        missingItems
-      }
-    }
-
-    return { valid: true, message: '' }
+    const missingItems = missingModel(settingsStore.settings.hqTranslation, 'hqTranslation', '高质量翻译')
+    return { valid: !missingItems.length, message: '请在设置的高质量翻译中选择已配置的模型', missingItems }
   }
 
-  function validateProofreadingConfig(proofreadingRounds?: ProofreadingRound[]): ValidationResult {
-    const rounds = proofreadingRounds || settingsStore.settings.proofreading.rounds
-    const missingItems: string[] = []
-
-    if (!rounds || rounds.length === 0) {
-      return {
-        valid: false,
-        message: '请先在顶部设置菜单中添加至少一个校对轮次',
-        missingItems: ['校对轮次']
-      }
+  function validateProofreadingConfig(rounds = settingsStore.settings.proofreading.rounds): ValidationResult {
+    if (!rounds.length) {
+      return { valid: false, message: '请先在顶部设置菜单中添加至少一个校对轮次', missingItems: ['校对轮次'] }
     }
 
-    for (let i = 0; i < rounds.length; i++) {
-      const round = rounds[i]
-      if (!round || round.onlineModelId) continue
-
-      const roundName = round.name || `轮次${i + 1}`
-
-      if (
-        !round.provider
-        || !providerSupportsCapability(round.provider, 'hqTranslation')
-      ) {
-        missingItems.push(`校对 ${roundName} 的服务商`)
-      }
-
-      if (
-        providerRequiresApiKeyForBaseUrl(round.provider, round.customBaseUrl)
-        && !round.apiKey?.trim()
-      ) {
-        missingItems.push(`校对 ${roundName} 的 API Key`)
-      }
-
-      if (
-        providerRequiresModel(round.provider)
-        && (!round.modelName || round.modelName.trim() === '')
-      ) {
-        missingItems.push(`校对 ${roundName} 的模型名称`)
-      }
-
-      if (
-        providerRequiresBaseUrl(round.provider)
-        && (!round.customBaseUrl || round.customBaseUrl.trim() === '')
-      ) {
-        missingItems.push(`校对 ${roundName} 的 Base URL`)
-      }
-
-      if (missingItems.length > 0) {
+    for (const [index, round] of rounds.entries()) {
+      const roundName = round.name || `轮次${index + 1}`
+      const missingItems = missingModel(round, 'hqTranslation', roundName)
+      if (missingItems.length) {
         return {
           valid: false,
-          message: `请在设置的 AI校对中为 ${roundName} 选择已配置的模型`,
-          missingItems
+          message: `请在设置的 AI 校对中为 ${roundName} 选择已配置的模型`,
+          missingItems,
         }
       }
     }
-
     return { valid: true, message: '' }
   }
 
@@ -278,6 +136,12 @@ export function useValidation() {
         break
       case 'hq':
         result = validateHqTranslationConfig()
+        break
+      case 'image':
+        result = {
+          valid: !!settingsStore.settings.imageTranslation.onlineModelId,
+          message: '请在设置的翻译服务中选择生图翻译模型',
+        }
         break
       case 'proofread':
         result = validateProofreadingConfig(options.proofreadingRounds)

@@ -14,8 +14,8 @@ import {
   fetchModels,
   testAiTranslateConnection,
   testAiVisionOcrConnection,
-  testBaiduOcrConnection,
 } from '@/api/v2/diagnostics'
+import { runV2ConnectionTest } from '@/api/v2/settings'
 
 describe('v2 diagnostics api', () => {
   beforeEach(() => {
@@ -38,7 +38,11 @@ describe('v2 diagnostics api', () => {
       modelName: 'chat-model',
       domain: 'hq',
     })
-    await testBaiduOcrConnection('baidu-key', 'baidu-secret')
+    const cardRequest = {
+      provider: 'baidu_ocr', operation: 'ocr', model: 'high_precision',
+      secret: { baidu_api_key: 'baidu-key', baidu_secret_key: 'baidu-secret' },
+    }
+    await runV2ConnectionTest('online_model', cardRequest)
 
     expect(postMock).toHaveBeenNthCalledWith(1, '/api/v2/model-catalog', {
       provider: 'openai',
@@ -71,14 +75,8 @@ describe('v2 diagnostics api', () => {
     )
     expect(postMock).toHaveBeenNthCalledWith(
       4,
-      '/api/v2/connection-tests/baidu_ocr',
-      {
-        domain: 'ocr',
-        secret: {
-          baidu_api_key: 'baidu-key',
-          baidu_secret_key: 'baidu-secret',
-        },
-      },
+      '/api/v2/connection-tests/online_model',
+      cardRequest,
     )
   })
 })

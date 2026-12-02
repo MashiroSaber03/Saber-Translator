@@ -5,6 +5,7 @@
 import base64
 import io
 
+import numpy as np
 from PIL import Image
 
 
@@ -50,11 +51,36 @@ def image_to_rgb_array(image: Image.Image):
 
     if not isinstance(image, Image.Image):
         raise TypeError("待转换图片必须是 PIL Image")
-    import numpy as np
-
     converted = image.convert("RGB")
     try:
         return np.array(converted)
     finally:
         if converted is not image:
             converted.close()
+
+
+def is_panel_rule(image: np.ndarray, coords: tuple[int, int, int, int]) -> bool:
+    """Identify a slender border from a continuous or repeating cross-section."""
+    x1, y1, x2, y2 = coords
+    if y2 - y1 > x2 - x1:
+        image = image.swapaxes(0, 1)
+        x1, y1, x2, y2 = y1, x1, y2, x2
+    length, thickness = x2 - x1, y2 - y1
+    if thickness <= 0 or length < 6 * thickness:
+        return False
+
+    # Compare slightly beyond the box to distinguish continuous borders from
+    # bounded marks such as dashes. This also reveals an edge at the crop boundary.
+    if x1 < 2 or x2 + 2 > image.shape[1] or y1 < 0 or y2 > image.shape[0]:
+        return False
+    strip = image[max(0, y1 - 1):y2 + 1, x1 - 2:x2 + 2].astype(np.int16)
+    contrast = 24
+    if np.abs(np.diff(np.median(strip, axis=1), axis=0)).max(initial=0) < contrast:
+        return False
+
+    # A text stroke anywhere on the border interrupts the repeated cross-section.
+    max_period = min(2 * thickness, length // 8)
+    return any(
+        np.all(np.abs(strip[:, shift:] - strip[:, :-shift]) < contrast)
+        for shift in range(1, max_period + 1)
+    )

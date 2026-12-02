@@ -28,6 +28,7 @@ const STEP_KIND_LABELS: Readonly<Record<string, string>> = {
   auto_terms: '术语提取',
   translate: '文本翻译',
   hq_translate: '高质量翻译',
+  image_translate: '生图翻译',
   proofread: 'AI 校对',
   repair: '文字修复',
   render: '排版渲染',

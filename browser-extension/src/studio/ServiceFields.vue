@@ -2,7 +2,12 @@
 import { computed, ref, watch } from 'vue'
 import SelectControl from './SelectControl.vue'
 import NumberControl from './NumberControl.vue'
-import providers from '../../../src/shared/ai_provider_manifest.json'
+import {
+  getProviderManifest,
+  getProviderOptionsForCapability,
+  isLocalProviderId,
+  type ProviderCapability,
+} from '../../../vue-frontend/src/config/aiProviders'
 import type { OpenAICompatibleOptions } from '../../../vue-frontend/src/types/openaiSettings'
 import type { PluginSettingsApi } from '../../../vue-frontend/src/types/browserExtensionSettings'
 import type { components } from '../../../vue-frontend/src/api/generated/v2'
@@ -19,7 +24,7 @@ export interface ServiceConfig {
 const props = defineProps<{
   config: ServiceConfig
   domain: OnlineModelRole
-  capability: string
+  capability: ProviderCapability
   api: PluginSettingsApi
   onlineModels: OnlineModelChoice[]
 }>()
@@ -33,11 +38,9 @@ const diagnosing = ref(false),
   failed = ref(false)
 const models = ref<{ value: string; label: string }[]>([])
 const options = computed(() =>
-  providers
-    .filter(p => p.isLocal && p.capabilities.includes(props.capability))
-    .map(p => ({ value: p.id, label: p.label }))
+  getProviderOptionsForCapability(props.capability).filter(option => isLocalProviderId(option.value))
 )
-const metadata = computed(() => providers.find(p => p.id === props.config.provider))
+const metadata = computed(() => getProviderManifest(props.config.provider))
 const extra = ref('')
 watch(
   () => props.config.openaiOptions.request.extraBody,
@@ -111,7 +114,8 @@ async function diagnose(kind: 'models' | 'connection') {
     } else {
       const kind = props.domain === 'ai_vision_ocr' ? 'ai_vision_ocr'
         : provider === 'sakura' ? 'sakura' : 'ai_translate'
-      const request = { ...body, model: props.config.modelName,
+      const request = kind === 'sakura' ? { domain: body.domain, baseUrl: body.baseUrl } : {
+        ...body, model: props.config.modelName,
         ...(kind === 'ai_vision_ocr' ? { prompt: props.config.prompt } : {}) }
       const result = await props.api<components['schemas']['ConnectionTestResponse']>(
         `/connection-tests/${kind}`,

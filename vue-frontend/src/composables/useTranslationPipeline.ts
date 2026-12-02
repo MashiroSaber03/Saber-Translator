@@ -32,7 +32,7 @@ import { useToast } from '@/utils/toast'
 import { pageSelectionToPageIndexes } from '@/utils/pageSelection'
 import { normalizeImageTextStyleFields } from '@/defaults/textStyleDefaults'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
-type TranslationMode = 'standard' | 'hq' | 'proofread' | 'removeText' | 'upscale'
+type TranslationMode = 'standard' | 'hq' | 'image' | 'proofread' | 'removeText' | 'upscale'
 
 interface PageSelection {
   pages: number[]
@@ -464,6 +464,14 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
       await prepareJobCreation(pageIds)
       return { batch: await createChapterUpscaleJob(chapterId, pageIds), executionMode: 'sequential' as const }
     }
+    const executionMode: TranslationProgress['executionMode'] = settingsStore.settings.parallel.enabled
+      && publicAccess.parallelAllowed()
+      ? 'parallel'
+      : 'sequential'
+    if (mode === 'image') {
+      await prepareJobCreation(pageIds)
+      return { batch: await createChapterTranslationJob(chapterId, pageIds, { mode, executionMode }), executionMode }
+    }
     const styleSourcePageId = imageStore.currentImage?.id
     if (!styleSourcePageId) {
       throw new Error('没有可用的当前页文字样式，未创建任务')
@@ -483,10 +491,6 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
       pageId: committedStyleSource.id,
       documentRevision: Number(committedStyleSource.documentRevision),
     }
-    const executionMode: TranslationProgress['executionMode'] = settingsStore.settings.parallel.enabled
-      && publicAccess.parallelAllowed()
-      ? 'parallel'
-      : 'sequential'
     const batch = mode === 'removeText'
       ? await createChapterRemoveTextJob(chapterId, pageIds, executionMode, styleSource)
       : await createChapterTranslationJob(chapterId, pageIds, {
@@ -645,6 +649,13 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
     return translatePages(indexes, 'hq', upscale2x)
   }
 
+  async function executeImageTranslation(selection?: PageSelection): Promise<boolean> {
+    return translatePages(
+      selection ? pageSelectionToPageIndexes(selection.pages) : range(0, imageStore.images.length),
+      'image',
+    )
+  }
+
   async function executeProofreading(selection?: PageSelection): Promise<boolean> {
     const indexes = selection
       ? pageSelectionToPageIndexes(selection.pages)
@@ -672,6 +683,7 @@ export function useTranslation(options: TranslationPipelineOptions = {}) {
     upscalePages,
     retryFailedImages,
     executeHqTranslation,
+    executeImageTranslation,
     executeProofreading,
     translateWithCurrentBubbles,
   }

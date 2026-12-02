@@ -10,7 +10,7 @@ import { useInsightStore } from '@/stores/insightStore'
 import * as insightApi from '@/api/insight'
 import type { StoreLlmConfig } from '@/types/insight'
 import InsightModelProviderSection from './InsightModelProviderSection.vue'
-import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import InsightSettingsPanel from './InsightSettingsPanel.vue'
 import { useInsightSettingsDraft } from './useInsightSettingsDraft'
 import { useInsightModelFetch } from './useInsightModelFetch'
@@ -24,7 +24,6 @@ const emit = defineEmits<{
 
 const insightStore = useInsightStore()
 
-const useSameAsVlm = ref(insightStore.config.llm.useSameAsVlm)
 const provider = ref(insightStore.config.llm.provider)
 const onlineModelId = ref(insightStore.config.llm.onlineModelId)
 const apiKey = ref(insightStore.config.llm.apiKey)
@@ -64,7 +63,6 @@ const { isTesting, testConnection } = useInsightConnectionTest({
     baseUrl: baseUrl.value,
   }),
   request: snapshot => insightApi.testLlmConnection({
-    use_same_as_vlm: false,
     provider: snapshot.provider,
     api_key: snapshot.apiKey,
     model: snapshot.model,
@@ -78,28 +76,21 @@ function selectLocal(value: string): void {
   provider.value = value
   onProviderChange()
   onlineModelId.value = undefined
-  useSameAsVlm.value = false
 }
 function onProviderChange(): void {
   invalidateModelFetch()
 
-  applyDraftConfig(insightStore.switchLlmProviderDraft(buildDraftConfig()))
+  applyDraftConfig(insightStore.localModelDraft('llm', provider.value, buildDraftConfig()))
 }
 
 function applyOnlineModel(choice: OnlineModelChoice): void {
-  provider.value = onlineModelProvider(choice.connection.provider)
-  onProviderChange()
-  onlineModelId.value = choice.id
-  apiKey.value = ''
-  model.value = choice.modelName
-  baseUrl.value = choice.connection.baseUrl
-  useSameAsVlm.value = false
+  invalidateModelFetch()
+  applyDraftConfig(insightStore.onlineModelDraft('llm', choice, buildDraftConfig()))
 }
 
 function buildDraftConfig(): StoreLlmConfig {
   return {
     onlineModelId: onlineModelId.value,
-    useSameAsVlm: useSameAsVlm.value,
     provider: provider.value,
     apiKey: apiKey.value,
     model: model.value,
@@ -141,7 +132,6 @@ useInsightSettingsDraft<StoreLlmConfig>({
     model,
     baseUrl,
     onlineModelId,
-    useSameAsVlm,
     forceJsonOutput,
     extraBody,
     useStream,
@@ -162,7 +152,7 @@ useInsightSettingsDraft<StoreLlmConfig>({
   >
     <InsightModelProviderSection
       role="insight_chat" input-id="insight-llm-provider"
-      :model-id="useSameAsVlm ? insightStore.config.vlm.onlineModelId : onlineModelId"
+      :model-id="onlineModelId"
       :local-provider="isLocalProviderId(provider) ? provider : undefined"
       :local-options="localProviders"
       v-model:model="model"

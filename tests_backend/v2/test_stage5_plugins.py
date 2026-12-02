@@ -2718,39 +2718,75 @@ def test_plugin_agent_tools_require_current_posix_paths(tmp_path: Path) -> None:
             )
 
 
-def test_plugin_agent_execution_keeps_full_tool_history() -> None:
+def test_plugin_agent_validates_changed_files_before_the_next_action(tmp_path, monkeypatch):
     controller = PluginAgentController()
+    tools = PluginAgentWorktreeTools(
+        worktree=tmp_path, skill_markdown="skill", control_requested=lambda: False,
+    )
     session = PluginAgentSession(
-        session_id="history",
+        session_id="validation-feedback",
         mode="create",
         locked_target=LockedPluginTarget(
             mode="create",
-            plugin_id="history_v3",
-            display_name="History v3",
-            plugin_dir="worktree://history_v3",
+            plugin_id="strict_v3",
+            display_name="Strict v3",
+            plugin_dir=str(tmp_path),
         ),
     )
-    content = "x" * 2_000
-    system_prompt = controller._build_execution_system_prompt(
-        session,
-        [
-            {
-                "tool": "read_file",
-                "args": {"path": "plugin.py"},
-                "result": {
-                    "success": True,
-                    "path": "plugin.py",
-                    "content": content,
-                    "preview": content[:1_200],
-                },
-            }
-        ],
-        13,
-    )
+    prefix = "class Plugin:\n    def after_translate(self, context, data):\n"
+    actions = iter((
+        ("write_file", {"path": "plugin.py", "content": prefix +
+            "        result = dict(data)\n        result['translated_text'] = 'invalid'\n        return result\n"}),
+        ("write_file", {"path": "plugin.json", "content": json.dumps(_valid_manifest())}),
+        ("write_file", {"path": "plugin.py", "content": prefix + "        return data\n"}),
+        ("finish", {}),
+    ))
+    feedback = []
 
-    assert content in system_prompt
-    assert "当前迭代: 13" in system_prompt
-    assert "/12" not in system_prompt
+    def respond(messages, *_args, **_kwargs):
+        if messages[-1]["content"].startswith("工具反馈："):
+            assert messages[-2]["role"] == "assistant"
+            assert json.loads(messages[-2]["content"])["action"]["tool"] == "write_file"
+            assert "return" not in messages[-2]["content"]
+            feedback.append(json.loads(messages[-1]["content"].removeprefix("工具反馈：")))
+        tool, args = next(actions)
+        return {"assistant_message": "执行", "action": {"tool": tool, "args": args}}
+
+    monkeypatch.setattr(controller, "_call_agent_json", respond)
+    events = []
+    result = controller.execute(session, "skill", {}, tools, lambda *event: events.append(event))
+    assert result["validation"]["success"] is True
+    assert "plugin.json" in feedback[0]["validation"]["error"]
+    assert "translated_text" in feedback[1]["validation"]["error"]
+    assert feedback[2]["validation"] == result["validation"]
+    assert [payload["success"] for kind, payload in events if kind == "validation"] == [
+        False, False, True,
+    ]
+
+
+def test_plugin_agent_includes_read_source_in_tool_feedback(tmp_path, monkeypatch):
+    tools = PluginAgentWorktreeTools(
+        worktree=tmp_path, skill_markdown="skill", control_requested=lambda: False,
+    )
+    with zipfile.ZipFile(BytesIO(_plugin_archive())) as archive:
+        archive.extractall(tmp_path)
+    content = "a" * 2_000
+    tools.write_file("README.md", content)
+    controller = PluginAgentController()
+
+    def respond(messages, *_args, **_kwargs):
+        if messages[-1]["content"].startswith("工具反馈："):
+            assert content in messages[-1]["content"]
+            action = {"tool": "finish", "args": {}}
+        else:
+            action = {"tool": "read_file", "args": {"path": "README.md"}}
+        return {"assistant_message": "执行", "action": action}
+
+    monkeypatch.setattr(controller, "_call_agent_json", respond)
+    session = PluginAgentSession(session_id="read-source", mode="create",
+        locked_target=LockedPluginTarget(mode="create", plugin_id="test_v3",
+            display_name="Test", plugin_dir=str(tmp_path)))
+    assert controller.execute(session, "skill", {}, tools, lambda *_: None)["validation"]["success"]
 
 
 def test_plugin_agent_persists_the_full_tool_result() -> None:
@@ -2976,7 +3012,7 @@ def test_plugin_agent_premature_finish_repairs_real_worktree(tmp_path, monkeypat
     def respond(messages, *_args, **_kwargs):
         requests.append(messages)
         if repair and len(requests) == 2:
-            assert "plugin entrypoint module is missing" in messages[0]["content"]
+            assert "plugin entrypoint module is missing" in messages[-1]["content"]
             action = {"tool": "write_file", "args": {
                 "path": "plugin.py",
                 "content": "class Plugin:\n    def after_translate(self, context, data):\n        return data\n",
@@ -3032,7 +3068,7 @@ def test_plugin_agent_keeps_recent_results_without_repeating_written_content(tmp
                 "path": f"note-{calls}.txt", "content": "unique-written-content" * 100,
             }}
         else:
-            prompt = messages[0]["content"]
+            prompt = "\n".join(message["content"] for message in messages)
             assert 'note-1.txt' not in prompt
             assert 'note-2.txt' not in prompt
             assert 'note-3.txt' in prompt and 'note-10.txt' in prompt

@@ -33,6 +33,13 @@ export const WORKFLOW_MODE_CONFIGS: WorkflowModeConfig[] = [
     isDangerous: false,
   },
   {
+    mode: 'image-translate-batch',
+    label: '生图翻译',
+    startLabel: '启动生图翻译',
+    supportsPageSelection: true,
+    isDangerous: false,
+  },
+  {
     mode: 'proofread-batch',
     label: 'AI 校对',
     startLabel: '启动 AI 校对',

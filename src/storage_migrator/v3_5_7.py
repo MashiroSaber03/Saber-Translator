@@ -10,6 +10,17 @@ from uuid import NAMESPACE_URL, uuid4, uuid5
 
 from src.backend_v2.serialization import canonical_json
 from src.backend_v2.settings import online_models as online
+from src.shared.ai_providers import get_provider_manifest
+
+
+_ROLE_TAGS = {
+    "translation": ["text"], "hq": ["text", "vision"], "proofreading": ["text", "vision"],
+    "ai_vision_ocr": ["vision"], "ocr": ["vision"],
+    "insight_vlm": ["vision"], "insight_chat": ["text"], "insight_embedding": ["embedding"],
+    "insight_reranker": ["rerank"], "insight_image_gen": ["imageGen"],
+    "plugin_agent": ["text"], "browser_dom_agent": ["text"],
+    "web_import_agent": ["text", "tools"], "font_matching": ["decision"],
+}
 
 
 def convert(root: Path) -> None:
@@ -56,7 +67,7 @@ def _convert_owner(db: sqlite3.Connection, owner: str, public: bool) -> None:
     for row in rows:
         domain = row["domain"].removeprefix("browser_extension:")
         role = "proofreading" if domain.startswith("proofreading_") else domain
-        if role not in online.ROLE_TAGS or row["provider"] == "valen":
+        if role not in _ROLE_TAGS or row["provider"] == "valen":
             continue
         provider = row["provider"]
         payload = json.loads(row["payload_json"])
@@ -77,10 +88,9 @@ def _convert_owner(db: sqlite3.Connection, owner: str, public: bool) -> None:
         if "ai_vision_api_key" in secret:
             secret = {"api_key": secret["ai_vision_api_key"]}
         try:
-            tags = online.ROLE_TAGS[role]
-            if not set(tags) <= online.allowed_tags(provider):
+            tags = _ROLE_TAGS[role]
+            if provider not in {*online.DECISION_PROVIDERS, "baidu_ocr"} and get_provider_manifest(provider).is_local:
                 continue
-            online.runtime_provider(domain, provider, tags)
             if role == "font_matching" and not online.model_supported(row["provider"], name):
                 continue
             model = add(provider, payload.get("customBaseUrl", ""), name, tags, secret, row["domain"], row["provider"])
@@ -93,7 +103,7 @@ def _convert_owner(db: sqlite3.Connection, owner: str, public: bool) -> None:
         payload[online.REFERENCE] = model["id"]
         request = payload.get("openaiOptions", {}).get("request", {})
         field = "extra_body" if domain in {"insight_vlm", "insight_chat"} else "extraBody"
-        extra = request.get(field, {}) if online.supports_extra_body(provider, model["tags"]) else {}
+        extra = request.get(field, {}) if provider not in online.DEDICATED_TRANSLATION and set(tags) & {"text", "vision"} else {}
         bindings[model["id"]].append((row, payload, extra))
 
     saved_presets = db.execute(

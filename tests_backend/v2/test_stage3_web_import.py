@@ -384,6 +384,8 @@ def test_web_extract_draft_selection_and_commit_survive_the_browser(
 def test_web_import_ai_agent_config_is_resolved_and_frozen_server_side(
     tmp_path: Path,
 ) -> None:
+    from tests_backend.v2.online_model_fixture import add_model_card
+
     data_root = tmp_path / "data-v2"
     data_root.mkdir()
     engine = create_sqlite_engine(data_root / "saber.sqlite3")
@@ -393,6 +395,8 @@ def test_web_import_ai_agent_config_is_resolved_and_frozen_server_side(
     book = content.create_book(title="Agent Book")
     chapter = content.create_chapter(book_id=str(book["id"]), title="Chapter")
     settings = SettingsRepository(engine)
+    card = add_model_card(settings, "custom", "agent-model", "tools",
+                          api_key="agent-secret", base_url="https://agent.example/v1")
     settings.save_transaction(
         settings=(
             SettingMutation(
@@ -400,7 +404,7 @@ def test_web_import_ai_agent_config_is_resolved_and_frozen_server_side(
                 payload={
                     "firecrawl": {},
                     "agent": {
-                        "provider": "custom",
+                        "provider": card,
                         "customBaseUrl": "https://agent.example/v1",
                         "modelName": "agent-model",
                         "useStream": False,
@@ -441,13 +445,6 @@ def test_web_import_ai_agent_config_is_resolved_and_frozen_server_side(
         ),
         credentials_edits=(
             CredentialEdit(
-                domain="web_import_agent",
-                provider="custom",
-                secret={"api_key": "agent-secret"},
-                base_revision=0,
-                client_ref="agent",
-            ),
-            CredentialEdit(
                 domain="web_import_firecrawl",
                 provider="firecrawl",
                 secret={"api_key": "firecrawl-secret"},
@@ -456,16 +453,6 @@ def test_web_import_ai_agent_config_is_resolved_and_frozen_server_side(
             ),
         ),
         providers=(
-            ProviderSettingMutation(
-                domain="web_import_agent",
-                provider="custom",
-                payload={
-                    "modelName": "agent-model",
-                    "customBaseUrl": "https://agent.example/v1",
-                },
-                base_revision=0,
-                credential_edit_ref="agent",
-            ),
             ProviderSettingMutation(
                 domain="web_import_firecrawl",
                 provider="firecrawl",

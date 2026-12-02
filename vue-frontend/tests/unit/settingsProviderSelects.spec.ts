@@ -16,7 +16,7 @@ import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import UiField from '@/components/ui/UiField.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
-import { matchesOnlineModel } from '@/config/onlineModels'
+import { ONLINE_MODEL_LABELS, matchesOnlineModel } from '@/config/onlineModels'
 import { useSettingsStore } from '@/stores/settings'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 
@@ -24,7 +24,7 @@ import { useRuntimeStore } from '@/stores/runtimeStore'
 const onlineChoice = {
   id: 'catalog-model', modelName: 'configured-model',
   connection: { id: 'connection', provider: 'gemini', baseUrl: '' },
-  tags: ['text' as const, 'vision' as const], extraBody: {},
+  operation: 'vision' as const, extraBody: {},
 }
 
 const { fetchModelsMock } = vi.hoisted(() => ({
@@ -122,11 +122,20 @@ describe('settings provider select contracts', () => {
   })
 
   it('combines the two OCR adapters in Saber while keeping their separate bindings supplier-specific', () => {
-    const baidu = { ...onlineChoice, connection: { ...onlineChoice.connection, provider: 'baidu_ocr' } }
+    const baidu = { ...onlineChoice, operation: 'ocr' as const, connection: { ...onlineChoice.connection, provider: 'baidu_ocr' } }
     expect(matchesOnlineModel(onlineChoice, 'ocr_picker')).toBe(true)
     expect(matchesOnlineModel(baidu, 'ocr_picker')).toBe(true)
     expect(matchesOnlineModel(onlineChoice, 'ocr')).toBe(false)
     expect(matchesOnlineModel(baidu, 'ai_vision_ocr')).toBe(false)
+  })
+
+  it('offers text-vision cards for text workflows and keeps image input requirements', () => {
+    expect(ONLINE_MODEL_LABELS).toMatchObject({ vision: '文本-视觉', translation: '机器翻译', ocr: '机器OCR' })
+    for (const role of ['translation', 'insight_chat', 'plugin_agent', 'browser_dom_agent'] as const) {
+      expect(matchesOnlineModel(onlineChoice, role)).toBe(true)
+    }
+    expect(matchesOnlineModel({ ...onlineChoice, operation: 'text' }, 'ai_vision_ocr')).toBe(false)
+    expect(matchesOnlineModel(onlineChoice, 'web_import_agent')).toBe(false)
   })
 
   it('builds the complete provider configuration when selecting Valen for the first time', () => {

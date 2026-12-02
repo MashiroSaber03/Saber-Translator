@@ -256,24 +256,36 @@ class MangaScraperAgent:
                     result_str = json.dumps(tool_result, ensure_ascii=False)
                     emit_log('tool_result', f"返回 {len(result_str)} 字符")
 
-                    assistant_tool_calls.append({
-                            "id": tool_call.id,
-                            "type": "function",
-                            "function": {
-                                "name": tool_name,
-                                "arguments": tool_call.function.arguments
-                            }
-                    })
-                    tool_messages.append({
+                    call = {
+                        "id": tool_call.id,
+                        "type": "function",
+                        "function": {
+                            "name": tool_name,
+                            "arguments": tool_call.function.arguments,
+                        },
+                    }
+                    extra_content = getattr(tool_call, "extra_content", None)
+                    if extra_content is not None:
+                        call["extra_content"] = extra_content
+                    assistant_tool_calls.append(call)
+                    tool_message = {
                         "role": "tool",
                         "tool_call_id": tool_call.id,
                         "content": result_str,
-                    })
-                messages.append({
+                    }
+                    if self.provider == "gemini":
+                        tool_message["name"] = tool_name
+                    tool_messages.append(tool_message)
+                assistant_message = {
                     "role": "assistant",
-                    "content": None,
+                    "content": response.content or None,
                     "tool_calls": assistant_tool_calls,
-                })
+                }
+                for field_name in ("reasoning_content", "encrypted_content"):
+                    value = getattr(response, field_name, None)
+                    if value is not None:
+                        assistant_message[field_name] = value
+                messages.append(assistant_message)
                 messages.extend(tool_messages)
             else:
                 self._check_control(should_stop)
@@ -459,6 +471,8 @@ class MangaScraperAgent:
         )
 
         content_parts: list[str] = []
+        reasoning_parts: list[str] = []
+        encrypted_content = None
         tool_calls_by_index: dict[int, dict[str, Any]] = {}
         saw_tool_call_delta = False
         stream_log = StreamLog("网页导入助手")
@@ -478,11 +492,18 @@ class MangaScraperAgent:
                 if content:
                     content_parts.append(content)
                     stream_log(content, "".join(content_parts))
+                reasoning = getattr(delta, "reasoning_content", None)
+                if reasoning:
+                    reasoning_parts.append(reasoning)
+                encrypted = getattr(delta, "encrypted_content", None)
+                if encrypted is not None:
+                    encrypted_content = encrypted
 
                 delta_tool_calls = getattr(delta, "tool_calls", None) or []
-                for tool_call in delta_tool_calls:
+                for position, tool_call in enumerate(delta_tool_calls):
                     saw_tool_call_delta = True
-                    index = int(getattr(tool_call, "index", 0) or 0)
+                    raw_index = getattr(tool_call, "index", None)
+                    index = position if raw_index is None else int(raw_index)
                     state = tool_calls_by_index.setdefault(
                         index,
                         {
@@ -502,6 +523,9 @@ class MangaScraperAgent:
                     tool_call_type = getattr(tool_call, "type", None)
                     if tool_call_type:
                         state["type"] = tool_call_type
+                    extra_content = getattr(tool_call, "extra_content", None)
+                    if extra_content is not None:
+                        state["extra_content"] = extra_content
 
                     function = getattr(tool_call, "function", None)
                     if function:
@@ -522,6 +546,8 @@ class MangaScraperAgent:
         return SimpleNamespace(
             content="".join(content_parts),
             tool_calls=tool_calls,
+            reasoning_content="".join(reasoning_parts) if reasoning_parts else None,
+            encrypted_content=encrypted_content,
         )
 
     @staticmethod
@@ -573,6 +599,7 @@ class MangaScraperAgent:
                         name=function_name,
                         arguments=function_arguments,
                     ),
+                    extra_content=state.get("extra_content"),
                 )
             )
         return tool_calls

@@ -1,4 +1,5 @@
 import providerManifestData from '../../../src/shared/ai_provider_manifest.json'
+import modelCapabilities from '../../../src/shared/online_model_capabilities.json'
 
 export type ProviderKind = 'openai_compatible' | 'local' | 'adapter'
 export type ProviderCapability =
@@ -14,6 +15,9 @@ export type ProviderCapability =
   | 'embedding'
   | 'rerank'
   | 'imageGen'
+  | 'textToImage'
+  | 'imageToImage'
+  | 'tools'
 
 export type ProviderModelType = 'vlm' | 'chat' | 'embedding' | 'reranker' | 'imageGen'
 
@@ -35,7 +39,12 @@ export interface AiProviderManifestEntry {
   modelCatalogs?: Partial<Record<ProviderModelType, string[]>>
 }
 
-export const AI_PROVIDER_MANIFEST = providerManifestData as AiProviderManifestEntry[]
+export const AI_PROVIDER_MANIFEST = (providerManifestData as AiProviderManifestEntry[]).map(provider => {
+  const aliases = Object.entries(modelCapabilities.protocolAliases)
+    .filter(([, protocols]) => protocols.some(protocol => provider.capabilities.includes(protocol as ProviderCapability)))
+    .map(([capability]) => capability as ProviderCapability)
+  return { ...provider, capabilities: [...new Set([...provider.capabilities, ...aliases])] }
+})
 
 const PROVIDER_MAP = new Map(AI_PROVIDER_MANIFEST.map(entry => [entry.id, entry] as const))
 let localProvidersEnabled = true

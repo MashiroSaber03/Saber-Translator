@@ -233,6 +233,63 @@ class AsyncTransportContractTests(unittest.IsolatedAsyncioTestCase):
             },
         )
 
+    async def test_qwen_rerank_uses_the_selected_address_and_protocol(self) -> None:
+        from src.shared.ai_transport import AsyncOpenAICompatibleTransport, UnifiedRerankRequest
+
+        route = "/services/rerank/text-rerank/text-rerank"
+        rows = {"results": [{"index": 1, "relevance_score": 0.93}]}
+        native = {"model": "qwen3-rerank", "input": {"query": "q", "documents": ["a", "b"]},
+                  "parameters": {"top_n": 1}}
+        compatible = {"model": "qwen3-rerank", "query": "q", "documents": ["a", "b"], "top_n": 1}
+        transport = AsyncOpenAICompatibleTransport()
+        for base, expected, body in (
+            (None, "https://dashscope.aliyuncs.com/api/v1" + route, native),
+            ("https://workspace.ap-southeast-1.maas.aliyuncs.com/compatible-mode/v1",
+             "https://workspace.ap-southeast-1.maas.aliyuncs.com/api/v1" + route, native),
+            ("https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1",
+             "https://workspace.cn-beijing.maas.aliyuncs.com/compatible-api/v1/reranks", compatible),
+            ("https://proxy.example/v1", "https://proxy.example/v1/rerank", compatible),
+        ):
+            with self.subTest(base=base), mock.patch.object(
+                transport, "_request_json", return_value={"output": rows} if body is native else rows,
+            ) as send:
+                self.assertEqual(await transport.rerank(UnifiedRerankRequest(
+                    provider="qwen", api_key="key", model="qwen3-rerank", query="q",
+                    documents=["a", "b"], top_n=1, base_url=base,
+                )), rows)
+                self.assertEqual(send.call_args.kwargs["url"], expected)
+                self.assertEqual(send.call_args.kwargs["body"], body)
+
+    async def test_ark_embedding_preserves_input_order_and_legacy_endpoint(self) -> None:
+        from src.shared.ai_transport import AsyncOpenAICompatibleTransport, UnifiedEmbeddingRequest
+
+        transport = AsyncOpenAICompatibleTransport()
+        vectors = [[0.1, 0.2], [0.3, 0.4]]
+        for base, expected, model in (
+            (None, "https://ark.cn-beijing.volces.com/api/v3/embeddings/multimodal", "doubao-embedding-vision-251215"),
+            ("https://proxy.example/v1/embeddings/multimodal", "https://proxy.example/v1/embeddings/multimodal", "ep-custom"),
+        ):
+            with self.subTest(base=base), mock.patch.object(
+                transport, "_request_json", side_effect=[{"data": {"embedding": vector}} for vector in vectors],
+            ) as send:
+                self.assertEqual(await transport.embed(UnifiedEmbeddingRequest(
+                    provider="volcano", api_key="key", model=model, inputs=["a", "b"], base_url=base,
+                )), vectors)
+                self.assertEqual([call.kwargs["url"] for call in send.call_args_list], [expected, expected])
+                self.assertEqual([call.kwargs["body"] for call in send.call_args_list], [
+                    {"model": model, "input": [{"type": "text", "text": text}]} for text in ("a", "b")
+                ])
+
+        legacy = "doubao-embedding-text-240715"
+        with mock.patch.object(transport, "_request_json", return_value={"data": [
+            {"index": index, "embedding": vector} for index, vector in enumerate(vectors)
+        ]}) as send:
+            self.assertEqual(await transport.embed(UnifiedEmbeddingRequest(
+                provider="volcano", api_key="key", model=legacy, inputs=["a", "b"],
+            )), vectors)
+            self.assertEqual(send.call_args.kwargs["url"], "https://ark.cn-beijing.volces.com/api/v3/embeddings")
+            self.assertEqual(send.call_args.kwargs["body"], {"model": legacy, "input": ["a", "b"]})
+
     async def test_async_chat_transport_omits_authorization_for_local_provider_without_api_key(self) -> None:
         from src.shared.ai_transport import AsyncOpenAICompatibleTransport, UnifiedChatRequest
 

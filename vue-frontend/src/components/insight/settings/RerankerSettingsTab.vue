@@ -5,7 +5,7 @@ import { ref } from 'vue'
 import { useInsightStore } from '@/stores/insightStore'
 import type { StoreRerankerConfig } from '@/types/insight'
 import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
-import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import InsightSettingsPanel from './InsightSettingsPanel.vue'
 import { useInsightSettingsDraft } from './useInsightSettingsDraft'
 
@@ -25,17 +25,8 @@ const transportRetries = ref(insightStore.config.reranker.transportRetries ?? 3)
 const businessRetries = ref(insightStore.config.reranker.businessRetries ?? 3)
 const timeoutSeconds = ref(insightStore.config.reranker.timeoutSeconds ?? 0)
 
-function onProviderChange(): void {
-  applyDraftConfig(insightStore.switchRerankerProviderDraft(buildDraftConfig()))
-}
-
 function applyOnlineModel(choice: OnlineModelChoice): void {
-  provider.value = onlineModelProvider(choice.connection.provider)
-  onProviderChange()
-  onlineModelId.value = choice.id
-  apiKey.value = ''
-  model.value = choice.modelName
-  baseUrl.value = choice.connection.baseUrl
+  applyDraftConfig(insightStore.onlineModelDraft('reranker', choice, buildDraftConfig()))
 }
 
 function buildDraftConfig(): StoreRerankerConfig {

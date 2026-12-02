@@ -9,10 +9,10 @@ import pytest
 import requests
 
 from src.core import translation
-from src.interfaces.baidu_ocr_interface import BaiduOCRInterface
-from src.interfaces.baidu_translate_interface import BaiduTranslateInterface
+from src.shared.baidu_ocr import BaiduOCRInterface
+from src.shared.baidu_translate import BaiduTranslateInterface
 from src.interfaces.ocr_48px.interface import Model48pxOCR
-from src.interfaces.youdao_translate_interface import YoudaoTranslateInterface
+from src.shared.youdao_translate import YoudaoTranslateInterface
 from src.interfaces.paddle_ocr_onnx_interface import PaddleOCRHandlerONNX
 from src.interfaces.paddleocr_vl_interface import PaddleOCRVLHandler
 from src.shared import ai_adapters, constants
@@ -105,7 +105,7 @@ def test_baidu_ocr_provider_error_is_not_reported_as_empty_text(
     }
     response.raise_for_status.return_value = None
     monkeypatch.setattr(
-        "src.interfaces.baidu_ocr_interface.requests.post",
+        "src.shared.baidu_ocr.requests.post",
         mock.Mock(return_value=response),
     )
     interface = BaiduOCRInterface("api-key", "secret-key")
@@ -141,6 +141,93 @@ def test_ai_vision_provider_failure_is_not_reported_as_empty_text(
             )
     finally:
         image.close()
+
+
+@pytest.mark.parametrize(
+    ("output", "json_mode"), [("<NO_TEXT>", False), ('{"extracted_text": ""}', True)],
+)
+def test_ai_vision_accepts_explicit_no_text_without_retrying(monkeypatch, output, json_mode):
+    from src.interfaces.vision_interface import call_ai_vision_ocr_service
+
+    complete = mock.Mock(return_value=output)
+    monkeypatch.setattr("src.interfaces.vision_interface._transport.complete_vision", complete)
+    with Image.new("RGB", (16, 16), "white") as image:
+        assert call_ai_vision_ocr_service(
+            image,
+            provider="openai",
+            api_key="key",
+            model_name="model",
+            prompt="Only visible text",
+            openai_options=create_openai_compatible_options(force_json_output=json_mode),
+        ) == ""
+    assert complete.call_count == 1
+    prompt = complete.call_args.args[0].prompt
+    assert prompt.startswith("Only visible text")
+    assert "不要纠正、补全或续写" in prompt
+    assert output in prompt
+
+
+def test_ai_vision_checks_source_pixels_before_submitting_manual_boxes(monkeypatch):
+    from src.core.ocr import recognize_ocr_results_in_bubbles
+
+    recognize = mock.Mock(return_value="a")
+    monkeypatch.setattr("src.core.ocr.call_ai_vision_ocr_service", recognize)
+    with Image.new("RGB", (144, 64), "white") as image:
+        image.paste("black", (0, 16, 144, 18))
+        image.paste("black", (0, 46, 144, 48))
+        image.putpixel((90, 44), (0, 0, 0))
+        results = recognize_ocr_results_in_bubbles(
+            image,
+            [(12, 8, 132, 26), (12, 38, 132, 56)],
+            ocr_engine="ai_vision",
+            ai_vision_provider="openai",
+            ai_vision_api_key="key",
+            ai_vision_model_name="model",
+            ai_vision_ocr_prompt="Only visible text",
+        )
+    assert [result.text for result in results] == ["", "a"]
+    assert recognize.call_count == 1
+
+
+@pytest.mark.parametrize(
+    ("crop_size", "minimum", "expected_size", "margin"),
+    [
+        ((16, 80), 32, (48, 176), 8),
+        ((80, 16), 32, (176, 48), 8),
+        ((100, 40), 32, (100, 40), 0),
+        ((40, 100), 32, (40, 100), 0),
+        ((24, 24), 32, (32, 32), 0),
+        ((16, 80), 0, (16, 80), 0),
+        ((16, 80), 96, (96, 480), 0),
+    ],
+)
+def test_ai_vision_pads_only_thin_text_regions(monkeypatch, crop_size, minimum, expected_size, margin):
+    from src.core.ocr import recognize_ocr_results_in_bubbles
+
+    background = (26, 44, 65)
+    width, height = crop_size
+    with Image.new("RGB", crop_size, background) as source:
+        source.paste("white", (4, 4, 8, 8))
+        scale = max(1, minimum / min(crop_size))
+        content_size = (int(width * scale), int(height * scale))
+        with source.resize(content_size, Image.Resampling.LANCZOS) as resized:
+            expected_pixels = resized.tobytes()
+
+        def recognize(image, **_kwargs):
+            assert image.size == expected_size
+            assert image.getpixel((0, 0)) == background
+            with image.crop((margin, margin, image.width - margin, image.height - margin)) as content:
+                assert content.tobytes() == expected_pixels
+            return "text"
+
+        monkeypatch.setattr("src.core.ocr.call_ai_vision_ocr_service", recognize)
+        result = recognize_ocr_results_in_bubbles(
+            source, [(0, 0, width, height)],
+            ocr_engine="ai_vision", ai_vision_provider="openai", ai_vision_api_key="key",
+            ai_vision_model_name="model", ai_vision_ocr_prompt="Only visible text",
+            ai_vision_min_image_size=minimum,
+        )
+    assert result[0].text == "text"
 
 
 def test_batch_parser_accepts_unambiguous_short_number_prefixes() -> None:
@@ -337,7 +424,7 @@ def test_youdao_provider_error_is_not_reported_as_original_text(
     response = mock.Mock()
     response.json.return_value = {"errorCode": "108"}
     monkeypatch.setattr(
-        "src.interfaces.youdao_translate_interface.requests.post",
+        "src.shared.youdao_translate.requests.post",
         mock.Mock(return_value=response),
     )
     interface = YoudaoTranslateInterface("app-key", "app-secret")
@@ -353,7 +440,7 @@ def test_baidu_translation_uses_one_https_request_with_timeout(
     response.json.return_value = {"trans_result": [{"dst": "译文"}]}
     post = mock.Mock(return_value=response)
     monkeypatch.setattr(
-        "src.interfaces.baidu_translate_interface.requests.post",
+        "src.shared.baidu_translate.requests.post",
         post,
     )
 
@@ -374,7 +461,7 @@ def test_youdao_translation_uses_form_request_with_timeout(
     response.json.return_value = {"errorCode": "0", "translation": ["译文"]}
     post = mock.Mock(return_value=response)
     monkeypatch.setattr(
-        "src.interfaces.youdao_translate_interface.requests.post",
+        "src.shared.youdao_translate.requests.post",
         post,
     )
 

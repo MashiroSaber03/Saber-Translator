@@ -86,9 +86,9 @@ describe('ImageGenSettingsTab', () => {
       max: field.props('max'),
       step: field.props('step'),
     }))).toEqual([
-      { inputId: 'insight-imagegen-transport-retries', min: 0, step: 1 },
-      { inputId: 'insight-imagegen-business-retries', min: 0, step: 1 },
-      { inputId: 'insight-imagegen-timeout-seconds', min: 0, max: undefined, step: 0.1 },
+      { inputId: 'insight_image_gen-transport-retries', min: 0, step: 1 },
+      { inputId: 'insight_image_gen-business-retries', min: 0, step: 1 },
+      { inputId: 'insight_image_gen-timeout-seconds', min: 0, max: undefined, step: 0.1 },
     ])
   })
 

@@ -164,6 +164,7 @@ export function createDefaultSettings(): TranslationSettings {
     aiVisionOcr: deepClone(DEFAULT_AI_VISION_OCR),
     hybridOcr: deepClone(DEFAULT_HYBRID_OCR),
     translation: deepClone(DEFAULT_TRANSLATION_SERVICE),
+    imageTranslation: { provider: 'openai', modelName: '', customBaseUrl: '' },
     targetLanguage: 'zh',
     translatePrompt: DEFAULT_TRANSLATE_PROMPT,
     useTextboxPrompt: false,

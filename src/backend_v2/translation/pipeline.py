@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
+import asyncio
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, replace
 import hashlib
+from io import BytesIO
 import json
 import logging
 import math
@@ -47,12 +49,14 @@ from src.backend_v2.storage.schema import (
     job_step_asset_outputs,
     page_assets,
     pages,
+    render_requests,
     translation_constraints,
 )
 from src.core.config_models import validate_bubble_payload
 from src.core.ocr_types import OcrResult
 from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.image_helpers import encode_vision_image
+from src.shared.ai_image_transport import ImageGenClient
 from src.shared.model_catalog import upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 from src.shared.user_logging import (
@@ -1502,6 +1506,8 @@ class TranslationPipelineService:
             result = self._auto_terms(fence, step, page_id)
         elif kind == "translate":
             result = self._translate(fence, step, page_id, kind)
+        elif kind == "image_translate":
+            result = self._translate_image(fence, step, page_id)
         elif kind in {"hq_translate", "proofread"}:
             raise JobConflict(f"{kind} must run through the durable batch executor")
         elif kind == "repair":
@@ -3141,6 +3147,81 @@ class TranslationPipelineService:
         )
         return checkpoint
 
+    def _translate_image(
+        self, fence: AttemptFence, step: Mapping[str, Any], page_id: str,
+    ) -> Mapping[str, Any]:
+        source = self._bound_asset(fence, step, page_id, "source")
+        with self.engine.connect() as connection:
+            source_revision, document_revision, source_asset_id = connection.execute(
+                select(pages.c.source_revision, pages.c.document_revision, page_assets.c.asset_id)
+                .join(page_assets, page_assets.c.page_id == pages.c.id)
+                .where(pages.c.id == page_id, page_assets.c.role == "source")
+            ).one()
+        if source_asset_id != source["id"]:
+            raise JobConflict("page source changed before image translation")
+        config = self._config(step)
+        model = self._with_credential(config["imageTranslation"])
+        language_code = str(config["targetLanguage"])
+        language = {
+            "zh": "Simplified Chinese", "chinese": "Simplified Chinese",
+            "zh-CN": "Simplified Chinese", "zh-TW": "Traditional Chinese",
+            "chinese_cht": "Traditional Chinese", "en": "English", "japan": "Japanese",
+        }.get(language_code, language_code)
+        prompt = (
+            f"Translate the visible text of this manga page into {language}. Replace the original lettering "
+            "in speech balloons, captions and readable signs with faithful, natural translations. "
+            "Keep each line with its original speaker. Preserve the full page, panel arrangement, artwork, "
+            "characters, colors, screentone and balloon outlines. Match the lettering placement to the original. "
+            "Do not add panels, borders, notes or illustrations. Return just the translated page as an image."
+        )
+        source_path = self.storage.resolve_relative_path(str(source["relative_path"]))
+
+        async def translate() -> bytes:
+            self.jobs.assert_attempt_active(fence)
+            async with ImageGenClient(
+                provider=model["provider"], api_key=model.get("api_key", ""),
+                model=model["model_name"], base_url=model["custom_base_url"],
+                transport_retries=0, business_retries=0,
+            ) as client:
+                operation = asyncio.create_task(client.edit(prompt, [source_path]))
+                try:
+                    while True:
+                        done, _ = await asyncio.wait((operation,), timeout=0.5)
+                        if done:
+                            return operation.result()
+                        self.jobs.assert_attempt_active(fence)
+                finally:
+                    if not operation.done():
+                        operation.cancel()
+                        await asyncio.gather(operation, return_exceptions=True)
+
+        result = asyncio.run(translate())
+        with Image.open(BytesIO(result)) as image:
+            image.load()
+            translated = self._publish_working_image(step, image, mode="RGBA" if image.has_transparency_data else "RGB")
+        step_id = str(step["stepId"])
+
+        def publish(connection: Connection) -> None:
+            self._publish_translation(
+                connection, page_id=page_id, translated=translated, source_revision=source_revision,
+                document_revision=document_revision, step_id=step_id, source_asset_id=source_asset_id,
+            )
+            # An older queued editor render must not replace the newly published raster.
+            connection.execute(
+                update(render_requests).where(
+                    render_requests.c.page_id == page_id,
+                    render_requests.c.status.in_(("pending", "running", "failed")),
+                ).values(
+                    status="completed", completed_revision=document_revision, rendering_revision=None,
+                    attempt_id=None, executor_epoch_id=None, error_json=None, updated_at=utcnow(),
+                )
+            )
+
+        checkpoint = {"translatedAssetId": translated.id, "documentRevision": document_revision}
+        self.jobs.complete_step(fence, step_id=step_id, checkpoint=checkpoint, publisher=publish)
+        log_result("生图翻译结果已保存", (f"图片尺寸：{translated.width}×{translated.height}",))
+        return checkpoint
+
     def _save(
         self,
         fence: AttemptFence,
@@ -3204,8 +3285,13 @@ class TranslationPipelineService:
         clean_asset_id = str(self._bound_asset(fence, step, page_id, "clean")["id"]) if upscaled is not None else None
 
         def publish(connection: Connection) -> None:
-            self._assert_revision(
-                connection, page_id, snapshot.document_revision
+            self._publish_translation(
+                connection,
+                page_id=page_id,
+                translated=translated,
+                source_revision=snapshot.source_revision,
+                document_revision=snapshot.document_revision,
+                step_id=str(step["stepId"]),
             )
             if upscaled is None:
                 connection.execute(page_assets.delete().where(
@@ -3222,28 +3308,6 @@ class TranslationPipelineService:
                     step_id=str(step["stepId"]),
                     parent_asset_id=clean_asset_id,
                 )
-            self._publish_pointer(
-                connection,
-                page_id=page_id,
-                role="translated",
-                asset=translated,
-                source_revision=snapshot.source_revision,
-                document_revision=snapshot.document_revision,
-                step_id=str(step["stepId"]),
-            )
-            changed = connection.execute(
-                update(pages)
-                .where(
-                    pages.c.id == page_id,
-                    pages.c.document_revision == snapshot.document_revision,
-                )
-                .values(
-                    rendered_revision=snapshot.document_revision,
-                    render_status="ready",
-                )
-            )
-            if changed.rowcount != 1:
-                raise JobConflict("page revision changed during save publication")
 
         checkpoint = {
             "translatedAssetId": translated.id,
@@ -3263,6 +3327,26 @@ class TranslationPipelineService:
             ),
         )
         return checkpoint
+
+    def _publish_translation(
+        self, connection: Connection, *, page_id: str, translated: AssetRecord,
+        source_revision: int, document_revision: int, step_id: str, source_asset_id: str | None = None,
+    ) -> None:
+        changed = connection.execute(
+            update(pages).where(
+                pages.c.id == page_id,
+                pages.c.source_revision == source_revision,
+                pages.c.document_revision == document_revision,
+            ).values(rendered_revision=document_revision, render_status="ready", updated_at=utcnow())
+        )
+        if changed.rowcount != 1:
+            raise JobConflict("page revision changed during translation publication")
+        self._publish_pointer(
+            connection, page_id=page_id, role="translated", asset=translated,
+            source_revision=source_revision,
+            document_revision=None if source_asset_id is not None else document_revision,
+            step_id=step_id, parent_asset_id=source_asset_id,
+        )
 
     def _publish_bubble_update(
         self,
@@ -3724,7 +3808,7 @@ class TranslationPipelineService:
         role: str,
         asset: AssetRecord,
         source_revision: int,
-        document_revision: int,
+        document_revision: int | None,
         step_id: str,
         parent_asset_id: str | None = None,
     ) -> None:

@@ -19,6 +19,11 @@ function authority() {
   const settings = createDefaultSettings()
   settings.aiVisionOcr.provider = 'siliconflow'
   settings.proofreading.rounds = [{ ...structuredClone(settings.hqTranslation), id: roundId, name: 'audit' }]
+  for (const [section, role] of [
+    [settings.translation, 'translation'], [settings.hqTranslation, 'hq'],
+    [settings.aiVisionOcr, 'ai_vision_ocr'], [settings.pluginAgent, 'plugin_agent'],
+    [settings.proofreading.rounds[0]!, `proofreading_${roundId}`], [settings.baiduOcr, 'ocr'],
+  ] as const) section.onlineModelId = `card-${role}`
   const credentials = domains.map(domain => ({
     domain, provider: domain === 'ocr' ? 'baidu' : 'siliconflow', credentialId: `id-${domain}`,
     credentialVersionId: `version-${domain}`, revision: 1, currentVersion: 1, hasKey: true,
@@ -41,7 +46,7 @@ function authority() {
           : domain === 'ocr' ? ['version', 'sourceLanguage'] : domain === 'plugin_agent' ? ['modelName', 'customBaseUrl', 'openaiOptions']
             : ['modelName', 'customBaseUrl', 'openaiOptions', 'prompt', 'batchSize']
       return { domain, provider: credential.provider, revision: 1, credentialVersionId: credential.credentialVersionId,
-        payload: Object.fromEntries(fields.map(field => [field, (source as any)[field]])) }
+        payload: { ...Object.fromEntries(fields.map(field => [field, (source as any)[field]])), onlineModelId: source.onlineModelId } }
     }), credentials, bookSettings: [],
   }
 }
@@ -68,60 +73,27 @@ describe('shared settings credential persistence', () => {
   })
   afterEach(() => vi.useRealTimers())
 
-  it.each(domains)('clearing %s writes empty values without restoring the historical key', async domain => {
+  it.each(domains)('keeps %s credentials owned by the card', async domain => {
     const store = useSettingsStore()
     expect(await store.loadFromBackend()).toBe(true)
     const target = section(store, domain)
-    const old = target.apiKey
-    expect(old).not.toBe('')
-    target.apiKey = ''
-    if (domain === 'ocr') store.settings.baiduOcr.secretKey = ''
-    expect(await store.saveToBackend()).toBe(true)
     expect(target.apiKey).toBe('')
-    const tx = mocks.save.mock.calls[0]![0]
-    const secret = domain === 'ocr' ? { baidu_api_key: '', baidu_secret_key: '' }
-      : { [domain === 'ai_vision_ocr' ? 'ai_vision_api_key' : 'api_key']: '' }
-    expect(tx.credentialEdits).toContainEqual(expect.objectContaining({ domain, secret }))
+    expect(target.onlineModelId).toBe(`card-${domain}`)
+    target.apiKey = 'never-persist-on-workflow'
+    store.exportPreferences.preserveOriginalFilenames = true
+    expect(await store.saveToBackend()).toBe(true)
+    expect(mocks.save.mock.calls[0]![0].credentialEdits).toEqual([])
   })
 
-  it('loading an unbound provider ignores historical credentials and unrelated saves keep it unbound', async () => {
-    const doc = authority() as any
-    doc.providerSettings = [{ domain: 'translation', provider: 'siliconflow', revision: 1, credentialVersionId: null,
-      payload: { modelName: 'audit', customBaseUrl: '', openaiOptions: createDefaultSettings().translation.openaiOptions, translationMode: 'batch' } }]
+  it('loading an unbound feature ignores historical credentials', async () => {
+    const doc = authority()
+    delete (doc.settings[0]!.payload as ReturnType<typeof createDefaultSettings>).translation.onlineModelId
+    doc.providerSettings = doc.providerSettings.filter(row => row.domain !== 'translation')
     mocks.get.mockResolvedValueOnce(doc)
     const store = useSettingsStore()
     expect(await store.loadFromBackend()).toBe(true)
     expect(store.settings.translation.apiKey).toBe('')
-    expect(await store.saveToBackend()).toBe(true)
-    expect(mocks.save).not.toHaveBeenCalled()
-    store.exportPreferences.preserveOriginalFilenames = true
-    expect(await store.saveToBackend()).toBe(true)
-    expect(mocks.save.mock.calls[0]![0].providerSettings).toEqual([])
-  })
-
-  it('saves each Baidu field including empty values together with export preferences', async () => {
-    const store = useSettingsStore()
-    expect(await store.loadFromBackend()).toBe(true)
-    store.settings.baiduOcr.secretKey = ''
-    store.exportPreferences.preserveOriginalFilenames = true
-    expect(store.settings.ocrEngine).toBe('manga_ocr')
-    expect(await store.saveToBackend()).toBe(true)
-    expect(mocks.save.mock.calls[0]![0].credentialEdits).toContainEqual(expect.objectContaining({
-      domain: 'ocr', secret: { baidu_api_key: 'dummy-baidu-key', baidu_secret_key: '' },
-    }))
-    expect(mocks.save.mock.calls[0]![0].settings).toEqual([expect.objectContaining({ domain: 'export_preferences' })])
-  })
-
-  it('loads the bound key even when a newer historical credential is available', async () => {
-    const doc = authority()
-    doc.credentials.push({ ...doc.credentials[0]!, credentialVersionId: 'newer-version', currentVersion: 2,
-      revision: 2, secret: { api_key: 'dummy-newer-key' } })
-    mocks.get.mockResolvedValueOnce(doc)
-    const store = useSettingsStore()
-    expect(await store.loadFromBackend()).toBe(true)
-    expect(store.settings.translation.apiKey).toBe('dummy-translation')
-    expect(await store.saveToBackend()).toBe(true)
-    expect(mocks.save).not.toHaveBeenCalled()
+    expect(store.settings.translation.onlineModelId).toBeUndefined()
   })
 
   it('saving the plugin assistant preserves pending translation key edits', async () => {
@@ -159,22 +131,25 @@ describe('shared settings credential persistence', () => {
     }))
     await flushPromises()
     hook.selectOnlineModel({
-      id: 'card', modelName: 'shared', tags: ['text'], extraBody: {},
+      id: 'card', modelName: 'shared', operation: 'text', extraBody: {},
       connection: { id: 'connection', provider: 'siliconflow', baseUrl: '' },
     })
     expect(await hook.save()).toBe(true)
     const submitted = api.mock.calls.find(call => call[1] === 'PUT')![2]
-    expect(submitted.providerSettings[0].payload.onlineModelId).toBe('card')
+    expect(submitted.settings[0].payload.provider).toBe('card')
+    expect(submitted.providerSettings[0].provider).toBe('card')
+    expect(submitted.providerSettings[0].payload).not.toHaveProperty('modelName')
     expect(submitted.credentialEdits).toEqual([])
     wrapper.unmount()
   })
 
-  it.each(['vlm', 'llm', 'embedding', 'reranker', 'imageGen'] as const)('Insight %s saves an empty value when its key is cleared', async kind => {
-    const doc: any = {
+  it('does not copy a card key when Insight binds a different model', async () => {
+    const doc = {
       settings: [{ domain: 'insight', revision: 1, payload: {
         analysis: { batch: { pagesPerBatch: 5, contextBatchCount: 3, architecturePreset: 'standard', customLayers: [] } },
-        vlm: { provider: 'gemini' }, chat: { provider: 'gemini', useSameAsVlm: false },
-        embedding: { provider: 'openai' }, reranker: { provider: 'jina' }, imageGen: { provider: 'gpt2api' },
+        vlm: { provider: 'gemini' }, chat: { provider: 'gemini' },
+        embedding: { provider: 'openai' }, reranker: { provider: 'jina' },
+        imageGen: { provider: 'gpt2api' }, imageEdit: { provider: 'gpt2api' },
       } }], providerSettings: [], credentials: [], bookSettings: [],
     }
     mocks.get.mockImplementation(async () => structuredClone(doc))
@@ -182,26 +157,12 @@ describe('shared settings credential persistence', () => {
       id: `factory-${type}`, name: `audit-${type}`, content: `audit-${type}`, type, revision: 1, isFactoryDefault: true,
     })))
     const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')
-    const initial = await getGlobalConfig()
-    const seeded = structuredClone(initial)
-    for (const type of ['vlm', 'llm', 'embedding', 'reranker', 'imageGen'] as const) {
-      seeded.config[type].model = 'seed-model'
-    }
-    await saveGlobalConfig(seeded, initial)
-    const serialized = mocks.save.mock.calls[0]![0]
-    doc.providerSettings = serialized.providerSettings.map((row: any) => ({ ...row, revision: 1, credentialVersionId: `version-${row.domain}` }))
-    doc.credentials = doc.providerSettings.map((row: any) => ({
-      domain: row.domain, provider: row.provider, credentialId: `id-${row.domain}`, credentialVersionId: row.credentialVersionId,
-      revision: 1, currentVersion: 1, hasKey: true, secret: { api_key: `dummy-${row.domain}` },
-    }))
-    const snapshot = await getGlobalConfig()
-    const baseline = structuredClone(snapshot)
-    expect(snapshot.config[kind].apiKey).not.toBe('')
-    snapshot.config[kind].apiKey = ''
-    const saved = await saveGlobalConfig(snapshot, baseline)
-    expect(saved.config[kind].apiKey).toBe('')
-    const domains = { vlm: 'insight_vlm', llm: 'insight_chat', embedding: 'insight_embedding', reranker: 'insight_reranker', imageGen: 'insight_image_gen' }
-    const tx = mocks.save.mock.calls[1]![0]
-    expect(tx.credentialEdits).toEqual([expect.objectContaining({ domain: domains[kind], secret: { api_key: '' } })])
+    const baseline = await getGlobalConfig()
+    const draft = structuredClone(baseline)
+    draft.config.imageEdit.onlineModelId = 'edit-card'
+    await saveGlobalConfig(draft, baseline)
+    expect(mocks.save.mock.calls[0]![0].credentialEdits).toEqual([])
   })
+
+
 })

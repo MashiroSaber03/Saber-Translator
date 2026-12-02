@@ -11,8 +11,10 @@ from PIL import Image, ImageDraw
 
 from src.shared import ai_providers as provider_registry
 from src.shared.ai_providers import (
+    CHAT_CAPABILITY,
     HQ_TRANSLATION_CAPABILITY,
     TRANSLATION_CAPABILITY,
+    VLM_CAPABILITY,
     VISION_OCR_CAPABILITY,
     ProviderManifest,
 )
@@ -26,13 +28,16 @@ DETERMINISTIC_FAKE_PROVIDER_MANIFEST = ProviderManifest(
     kind="adapter",
     capabilities=frozenset(
         {
+            CHAT_CAPABILITY,
             TRANSLATION_CAPABILITY,
             HQ_TRANSLATION_CAPABILITY,
             VISION_OCR_CAPABILITY,
+            VLM_CAPABILITY,
         }
     ),
     requires_api_key=True,
     requires_model=True,
+    default_base_url="https://deterministic.invalid/v1",
     default_models={"translation": "fixture-model"},
 )
 

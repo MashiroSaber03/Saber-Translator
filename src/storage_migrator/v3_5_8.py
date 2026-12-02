@@ -17,7 +17,6 @@ def convert(root: Path) -> None:
         for owner, payload in rows:
             previous = json.loads(payload)
             if "connections" not in previous:
-                online_models.validate_catalog(previous)
                 continue
             connections = {row["id"]: row for row in previous["connections"]}
             defaults = {row["provider"]: row for row in connections.values()}
@@ -25,6 +24,6 @@ def convert(root: Path) -> None:
             for row in previous["models"]:
                 connection = connections[row.pop("connectionId")]
                 models.append({**row, "connection": connection})
-            catalog = online_models.validate_catalog({"providerDefaults": defaults, "models": models})
+            catalog = {"providerDefaults": defaults, "models": models}
             db.execute("UPDATE app_settings SET payload_json=?,revision=revision+1 WHERE owner_user_id=? AND domain=?",
                        (canonical_json(catalog), owner, online_models.DOMAIN))

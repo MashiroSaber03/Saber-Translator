@@ -144,7 +144,10 @@ class PluginAgentController:
         tool_executor,
         emit_event,
     ) -> dict[str, Any]:
-        tool_history: list[dict[str, Any]] = []
+        base_messages = self._build_execution_messages(
+            session, self._build_execution_system_prompt(session), skill_markdown,
+        )
+        tool_messages: list[dict[str, str]] = []
         last_validation: dict[str, Any] | None = None
 
         for iteration in range(1, _MAX_EXECUTION_STEPS + 1):
@@ -153,12 +156,6 @@ class PluginAgentController:
                     "plugin agent job control requested"
                 )
 
-            system_prompt = self._build_execution_system_prompt(
-                session,
-                tool_history,
-                iteration,
-            )
-            messages = self._build_execution_messages(session, system_prompt, skill_markdown)
             stream_id = f"execution-{iteration}"
             last_stream_content = ""
 
@@ -192,7 +189,8 @@ class PluginAgentController:
                 emit_streaming_assistant(content)
 
             envelope = self._call_agent_json(
-                messages,
+                # Keep the previous eight tool cycles, each with an action and a result.
+                base_messages + tool_messages[-16:],
                 agent_config,
                 label="插件助手执行",
                 on_stream_chunk=handle_stream_chunk,
@@ -217,12 +215,13 @@ class PluginAgentController:
             tool_name = action["tool"]
 
             if tool_name == "finish":
-                final_validation = last_validation or tool_executor.validate_plugin()
-                self._validate_tool_result("validate_plugin", final_validation)
-                if final_validation["success"]:
+                if last_validation is None:
+                    last_validation = tool_executor.validate_plugin()
+                    self._validate_tool_result("validate_plugin", last_validation)
+                if last_validation["success"]:
                     return {
                         "assistant_message": assistant_message or "插件任务完成。",
-                        "validation": final_validation,
+                        "validation": last_validation,
                     }
                 # A premature finish is a failed validation, not a failed job.
                 tool_name = "validate_plugin"
@@ -230,27 +229,33 @@ class PluginAgentController:
             tool_args = action["args"]
             group_id = f"tool-{iteration}"
             emit_event("tool_call", self._build_tool_call_payload(tool_name, tool_args, group_id))
-            tool_result = (
-                final_validation if action["tool"] == "finish"
-                else tool_executor.run_tool(tool_name, tool_args)
-            )
+            if tool_name == "validate_plugin" and last_validation is not None:
+                tool_result = last_validation
+            else:
+                tool_result = tool_executor.run_tool(tool_name, tool_args)
             self._validate_tool_result(tool_name, tool_result)
             emit_event("tool_result", self._build_tool_result_payload(tool_name, tool_result, group_id))
 
+            feedback = {"result": {key: value for key, value in tool_result.items() if key != "preview"}}
             if tool_name == "validate_plugin":
                 last_validation = tool_result
                 emit_event("validation", self._build_validation_payload(tool_result))
-            elif tool_name in {"write_file", "delete_file"}:
-                last_validation = None
+            elif tool_name in {"write_file", "delete_file"} and tool_result["success"]:
+                last_validation = tool_executor.validate_plugin()
+                self._validate_tool_result("validate_plugin", last_validation)
+                feedback["validation"] = last_validation
+                emit_event("validation", self._build_validation_payload(last_validation))
 
-            tool_history.append(
-                {
-                    "tool": tool_name,
-                    "args": {key: value for key, value in tool_args.items() if key != "content"},
-                    "result": {key: value for key, value in tool_result.items() if key != "preview"},
-                }
-            )
-            tool_history = tool_history[-8:]
+            action_summary = {
+                "tool": action["tool"],
+                "args": {key: value for key, value in tool_args.items() if key != "content"},
+            }
+            tool_messages.extend((
+                {"role": "assistant", "content": json.dumps({
+                    "assistant_message": assistant_message, "action": action_summary,
+                }, ensure_ascii=False)},
+                {"role": "user", "content": "工具反馈：" + json.dumps(feedback, ensure_ascii=False)},
+            ))
 
         detail = last_validation.get("error", "") if last_validation else ""
         raise RuntimeError(f"插件助手达到 {_MAX_EXECUTION_STEPS} 步执行上限，仍未完成。{detail}")
@@ -634,53 +639,30 @@ class PluginAgentController:
             messages.append({"role": item.role, "content": item.content})
         return messages
 
-    def _build_execution_system_prompt(
-        self,
-        session: PluginAgentSession,
-        tool_history: list[dict[str, Any]],
-        iteration: int,
-    ) -> str:
+    def _build_execution_system_prompt(self, session: PluginAgentSession) -> str:
         if session.locked_target is None:
             raise ValueError("执行阶段缺少 locked_target")
-        history_json = (
-            json.dumps(tool_history, ensure_ascii=False, indent=2)
-            if tool_history
-            else "[]"
-        )
         return (
             "你是 Saber Translator 的内置插件编程 Agent，正在执行插件开发任务。\n"
             "你只能操作当前锁定插件目录，不能访问项目其他目录，不能切换到第二个插件。\n"
             "一次只返回一个工具动作，不要同时返回多个动作。\n"
-            f"当前迭代: {iteration}\n"
             f"锁定插件: {session.locked_target.plugin_id}\n"
             f"插件目录: {session.locked_target.plugin_dir}\n"
-            f"会话模式: {session.mode}\n"
-            f"近期工具结果（写入内容不重复附带，需要时 read_file 读取）: {history_json}\n\n"
+            f"会话模式: {session.mode}\n\n"
             "可用工具：list_files, read_file, write_file, delete_file, read_skill, validate_plugin, finish\n"
             "工具 args 参数约定（禁止额外字段）：\n"
             '- list_files: {} 或 {"path":"相对目录"}\n'
             '- read_file / delete_file: {"path":"相对文件路径"}\n'
             '- write_file: {"path":"相对文件路径","content":"完整文件内容"}\n'
             '- read_skill / validate_plugin / finish: {}\n'
-            '完成示例：{"assistant_message":"修改完成，插件校验通过。","action":{"tool":"finish","args":{}}}\n'
-            "请只返回 JSON 对象，结构如下：\n"
-            "{\n"
-            '  "assistant_message": "给用户看的当前动作说明",\n'
-            '  "action": {\n'
-            '    "tool": "write_file",\n'
-            '    "args": {"path": "plugin.py", "content": "...完整文件内容..."}\n'
-            "  }\n"
-            "}\n\n"
+            '请只返回一个 JSON 对象。第一个字段 "assistant_message" 是当前动作说明，'
+            '第二个字段 "action" 包含工具名 "tool" 和参数对象 "args"。\n\n'
             "规则：\n"
-            "- 你的回答必须且只能是一个合法 JSON 对象。\n"
-            "- JSON 的第一个非空字符必须是 `{`，最后一个非空字符必须是 `}`。\n"
-            "- JSON 外面禁止输出任何额外内容，包括解释、前言、结语、Markdown 代码块、反引号、注释和空行。\n"
-            "- 不要输出“下面是 JSON”“好的”之类的文字。\n"
-            '- assistant_message 必须放在返回 JSON 的第一个字段，action 必须紧随其后。\n'
-            "- 修改文件时必须提供完整文件内容，不要只给 diff。\n"
-            "- finish 前至少应完成一次 validate_plugin 并确保成功。\n"
-            "- 校验失败时根据错误修正文件并重新校验，不要重复调用 finish 或等待用户确认。\n"
-            "- 需求已实现且最后一次修改已通过校验时，立即调用 finish；不要重复读写相同内容或重复校验。\n"
+            "- JSON 外不要输出说明、注释或 Markdown 代码块。\n"
+            "- 创建插件时先写必需的 plugin.json 清单，再写清单声明的入口和其他所需文件。\n"
+            "- 写入时提交完整文件内容。后续消息保留动作和结果，需要查看内容时用 read_file。\n"
+            "- 写入或删除成功后会自动校验当前文件。根据反馈补齐缺失文件或修正报错。\n"
+            "- 需求已实现且最后一次校验通过时，立即调用 finish。无需重复校验已检查的文件。\n"
             "- 优先保持实现简单、符合项目插件规范。\n"
         )
 
@@ -704,7 +686,7 @@ class PluginAgentController:
             messages.append({"role": item.role, "content": item.content})
         messages.append({
             "role": "user",
-            "content": "用户已点击开始执行，目标已锁定。现在根据上述已确认需求和近期工具结果继续完成文件修改；不再请求开始确认。只有实现完成且校验通过才能 finish。",
+            "content": "用户已点击开始执行，目标已锁定。按已确认的需求实施并完成校验。",
         })
         return messages
 

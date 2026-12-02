@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiFileInput from '@/components/ui/UiFileInput.vue'
@@ -21,7 +21,7 @@ const textExportFormatOptions = [
   { label: 'LabelPlus TXT', value: 'labelplus' },
 ]
 
-defineProps<{
+const props = defineProps<{
   downloadFormat: DownloadFormat
   downloadProgress: number
   downloadProgressText: string
@@ -32,6 +32,7 @@ defineProps<{
   isImporting: boolean
   textExportFormat: TextExportFormat
   editModeAvailable?: boolean
+  isImageTranslation?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -49,6 +50,11 @@ const importFileInput = ref<InstanceType<typeof UiFileInput> | null>(null)
 const settingsStore = useSettingsStore()
 const toast = useToast()
 const isSavingImageFormat = ref(false)
+const psdDescription = computed(() => {
+  if (props.editModeAvailable === false) return '当前账户未开放编辑模式，无法导出 PSD'
+  if (props.isImageTranslation) return '将整页生图译图导出为 PSD 图像图层'
+  return '导出当前页，保留文字及修复背景图层，可在 PS 中继续编辑'
+})
 
 async function updateImageFormat(value: string | number): Promise<void> {
   if ((value !== 'jpeg' && value !== 'png') || isSavingImageFormat.value) return
@@ -136,7 +142,7 @@ function handleImportFile(files: File[]): void {
             size="sm"
             variant="secondary"
             :disabled="!hasImages || isDownloading || isImporting || editModeAvailable === false"
-            :title="editModeAvailable === false ? '当前账户未开放编辑模式，无法导出 PSD' : '导出当前页，保留文字及修复背景图层，可在 PS 中继续编辑'"
+            :title="psdDescription"
             @click="emit('downloadPsd')"
           >
             当前页 PSD

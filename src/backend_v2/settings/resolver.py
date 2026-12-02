@@ -19,6 +19,7 @@ from src.backend_v2.content.translation_constraints import (
 )
 from src.backend_v2.settings.validation import (
     compose_editable_settings,
+    insight_model_options,
     validate_book_setting_payload,
     validate_provider_setting_payload,
     validate_setting_payload,
@@ -130,11 +131,12 @@ def _resolved_provider_rows(
     for row in rows:
         domain, provider = str(row["domain"]), str(row["provider"])
         resolved = _validated_provider_row(row)
-        if online_models.REFERENCE in resolved["payload"]:
+        model_id = resolved["payload"].pop(online_models.REFERENCE, None)
+        if model_id:
             if catalog is None:
                 catalog = online_models.OnlineModels(connection)
-            resolved["payload"], resolved["credentialVersionId"] = catalog.materialize(
-                domain, provider, resolved["payload"], runtime=True,
+            resolved["runtimeProvider"], resolved["payload"], resolved["credentialVersionId"] = catalog.materialize(
+                domain, model_id, resolved["payload"], runtime=True,
             )
         result[(domain, provider)] = resolved
     return result
@@ -206,8 +208,11 @@ def _provider_section(
     payload: Mapping[str, Any],
     provider_rows: Mapping[tuple[str, str], Mapping[str, Any]],
 ) -> dict[str, Any]:
-    provider = payload["provider"]
-    row = provider_rows.get((domain, provider), {})
+    selector = payload["provider"]
+    row = provider_rows.get((domain, selector), {})
+    provider = row.get("runtimeProvider", selector)
+    if provider == online_models.SLOT or online_models.is_card_id(provider):
+        provider = ""
     section = {
         "provider": provider,
         "model_name": payload["modelName"],
@@ -254,41 +259,14 @@ def _insight_provider_factory_payload(
         "insight_embedding": "embedding",
         "insight_reranker": "reranker",
         "insight_image_gen": "image_gen",
+        "insight_image_edit": "image_gen",
     }[domain]
-    payload: dict[str, Any] = {
-        "modelName": get_provider_manifest(provider).default_models.get(
-            model_type,
-            "",
-        ),
+    model = "" if provider in {"", online_models.SLOT} else get_provider_manifest(provider).default_models.get(model_type, "")
+    return {
+        "modelName": model,
         "customBaseUrl": "",
+        **insight_model_options(domain),
     }
-    if domain in {"insight_vlm", "insight_chat"}:
-        payload["openaiOptions"] = {
-            "request": {
-                "force_json_output": False,
-                "temperature": 0.3 if domain == "insight_vlm" else None,
-                "extra_body": {},
-            },
-            "execution": {
-                "use_stream": True,
-                "rpm_limit": 0,
-                "transport_retries": 3,
-                "business_retries": 3,
-            },
-        }
-        if domain == "insight_vlm":
-            payload["imageMaxSize"] = 0
-        return payload
-    if domain == "insight_embedding":
-        payload["rpmLimit"] = 0
-    payload.update(
-        {
-            "transportRetries": 3,
-            "businessRetries": 3,
-            "timeoutSeconds": 0,
-        }
-    )
-    return payload
 
 
 _INSIGHT_LAYER_PRESETS: dict[str, tuple[dict[str, Any], ...]] = {
@@ -384,6 +362,10 @@ class SettingsResolver:
             ).mappings().one_or_none()
             if chapter_row is None:
                 raise ValueError("chapter not found")
+            if command["mode"] == "image":
+                app_row = _translation_app_row(connection)
+                effective = _effective_translation_settings(app_row, chapter_row)
+                return self._resolve_image_translation(connection, effective, command)
             constraint_row = connection.execute(
                 select(
                     translation_constraints.c.payload_json,
@@ -408,10 +390,11 @@ class SettingsResolver:
                 provider_rows = {
                     (row["domain"], row["provider"]): {
                         "payload": validate_provider_setting_payload(
-                            row["domain"], row["provider"], row["payload"],
+                            row["domain"], row.get("runtimeProvider", row["provider"]), row["payload"],
                         ),
                         "credentialVersionId": row["credentialVersionId"],
                         "revision": row["revision"],
+                        **({"runtimeProvider": row["runtimeProvider"]} if "runtimeProvider" in row else {}),
                     }
                     for row in snapshot["providerSettings"]
                 }
@@ -579,6 +562,32 @@ class SettingsResolver:
             },
         }
 
+    @staticmethod
+    def _resolve_image_translation(
+        connection: Connection, effective: Mapping[str, Any], command: Mapping[str, Any],
+    ) -> dict[str, Any]:
+        selector = effective["imageTranslation"]["provider"]
+        if not online_models.is_card_id(selector):
+            raise ValueError("请先在设置 → 翻译服务中选择生图翻译模型")
+        provider, payload, version = online_models.OnlineModels(connection).materialize(
+            "image_translation", selector, {}, runtime=True,
+        )
+        language = effective["targetLanguage"]
+        if not isinstance(language, str) or not language.strip():
+            raise ValueError("请选择目标语言")
+        return {
+            "mode": command["mode"],
+            "executionMode": command["executionMode"],
+            "targetLanguage": language,
+            "skipCompleted": command["skipCompleted"],
+            "imageTranslation": {
+                "provider": provider,
+                "model_name": payload["modelName"],
+                "custom_base_url": payload["customBaseUrl"],
+                **({"credentialVersionId": version} if version else {}),
+            },
+        }
+
     def resolve_upscale_model(self) -> str:
         with self.engine.connect() as connection:
             row = _translation_app_row(connection)
@@ -686,7 +695,7 @@ class SettingsResolver:
             elif kind == "bubble_ocr":
                 engine = effective["ocrEngine"]
                 if engine == "baidu_ocr":
-                    provider_key = ("ocr", "baidu")
+                    provider_key = ("ocr", effective["baiduOcr"]["provider"])
                 elif engine == "ai_vision":
                     provider_key = (
                         "ai_vision_ocr",
@@ -879,13 +888,7 @@ class SettingsResolver:
             "question_decompose",
             "analysis_system",
         )
-        provider_domains = (
-            "insight_vlm",
-            "insight_chat",
-            "insight_embedding",
-            "insight_reranker",
-            "insight_image_gen",
-        )
+        provider_domains = tuple(online_models.INSIGHT_ROLES.values())
         with read_transaction(self.engine) as connection:
             app_row = connection.execute(
                 select(
@@ -1016,38 +1019,9 @@ class SettingsResolver:
         pages_per_batch = batch["pagesPerBatch"]
         context_batch_count = batch["contextBatchCount"]
 
-        vlm_section = provider("insight_vlm", "vlm")
-        chat_settings = dict(effective["chat"])
-        chat_section = (
-            {
-                key: deepcopy(vlm_section[key])
-                for key in (
-                    "provider",
-                    "model_name",
-                    "custom_base_url",
-                    "openai_options",
-                    "credentialVersionId",
-                )
-                if key in vlm_section
-            }
-            if chat_settings["useSameAsVlm"]
-            else provider("insight_chat", "chat")
-        )
-        sections = {
-            "vlm": vlm_section,
-            "chat": chat_section,
-            "embedding": provider("insight_embedding", "embedding"),
-            "reranker": provider("insight_reranker", "reranker"),
-            "imageGen": provider("insight_image_gen", "imageGen"),
-        }
+        sections = {key: provider(domain, key) for key, domain in online_models.INSIGHT_ROLES.items()}
         provider_revisions: dict[str, int] = {}
-        for domain, key in (
-            ("insight_vlm", "vlm"),
-            ("insight_chat", "chat"),
-            ("insight_embedding", "embedding"),
-            ("insight_reranker", "reranker"),
-            ("insight_image_gen", "imageGen"),
-        ):
+        for key, domain in online_models.INSIGHT_ROLES.items():
             selected = dict(effective[key])
             provider_revisions[domain] = int(
                 provider_rows.get(
@@ -1116,7 +1090,8 @@ class SettingsResolver:
             ]["sourceLanguage"]
         elif engine == "baidu_ocr":
             selected = dict(effective["baiduOcr"])
-            row = provider_rows.get(("ocr", "baidu"), {})
+            selector = selected["provider"]
+            row = provider_rows.get(("ocr", selector), {})
             payload = _deep_merge(selected, dict(row["payload"]) if row else {})
             result.update(
                 {
@@ -1124,9 +1099,7 @@ class SettingsResolver:
                     "baidu_ocr_language": payload["sourceLanguage"],
                 }
             )
-            credential_version_id = row.get("credentialVersionId") or (
-                _browser_credential_reference("ocr", "baidu")
-            )
+            credential_version_id = row.get("credentialVersionId")
             if credential_version_id:
                 result["credentialVersionId"] = credential_version_id
         elif engine == "ai_vision":

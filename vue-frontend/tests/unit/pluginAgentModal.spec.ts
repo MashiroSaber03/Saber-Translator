@@ -24,7 +24,7 @@ import UiTextarea from '@/components/ui/UiTextarea.vue'
 const onlineChoice = {
   id: 'catalog-model', modelName: 'configured-model',
   connection: { id: 'connection', provider: 'deepseek', baseUrl: '' },
-  tags: ['text' as const, 'vision' as const], extraBody: {},
+  operation: 'text' as const, extraBody: {},
 }
 
 const {

@@ -38,6 +38,7 @@ from src.backend_v2.storage.platform_repositories import (
     SettingMutation,
     SettingsRepository,
 )
+from src.shared.ai_providers import is_local_provider
 from src.shared.memory_errors import is_memory_allocation_error
 
 LOGGER = logging.getLogger("saber.api.settings")
@@ -48,11 +49,12 @@ _DIAGNOSTIC_FIELDS = frozenset(
         "domain",
         "baseUrl",
         "model",
+        "operation",
+        "extraBody",
         "prompt",
         "secret",
     }
 )
-_LOCAL_PROVIDER_IDS = frozenset({"ollama", "sakura"})
 
 
 def _uses_local_provider(value: object) -> bool:
@@ -60,8 +62,7 @@ def _uses_local_provider(value: object) -> bool:
         for key, child in value.items():
             if (
                 key.lower().endswith("provider")
-                and isinstance(child, str)
-                and child.lower() in _LOCAL_PROVIDER_IDS
+                and is_local_provider(child)
             ):
                 return True
             if _uses_local_provider(child):
@@ -350,7 +351,7 @@ def create_settings_blueprint(
     @blueprint.post("/model-catalog")
     def model_catalog() -> Response:
         body = _json_body(allowed_keys=_DIAGNOSTIC_FIELDS)
-        if not profile.allow_local_providers and _uses_local_provider(body):
+        if not profile.allow_local_providers and is_local_provider(body.get("provider")):
             raise ValueError("公开模式不支持本机模型服务")
         return jsonify(provider_diagnostics(body).model_catalog(body))
 
@@ -359,7 +360,9 @@ def create_settings_blueprint(
         if kind not in CONNECTION_TEST_KINDS:
             raise ValueError("unsupported connection test kind")
         body = _json_body(allowed_keys=_DIAGNOSTIC_FIELDS)
-        if not profile.allow_local_providers and _uses_local_provider(body):
+        if not profile.allow_local_providers and (
+            is_local_provider(kind) or is_local_provider(body.get("provider"))
+        ):
             raise ValueError("公开模式不支持本机模型服务")
         return jsonify(provider_diagnostics(body).connection_test(kind, body))
 

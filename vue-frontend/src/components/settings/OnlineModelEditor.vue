@@ -11,13 +11,13 @@ import UiInput from '@/components/ui/UiInput.vue'
 import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiPasswordField from '@/components/ui/UiPasswordField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
-import { fetchV2ModelCatalog, runV2ConnectionTest, type V2DiagnosticRequest } from '@/api/v2/settings'
+import { fetchV2ModelCatalog, runV2ConnectionTest } from '@/api/v2/settings'
 import { getProviderManifest, isLocalAiServiceUrl } from '@/config/aiProviders'
 import {
   FIXED_TRANSLATION_SERVICES, ONLINE_MODEL_LABELS, ONLINE_SUPPLIERS,
-  connectionSecretFields, defaultOnlineAddress, onlineModelProvider, onlineModelTags,
-  requiredOnlineModelTags, supportsOnlineModelRole, type OnlineModelChoice, type OnlineModelConnection, type OnlineModelRole,
-  type OnlineModelTag,
+  acceptedOnlineOperations, connectionSecretFields, defaultOnlineAddress, onlineModelOperations,
+  onlineModelProvider, supportsOnlineModelRole, type OnlineModelChoice, type OnlineModelConnection,
+  type OnlineModelOperation, type OnlineModelRole,
 } from '@/config/onlineModels'
 import { confirmProductAction } from '@/composables/useProductConfirm'
 import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
@@ -31,13 +31,12 @@ const store = useOnlineModelsStore()
 const suppliers = computed(() => ONLINE_SUPPLIERS.filter(
   option => !props.role || supportsOnlineModelRole(option.value, props.role),
 ))
-const requiredTags = computed(() => props.role ? requiredOnlineModelTags(props.role) : [])
 const draft = ref({
   provider: '',
   modelName: '',
   baseUrl: '',
   secret: {} as Record<string, string>,
-  tags: [] as OnlineModelTag[],
+  operation: '' as OnlineModelOperation | '',
   extraBody: {} as Record<string, unknown>,
 })
 const pending = ref<'models' | 'test' | 'save' | ''>('')
@@ -46,18 +45,24 @@ const extraBodyEditor = ref<InstanceType<typeof OpenAIExtraBodyEditor>>()
 const modelOptions = ref<{ value: string; label: string }[]>([])
 
 const provider = computed(() => draft.value.provider)
-const supportedTags = computed(() => onlineModelTags(provider.value))
+function operationsFor(supplier: string) {
+  const role = props.role
+  return onlineModelOperations(supplier).filter(operation => !role || acceptedOnlineOperations(role).includes(operation))
+}
+const operationOptions = computed(() => operationsFor(provider.value).map(value => ({
+  value, label: ONLINE_MODEL_LABELS[value],
+})))
 const address = computed(() => draft.value.baseUrl.trim().replace(/\/+$/, ''))
 const normalizedAddress = computed(() =>
   address.value === defaultOnlineAddress(provider.value).replace(/\/+$/, '') ? '' : address.value,
 )
 const fixedTranslation = computed(() => FIXED_TRANSLATION_SERVICES.has(provider.value))
 const isBaiduOcr = computed(() => provider.value === 'baidu_ocr')
-const isDecision = computed(() => supportedTags.value.includes('decision'))
+const isDecision = computed(() => draft.value.operation === 'decision')
+const isImageGen = computed(() => draft.value.operation === 'textToImage' || draft.value.operation === 'imageToImage')
 const canSetAddress = computed(() => !!provider.value && !fixedTranslation.value && !isBaiduOcr.value)
 const canFetch = computed(() => isDecision.value || !!getProviderManifest(provider.value)?.capabilities.includes('modelFetch'))
-const hasExtraBody = computed(() => canSetAddress.value
-  && draft.value.tags.some(tag => tag === 'vision' || tag === 'text'))
+const hasExtraBody = computed(() => ['vision', 'text', 'tools'].includes(draft.value.operation))
 const secretFields = computed(() => connectionSecretFields(provider.value))
 const ocrVariants = [
   { value: 'standard', label: '标准版' },
@@ -72,7 +77,7 @@ async function initialize(force = false) {
       provider: props.model.connection.provider,
       modelName: props.model.modelName,
       ...connectionFields(props.model.connection.provider, props.model.connection),
-      tags: [...props.model.tags],
+      operation: props.model.operation,
       extraBody: { ...props.model.extraBody },
     }
     return
@@ -94,25 +99,13 @@ function connectionFields(provider: string, connection?: OnlineModelConnection) 
 
 function setProvider(value: string | number) {
   const id = String(value)
-  const tags = onlineModelTags(id)
+  const operations = operationsFor(id)
   draft.value = {
     provider: id,
     ...connectionFields(id, store.catalog.providerDefaults[id]),
     modelName: id === 'baidu_ocr' ? 'standard' : '',
-    tags: requiredTags.value.length ? [...requiredTags.value] : tags.length === 1 ? tags : [],
+    operation: operations.length === 1 ? operations[0]! : '',
     extraBody: {},
-  }
-}
-
-function tagLocked(tag: OnlineModelTag) {
-  return requiredTags.value.includes(tag) || (tag === 'text' && draft.value.tags.includes('tools'))
-}
-
-function toggleTag(tag: OnlineModelTag) {
-  const tags = draft.value.tags
-  draft.value.tags = tags.includes(tag) ? tags.filter(value => value !== tag) : [...tags, tag]
-  if (tag === 'tools' && draft.value.tags.includes('tools') && !draft.value.tags.includes('text')) {
-    draft.value.tags.unshift('text')
   }
 }
 
@@ -120,38 +113,22 @@ function credentials(fields: Record<string, string>) {
   return Object.fromEntries(secretFields.value.map(({ key }) => [key, fields[key]?.trim() ?? '']))
 }
 
-const diagnostic = computed<[string, V2DiagnosticRequest] | undefined>(() => {
-  if (!provider.value) return undefined
-  const selected = provider.value
-  const body: V2DiagnosticRequest = {
-    provider: onlineModelProvider(selected),
-    model: draft.value.modelName.trim() || undefined,
+const diagnostic = computed(() => {
+  if (!provider.value || !draft.value.operation || (!fixedTranslation.value && !draft.value.modelName.trim())) return
+  return {
+    provider: provider.value,
+    operation: draft.value.operation,
+    model: draft.value.modelName.trim(),
     baseUrl: normalizedAddress.value || undefined,
     secret: credentials(draft.value.secret),
+    extraBody: hasExtraBody.value ? draft.value.extraBody : undefined,
   }
-  if (isDecision.value) return ['font_matching', { ...body, domain: 'font_matching' }]
-  if (isBaiduOcr.value) return ['baidu_ocr', { secret: body.secret }]
-  if (selected === 'baidu_translate' || selected === 'youdao_translate') {
-    const { api_key: key = '', app_secret: secret = '' } = body.secret ?? {}
-    return [selected, { secret: selected === 'baidu_translate'
-      ? { app_id: key, app_key: secret } : { app_key: key, app_secret: secret } }]
-  }
-  if (selected === 'caiyun') return ['ai_translate', body]
-  if (draft.value.tags.includes('embedding')) return ['embedding', body]
-  if (draft.value.tags.includes('rerank')) return ['reranker', body]
-  const apis = getProviderManifest(selected)?.capabilities ?? []
-  if (draft.value.tags.includes('vision')) {
-    if (apis.includes('vlm')) return ['vlm', body]
-    if (apis.includes('visionOcr')) return ['ai_vision_ocr', { ...body, secret: { ai_vision_api_key: body.secret?.api_key ?? '' } }]
-  }
-  if (draft.value.tags.includes('text')) return apis.includes('chat') ? ['llm', body] : ['ai_translate', body]
-  return undefined
 })
 
 watch(diagnostic, () => { status.value = undefined })
 
 watch(
-  () => [provider.value, draft.value.baseUrl, ...Object.values(draft.value.secret)],
+  () => [provider.value, draft.value.operation, draft.value.baseUrl, ...Object.values(draft.value.secret)],
   () => { modelOptions.value = [] },
 )
 
@@ -171,7 +148,7 @@ function fetchModels() {
   void run('models', async () => {
     const response = await fetchV2ModelCatalog({
       provider: onlineModelProvider(provider.value),
-      domain: isDecision.value ? 'font_matching' : undefined,
+      domain: isDecision.value ? 'font_matching' : isImageGen.value ? 'insight_image_gen' : undefined,
       baseUrl: normalizedAddress.value || undefined,
       secret: credentials(draft.value.secret),
     })
@@ -183,7 +160,7 @@ function testConnection() {
   const request = diagnostic.value
   if (!request) return
   void run('test', async () => {
-    const tested = await runV2ConnectionTest(...request)
+    const tested = await runV2ConnectionTest('online_model', request)
     status.value = {
       success: tested.success,
       message: tested.message || (tested.success ? '测试通过' : '测试失败'),
@@ -191,12 +168,11 @@ function testConnection() {
   })
 }
 
-const canSave = computed(() => !pending.value && !!provider.value
-  && (fixedTranslation.value || !!draft.value.modelName.trim())
-  && draft.value.tags.length > 0
-  && extraBodyEditor.value?.isValid !== false)
+const canSave = computed(() => !pending.value && !!diagnostic.value && extraBodyEditor.value?.isValid !== false)
 
 function save() {
+  const operation = draft.value.operation
+  if (!operation) return
   void run('save', async () => {
     const fields = credentials(draft.value.secret)
     if (!isLocalAiServiceUrl(address.value) && Object.values(fields).some(value => !value)) {
@@ -214,7 +190,7 @@ function save() {
       id: props.model?.id ?? createUuid(),
       connection,
       modelName: draft.value.modelName.trim(),
-      tags: [...draft.value.tags],
+      operation,
       extraBody: hasExtraBody.value ? draft.value.extraBody : {},
     }
     await store.save({
@@ -284,6 +260,12 @@ async function remove() {
         </UiField>
       </UiFormGrid>
 
+      <UiField class="online-model-editor__field" variant="settings" label="调用能力" control-id="online-model-operation">
+        <UiSelect
+          id="online-model-operation" v-model="draft.operation" :options="operationOptions"
+          placeholder="选择一种调用能力" :disabled="!!pending || !!model || operationOptions.length === 1"
+        />
+      </UiField>
       <UiField v-if="!fixedTranslation" class="online-model-editor__field" variant="settings" label="模型" control-id="online-model-name">
         <UiSelect
           v-if="isBaiduOcr" id="online-model-name" v-model="draft.modelName" :options="ocrVariants"
@@ -294,17 +276,6 @@ async function remove() {
           placeholder="输入模型名称"
           :show-fetch="canFetch" :fetching="pending === 'models'" :disabled="!!pending" @fetch="fetchModels"
         />
-      </UiField>
-      <UiField class="online-model-editor__field" variant="settings" label="能力标签">
-        <div class="online-model-editor__tags">
-          <UiButton
-            v-for="tag in supportedTags" :key="tag" type="button" size="sm"
-            class="online-model-editor__tag" variant="secondary"
-            :aria-pressed="draft.tags.includes(tag)" :disabled="!!pending || tagLocked(tag)" @click="toggleTag(tag)"
-          >
-            {{ ONLINE_MODEL_LABELS[tag] }}
-          </UiButton>
-        </div>
       </UiField>
       <details v-if="hasExtraBody">
         <summary>附加请求字段</summary>
@@ -325,7 +296,11 @@ async function remove() {
         >
           删除
         </UiButton>
-        <UiButton v-if="diagnostic" variant="secondary" type="button" :disabled="!!pending" @click="testConnection">
+        <UiButton
+          variant="secondary" type="button" :disabled="!canSave"
+          :title="isImageGen ? '实际生成一张测试图片，可能产生调用费用' : undefined"
+          @click="testConnection"
+        >
           {{ pending === 'test' ? '测试中…' : '测试' }}
         </UiButton>
         <UiButton variant="secondary" type="button" :disabled="!!pending" @click="emit('close')">取消</UiButton>
@@ -345,24 +320,6 @@ async function remove() {
 
 .online-model-editor .online-model-editor__field {
   margin-bottom: 0;
-}
-
-.online-model-editor__tag[aria-pressed='true'] {
-  --ui-button-secondary-background: var(--color-focus-brand-soft);
-  --ui-button-secondary-color: var(--color-text-brand);
-  --ui-button-secondary-border: 1px solid var(--color-border-brand);
-  --ui-button-secondary-hover-background: var(--color-focus-brand-soft);
-  --ui-button-secondary-hover-border-color: var(--color-border-brand);
-  --ui-button-disabled-background: var(--color-focus-brand-soft);
-  --ui-button-disabled-color: var(--color-text-brand);
-  --ui-button-disabled-border: 1px solid var(--color-border-brand);
-}
-
-.online-model-editor__tags {
-  display: flex;
-  align-items: center;
-  flex-wrap: wrap;
-  gap: 8px;
 }
 
 .online-model-editor summary {

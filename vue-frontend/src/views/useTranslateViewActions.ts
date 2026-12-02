@@ -13,7 +13,7 @@ import {
   flushPageDocument,
 } from '@/services/pageDocumentPersistence'
 
-type TranslateValidationMode = 'normal' | 'hq' | 'proofread'
+type TranslateValidationMode = 'normal' | 'hq' | 'image' | 'proofread'
 
 interface UseTranslateViewActionsOptions {
   imageStore: ReturnType<typeof useImageStore>
@@ -127,6 +127,11 @@ export function useTranslateViewActions(options: UseTranslateViewActionsOptions)
       case 'hq-batch':
         if (selectedPages?.length) await startHqTranslationSelection(selectedPages, payload.upscale2x)
         else await startHqTranslation(payload.upscale2x)
+        return
+      case 'image-translate-batch':
+        if (imageStore.hasImages && validateBeforeTranslation('image')) {
+          await translation.executeImageTranslation(payload.pageSelection)
+        }
         return
       case 'proofread-batch':
         if (selectedPages?.length) await startProofreadingSelection(selectedPages)
@@ -256,6 +261,10 @@ export function useTranslateViewActions(options: UseTranslateViewActionsOptions)
       showToast('管理员已关闭编辑模式', 'info')
       return
     }
+    if (imageStore.currentImage?.isImageTranslation) {
+      showToast('生图结果是整页图片。需要编辑文字时，请用普通或高质量翻译处理该页。', 'info')
+      return
+    }
     const pageId = imageStore.currentImage?.id
     if (!pageId) return
     if (!(await translateInit.flushChapterWorkState())) {
@@ -277,7 +286,6 @@ export function useTranslateViewActions(options: UseTranslateViewActionsOptions)
   }
 
   async function handleRetryFailed() {
-    if (!validateBeforeTranslation('normal')) return
     await translation.retryFailedImages()
   }
 

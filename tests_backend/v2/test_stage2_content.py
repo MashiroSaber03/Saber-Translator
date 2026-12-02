@@ -29,15 +29,23 @@ from src.backend_v2.rendering.fonts import (
     resolve_font_path,
 )
 from src.backend_v2.runtime_profile import PROFILE_ENV
+from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.storage.assets import AssetQuotaExceeded, AssetStorageService
 from src.backend_v2.storage.font_files import (
     bundled_font_files,
     font_path,
 )
 from src.backend_v2.storage.database import create_sqlite_engine
+from src.backend_v2.storage.platform_repositories import (
+    ProviderSettingMutation,
+    RevisionConflict,
+    SettingMutation,
+    SettingsRepository,
+)
 from src.backend_v2.storage.defaults import (
     DEFAULT_FONT_ID,
     DEFAULT_TEXT_STYLE,
+    default_translation_settings,
 )
 from src.backend_v2.storage.schema import (
     app_settings,
@@ -58,6 +66,7 @@ from src.backend_v2.storage.schema import (
 from src.backend_v2.storage.seeding import seed_system_records
 from src.backend_v2.storage.seeding import QUICK_WORKSPACE_BOOK_ID
 from src.core.config_models import BubbleState
+from tests_backend.v2.online_model_fixture import add_model_card
 
 
 def _stored_job_progress(status: str = "queued") -> str:
@@ -639,18 +648,17 @@ def test_new_page_style_rejects_invalid_setting_values(content_platform) -> None
 def test_chapter_settings_memory_is_cas_scoped_and_rejects_style_or_secrets(
     content_platform,
 ) -> None:
-    _root, _engine, repository, _storage, _importer, book, chapter = (
+    _root, engine, repository, _storage, _importer, book, chapter = (
         content_platform
     )
     chapter_id = str(chapter["id"])
+    settings = SettingsRepository(engine)
+    card = add_model_card(settings, "openai", "chapter-model", "text", api_key="chapter-secret")
     payload = {
         "ocrEngine": "paddle_ocr",
         "targetLanguage": "zh",
         "parallel": {"enabled": True, "deepLearningLockSize": 2},
-        "translation": {
-            "provider": "siliconflow",
-            "modelName": "chapter-model",
-        },
+        "translation": {"provider": card},
     }
     updated = repository.update_chapter_settings_memory(
         chapter_id=chapter_id,
@@ -668,6 +676,15 @@ def test_chapter_settings_memory_is_cas_scoped_and_rejects_style_or_secrets(
     )
     assert bootstrap["chapter"]["settingsMemory"] == payload
     assert bootstrap["chapter"]["settingsMemoryRevision"] == 2
+    frozen = SettingsResolver(engine).resolve_translation(
+        chapter_id=chapter_id, command={"mode": "standard", "executionMode": "sequential", "skipCompleted": False},
+    )["translation"]
+    assert frozen["model_name"] == "chapter-model"
+    assert settings.resolve_secret(frozen["credentialVersionId"]) == {"api_key": "chapter-secret"}
+    with pytest.raises(ValueError, match="调用能力"):
+        repository.update_chapter_settings_memory(
+            chapter_id=chapter_id, base_revision=2, payload={"aiVisionOcr": {"provider": card}},
+        )
 
     with pytest.raises(ContentConflict):
         repository.update_chapter_settings_memory(
@@ -705,6 +722,62 @@ def test_chapter_settings_memory_is_cas_scoped_and_rejects_style_or_secrets(
             base_revision=2,
             payload={"textDetector": "browser-only-fallback"},
         )
+
+
+def test_settings_save_accepts_model_defaults_initialized_by_chapter_memory(content_platform) -> None:
+    _root, engine, repository, _storage, _importer, _book, chapter = content_platform
+    settings = SettingsRepository(engine)
+    card = add_model_card(settings, "openai", "chapter-model", "text", api_key="chapter-secret")
+    document = settings.load(domains=("translation",))
+    selected = document["settings"][0]
+    assert document["providerSettings"] == []
+
+    repository.update_chapter_settings_memory(
+        chapter_id=str(chapter["id"]), base_revision=1, payload={"translation": {"provider": card}},
+    )
+    selected["payload"]["translation"]["provider"] = card
+    mutation = ProviderSettingMutation("translation", card, {"translationMode": "single"}, 0)
+    settings.save_transaction(
+        settings=(SettingMutation("translation", selected["payload"], selected["revision"]),),
+        providers=(mutation,),
+    )
+    saved = settings.load(domains=("translation",))
+    assert saved["settings"][0]["payload"]["translation"]["onlineModelId"] == card
+    assert saved["settings"][0]["payload"]["translation"]["translationMode"] == "single"
+    with pytest.raises(RevisionConflict, match="provider setting revision changed"):
+        settings.save_transaction(providers=(mutation,))
+
+
+def test_chapter_proofreading_rounds_reload_and_resolve_their_cards(content_platform) -> None:
+    _root, engine, repository, _storage, _importer, book, chapter = content_platform
+    settings = SettingsRepository(engine)
+    chapter_id = str(chapter["id"])
+    defaults = default_translation_settings()["hqTranslation"]
+    rounds = []
+    for index in (1, 2):
+        card = add_model_card(
+            settings, "openai", f"vision-{index}", "vision", api_key=f"round-{index}-secret",
+        )
+        rounds.append({
+            **defaults, "id": str(uuid.uuid4()), "name": f"Round {index}", "provider": card, "batchSize": index,
+        })
+    saved = repository.update_chapter_settings_memory(
+        chapter_id=chapter_id, base_revision=1, payload={"proofreading": {"enabled": True, "rounds": rounds}},
+    )["payload"]
+    for round_config in saved["proofreading"]["rounds"]:
+        assert "modelName" not in round_config and "customBaseUrl" not in round_config
+
+    reopened = repository.translation_bootstrap(book_id=str(book["id"]), chapter_id=chapter_id)
+    assert reopened["chapter"]["settingsMemory"] == saved
+    resolved = SettingsResolver(engine).resolve_translation(
+        chapter_id=chapter_id, command={"mode": "proofread", "executionMode": "sequential", "skipCompleted": False},
+    )["proofreadingRounds"]
+    assert [(row["model_name"], row["batchSize"], row["roundIndex"]) for row in resolved] == [
+        ("vision-1", 1, 0), ("vision-2", 2, 1),
+    ]
+    assert [settings.resolve_secret(row["credentialVersionId"]) for row in resolved] == [
+        {"api_key": "round-1-secret"}, {"api_key": "round-2-secret"},
+    ]
 
 
 def test_old_chapter_concurrency_is_bounded_on_load_and_save(content_platform) -> None:

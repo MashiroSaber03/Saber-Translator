@@ -172,7 +172,7 @@ hiddenimports += [
     # backend v2 仍复用的 Manga Insight 模型和传输适配器
     'src.core.manga_insight', 'src.core.manga_insight.config_models',
     'src.core.manga_insight.embedding_client', 'src.core.manga_insight.vlm_client',
-    'src.core.manga_insight.clients', 'src.core.manga_insight.clients.image_gen_client',
+    'src.shared.ai_image_transport',
 
     # backend v2 immutable plugin agent metadata/controller
     'src.core.plugin_agent', 'src.core.plugin_agent.controller', 'src.core.plugin_agent.models',
@@ -187,8 +187,8 @@ hiddenimports += [
     
     # interfaces 基础
     'src.interfaces', 'src.interfaces.manga_ocr_interface', 'src.interfaces.paddle_ocr_onnx_interface',
-    'src.interfaces.baidu_ocr_interface', 'src.interfaces.baidu_translate_interface',
-    'src.interfaces.youdao_translate_interface', 'src.interfaces.lama_interface', 'src.interfaces.vision_interface',
+    'src.shared.baidu_ocr', 'src.shared.baidu_translate', 'src.shared.youdao_translate',
+    'src.interfaces.lama_interface', 'src.interfaces.vision_interface',
     
     # interfaces.default (DBNet 检测器)
     'src.interfaces.default', 'src.interfaces.default.DBHead',

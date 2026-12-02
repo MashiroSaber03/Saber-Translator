@@ -37,6 +37,7 @@ const CURRENT_WORKFLOW_MODES: ReadonlySet<string> = new Set([
   'translate-current',
   'translate-batch',
   'hq-batch',
+  'image-translate-batch',
   'proofread-batch',
   'remove-current',
   'remove-batch',
@@ -154,8 +155,15 @@ function sanitizeByTemplate(value: unknown, template: unknown, path = ''): unkno
   }
   if (isPlainRecord(template)) {
     if (!isPlainRecord(value)) return null
-    if (!hasExactKeys(value, Object.keys(template))) return null
     const result: PlainRecord = {}
+    const keys = Object.keys(template)
+    const modelSection = ['.translation', '.imageTranslation', '.hqTranslation', '.aiVisionOcr', '.pluginAgent', '.baiduOcr'].includes(path)
+    if (modelSection && typeof value.onlineModelId === 'string') {
+      keys.push('onlineModelId')
+      result.onlineModelId = value.onlineModelId
+    }
+    if (path === '.baiduOcr' && typeof value.provider === 'string') keys.push('provider')
+    if (!hasExactKeys(value, keys)) return null
     for (const key of Object.keys(template)) {
       if (!Object.prototype.hasOwnProperty.call(value, key)) return null
       const sanitized = sanitizeByTemplate(value[key], template[key], `${path}.${key}`)
@@ -213,6 +221,7 @@ function sanitizeProofreadingRounds(value: unknown): TranslationSettings['proofr
       'openaiOptions',
       'batchSize',
       'prompt',
+      ...(typeof round.onlineModelId === 'string' ? ['onlineModelId'] : []),
     ])) return null
     if (!isProofreadingRoundId(round.id)) return null
     if (roundIds.has(round.id)) return null
@@ -241,6 +250,7 @@ function sanitizeProofreadingRounds(value: unknown): TranslationSettings['proofr
       id: round.id,
       name,
       provider: round.provider as HqTranslationProvider,
+      ...(typeof round.onlineModelId === 'string' ? { onlineModelId: round.onlineModelId } : {}),
       apiKey,
       modelName,
       customBaseUrl,
@@ -255,10 +265,15 @@ function sanitizeProofreadingRounds(value: unknown): TranslationSettings['proofr
 export function parseCurrentSettings(value: unknown): TranslationSettings | null {
   if (!isPlainRecord(value)) return null
   const defaults = createDefaultSettings()
-  const sanitized = sanitizeByTemplate({ upscaleModel: defaults.upscaleModel, ...value }, defaults) as TranslationSettings | null
+  const sanitized = sanitizeByTemplate({
+    upscaleModel: defaults.upscaleModel,
+    imageTranslation: defaults.imageTranslation,
+    ...value,
+  }, defaults) as TranslationSettings | null
   if (!sanitized) return null
   if (!isCurrentProviderForCapability(sanitized.translation.provider, 'translation')) return null
   if (!isCurrentProviderForCapability(sanitized.hqTranslation.provider, 'hqTranslation')) return null
+  if (!isCurrentProviderForCapability(sanitized.imageTranslation.provider, 'imageToImage')) return null
   if (!isCurrentProviderForCapability(sanitized.pluginAgent.provider, 'pluginAgent')) return null
   if (!isCurrentProviderForCapability(sanitized.aiVisionOcr.provider, 'visionOcr')) return null
   if (!isTranslationMode(sanitized.translation.translationMode)) return null

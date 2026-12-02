@@ -2,52 +2,15 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { createPinia, setActivePinia } from 'pinia'
 import * as fc from 'fast-check'
 
-import { AI_PROVIDER_MANIFEST } from '@/config/aiProviders'
 import { useValidation } from '@/composables/useValidation'
 import { useSettingsStore } from '@/stores/settings'
-import type {
-  HqTranslationProvider,
-  ProofreadingRound,
-  TranslationProvider,
-} from '@/types/settings'
+import type { ProofreadingRound } from '@/types/settings'
 
 const toast = vi.hoisted(() => ({ error: vi.fn() }))
 
 vi.mock('@/utils/toast', () => ({
   useToast: () => toast,
 }))
-
-function constantFromList<T>(values: T[]): fc.Arbitrary<T> {
-  if (values.length === 0) throw new Error('Expected at least one generated value')
-  return fc.constantFrom(...(values as [T, ...T[]]))
-}
-
-const translationProviderIds = AI_PROVIDER_MANIFEST
-  .filter(provider => provider.capabilities.includes('translation'))
-  .map(provider => provider.id as TranslationProvider)
-const translationApiKeyProviderIds = AI_PROVIDER_MANIFEST
-  .filter(provider => (
-    provider.capabilities.includes('translation') && provider.requiresApiKey
-  ))
-  .map(provider => provider.id as TranslationProvider)
-const translationBaseUrlProviderIds = AI_PROVIDER_MANIFEST
-  .filter(provider => (
-    provider.capabilities.includes('translation') && provider.requiresBaseUrl
-  ))
-  .map(provider => provider.id as TranslationProvider)
-const hqTranslationProviderIds = AI_PROVIDER_MANIFEST
-  .filter(provider => provider.capabilities.includes('hqTranslation'))
-  .map(provider => provider.id as HqTranslationProvider)
-const hqApiKeyProviderIds = AI_PROVIDER_MANIFEST
-  .filter(provider => (
-    provider.capabilities.includes('hqTranslation') && provider.requiresApiKey
-  ))
-  .map(provider => provider.id as HqTranslationProvider)
-
-const nonEmptyStringArb = fc
-  .string({ minLength: 1, maxLength: 50 })
-  .filter(value => value.trim().length > 0)
-const emptyStringArb = fc.constantFrom('', ' ', '  ', '\t', '\n')
 
 describe('validation properties', () => {
   beforeEach(() => {
@@ -60,100 +23,28 @@ describe('validation properties', () => {
     vi.useRealTimers()
   })
 
-  it('accepts complete translation configs for every manifest provider', () => {
-    fc.assert(fc.property(
-      constantFromList(translationProviderIds),
-      nonEmptyStringArb,
-      nonEmptyStringArb,
-      nonEmptyStringArb,
-      (provider, apiKey, modelName, customBaseUrl) => {
-        setActivePinia(createPinia())
-        const store = useSettingsStore()
-        store.setTranslationProvider(provider)
-        store.updateTranslationService({
-          apiKey,
-          modelName,
-          customBaseUrl,
-        })
+  it('requires a model card binding for online translation and HQ', () => {
+    fc.assert(fc.property(fc.uuid(), onlineModelId => {
+      setActivePinia(createPinia())
+      const store = useSettingsStore()
+      const validation = useValidation()
+      const legacyFields = {
+        apiKey: 'key', modelName: 'model', customBaseUrl: 'https://provider.example/v1',
+      }
+      store.setTranslationProvider('openai')
+      store.setHqProvider('openai')
+      store.updateTranslationService(legacyFields)
+      store.updateHqTranslation(legacyFields)
 
-        expect(useValidation().validateBeforeTranslation('normal')).toBe(true)
-      },
-    ))
-  })
+      expect(validation.validateBeforeTranslation('normal')).toBe(false)
+      expect(validation.validateBeforeTranslation('hq')).toBe(false)
 
-  it('rejects translation providers with missing required credentials or base URLs', () => {
-    fc.assert(fc.property(
-      constantFromList(translationApiKeyProviderIds),
-      emptyStringArb,
-      nonEmptyStringArb,
-      (provider, apiKey, modelName) => {
-        setActivePinia(createPinia())
-        const store = useSettingsStore()
-        store.setTranslationProvider(provider)
-        store.updateTranslationService({
-          apiKey,
-          modelName,
-          customBaseUrl: 'https://provider.example/v1',
-        })
+      store.updateTranslationService({ onlineModelId })
+      store.updateHqTranslation({ onlineModelId })
 
-        expect(useValidation().validateBeforeTranslation('normal')).toBe(false)
-      },
-    ))
-
-    fc.assert(fc.property(
-      constantFromList(translationBaseUrlProviderIds),
-      emptyStringArb,
-      (provider, customBaseUrl) => {
-        setActivePinia(createPinia())
-        const store = useSettingsStore()
-        store.setTranslationProvider(provider)
-        store.updateTranslationService({
-          apiKey: 'key',
-          modelName: 'model',
-          customBaseUrl,
-        })
-
-        expect(useValidation().validateBeforeTranslation('normal')).toBe(false)
-      },
-    ))
-  })
-
-  it('accepts complete HQ configs and rejects missing required HQ credentials', () => {
-    fc.assert(fc.property(
-      constantFromList(hqTranslationProviderIds),
-      nonEmptyStringArb,
-      nonEmptyStringArb,
-      nonEmptyStringArb,
-      (provider, apiKey, modelName, customBaseUrl) => {
-        setActivePinia(createPinia())
-        const store = useSettingsStore()
-        store.setHqProvider(provider)
-        store.updateHqTranslation({
-          apiKey,
-          modelName,
-          customBaseUrl,
-        })
-
-        expect(useValidation().validateBeforeTranslation('hq')).toBe(true)
-      },
-    ))
-
-    fc.assert(fc.property(
-      constantFromList(hqApiKeyProviderIds),
-      emptyStringArb,
-      (provider, apiKey) => {
-        setActivePinia(createPinia())
-        const store = useSettingsStore()
-        store.setHqProvider(provider)
-        store.updateHqTranslation({
-          apiKey,
-          modelName: 'model',
-          customBaseUrl: 'https://provider.example/v1',
-        })
-
-        expect(useValidation().validateBeforeTranslation('hq')).toBe(false)
-      },
-    ))
+      expect(validation.validateBeforeTranslation('normal')).toBe(true)
+      expect(validation.validateBeforeTranslation('hq')).toBe(true)
+    }))
   })
 
   it('validates proofreading only through the page-facing workflow entry', () => {
@@ -161,8 +52,9 @@ describe('validation properties', () => {
       id: '11111111-1111-4111-8111-111111111111',
       name: '第一轮',
       provider: 'deepseek',
-      apiKey: 'key',
-      modelName: 'deepseek-chat',
+      onlineModelId: '22222222-2222-4222-8222-222222222222',
+      apiKey: '',
+      modelName: '',
       customBaseUrl: '',
       batchSize: 5,
       rpmLimit: 0,
@@ -179,24 +71,22 @@ describe('validation properties', () => {
     })).toBe(false)
   })
 
-  it('validates local, Baidu, and AI vision OCR configurations', () => {
+  it('validates local OCR and requires a card for Baidu and AI vision OCR', () => {
     const store = useSettingsStore()
     const validation = useValidation()
+    const onlineModelId = '22222222-2222-4222-8222-222222222222'
 
     store.setOcrEngine('manga_ocr')
     expect(validation.validateBeforeTranslation('ocr')).toBe(true)
 
     store.setOcrEngine('baidu_ocr')
-    store.updateBaiduOcr({ apiKey: '', secretKey: '' })
     expect(validation.validateBeforeTranslation('ocr')).toBe(false)
-    store.updateBaiduOcr({ apiKey: 'key', secretKey: 'secret' })
+    store.updateBaiduOcr({ onlineModelId })
     expect(validation.validateBeforeTranslation('ocr')).toBe(true)
 
     store.setOcrEngine('ai_vision')
-    store.setAiVisionOcrProvider('gemini')
-    store.updateAiVisionOcr({ apiKey: '', modelName: 'model' })
     expect(validation.validateBeforeTranslation('ocr')).toBe(false)
-    store.updateAiVisionOcr({ apiKey: 'key', modelName: 'model' })
+    store.updateAiVisionOcr({ onlineModelId })
     expect(validation.validateBeforeTranslation('ocr')).toBe(true)
   })
 })

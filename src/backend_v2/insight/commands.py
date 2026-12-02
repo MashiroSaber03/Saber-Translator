@@ -509,7 +509,7 @@ def _validate_provider_section(
     section = dict(value)
     provider_value = section.get("provider")
     if not isinstance(provider_value, str) or not provider_value.strip():
-        raise ValueError(f"{label} 未选择服务商，请先在分析设置中完成配置")
+        raise ValueError(f"{label} 未选择模型，请先在分析设置中完成配置")
     provider = provider_value.strip()
     manifest = get_provider_manifest(provider)
     if capability not in manifest.capabilities:

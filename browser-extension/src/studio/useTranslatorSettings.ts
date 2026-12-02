@@ -1,10 +1,10 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { PluginSettingsApi } from '../../../vue-frontend/src/types/browserExtensionSettings'
 import type { TranslationSettings } from '../../../vue-frontend/src/types/translationSettings'
-import { appendProviderSettingChange } from '../../../vue-frontend/src/utils/providerSettings'
+import { appendProviderSettingChange, findProviderSetting, providerSettingIdentity } from '../../../vue-frontend/src/utils/providerSettings'
 import type { components } from '../../../vue-frontend/src/api/generated/v2'
 
-import { ONLINE_MODELS_DOMAIN, onlineModelProvider, onlineSelection, readCatalogChoices, type OnlineModelChoice } from '../../../vue-frontend/src/config/onlineModels'
+import { modelSelectionValue, ONLINE_MODELS_DOMAIN, onlineModelProvider, onlineSelection, readCatalogChoices, type OnlineModelChoice } from '../../../vue-frontend/src/config/onlineModels'
 
 type Schema = components['schemas']
 export type ServiceKey = 'translation' | 'hqTranslation' | 'aiVisionOcr'
@@ -57,7 +57,8 @@ export function useTranslatorSettings(api: PluginSettingsApi, active: Ref<boolea
     )
   function remember(key: ServiceKey | 'baiduOcr') {
     const domain = key === 'baiduOcr' ? 'ocr' : serviceDomains[key]
-    const provider = key === 'baiduOcr' ? 'baidu' : settings.value![key].provider
+    const provider = modelSelectionValue(settings.value![key])
+    if (provider === 'online') return
     drafts[identity(domain, provider)] = {
       domain,
       provider,
@@ -78,18 +79,20 @@ export function useTranslatorSettings(api: PluginSettingsApi, active: Ref<boolea
     const domain = serviceDomains[key]
     const cached =
       drafts[identity(domain, provider)]?.payload ??
-      document.value!.providerSettings.find(
-        row => row.domain === domain && row.provider === provider
-      )?.payload
+      findProviderSetting(document.value!.providerSettings, domain, provider)?.payload
     Object.assign(config, { modelName: '', customBaseUrl: '', onlineModelId: undefined }, clone(cached ?? {}), { provider })
     change(key)
   }
   function selectOnlineModel(key: ServiceKey | 'baiduOcr', model: OnlineModelChoice) {
+    remember(key)
+    const domain = key === 'baiduOcr' ? 'ocr' : serviceDomains[key]
+    const cached = drafts[identity(domain, model.id)]?.payload
+      ?? findProviderSetting(document.value!.providerSettings, domain, model.id)?.payload
+    Object.assign(settings.value![key], clone(cached ?? {}))
     if (key === 'baiduOcr') {
       Object.assign(settings.value!.baiduOcr, { onlineModelId: model.id, version: model.modelName })
     } else {
-      selectProvider(key, onlineModelProvider(model.connection.provider))
-      Object.assign(settings.value![key], onlineSelection(model))
+      Object.assign(settings.value![key], onlineSelection(model), { provider: onlineModelProvider(model.connection.provider) })
     }
     change(key)
   }
@@ -107,15 +110,13 @@ export function useTranslatorSettings(api: PluginSettingsApi, active: Ref<boolea
       ) as unknown as TranslationSettings
       for (const key of Object.keys(serviceDomains) as ServiceKey[]) {
         const config = settings.value[key]
-        const saved = result.providerSettings.find(
-          row => row.domain === serviceDomains[key] && row.provider === config.provider
-        )
+        const saved = findProviderSetting(result.providerSettings, serviceDomains[key], modelSelectionValue(config))
         Object.assign(config, clone(saved?.payload ?? {}))
       }
       Object.assign(
         settings.value.baiduOcr,
         clone(
-          result.providerSettings.find(row => row.domain === 'ocr' && row.provider === 'baidu')
+          findProviderSetting(result.providerSettings, 'ocr', modelSelectionValue(settings.value.baiduOcr))
             ?.payload ?? {}
         )
       )
@@ -137,8 +138,13 @@ export function useTranslatorSettings(api: PluginSettingsApi, active: Ref<boolea
         const version = generation
         const payload = clone(settings.value!) as unknown as Record<string, unknown>
         const submitted = JSON.stringify(payload)
-        for (const key of [...Object.keys(serviceDomains), 'baiduOcr']) {
-          delete (payload[key] as Record<string, unknown>).onlineModelId
+        const translation = payload as unknown as TranslationSettings
+        for (const selection of [
+          translation.translation, translation.hqTranslation, translation.aiVisionOcr,
+          translation.baiduOcr, translation.pluginAgent, ...translation.proofreading.rounds,
+        ]) {
+          Object.assign(selection, { provider: modelSelectionValue(selection) })
+          delete selection.onlineModelId
         }
         const transaction: Schema['SettingsTransaction'] = {
           settings: [],
@@ -152,9 +158,7 @@ export function useTranslatorSettings(api: PluginSettingsApi, active: Ref<boolea
             baseRevision: entry.value.revision,
           })
         for (const draft of Object.values(drafts)) {
-          const stored = document.value!.providerSettings.find(
-            row => row.domain === draft.domain && row.provider === draft.provider
-          )
+          const stored = findProviderSetting(document.value!.providerSettings, draft.domain, draft.provider)
           appendProviderSettingChange(transaction.providerSettings!, transaction.credentialEdits!, {
             ...clone(draft), stored, credentials: document.value!.credentials,
           })
@@ -181,7 +185,7 @@ export function useTranslatorSettings(api: PluginSettingsApi, active: Ref<boolea
                 ?? row.credentialVersionId ?? null,
             }
             const index = document.value!.providerSettings.findIndex(
-              item => item.domain === row.domain && item.provider === row.provider
+              item => item.domain === row.domain && providerSettingIdentity(item) === row.provider
             )
             if (index < 0) document.value!.providerSettings.push(saved)
             else document.value!.providerSettings[index] = saved

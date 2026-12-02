@@ -267,7 +267,8 @@ class PublicUserPolicyAccess:
                 normalized_inpainting["disable_resize"] = lama["value"]
             result["inpainting"] = normalized_inpainting
         self._require_resolved_models(result)
-        self._require_page_inpaint_models(page_ids, result.get("textStyleSnapshot"))
+        if isinstance(inpainting, Mapping):
+            self._require_page_inpaint_models(page_ids, result.get("textStyleSnapshot"))
         return result
 
     def apply_page_repair_settings(self, value: Mapping[str, Any]) -> dict[str, Any]:

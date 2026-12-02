@@ -1,9 +1,10 @@
+import json
 import types
 import unittest
 from unittest import mock
 
 import httpx
-from openai import APIConnectionError, APIStatusError
+from openai import APIConnectionError, APIStatusError, OpenAI
 
 from src.core.web_import.firecrawl_tools import (
     FIRECRAWL_TOOLS,
@@ -17,7 +18,7 @@ class WebImportAgentRuntimeTests(unittest.TestCase):
 
         return MangaScraperAgent(
             firecrawl_api_key="firecrawl-key",
-            provider="custom",
+            provider=agent_overrides.get("provider", "custom"),
             api_key="test-key",
             base_url="https://example.com/v1",
             model_name="gpt-test",
@@ -275,6 +276,65 @@ class WebImportAgentRuntimeTests(unittest.TestCase):
         ])
         self.assertEqual(len(follow_up[-3]["tool_calls"]), 2)
         self.assertGreater(len(follow_up[-2]["content"]), 50_000)
+
+    def test_tool_history_preserves_provider_metadata_on_the_wire(self) -> None:
+        for provider, metadata in (
+            ("deepseek", {"reasoning_content": "Round one reasoning."}),
+            ("gemini", {}),
+            ("volcano", {"encrypted_content": "opaque-signed-state", "reasoning_content": "Thinking."}),
+        ):
+            for stream in (False, True):
+                with self.subTest(provider=provider, stream=stream):
+                    self._check_tool_history(provider, metadata, stream)
+
+    def _check_tool_history(self, provider, metadata, stream):
+        requests = []
+        tool_name = "firecrawl_scrape"
+        call = {"id": "call_1", "type": "function", "function": {
+            "name": tool_name, "arguments": '{"url":"https://example.com/chapter"}',
+        }}
+        if provider == "gemini":
+            call["extra_content"] = {"google": {"thought_signature": "opaque-signature"}}
+        result = {"comic_title": "Comic", "chapter_title": "Chapter", "total_pages": 1, "pages": [
+            {"page_number": 1, "image_url": "https://example.com/1.jpg"},
+        ]}
+
+        def handle(request):
+            requests.append(json.loads(request.content))
+            common = {"id": "req-1", "model": "gpt-test", "created": 1}
+            if len(requests) == 1:
+                message = {"role": "assistant", "content": None, "tool_calls": [call], **metadata}
+                deltas = [{name: value} for name, value in metadata.items()]
+                deltas.append({"role": "assistant", "tool_calls": [{"index": 0, **call}]})
+                finish = "tool_calls"
+            else:
+                message = {"role": "assistant", "content": json.dumps(result)}
+                deltas = [message]
+                finish = "stop"
+            if not stream:
+                return httpx.Response(200, json={**common, "object": "chat.completion", "choices": [
+                    {"index": 0, "message": message, "finish_reason": finish},
+                ]})
+            deltas.append({})
+            chunks = [{**common, "object": "chat.completion.chunk", "choices": [{
+                "index": 0, "delta": delta, "finish_reason": finish if not delta else None,
+            }]} for delta in deltas]
+            return httpx.Response(200, headers={"Content-Type": "text/event-stream"},
+                                  content="".join(f"data: {json.dumps(chunk)}\n\n" for chunk in chunks) + "data: [DONE]\n\n")
+
+        with OpenAI(api_key="test-key", base_url="https://example.com/v1",
+                    http_client=httpx.Client(transport=httpx.MockTransport(handle))) as client, mock.patch(
+            "src.core.web_import.agent.create_openai_client", return_value=client,
+        ), mock.patch("src.core.web_import.agent.execute_firecrawl_tool_sync", return_value={"success": True}):
+            agent = self._build_agent(provider=provider, useStream=stream, maxRetries=0)
+            self.assertTrue(agent.extract("https://example.com/chapter").success)
+
+        self.assertEqual(len(requests), 2)
+        assistant, tool = requests[1]["messages"][-2:]
+        self.assertEqual(assistant, {"role": "assistant", "content": None, "tool_calls": [call], **metadata})
+        self.assertEqual(tool["tool_call_id"], call["id"])
+        if provider == "gemini":
+            self.assertEqual(tool["name"], tool_name)
 
     def test_retry_wait_observes_control_request(self) -> None:
         from src.core.web_import.agent import WebImportAgentControlRequested

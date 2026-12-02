@@ -56,7 +56,6 @@ export interface StoreVlmConfig {
 
 export interface StoreLlmConfig {
   onlineModelId?: string
-  useSameAsVlm: boolean
   provider: string
   apiKey: string
   model: string
@@ -111,12 +110,13 @@ export interface StoreInsightConfig {
   embedding: StoreEmbeddingConfig
   reranker: StoreRerankerConfig
   imageGen: StoreImageGenConfig
+  imageEdit: StoreImageGenConfig
   batch: BatchConfig
   prompts: Record<string, string>
 }
 
 export type InsightVlmProviderDraft = Omit<StoreVlmConfig, 'provider'>
-export type InsightLlmProviderDraft = Omit<StoreLlmConfig, 'provider' | 'useSameAsVlm'>
+export type InsightLlmProviderDraft = Omit<StoreLlmConfig, 'provider'>
 export type InsightEmbeddingProviderDraft = Omit<StoreEmbeddingConfig, 'provider'>
 export type InsightRerankerProviderDraft = Omit<StoreRerankerConfig, 'provider'>
 export type InsightImageGenProviderDraft = Omit<StoreImageGenConfig, 'provider'>
@@ -127,6 +127,7 @@ export interface InsightProviderDrafts {
   embedding: Record<string, InsightEmbeddingProviderDraft>
   reranker: Record<string, InsightRerankerProviderDraft>
   imageGen: Record<string, InsightImageGenProviderDraft>
+  imageEdit: Record<string, InsightImageGenProviderDraft>
 }
 
 export interface InsightSettingsSnapshot {

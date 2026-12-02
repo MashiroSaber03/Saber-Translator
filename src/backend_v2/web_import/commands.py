@@ -40,7 +40,7 @@ from src.backend_v2.storage.schema import (
     web_import_draft_pages,
     web_import_drafts,
 )
-from src.shared.ai_providers import get_provider_manifest
+from src.shared.ai_providers import provider_requires_api_key
 from src.shared.openai_options import validate_and_clone_openai_extra_body
 from src.backend_v2.settings.resolver import SettingsResolver
 
@@ -185,7 +185,7 @@ def validate_web_import_options(value: object) -> dict[str, Any]:
     agent_optional = {"credentialVersionId", "extraBody"}
     if not agent_required.issubset(agent) or set(agent) - agent_required - agent_optional:
         raise WebImportDataInvalid("web import options.agent fields are invalid")
-    _web_text(agent, "provider", "web import options.agent")
+    _web_text(agent, "provider", "web import options.agent", allow_empty=True)
     _web_text(agent, "model_name", "web import options.agent", allow_empty=True)
     _web_text(agent, "custom_base_url", "web import options.agent", allow_empty=True)
     _web_boolean(agent, "useStream", "web import options.agent")
@@ -501,8 +501,10 @@ class WebImportCommandService:
         validate_web_import_options(frozen_options)
         if requested_engine == "ai-agent":
             agent = frozen_options["agent"]
+            if not agent["provider"] or not agent["model_name"]:
+                raise ValueError("请先为网页导入助手选择模型")
             if (
-                get_provider_manifest(agent["provider"]).requires_api_key
+                provider_requires_api_key(agent["provider"], agent["custom_base_url"])
                 and "credentialVersionId" not in agent
             ):
                 raise ValueError("ai-agent extraction requires provider credentials")

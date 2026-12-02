@@ -149,6 +149,7 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
         return !!currentImage.value && isIdle
       case 'remove-batch':
       case 'upscale-batch':
+      case 'image-translate-batch':
         return hasImages.value && isIdle && !selectionInvalid
       case 'clear-all':
         return hasImages.value && isIdle
@@ -201,6 +202,7 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
         return '当前页'
       case 'translate-batch':
       case 'hq-batch':
+      case 'image-translate-batch':
       case 'proofread-batch':
       case 'remove-batch':
       case 'upscale-batch':
@@ -222,6 +224,8 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
 
   const workflowDescription = computed(() => {
     switch (selectedWorkflowMode.value) {
+      case 'image-translate-batch':
+        return '将原图发送给所选图生图模型，翻译结果保存为整页图片。'
       case 'upscale-batch':
         return '使用 Waifu2x 将消字图或原图放大 2 倍，完成后可预览和下载。'
       case 'delete-current':

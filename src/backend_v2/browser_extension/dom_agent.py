@@ -12,9 +12,6 @@ from urllib.parse import urlsplit, urlunsplit
 
 from sqlalchemy import Engine
 
-from src.backend_v2.settings.validation import (
-    validate_provider_setting_payload,
-)
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.shared.ai_providers import (
     PLUGIN_AGENT_CAPABILITY,
@@ -99,18 +96,15 @@ class BrowserDomAgentProviderResolver:
         document = self.settings.load(domains=("browser_dom_agent",), runtime=True)
         selected_settings = dict(document["settings"][0]["payload"])
         selected = str(selected_settings["provider"])
+        selector = selected_settings.get("onlineModelId", selected)
         provider_row = next((row for row in document["providerSettings"]
-                             if row["domain"] == "browser_dom_agent" and row["provider"] == selected), None)
+                             if row["domain"] == "browser_dom_agent"
+                             and row["payload"].get("onlineModelId", row["provider"]) == selector), None)
         if provider_row is None:
             raise BrowserDomAgentUnavailable(
                 "请先在插件的“翻译配置”中保存网页识别助手配置"
             )
-        payload = validate_provider_setting_payload(
-            "browser_dom_agent",
-            selected,
-            provider_row["payload"],
-        )
-        selected_settings.update(payload)
+        selected_settings.update(provider_row["payload"])
         api_key = ""
         credential_version_id = provider_row["credentialVersionId"]
         if credential_version_id is not None:

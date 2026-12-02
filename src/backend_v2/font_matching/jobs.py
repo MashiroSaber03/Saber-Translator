@@ -60,7 +60,9 @@ class FontMatching:
         if not selected:
             raise ValueError("请先在设置中配置字体匹配模型")
         provider = selected["payload"]["provider"]
-        config = next((row for row in document["providerSettings"] if row["provider"] == provider), None)
+        selector = selected["payload"].get("onlineModelId", provider)
+        config = next((row for row in document["providerSettings"]
+                       if row["payload"].get("onlineModelId", row["provider"]) == selector), None)
         payload = config["payload"] if config else {}
         model = payload.get("modelName", "").strip()
         if not model_supported(provider, model):

@@ -309,22 +309,25 @@ class OpenAICompatibleOptionsContractTests(unittest.TestCase):
             def __exit__(self, exc_type, exc, tb):
                 return False
 
-            def get(self, url, **kwargs):
+            def get(self, url, *, headers):
                 self.url = url
+                self.headers = headers
                 return FakeResponse()
 
-        fake_client = FakeClient()
-        with mock.patch("src.shared.ai_transport.httpx.Client", return_value=fake_client):
-            models = OpenAICompatibleChatTransport().list_models(
-                ProviderModelListRequest(
-                    provider="custom",
-                    api_key="test-key",
-                    base_url="https://example.com/openai",
-                )
-            )
-
-        self.assertEqual(fake_client.url, "https://example.com/openai/models")
-        self.assertEqual([item["id"] for item in models], ["model-a", "model-b"])
+        for provider, base_url, expected in (
+            ("custom", "https://example.com/openai", "https://example.com/openai/models"),
+            ("gemini", "https://example.com/openai", "https://example.com/openai/models"),
+            ("gemini", None, "https://generativelanguage.googleapis.com/v1beta/openai/models"),
+        ):
+            with self.subTest(provider=provider, base_url=base_url):
+                fake_client = FakeClient()
+                with mock.patch("src.shared.ai_transport.httpx.Client", return_value=fake_client):
+                    models = OpenAICompatibleChatTransport().list_models(ProviderModelListRequest(
+                        provider=provider, api_key="test-key", base_url=base_url,
+                    ))
+                self.assertEqual(fake_client.url, expected)
+                self.assertEqual(fake_client.headers, {"Authorization": "Bearer test-key"})
+                self.assertEqual([item["id"] for item in models], ["model-a", "model-b"])
 
     def test_local_model_listing_retries_without_an_invalid_authorization_header(self) -> None:
         from src.shared.ai_transport import ProviderModelListRequest
@@ -773,6 +776,9 @@ class ProviderRegistryContractTests(unittest.TestCase):
             resolve_provider_endpoint_for_capability("siliconflow", "rerank"),
             "/rerank",
         )
+        self.assertIsNone(resolve_provider_endpoint_for_capability("deepseek", "embedding"))
+        self.assertIsNone(resolve_provider_endpoint_for_capability("deepseek", "rerank"))
+        self.assertIsNone(resolve_provider_endpoint_for_capability("volcano", "rerank"))
 
     def test_ollama_manifest_is_local_openai_compatible_provider(self) -> None:
         from src.shared.ai_providers import (
@@ -803,7 +809,8 @@ class ProviderRegistryContractTests(unittest.TestCase):
             provider_supports_capability,
         )
 
-        self.assertFalse(provider_supports_capability("deepseek", "vision_ocr"))
+        self.assertTrue(provider_supports_capability("openai", "vision_ocr"))
+        self.assertTrue(provider_supports_capability("openai", "translation"))
         self.assertTrue(provider_supports_capability("custom", "vision_ocr"))
         self.assertFalse(
             provider_requires_api_key("custom", "http://localhost:8000/v1")
@@ -1128,6 +1135,6 @@ class ProviderRegistryContractTests(unittest.TestCase):
         self.assertEqual(content, "测试")
 
     def test_baidu_ocr_maps_current_english_source_language_code(self) -> None:
-        from src.interfaces.baidu_ocr_interface import BaiduOCRInterface
+        from src.shared.baidu_ocr import BaiduOCRInterface
 
         self.assertEqual(BaiduOCRInterface.LANGUAGE_MAPPING["en"], "ENG")

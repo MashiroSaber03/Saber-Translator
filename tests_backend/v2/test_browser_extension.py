@@ -1834,26 +1834,24 @@ def test_web_and_extension_edit_the_same_plugin_settings(browser_platform):
 def test_plugin_snapshot_keeps_credentials_until_page_is_discarded(browser_platform):
     from src.backend_v2.browser_extension.settings import capture_session_settings
     from src.backend_v2.storage.platform_repositories import (
-        SettingsRepository, CredentialEdit, ProviderSettingMutation, RevisionConflict,
+        SettingsRepository, SettingMutation, RevisionConflict,
     )
+    from tests_backend.v2.online_model_fixture import add_model_card
+
     _root, engine, app = browser_platform
     settings = SettingsRepository(engine)
-    settings.save_transaction(credentials_edits=(CredentialEdit(
-        domain="translation", provider="siliconflow", secret={"api_key": "snapshot-test-key"},
-        base_revision=0, client_ref="key",
-    ),), providers=(ProviderSettingMutation(
-        domain="translation", provider="siliconflow", payload={},
-        base_revision=0, credential_edit_ref="key",
-    ),))
+    card = add_model_card(settings, "siliconflow", "test-model", "text", api_key="snapshot-test-key")
+    translation = settings.load(domains=("translation",))["settings"][0]
+    translation["payload"]["translation"]["provider"] = card
+    settings.save_transaction(settings=(SettingMutation("translation", translation["payload"], translation["revision"]),))
     client = app.test_client()
     session = _create_session(client).get_json()
     with engine.begin() as connection:
         capture_session_settings(connection, session["bookId"])
     credential = settings.credential_summaries()[0]
-    settings.save_transaction(providers=(ProviderSettingMutation(
-        domain="translation", provider="siliconflow", payload={},
-        base_revision=1, credential_version_id=None,
-    ),))
+    catalog = settings.load(domains=("online_models",))["settings"][0]
+    catalog["payload"]["models"] = []
+    settings.save_transaction(settings=(SettingMutation("online_models", catalog["payload"], catalog["revision"]),))
     with pytest.raises(RevisionConflict, match="referenced"):
         settings.delete_credential(credential["credentialId"])
     assert client.post(f"/api/v2/browser-extension/sessions/{session['id']}/discard", headers=HEADERS).status_code == 204
@@ -1862,7 +1860,11 @@ def test_plugin_snapshot_keeps_credentials_until_page_is_discarded(browser_platf
 
 
 def test_extension_edits_existing_global_translation_settings(browser_platform):
+    from src.backend_v2.storage.platform_repositories import SettingsRepository
+    from tests_backend.v2.online_model_fixture import add_model_card
+
     _root, engine, app = browser_platform
+    card = add_model_card(SettingsRepository(engine), "openai", "test-vision", "vision")
     client = app.test_client()
     url = "/api/v2/browser-extension/manage/settings"
     assert client.get(url + "?scope=global").status_code == 401
@@ -1873,6 +1875,7 @@ def test_extension_edits_existing_global_translation_settings(browser_platform):
     entry["payload"]["ocrEngine"] = "paddleocr_vl"
     entry["payload"]["textDetector"] = "ctd"
     entry["payload"]["hqTranslation"]["batchSize"] = 4
+    entry["payload"]["hqTranslation"]["provider"] = card
     body = {"settings": [{"domain": "translation", "payload": entry["payload"],
         "baseRevision": entry["revision"]}]}
     hq = entry["payload"]["hqTranslation"]

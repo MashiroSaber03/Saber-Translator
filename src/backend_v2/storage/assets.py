@@ -13,8 +13,9 @@ from typing import BinaryIO
 import uuid
 
 from flask import current_app, has_request_context
-from sqlalchemy import Engine, delete, exists, func, insert, or_, select, update
+from sqlalchemy import Engine, and_, delete, exists, func, insert, or_, select, update
 from sqlalchemy.engine import Connection
+from sqlalchemy.sql import ColumnElement, FromClause
 
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.runtime_profile import resolve_runtime_profile
@@ -31,6 +32,15 @@ from src.backend_v2.storage.schema import (
 
 _EXTENSION_PATTERN = re.compile(r"^[a-z0-9]{1,12}$")
 ASSET_GC_BATCH_LIMIT = 500
+
+
+def is_image_translation_pointer(pointer: FromClause) -> ColumnElement[bool]:
+    """A direct translation depends on the source asset without an editor document revision."""
+    return and_(
+        pointer.c.role == "translated",
+        pointer.c.parent_asset_id.is_not(None),
+        pointer.c.input_document_revision.is_(None),
+    )
 
 
 class AssetQuotaExceeded(RuntimeError):

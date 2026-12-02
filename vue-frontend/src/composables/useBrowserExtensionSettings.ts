@@ -1,11 +1,11 @@
 import { computed, onBeforeUnmount, onMounted, ref } from 'vue'
 import { getProviderOptionsForCapability, isLocalProviderId } from '../config/aiProviders'
-import { ONLINE_MODELS_DOMAIN, onlineModelProvider, readCatalogChoices, type OnlineModelChoice } from '../config/onlineModels'
+import { modelSelectionValue, ONLINE_MODELS_DOMAIN, onlineModelProvider, readCatalogChoices, type OnlineModelChoice } from '../config/onlineModels'
 import type { components } from '../api/generated/v2'
 import type { PluginSettingsApi } from '../types/browserExtensionSettings'
 import type { TextStyleSettings } from '../types/textStyleSettings'
 import { parseCompleteTextStyleSettings } from '../defaults/textStyleDefaults'
-import { appendProviderSettingChange, sameSettingValue } from '../utils/providerSettings'
+import { appendProviderSettingChange, findProviderSetting, providerSettingIdentity, sameSettingValue } from '../utils/providerSettings'
 export function useBrowserExtensionSettings(api: PluginSettingsApi) {
   type Schema = components['schemas']
   type AgentDraft = {
@@ -38,7 +38,12 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
     document.value!.settings.find(row => row.domain === 'browser_dom_agent')!
   )
   const provider = computed(() => String(agent.value.payload.provider))
-  const draft = computed(() => drafts.value[provider.value]!)
+  const selectorFor = (payload: Record<string, unknown>) => modelSelectionValue({
+    provider: typeof payload.provider === 'string' ? payload.provider : undefined,
+    onlineModelId: typeof payload.onlineModelId === 'string' ? payload.onlineModelId : undefined,
+  })
+  const selector = computed(() => selectorFor(agent.value.payload))
+  const draft = computed(() => drafts.value[selector.value]!)
   const onlineModels = computed(() => readCatalogChoices(document.value))
   const localProviders = getProviderOptionsForCapability('pluginAgent').filter(option => isLocalProviderId(option.value))
   const isLocal = computed(() => isLocalProviderId(provider.value))
@@ -64,13 +69,12 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
   }
   function ensureDraft(value: string) {
     if (drafts.value[value]) return
-    const stored = original!.providerSettings.find(
-      row => row.domain === 'browser_dom_agent' && row.provider === value
-    )
+    const stored = findProviderSetting(document.value!.providerSettings, 'browser_dom_agent', value)
     const initial = original!.settings.find(row => row.domain === 'browser_dom_agent')!.payload
+    const active = selectorFor(initial) === value
     drafts.value[value] = {
-      modelName: initial.provider === value ? String(initial.modelName) : '',
-      customBaseUrl: initial.provider === value ? String(initial.customBaseUrl) : '',
+      modelName: active ? String(initial.modelName) : '',
+      customBaseUrl: active ? String(initial.customBaseUrl) : '',
       openaiOptions: structuredClone(initial.openaiOptions) as Record<string, unknown>,
       ...structuredClone(stored?.payload ?? {}),
     }
@@ -78,18 +82,22 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
   function changeProvider(value: string | number) {
     if (typeof value !== 'string') return
     agent.value.payload.provider = value
-    ensureDraft(value)
+    delete agent.value.payload.onlineModelId
+    ensureDraft(selector.value)
     markProvider()
     models.value = []
   }
   function selectOnlineModel(model: OnlineModelChoice) {
-    changeProvider(onlineModelProvider(model.connection.provider))
+    agent.value.payload.provider = onlineModelProvider(model.connection.provider)
+    agent.value.payload.onlineModelId = model.id
+    ensureDraft(model.id)
     Object.assign(draft.value, {
       onlineModelId: model.id, modelName: model.modelName, customBaseUrl: model.connection.baseUrl,
     })
+    markProvider()
   }
   function markProvider() {
-    dirtyProviders.add(provider.value)
+    if (selector.value !== 'online') dirtyProviders.add(selector.value)
     scheduleAutoSave()
   }
   async function load() {
@@ -100,8 +108,6 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
         api<Schema['SettingsDocument']>(`/settings?domains=text_style_defaults,browser_dom_agent,${ONLINE_MODELS_DOMAIN}`),
         api<Schema['FontList']>('/fonts'),
       ])
-      const agentEntry = settings.settings.find(row => row.domain === 'browser_dom_agent')!
-      delete agentEntry.payload.onlineModelId
       original = structuredClone(settings)
       document.value = settings
       fonts.value = catalog.items
@@ -109,7 +115,7 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
       dirtyProviders.clear()
       saveError.value = ''
       models.value = []
-      ensureDraft(provider.value)
+      ensureDraft(selector.value)
       message('')
       return true
     } catch (error) {
@@ -161,9 +167,7 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
       credentialEdits: [],
     }
     for (const value of dirtyProviders) {
-      const stored = current.providerSettings.find(
-        row => row.domain === 'browser_dom_agent' && row.provider === value
-      )
+      const stored = findProviderSetting(current.providerSettings, 'browser_dom_agent', value)
       const changed = appendProviderSettingChange(transaction.providerSettings!, transaction.credentialEdits!, {
         domain: 'browser_dom_agent', provider: value, payload: { ...drafts.value[value]! }, stored,
         credentials: current.credentials,
@@ -173,12 +177,12 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
     for (const entry of current.settings) {
       const baseline = original!.settings.find(row => row.domain === entry.domain)?.payload
       if (entry.domain === 'browser_dom_agent'
-        ? entry.payload.provider !== baseline?.provider
+        ? selector.value !== selectorFor(baseline ?? {})
         : entry.domain !== ONLINE_MODELS_DOMAIN && !sameSettingValue(entry.payload, baseline))
         transaction.settings!.push({
           domain: entry.domain,
           payload: entry.domain === 'browser_dom_agent'
-            ? { provider: entry.payload.provider, modelName: '', customBaseUrl: '', openaiOptions: draft.value.openaiOptions }
+            ? { provider: selector.value, modelName: '', customBaseUrl: '', openaiOptions: draft.value.openaiOptions }
             : entry.payload,
           baseRevision: entry.revision,
         })
@@ -194,7 +198,9 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
     for (const change of transaction.settings!) {
       const revision = result.settings.find(row => row.domain === change.domain)!.revision
       const baseline = original!.settings.find(row => row.domain === change.domain)!
-      baseline.payload = change.payload
+      baseline.payload = change.domain === 'browser_dom_agent' && change.payload.provider !== 'online'
+        && !isLocalProviderId(String(change.payload.provider))
+        ? { ...change.payload, onlineModelId: change.payload.provider } : change.payload
       baseline.revision = revision
       document.value!.settings.find(row => row.domain === change.domain)!.revision = revision
     }
@@ -213,7 +219,7 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
         credentialVersionId: key?.credentialVersionId ?? change.credentialVersionId ?? null,
       }
       const index = document.value!.providerSettings.findIndex(
-        row => row.domain === change.domain && row.provider === change.provider
+        row => row.domain === change.domain && providerSettingIdentity(row) === change.provider
       )
       if (index < 0) document.value!.providerSettings.push(entry)
       else document.value!.providerSettings[index] = entry

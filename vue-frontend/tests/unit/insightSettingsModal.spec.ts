@@ -92,7 +92,9 @@ describe('InsightSettingsModal automatic settings persistence', () => {
   })
 
   it('does not change or save loaded values when every real settings tab mounts', async () => {
-    baseline.config.llm.useSameAsVlm = true
+    baseline.config.llm.onlineModelId = 'chat-card'
+    const { provider: _provider, ...chat } = baseline.config.llm
+    baseline.providerDrafts.llm['chat-card'] = chat
     apiMocks.getGlobalConfig.mockResolvedValue(deepClone(baseline))
     const wrapper = mount(InsightSettingsModal, { global: { plugins: [pinia], stubs: { BaseModal: baseModalStub } } })
     wrappers.push(wrapper)

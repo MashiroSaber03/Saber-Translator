@@ -237,6 +237,7 @@ def run_worker(args: object) -> int:
                 "color",
                 "auto_terms",
                 "translate",
+                "image_translate",
                 "hq_translate",
                 "proofread",
                 "repair",

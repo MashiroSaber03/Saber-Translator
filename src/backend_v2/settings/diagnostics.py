@@ -4,21 +4,23 @@ from __future__ import annotations
 
 import asyncio
 import base64
-import hashlib
 from io import BytesIO
-import secrets
-import time
+from pathlib import Path
+from tempfile import TemporaryDirectory
 from typing import Any, Mapping
-import uuid
 
 import httpx
 from PIL import Image, ImageDraw
 
 from src.backend_v2.font_matching.config import DOMAIN as FONT_MATCHING, ONLINE_PROVIDERS, model_supported
 from src.backend_v2.font_matching.decisions import DecisionError, OnlineDecisions
+from src.backend_v2.settings import online_models
 from src.backend_v2.paths import project_root
 from src.backend_v2.redaction import redact_sensitive_text
 from src.backend_v2.storage.platform_repositories import SettingsRepository
+from src.shared.ai_adapters import translate_with_baidu, translate_with_caiyun, translate_with_youdao
+from src.shared.baidu_ocr import recognize_text_with_baidu_ocr
+from src.shared.ai_image_transport import ImageGenClient
 from src.shared.ai_providers import (
     CHAT_CAPABILITY,
     CONNECTION_TEST_CAPABILITY,
@@ -36,6 +38,7 @@ from src.shared.ai_providers import (
     normalize_provider_id,
     provider_requires_api_key,
     provider_supports_capability,
+    resolve_provider_base_url_for_capability,
 )
 from src.backend_v2.settings.validation import is_proofreading_provider_domain
 from src.shared.ai_transport import (
@@ -43,10 +46,13 @@ from src.shared.ai_transport import (
     OpenAICompatibleChatTransport,
     ProviderConnectionTestRequest,
     ProviderModelListRequest,
+    UnifiedChatRequest,
     UnifiedEmbeddingRequest,
     UnifiedRerankRequest,
     UnifiedVisionRequest,
 )
+from src.shared.openai_helpers import create_openai_client
+from src.shared.openai_options import create_openai_compatible_options, validate_and_clone_openai_extra_body
 from src.shared.memory_errors import is_memory_allocation_error
 from src.shared.user_logging import log_result, user_log
 
@@ -67,6 +73,7 @@ CONNECTION_TEST_KINDS = frozenset(
         "llm",
         "embedding",
         "reranker",
+        "online_model",
         FONT_MATCHING,
     }
 )
@@ -86,6 +93,7 @@ _CONNECTION_TEST_LABELS = {
     "llm": "对话模型",
     "embedding": "文本向量模型",
     "reranker": "重排模型",
+    "online_model": "在线模型",
     FONT_MATCHING: "字体匹配",
 }
 
@@ -117,6 +125,7 @@ _CONNECTION_TEST_FIELDS = {
     "reranker": frozenset(
         {"provider", "domain", "baseUrl", "model", "secret"}
     ),
+    "online_model": frozenset({"provider", "operation", "baseUrl", "model", "secret", "extraBody"}),
     FONT_MATCHING: frozenset({"provider", "domain", "baseUrl", "model", "secret"}),
 }
 
@@ -181,6 +190,11 @@ class ProviderDiagnostics:
             if is_memory_allocation_error(exc):
                 raise
             raise ProviderDiagnosticUnavailable(self._friendly_error(exc)) from exc
+        if provider == "openai" and required_capability == IMAGE_GEN_CAPABILITY:
+            models = [
+                model for model in models
+                if model["id"].startswith("gpt-image-") or model["id"] == "chatgpt-image-latest"
+            ]
         return {"models": models}
 
     def connection_test(
@@ -230,6 +244,8 @@ class ProviderDiagnostics:
             return self._test_embedding(body)
         if kind == "reranker":
             return self._test_reranker(body)
+        if kind == "online_model":
+            return self._test_online_model(body)
         if kind == "ai_vision_ocr":
             return self._test_vision(
                 body,
@@ -250,7 +266,10 @@ class ProviderDiagnostics:
         )
         if kind == "ai_translate" and provider == "caiyun":
             secret = self._secret(body, provider=provider)
-            translated = self._translate_with_caiyun(self._api_key(secret))
+            api_key = self._api_key(secret)
+            if not api_key:
+                raise DiagnosticRequestError("API key is required")
+            translated = translate_with_caiyun("Hello", "zh", api_key)
             return f"连接成功：{translated}"
         required_capability = {
             "ollama": TRANSLATION_CAPABILITY,
@@ -312,12 +331,107 @@ class ProviderDiagnostics:
             raise RuntimeError(result)
         return f"连接成功：{result}"
 
+    def _test_online_model(self, body: Mapping[str, object]) -> str:
+        supplier = self._required_string(body, "provider")
+        try:
+            operation = online_models.require_operation(supplier, body.get("operation"))
+            model = online_models.model_name(supplier, body.get("model"))
+            address = online_models.base_url(supplier, body.get("baseUrl", ""))
+            extra = validate_and_clone_openai_extra_body(body.get("extraBody", {}))
+        except ValueError as exc:
+            raise DiagnosticRequestError(str(exc)) from exc
+        if extra and not online_models.supports_extra_body(operation):
+            raise DiagnosticRequestError("当前模型能力不使用附加请求字段")
+        provider = online_models.runtime_provider(supplier)
+        secret = self._secret(body, provider=provider)
+        self._require_secret_fields(secret, online_models.secret_fields(supplier))
+        request = {"provider": provider, "model": model, "baseUrl": address, "secret": secret}
+        if operation == "decision":
+            return self._run_test(FONT_MATCHING, {**request, "domain": FONT_MATCHING})
+        if operation == "ocr":
+            return self._test_baidu_ocr(request, model=model)
+        if operation == "translation":
+            if provider == "caiyun":
+                return self._run_test("ai_translate", request)
+            key, app_secret = secret.get("api_key", ""), secret.get("app_secret", "")
+            return self._run_test(provider, {"secret": (
+                {"app_id": key, "app_key": app_secret} if provider == "baidu_translate"
+                else {"app_key": key, "app_secret": app_secret}
+            )})
+        if operation == "embedding":
+            return self._test_embedding(request)
+        if operation == "rerank":
+            return self._test_reranker(request)
+        if operation in {"textToImage", "imageToImage"}:
+            return self._test_image_gen(request, edit=operation == "imageToImage")
+        options = create_openai_compatible_options(extra_body=extra, transport_retries=0, business_retries=0)
+        if operation == "vision":
+            return self._test_vision(request, api_key_field="api_key", capability=VLM_CAPABILITY, options=options)
+        api_key = self._api_key(secret)
+        if provider_requires_api_key(provider, address) and not api_key:
+            raise DiagnosticRequestError("API key is required")
+        if operation == "tools":
+            # Use the same Chat Completions tool protocol as the import agent. No tool is executed.
+            with create_openai_client(
+                api_key=api_key, timeout=30, bypass_proxy=False,
+                base_url=resolve_provider_base_url_for_capability(provider, WEB_IMPORT_AGENT_CAPABILITY, address),
+            ) as client:
+                response = client.chat.completions.create(
+                    model=model,
+                    messages=[{"role": "user", "content": "Call the check tool once before responding."}],
+                    tools=[{"type": "function", "function": {"name": "check", "parameters": {"type": "object"}}}],
+                    tool_choice="auto",
+                    extra_body=extra or None,
+                )
+            if not response.choices or not response.choices[0].message.tool_calls:
+                raise RuntimeError("模型未返回原生工具调用")
+            return "已收到原生工具调用"
+        result = self.chat.complete(UnifiedChatRequest(
+            provider=provider, api_key=api_key, model=model, base_url=address or None,
+            messages=[{"role": "user", "content": "Reply with OK."}], openai_options=options,
+        ))
+        return f"连接成功：{result}"
+
+    def _test_image_gen(self, body: Mapping[str, object], *, edit: bool) -> str:
+        provider = self._provider(body)
+        api_key = self._api_key(self._secret(body, provider=provider))
+        base_url = self._optional_string(body, "baseUrl")
+        if provider_requires_api_key(provider, base_url) and not api_key:
+            raise DiagnosticRequestError("API key is required")
+        if get_provider_manifest(provider).requires_base_url and not base_url:
+            raise DiagnosticRequestError("baseUrl is required")
+        model = self._required_string(body, "model")
+
+        async def infer() -> bytes:
+            async with ImageGenClient(
+                provider=provider, api_key=api_key, model=model, base_url=base_url,
+                timeout_seconds=120, transport_retries=0, business_retries=0,
+            ) as client:
+                quality = "low" if provider == "openai" else None
+                if not edit:
+                    return await client.generate("Draw a blue circle on a plain white background.", quality=quality)
+                with TemporaryDirectory(prefix="saber-image-edit-test-") as directory:
+                    path = Path(directory) / "test.png"
+                    with Image.new("RGB", (256, 256), "white") as image:
+                        ImageDraw.Draw(image).ellipse((64, 64, 192, 192), fill="red")
+                        image.save(path)
+                    return await client.edit(
+                        "Change the red circle to blue. Keep the white background.",
+                        [path], quality=quality,
+                    )
+
+        with Image.open(BytesIO(asyncio.run(infer()))) as result:
+            result.load()
+            operation = "图生图" if edit else "文生图"
+            return f"{operation}成功（{result.width} × {result.height}）"
+
     def _test_vision(
         self,
         body: Mapping[str, object],
         *,
         api_key_field: str,
         capability: str,
+        options=None,
     ) -> str:
         provider = self._provider(body)
         if not provider_supports_capability(provider, capability):
@@ -345,6 +459,8 @@ class ProviderDiagnostics:
                 or "Read the text in this image.",
                 image_base64=image_base64,
                 base_url=base_url,
+                capability=capability,
+                **({"openai_options": options} if options is not None else {}),
             )
         )
         if not isinstance(result, str) or not result.strip():
@@ -425,35 +541,19 @@ class ProviderDiagnostics:
             raise RuntimeError("Firecrawl returned an invalid response")
         return "连接成功"
 
-    def _test_baidu_ocr(self, body: Mapping[str, object]) -> str:
+    def _test_baidu_ocr(self, body: Mapping[str, object], *, model: str = "standard") -> str:
         secret = self._secret(body, provider="baidu")
-        self._require_secret_fields(
-            secret,
-            {"baidu_api_key", "baidu_secret_key"},
-        )
+        self._require_secret_fields(secret, {"baidu_api_key", "baidu_secret_key"})
         api_key = self._secret_string(secret, "baidu_api_key")
         secret_key = self._secret_string(secret, "baidu_secret_key")
         if not api_key or not secret_key:
             raise DiagnosticRequestError("Baidu OCR API key and secret key are required")
-        response = httpx.post(
-            "https://aip.baidubce.com/oauth/2.0/token",
-            params={
-                "grant_type": "client_credentials",
-                "client_id": api_key,
-                "client_secret": secret_key,
-            },
-            timeout=15,
-        )
-        response.raise_for_status()
-        payload = self._response_object(response, "Baidu OCR")
-        access_token = payload.get("access_token")
-        if not isinstance(access_token, str) or not access_token:
-            description = payload.get("error_description")
-            raise RuntimeError(
-                description
-                if isinstance(description, str) and description
-                else "authentication failed"
-            )
+        with Image.new("RGB", (320, 96), "white") as image, BytesIO() as buffer:
+            ImageDraw.Draw(image).text((16, 32), "Saber OCR test 123", fill="black")
+            image.save(buffer, "PNG")
+            result = recognize_text_with_baidu_ocr(buffer.getvalue(), api_key=api_key, secret_key=secret_key, version=model)
+        if not result:
+            raise RuntimeError("百度 OCR 未返回识别文字")
         return "连接成功"
 
     def _test_baidu_translate(self, body: Mapping[str, object]) -> str:
@@ -463,47 +563,7 @@ class ProviderDiagnostics:
         app_key = self._secret_string(secret, "app_key")
         if not app_id or not app_key:
             raise DiagnosticRequestError("Baidu Translate app ID and app key are required")
-        salt = str(secrets.randbelow(32769) + 32768)
-        signature = hashlib.md5(
-            f"{app_id}Hello{salt}{app_key}".encode("utf-8")
-        ).hexdigest()
-        response = httpx.post(
-            "https://fanyi-api.baidu.com/api/trans/vip/translate",
-            params={
-                "appid": app_id,
-                "q": "Hello",
-                "from": "auto",
-                "to": "zh",
-                "salt": salt,
-                "sign": signature,
-            },
-            timeout=15,
-        )
-        response.raise_for_status()
-        payload = self._response_object(response, "Baidu Translate")
-        if payload.get("error_code"):
-            error_message = payload.get("error_msg")
-            raise RuntimeError(
-                error_message
-                if isinstance(error_message, str) and error_message
-                else "Baidu Translate rejected the request"
-            )
-        raw_results = payload.get("trans_result")
-        if not isinstance(raw_results, list):
-            raise RuntimeError("Baidu Translate returned an invalid response")
-        translated_parts = []
-        for item in raw_results:
-            if not isinstance(item, Mapping):
-                raise RuntimeError("Baidu Translate returned an invalid response")
-            value = item.get("dst")
-            if not isinstance(value, str):
-                raise RuntimeError("Baidu Translate returned an invalid response")
-            if value:
-                translated_parts.append(value)
-        translated = "\n".join(translated_parts)
-        if not translated:
-            raise RuntimeError("translation provider returned no result")
-        return f"连接成功：{translated}"
+        return f"连接成功：{translate_with_baidu('Hello', 'zh', app_id, app_key)}"
 
     def _test_youdao_translate(self, body: Mapping[str, object]) -> str:
         secret = self._secret(body, provider="youdao_translate")
@@ -512,82 +572,7 @@ class ProviderDiagnostics:
         app_secret = self._secret_string(secret, "app_secret")
         if not app_key or not app_secret:
             raise DiagnosticRequestError("Youdao app key and app secret are required")
-        source = "Hello, this is a test."
-        salt = str(uuid.uuid4())
-        current_time = str(int(time.time()))
-        signature = hashlib.sha256(
-            (
-                app_key
-                + self._youdao_signature_input(source)
-                + salt
-                + current_time
-                + app_secret
-            ).encode("utf-8")
-        ).hexdigest()
-        response = httpx.post(
-            "https://openapi.youdao.com/api",
-            data={
-                "q": source,
-                "from": "auto",
-                "to": "zh-CHS",
-                "appKey": app_key,
-                "salt": salt,
-                "sign": signature,
-                "signType": "v3",
-                "curtime": current_time,
-            },
-            timeout=15,
-        )
-        response.raise_for_status()
-        payload = self._response_object(response, "Youdao Translate")
-        error_code = payload.get("errorCode")
-        if error_code is not None and error_code != "0":
-            raise RuntimeError("Youdao Translate rejected the request")
-        translations = payload.get("translation")
-        if not isinstance(translations, list):
-            raise RuntimeError("Youdao Translate returned an invalid response")
-        translated = translations[0] if translations else ""
-        if not isinstance(translated, str):
-            raise RuntimeError("Youdao Translate returned an invalid response")
-        if not translated or translated == source:
-            raise RuntimeError("translation provider returned no result")
-        return f"连接成功：{translated}"
-
-    @staticmethod
-    def _translate_with_caiyun(api_key: str) -> str:
-        if not api_key:
-            raise DiagnosticRequestError("API key is required")
-        response = httpx.post(
-            "https://api.interpreter.caiyunai.com/v1/translator",
-            headers={
-                "Content-Type": "application/json",
-                "X-Authorization": f"token {api_key}",
-            },
-            json={
-                "source": ["Hello"],
-                "trans_type": "en2zh",
-                "request_id": "saber-connection-test",
-                "detect": True,
-            },
-            timeout=15,
-        )
-        response.raise_for_status()
-        payload = ProviderDiagnostics._response_object(response, "Caiyun")
-        translations = payload.get("target")
-        if (
-            not isinstance(translations, list)
-            or not translations
-            or not isinstance(translations[0], str)
-            or not translations[0]
-        ):
-            raise RuntimeError("translation provider returned no result")
-        return translations[0]
-
-    @staticmethod
-    def _youdao_signature_input(value: str) -> str:
-        if len(value) <= 20:
-            return value
-        return f"{value[:10]}{len(value)}{value[-10:]}"
+        return f"连接成功：{translate_with_youdao('Hello', 'zh', app_key, app_secret)}"
 
     @staticmethod
     def _test_lama_assets() -> str:
@@ -747,6 +732,7 @@ class ProviderDiagnostics:
             "insight_embedding": EMBEDDING_CAPABILITY,
             "insight_reranker": RERANK_CAPABILITY,
             "insight_image_gen": IMAGE_GEN_CAPABILITY,
+            "insight_image_edit": IMAGE_GEN_CAPABILITY,
         }.get(domain)
         if capability is None:
             raise DiagnosticRequestError(f"unsupported diagnostic domain: {domain}")

@@ -11,6 +11,7 @@ from src.backend_v2.editing.native import NativeEditor
 from src.backend_v2.editing.style_reference import MAX_STYLE_EFFECTS, native_angle, refine_reference_style
 from src.backend_v2.font_matching.images import png, read_reference
 from src.backend_v2.rendering.fonts import resolve_font_paths
+from src.backend_v2.settings.online_models import REFERENCE
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.defaults import DEFAULT_FONT_ID
 from src.backend_v2.storage.platform_repositories import SettingsRepository
@@ -146,8 +147,11 @@ def _parse_recipe(text: str) -> dict:
 def vision_request(settings: SettingsRepository) -> UnifiedChatRequest | None:
     snapshot = settings.load(domains=("insight", _DOMAIN), runtime=True)
     insight = next((row["payload"] for row in snapshot["settings"] if row["domain"] == "insight"), {})
-    provider = insight.get("vlm", {}).get("provider")
-    selected = next((row for row in snapshot["providerSettings"] if row["provider"] == provider), {})
+    vision = insight.get("vlm", {})
+    provider = vision.get("provider")
+    selector = vision.get(REFERENCE, provider)
+    selected = next((row for row in snapshot["providerSettings"]
+                     if row["payload"].get(REFERENCE, row["provider"]) == selector), {})
     model = selected.get("payload", {})
     name = model.get("modelName", "").strip()
     if not provider or not name:
@@ -157,7 +161,7 @@ def vision_request(settings: SettingsRepository) -> UnifiedChatRequest | None:
         return None
     version = selected.get("credentialVersionId")
     try:
-        secret = settings.resolve_secret(version) if version else settings.resolve_provider_secret(domain=_DOMAIN, provider=provider)
+        secret = settings.resolve_secret(version) if version else {}
     except LookupError:
         secret = {}
     api_key = secret.get("api_key", "").strip()

@@ -8,9 +8,9 @@ import uuid
 
 import requests
 
-from src.interfaces.baidu_translate_interface import BaiduTranslateInterface
-from src.interfaces.youdao_translate_interface import YoudaoTranslateInterface
 from src.shared import constants
+from src.shared.baidu_translate import BaiduTranslateInterface
+from src.shared.youdao_translate import YoudaoTranslateInterface
 
 
 def translate_with_caiyun(text: str, target_language: str, api_key: str) -> str:

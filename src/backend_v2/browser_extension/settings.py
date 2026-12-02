@@ -69,11 +69,12 @@ def capture_session_settings(connection: Connection, book_id: str) -> None:
             }
             if key == "providerSettings":
                 payload, version = value["payload"], row["credential_version_id"]
-                if online_models.REFERENCE in payload:
+                model_id = row["provider"] if online_models.is_card_id(row["provider"]) else payload.get(online_models.REFERENCE)
+                if model_id:
                     if catalog is None:
                         catalog = online_models.OnlineModels(connection)
-                    payload, version = catalog.materialize(
-                        value["domain"], row["provider"], payload, runtime=True,
+                    value["runtimeProvider"], payload, version = catalog.materialize(
+                        value["domain"], model_id, payload, runtime=True,
                     )
                 value.update(
                     provider=row["provider"],

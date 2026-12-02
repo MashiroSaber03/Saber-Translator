@@ -3,7 +3,8 @@ import { ref, computed } from 'vue'
 
 import { useInsightNotes, type NewInsightNoteInput } from './insight/useInsightNotes'
 import { useInsightQA } from './insight/useInsightQA'
-import { useInsightConfigManager } from './insight/useInsightConfigManager'
+import { getProviderDefaultModel } from '@/config/aiProviders'
+import { modelSelectionValue, onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
 import {
   normalizeInsightImageGenConfig,
   normalizeInsightRerankerConfig,
@@ -67,7 +68,6 @@ export const useInsightStore = defineStore('insight', () => {
       imageMaxSize: 0,
     },
     llm: {
-      useSameAsVlm: false,
       provider: 'gemini',
       apiKey: '',
       model: 'gemini-2.0-flash',
@@ -89,6 +89,7 @@ export const useInsightStore = defineStore('insight', () => {
     },
     reranker: normalizeInsightRerankerConfig(),
     imageGen: normalizeInsightImageGenConfig(),
+    imageEdit: normalizeInsightImageGenConfig(),
     batch: {
       pagesPerBatch: 5,
       contextBatchCount: 3,
@@ -104,8 +105,8 @@ export const useInsightStore = defineStore('insight', () => {
     embedding: {},
     reranker: {},
     imageGen: {},
+    imageEdit: {},
   })
-  const configManager = useInsightConfigManager(providerConfigs)
 
   const progressPercent = computed(() =>
     progress.value.total === 0 ? 0 : (progress.value.current / progress.value.total) * 100
@@ -216,11 +217,10 @@ export const useInsightStore = defineStore('insight', () => {
       openaiOptions: c.openaiOptions ?? config.value.vlm.openaiOptions,
       imageMaxSize: c.imageMaxSize ?? config.value.vlm.imageMaxSize,
     }
-    configManager.vlmManager.save(config.value.vlm.provider, config.value.vlm)
+    rememberDraft(providerConfigs.value.vlm, config.value.vlm)
   }
   function updateLlmConfig(c: Partial<LlmConfig>): void {
     config.value.llm = {
-      useSameAsVlm: c.useSameAsVlm ?? config.value.llm.useSameAsVlm,
       provider: c.provider ?? config.value.llm.provider,
       onlineModelId: 'onlineModelId' in c ? c.onlineModelId : config.value.llm.onlineModelId,
       apiKey: c.apiKey ?? config.value.llm.apiKey,
@@ -228,19 +228,19 @@ export const useInsightStore = defineStore('insight', () => {
       baseUrl: c.baseUrl ?? config.value.llm.baseUrl,
       openaiOptions: c.openaiOptions ?? config.value.llm.openaiOptions,
     }
-    configManager.llmManager.save(config.value.llm.provider, config.value.llm)
+    rememberDraft(providerConfigs.value.llm, config.value.llm)
   }
   function updateEmbeddingConfig(c: Partial<EmbeddingConfig>): void {
     config.value.embedding = { ...config.value.embedding, ...c }
-    configManager.embeddingManager.save(config.value.embedding.provider, config.value.embedding)
+    rememberDraft(providerConfigs.value.embedding, config.value.embedding)
   }
   function updateRerankerConfig(c: Partial<RerankerConfig>): void {
     config.value.reranker = normalizeInsightRerankerConfig(c, config.value.reranker)
-    configManager.rerankerManager.save(config.value.reranker.provider, config.value.reranker)
+    rememberDraft(providerConfigs.value.reranker, config.value.reranker)
   }
-  function updateImageGenConfig(c: Partial<ImageGenConfig>): void {
-    config.value.imageGen = normalizeInsightImageGenConfig(c, config.value.imageGen)
-    configManager.imageGenManager.save(config.value.imageGen.provider, config.value.imageGen)
+  function updateImageGenConfig(c: Partial<ImageGenConfig>, section: 'imageGen' | 'imageEdit' = 'imageGen'): void {
+    config.value[section] = normalizeInsightImageGenConfig(c, config.value[section])
+    rememberDraft(providerConfigs.value[section], config.value[section])
   }
   function updateBatchConfig(c: Partial<BatchConfig>): void {
     config.value.batch = { ...config.value.batch, ...c }
@@ -249,65 +249,41 @@ export const useInsightStore = defineStore('insight', () => {
     config.value.prompts = { ...prompts }
   }
 
-  function switchVlmProviderDraft(draft: VlmConfig): VlmConfig {
-    const previousProvider = config.value.vlm.provider
-    const nextProvider = draft.provider
-    if (previousProvider === nextProvider) return config.value.vlm
-
-    config.value.vlm = { ...draft, provider: previousProvider }
-    configManager.vlmManager.switch(previousProvider, nextProvider, config.value.vlm)
-    config.value.vlm.provider = nextProvider
-    return config.value.vlm
+  function rememberDraft<T extends { provider: string; onlineModelId?: string }>(
+    drafts: Record<string, Omit<T, 'provider'>>, current: T,
+  ): void {
+    const key = modelSelectionValue(current)
+    if (key === 'online') return
+    const { provider: _provider, ...options } = current
+    drafts[key] = deepClone(options)
   }
 
-  function switchLlmProviderDraft(draft: LlmConfig): LlmConfig {
-    const previousProvider = config.value.llm.provider
-    const nextProvider = draft.provider
-    if (previousProvider === nextProvider) return config.value.llm
-
-    config.value.llm = { ...draft, provider: previousProvider }
-    configManager.llmManager.switch(previousProvider, nextProvider, config.value.llm)
-    config.value.llm.provider = nextProvider
-    return config.value.llm
+  function onlineModelDraft<K extends keyof InsightProviderDrafts>(
+    section: K, model: OnlineModelChoice, current: InsightConfig[K],
+  ): InsightConfig[K] {
+    return {
+      ...current,
+      ...deepClone(providerConfigs.value[section][model.id] ?? {}),
+      provider: onlineModelProvider(model.connection.provider),
+      onlineModelId: model.id,
+      model: model.modelName,
+      baseUrl: model.connection.baseUrl,
+      apiKey: '',
+    }
   }
 
-  function switchEmbeddingProviderDraft(draft: EmbeddingConfig): EmbeddingConfig {
-    const previousProvider = config.value.embedding.provider
-    const nextProvider = draft.provider
-    if (previousProvider === nextProvider) return config.value.embedding
-
-    config.value.embedding = { ...draft, provider: previousProvider }
-    configManager.embeddingManager.switch(previousProvider, nextProvider, config.value.embedding)
-    config.value.embedding.provider = nextProvider
-    return config.value.embedding
-  }
-
-  function switchRerankerProviderDraft(draft: RerankerConfig): RerankerConfig {
-    const previousProvider = config.value.reranker.provider
-    const nextProvider = draft.provider
-    if (previousProvider === nextProvider) return config.value.reranker
-
-    config.value.reranker = normalizeInsightRerankerConfig(
-      { ...draft, provider: previousProvider },
-      config.value.reranker
-    )
-    configManager.rerankerManager.switch(previousProvider, nextProvider, config.value.reranker)
-    config.value.reranker.provider = nextProvider
-    return config.value.reranker
-  }
-
-  function switchImageGenProviderDraft(draft: ImageGenConfig): ImageGenConfig {
-    const previousProvider = config.value.imageGen.provider
-    const nextProvider = draft.provider
-    if (previousProvider === nextProvider) return config.value.imageGen
-
-    config.value.imageGen = normalizeInsightImageGenConfig(
-      { ...draft, provider: previousProvider },
-      config.value.imageGen
-    )
-    configManager.imageGenManager.switch(previousProvider, nextProvider, config.value.imageGen)
-    config.value.imageGen.provider = nextProvider
-    return config.value.imageGen
+  function localModelDraft<K extends 'vlm' | 'llm' | 'embedding'>(
+    section: K, provider: string, current: InsightConfig[K],
+  ): InsightConfig[K] {
+    const cached = providerConfigs.value[section][provider]
+    return {
+      ...current,
+      ...(cached ? deepClone(cached) : {
+        apiKey: '', model: getProviderDefaultModel(provider, section === 'llm' ? 'chat' : section), baseUrl: '',
+      }),
+      provider,
+      onlineModelId: undefined,
+    }
   }
 
   function getConfigForApi(): InsightSettingsSnapshot {
@@ -384,11 +360,8 @@ export const useInsightStore = defineStore('insight', () => {
     updatePrompts,
     getConfigForApi,
     setConfigFromApi,
-    switchVlmProviderDraft,
-    switchLlmProviderDraft,
-    switchEmbeddingProviderDraft,
-    switchRerankerProviderDraft,
-    switchImageGenProviderDraft,
+    onlineModelDraft,
+    localModelDraft,
     reset,
   }
 })

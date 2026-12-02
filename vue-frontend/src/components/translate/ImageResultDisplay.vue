@@ -96,7 +96,7 @@ const displayImageAlt = computed(() => {
 const useTextboxPrompt = computed(() => settingsStore.settings.useTextboxPrompt)
 
 const detectedTexts = computed<DetectedTextItem[]>(() => {
-  if (!currentImage.value) return []
+  if (!currentImage.value || currentImage.value.isImageTranslation) return []
 
   return (currentImage.value.bubbleStates ?? []).map(state => ({
     original: state.originalText,
@@ -189,13 +189,14 @@ function handleImportText(file: File): void {
       :image-size="imageSize"
       :image-url="displayImageUrl"
       :image-width="currentImage.width"
-      :show-detection-debug="settingsStore.settings.showDetectionDebug"
+      :show-detection-debug="settingsStore.settings.showDetectionDebug && !currentImage.isImageTranslation"
     />
 
     <DetectedTextPanel :items="detectedTexts" />
 
     <ExportActions
       :edit-mode-available="editModeAvailable"
+      :is-image-translation="currentImage.isImageTranslation"
       :download-format="downloadFormat"
       :download-progress="downloadProgress"
       :download-progress-text="downloadProgressText"

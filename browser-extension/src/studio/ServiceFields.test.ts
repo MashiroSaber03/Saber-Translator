@@ -73,8 +73,8 @@ it('filters catalogue options to the selected role without displaying credential
   const selection = vi.fn()
   const connection = { id: 'account', provider: 'siliconflow', baseUrl: '' }
   const models = [
-    { id: 'chat', connection, modelName: 'chat-example', tags: ['text'], extraBody: {} },
-    { id: 'vec', connection, modelName: 'embed-example', tags: ['embedding'], extraBody: {} },
+    { id: 'chat', connection, modelName: 'chat-example', operation: 'text', extraBody: {} },
+    { id: 'vec', connection, modelName: 'embed-example', operation: 'embedding', extraBody: {} },
   ]
   const api = vi.fn().mockResolvedValue({
     settings: [{ domain: 'online_models', payload: { providerDefaults: {}, models } }],
@@ -100,6 +100,29 @@ it('keeps model discovery available for Ollama', async () => {
   click('获取模型列表')
   expect(api).toHaveBeenCalledWith('/model-catalog', 'POST', {
     provider: 'ollama', domain: 'translation', baseUrl: '',
+  })
+})
+
+it.each([
+  ['translation', 'translation'],
+  ['hq', 'hqTranslation'],
+  ['ai_vision_ocr', 'visionOcr'],
+])('offers Ollama for %s', async (domain, capability) => {
+  vi.stubGlobal('IntersectionObserver', class {
+    observe() {}
+    disconnect() {}
+  })
+  await mount({ domain, capability })
+  const popup = document.querySelector<HTMLElement>('[popover]')!
+  popup.dispatchEvent(Object.assign(new Event('toggle'), { newState: 'open' }))
+  await vi.waitFor(() => expect(popup.textContent).toContain('Ollama (本地)'))
+})
+
+it('uses the Sakura diagnostic without OpenAI fields', async () => {
+  const api = await mount({ config: { ...config, provider: 'sakura' } })
+  click('测试连接')
+  expect(api).toHaveBeenCalledWith('/connection-tests/sakura', 'POST', {
+    domain: 'translation', baseUrl: config.customBaseUrl,
   })
 })
 

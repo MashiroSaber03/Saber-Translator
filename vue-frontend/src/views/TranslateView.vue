@@ -202,9 +202,9 @@ function handleWorkspaceKeydown(event: KeyboardEvent): void {
 }
 
 watch(
-  [() => currentImage.value?.id, () => imageStore.isTranslationInProgress],
-  ([pageId, translating], [previousPageId], onCleanup) => {
-    if (!pageId) {
+  [() => currentImage.value?.id, () => imageStore.isTranslationInProgress, () => currentImage.value?.isImageTranslation],
+  ([pageId, translating, isImageTranslation], [previousPageId], onCleanup) => {
+    if (!pageId || isImageTranslation) {
       isEditMode.value = false
       return
     }

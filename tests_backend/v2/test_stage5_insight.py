@@ -15,8 +15,9 @@ import zipfile
 
 from PIL import Image
 import pytest
-from flask import Flask
+from flask import Flask, request
 from sqlalchemy import delete, event, insert, select, update
+from werkzeug.serving import make_server
 
 from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.content.repository import ContentRepository
@@ -65,6 +66,7 @@ from src.backend_v2.jobs.repository import (
     JobQueueRepository,
 )
 from src.backend_v2.jobs.retry import JobRetryService
+from src.backend_v2.jobs.worker_loop import JobWorkerLoop
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.storage.assets import AssetStorageService
@@ -74,6 +76,7 @@ from src.backend_v2.storage.epochs import (
     EpochRegistration,
     ProcessEpochRepository,
 )
+from src.backend_v2.storage.platform_repositories import CredentialEdit, SettingMutation, SettingsRepository
 from src.backend_v2.storage.schema import (
     analysis_artifacts,
     analysis_heads,
@@ -405,10 +408,7 @@ def insight_platform(tmp_path: Path):
         ).scalar_one()
         insight_payload = json.loads(insight_row)
         insight_payload["vlm"] = {"provider": "ollama"}
-        insight_payload["chat"] = {
-            "provider": "ollama",
-            "useSameAsVlm": False,
-        }
+        insight_payload["chat"] = {"provider": "ollama"}
         insight_payload["embedding"] = {"provider": "ollama"}
         connection.execute(
             update(app_settings)
@@ -930,41 +930,18 @@ def test_analysis_rejects_incomplete_vlm_settings_before_queue(
         ).scalar_one_or_none() is None
 
 
-def test_insight_chat_can_reuse_the_frozen_vlm_provider(
+def test_insight_chat_and_vision_use_independent_frozen_configs(
     insight_platform,
 ) -> None:
     platform = insight_platform
-    with platform["engine"].begin() as connection:
-        raw = connection.execute(
-            select(app_settings.c.payload_json).where(
-                app_settings.c.domain == "insight"
-            )
-        ).scalar_one()
-        payload = json.loads(raw)
-        payload["chat"] = {
-            "provider": "gemini",
-            "useSameAsVlm": True,
-        }
-        connection.execute(
-            update(app_settings)
-            .where(app_settings.c.domain == "insight")
-            .values(payload_json=json.dumps(payload))
-        )
-
     config = SettingsResolver(platform["engine"]).resolve_insight(
         book_id=str(platform["book"]["id"]),
         scope="full",
     )
 
-    assert config["chat"] == {
-        key: config["vlm"][key]
-        for key in (
-            "provider",
-            "model_name",
-            "custom_base_url",
-            "openai_options",
-        )
-    }
+    assert config["chat"]["provider"] == config["vlm"]["provider"] == "ollama"
+    assert config["chat"]["model_name"] == "fake-chat"
+    assert config["vlm"]["model_name"] == "fake-vlm"
     assert "image_max_size" not in config["chat"]
 
 
@@ -4756,6 +4733,150 @@ def test_continuation_freezes_a_composed_page_analysis_snapshot(
         "overview:story_summary",
         "compressed_context:default",
     }.issubset(algorithms.script_contexts[0]["artifacts"])
+
+
+def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> None:
+    platform = insight_platform
+    engine = platform["engine"]
+    book_id = str(platform["book"]["id"])
+    provider = Flask("image-card-provider")
+    calls = []
+    output_colors = {"generations": "red", "edits": "blue"}
+
+    @provider.post("/v1/images/<operation>")
+    def image_response(operation):
+        values = request.get_json() if request.is_json else request.form
+        uploads = request.files.getlist("image[]")
+        calls.append((operation, request.headers.get("Authorization"), values["model"],
+                      [upload.read() for upload in uploads]))
+        with Image.new("RGB", (48, 32), output_colors[operation]) as image, BytesIO() as output:
+            image.save(output, "PNG")
+            return {"data": [{"b64_json": base64.b64encode(output.getvalue()).decode()}]}
+
+    server = make_server("127.0.0.1", 0, provider)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    try:
+        from tests_backend.v2.online_model_fixture import add_model_card
+
+        address = f"http://127.0.0.1:{server.server_port}/v1"
+        settings = SettingsRepository(engine)
+        gen_id = add_model_card(settings, "openai", "same-image-model", "textToImage",
+                                base_url=address, api_key="fixture-generate")
+        edit_id = add_model_card(settings, "openai", "same-image-model", "imageToImage",
+                                 base_url=address, api_key="fixture-edit")
+        insight, = settings.load(domains=("insight",))["settings"]
+        insight["payload"].update(imageGen={"provider": gen_id}, imageEdit={"provider": edit_id})
+        settings.save_transaction(settings=(SettingMutation("insight", insight["payload"], insight["revision"]),))
+        InsightAnalysisCommandService(engine).create_analysis_job(
+            command={"bookId": book_id, "scope": "full"}, idempotency_key="image-card-analysis",
+        )
+        assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+        repository = ContinuationRepository(engine)
+        project = repository.sync_latest(book_id=book_id, idempotency_key="image-card-project")
+        character = repository.create_character(
+            project_id=project["projectId"], name="主角", aliases=[], enabled=True, payload={},
+            idempotency_key="image-card-character",
+        )
+        forms = [
+            repository.create_form(
+                character_id=character["characterId"], name=name, payload={},
+                idempotency_key=f"image-card-form-{index}",
+            )
+            for index, name in enumerate(("文生图形态", "图生图形态"))
+        ]
+        app = Flask("image-card-worker-test")
+        app.register_blueprint(create_insight_blueprint(
+            engine=engine, data_root=platform["data_root"], profile=LOCAL_PROFILE,
+        ))
+        client = app.test_client()
+        with Image.new("RGB", (32, 24), "green") as source, BytesIO() as reference:
+            source.save(reference, "PNG")
+            reference.seek(0)
+            bound = client.post(
+                f"/api/v2/insight/continuation/forms/{forms[1]['formId']}/reference",
+                data={"baseRevision": forms[1]["revision"], "file": (reference, "reference.png")},
+                headers={"Idempotency-Key": "image-card-reference"},
+            )
+        assert bound.status_code == 200, bound.get_data(as_text=True)
+
+        def submit(body, key):
+            accepted = client.post(
+                f"/api/v2/insight/books/{book_id}/continuation/jobs",
+                json=body,
+                headers={"Idempotency-Key": key},
+            )
+            assert accepted.status_code == 202, accepted.get_data(as_text=True)
+            return accepted.get_json()["jobIds"][0]
+
+        sheet_commands = [{"kind": "character_sheet", "formId": form["formId"]} for form in forms]
+        queued = [submit(command, f"image-card-task-{index}") for index, command in enumerate(sheet_commands)]
+        catalog, = settings.load(domains=("online_models",))["settings"]
+        connection = next(card["connection"] for card in catalog["payload"]["models"] if card["id"] == gen_id)
+        connection["id"] = new_connection_id = str(uuid.uuid4())
+        settings.save_transaction(
+            settings=(SettingMutation("online_models", catalog["payload"], catalog["revision"]),),
+            credentials_edits=(CredentialEdit("online_model_connection", new_connection_id,
+                                             {"api_key": "fixture-new-generate"}, 0),),
+        )
+        queue = JobQueueRepository(engine)
+        worker = ContinuationWorkerService(data_root=platform["data_root"], engine=engine, jobs=queue)
+        planning_worker = ContinuationWorkerService(
+            data_root=platform["data_root"], engine=engine, jobs=queue, algorithms=FakeContinuationAlgorithms(),
+        )
+        loop = JobWorkerLoop(queue, worker_epoch_id=platform["epoch_id"], handlers={
+            "continuation_generate_character_sheet": worker.handle,
+            "continuation_generate_image": worker.handle,
+            "continuation_generate_script": planning_worker.handle,
+            "continuation_generate_page": planning_worker.handle,
+        })
+
+        def run_jobs(ids):
+            for job_id in ids:
+                fence = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+                assert fence is not None and fence.job_id == job_id
+                loop._run_attempt(fence, threading.Event())
+                job = queue.get_job(job_id)
+                assert job["status"] == "completed", job
+
+        run_jobs(queued)
+        run_jobs([submit(command, f"image-card-repeat-{index}") for index, command in enumerate(sheet_commands)])
+        assert [(operation, key, model, len(files)) for operation, key, model, files in calls] == [
+            ("generations", "Bearer fixture-generate", "same-image-model", 0),
+            ("edits", "Bearer fixture-edit", "same-image-model", 1),
+            ("generations", "Bearer fixture-new-generate", "same-image-model", 0),
+            ("edits", "Bearer fixture-edit", "same-image-model", 1),
+        ]
+        for _, _, _, files in (calls[1], calls[3]):
+            with Image.open(BytesIO(files[0])) as image:
+                assert image.size == (32, 24)
+                assert image.getpixel((0, 0))[:3] == (0, 128, 0)
+        storage = AssetStorageService(platform["data_root"], engine)
+        published = {row["formId"]: row for row in repository.list_forms(project_id=project["projectId"])["items"]}
+        for form, color in zip(forms, ((255, 0, 0), (0, 0, 255)), strict=True):
+            versions = published[form["formId"]]["imageVersions"]
+            assert len(versions) == 2
+            for version in versions:
+                record = storage.get_record(version["assetId"])
+                with Image.open(storage.resolve_relative_path(record.relative_path)) as image:
+                    assert image.size == (48, 32)
+                    assert image.getpixel((0, 0))[:3] == color
+
+        run_jobs([submit({"kind": "script"}, "image-card-script")])
+        run_jobs([submit({"kind": "pages", "ordinals": [1]}, "image-card-pages")])
+        run_jobs([submit({"kind": "images", "ordinals": [1]}, "image-card-page-image")])
+        assert len(calls) == 5
+        operation, key, model, page_references = calls[-1]
+        assert (operation, key, model) == ("edits", "Bearer fixture-edit", "same-image-model")
+        assert len(page_references) == len(platform["page_ids"])
+        page_version, = repository.bootstrap(book_id=book_id)["project"]["pages"][0]["imageVersions"]
+        record = storage.get_record(page_version["assetId"])
+        with Image.open(storage.resolve_relative_path(record.relative_path)) as image:
+            assert image.getpixel((0, 0))[:3] == (0, 0, 255)
+    finally:
+        server.shutdown()
+        server_thread.join()
+        server.server_close()
 
 
 def test_continuation_character_forms_and_sheet_are_versioned(

@@ -1407,7 +1407,7 @@ def test_browser_credentials_are_memory_only_and_owner_scoped(
             json={"settings": [{"domain": "online_models", "baseRevision": 1, "payload": {
                 "providerDefaults": {"custom": connection},
                 "models": [{"id": model_id, "connection": connection, "modelName": "test-model",
-                            "tags": ["text"], "extraBody": {}}],
+                            "operation": "text", "extraBody": {}}],
             }}], "providerSettings": [{"domain": "translation", "provider": "custom", "baseRevision": 0,
                                        "payload": {"onlineModelId": model_id}}]},
         )

@@ -29,6 +29,7 @@ export interface ImageDetectionFields {
 
 export interface ImageWorkflowFields {
   translationStatus: TranslationStatus
+  isImageTranslation?: boolean
   failedTranslationJobId?: string
 }
 

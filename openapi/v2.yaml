@@ -682,6 +682,7 @@ paths:
               - llm
               - embedding
               - reranker
+              - online_model
               - font_matching
               - upscale
       requestBody:
@@ -6114,9 +6115,9 @@ components:
         hasKey: {type: boolean}
         currentVersion: {type: integer, minimum: 1}
         revision: {type: integer, minimum: 1}
-    OnlineModelTag:
+    OnlineModelOperation:
       type: string
-      enum: [text, vision, embedding, rerank, imageGen, decision, tools]
+      enum: [text, vision, translation, ocr, embedding, rerank, textToImage, imageToImage, decision, tools]
     OnlineModelConnection:
       type: object
       additionalProperties: false
@@ -6128,16 +6129,12 @@ components:
     OnlineModel:
       type: object
       additionalProperties: false
-      required: [id, connection, modelName, tags, extraBody]
+      required: [id, connection, modelName, operation, extraBody]
       properties:
         id: {$ref: "#/components/schemas/Uuid"}
         connection: {$ref: "#/components/schemas/OnlineModelConnection"}
         modelName: {type: string}
-        tags:
-          type: array
-          minItems: 1
-          uniqueItems: true
-          items: {$ref: "#/components/schemas/OnlineModelTag"}
+        operation: {$ref: "#/components/schemas/OnlineModelOperation"}
         extraBody: {type: object, additionalProperties: true}
     OnlineModelCatalog:
       description: Payload of the online_models settings entry. Secrets are maintained through online_model_connection credential edits.
@@ -6288,6 +6285,7 @@ components:
             - translate-current
             - translate-batch
             - hq-batch
+            - image-translate-batch
             - proofread-batch
             - remove-current
             - remove-batch
@@ -6360,6 +6358,8 @@ components:
       additionalProperties: false
       properties:
         provider: {type: string}
+        operation: {$ref: "#/components/schemas/OnlineModelOperation"}
+        extraBody: {type: object, additionalProperties: true}
         domain: {type: string}
         secret:
           type: object
@@ -6926,7 +6926,7 @@ components:
       properties:
         mode:
           type: string
-          enum: [standard, hq, proofread, remove_text]
+          enum: [standard, hq, image, proofread, remove_text]
         executionMode:
           type: string
           enum: [sequential, parallel]
@@ -9112,6 +9112,9 @@ components:
         isManuallyAnnotated:
           type: boolean
           description: Whether this page has a successfully saved manual edit.
+        isImageTranslation:
+          type: boolean
+          description: The current translation result is a whole-page raster from an image model.
         failedTranslationJobId:
           description: Retry source when the page's latest completed or failed translation item is a failure.
           $ref: "#/components/schemas/Uuid"

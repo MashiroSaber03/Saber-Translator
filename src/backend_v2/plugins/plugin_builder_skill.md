@@ -65,10 +65,12 @@ complete UTF-8 file content. There is no shell, dependency installer, full-proje
 source reader, model test runner, or browser tool. In modify mode, inspect the
 existing manifest and source before editing; preserve unrelated behavior.
 
-In execution, the user has already pressed Start. Implement the agreed request
-without asking for another start confirmation. A failed validation is feedback:
-repair the reported files and validate again. Call `finish` only when the complete
-implementation passes validation; writing the manifest alone is not completion.
+In execution, the user has already pressed Start. Create the required `plugin.json`
+first for a new plugin, then write its declared entry point and any supporting
+files. The host runs `validate_plugin` after each successful write or deletion
+and returns its result with the tool response. Use the feedback to complete the
+package. Call `finish` once the requested behavior is implemented and the current
+files pass validation.
 
 Runtime plugins run as Python in the Worker process, not in a Python security
 sandbox. Nevertheless, supported development must use the interfaces in this
@@ -235,7 +237,12 @@ Atomic hook data uses these exact fields:
 - `detect`: before has `pageId`, `sourceAssetId`, `detectorConfig`; after has
   `pageId`, `bubbles`, `textMaskAssetId`.
 - `ocr`: before has `pageId`, `sourceAssetId`, `bubbles`, `ocrConfig`; after
-  has `pageId`, `originalTexts`, `ocrResults`.
+  has `pageId`, `originalTexts`, `ocrResults`. `originalTexts` contains the
+  recognized strings. `ocrResults` contains objects with a `text` field and
+  recognition metadata. When correcting text, return both arrays, for example
+  `result["originalTexts"] = corrected_texts` and
+  `result["ocrResults"] = [dict(row, text=text) for row, text in zip(data["ocrResults"], corrected_texts)]`.
+  Keep each result's other fields and the original array order.
 - `color`: before has `pageId`, `sourceAssetId`, `bubbles`; after has
   `pageId`, `colors`. Each color has `fgColor`, `bgColor`, and `confidence`.
 - `translate`: before has `pageId`, `originalTexts`, `translationConfig`;
@@ -403,9 +410,9 @@ positional formatting. Never log full configs containing credential references.
 
 ## Validation and delivery
 
-Before finishing, call `validate_plugin` after the last edit and
-fix every reported error. It checks package/manifest, Python compilation, method
-signatures, and statically recognizable hook-contract violations. It does not
+Before finishing, check the validation result for the current files and fix
+every reported error. Validation checks package/manifest, Python compilation,
+method signatures, and statically recognizable hook-contract violations. It does not
 execute model calls, prove dependencies are available, prove every output is
 valid, or prove that the feature works. Do not claim live testing from this tool.
 

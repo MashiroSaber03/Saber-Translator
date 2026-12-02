@@ -25,6 +25,7 @@ from src.backend_v2.redaction import (
     redact_sensitive_value,
     secret_values_from_json,
 )
+from src.backend_v2.storage.assets import is_image_translation_pointer
 from src.backend_v2.storage.database import immediate_transaction
 from src.backend_v2.plugins.snapshots import enabled_plugin_snapshots
 from src.backend_v2.storage.schema import (
@@ -1159,7 +1160,14 @@ class RenderRequestRepository:
         page = connection.execute(select(pages).where(pages.c.id == page_id)).mappings().one()
         revision = page["document_revision"]
         pointers = {row["role"]: dict(row) for row in connection.execute(
-            select(page_assets).where(page_assets.c.page_id == page_id)).mappings()}
+            select(page_assets, is_image_translation_pointer(page_assets).label("image_translation"))
+            .where(page_assets.c.page_id == page_id)).mappings()}
+        previous = pointers.get("translated")
+        if previous and previous["image_translation"] and previous["input_source_revision"] == page["source_revision"]:
+            connection.execute(update(pages).where(pages.c.id == page_id).values(
+                render_status="ready", rendered_revision=revision, updated_at=utcnow(),
+            ))
+            return False
 
         def current(role: str):
             asset = pointers.get(role)
@@ -1174,7 +1182,7 @@ class RenderRequestRepository:
         if not rendered and clean is not None and not has_text:
             # The current clean export includes graphic layers too. An older
             # clean pointer cannot stand in for unsaved painting or repair work.
-            values = {key: value for key, value in clean.items() if key not in {"page_id", "role"}}
+            values = {key: clean[key] for key in page_assets.c.keys() if key not in {"page_id", "role"}}
             if "translated" in pointers:
                 connection.execute(update(page_assets).where(page_assets.c.page_id == page_id,
                     page_assets.c.role == "translated").values(**values))

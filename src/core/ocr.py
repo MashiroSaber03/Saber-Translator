@@ -1,13 +1,14 @@
 import logging
 import math
+from statistics import median
 from typing import List, Optional
-from PIL import Image
+from PIL import Image, ImageOps
 import io
 import torch
 
 from src.interfaces.manga_ocr_interface import recognize_japanese_text
 from src.interfaces.paddle_ocr_onnx_interface import get_paddle_ocr_handler
-from src.interfaces.baidu_ocr_interface import recognize_text_with_baidu_ocr
+from src.shared.baidu_ocr import recognize_text_with_baidu_ocr
 from src.shared import constants
 from src.interfaces.vision_interface import call_ai_vision_ocr_service
 from src.shared.ai_providers import (
@@ -20,7 +21,7 @@ from src.shared.openai_options import (
     OpenAICompatibleOptions,
     create_openai_compatible_options,
 )
-from src.shared.image_helpers import image_to_rgb_array
+from src.shared.image_helpers import image_to_rgb_array, is_panel_rule
 from src.shared.paddleocr_vl import (
     PADDLEOCR_VL_DEFAULT_LANGUAGE,
     PADDLEOCR_VL_LANGUAGE_NAMES,
@@ -447,39 +448,54 @@ def _recognize_with_ai_vision_results(
 
     for i, (x1, y1, x2, y2) in enumerate(bubble_coords):
         try:
-            bubble_img_np = img_np[y1:y2, x1:x2]
-            bubble_img_pil = Image.fromarray(bubble_img_np)
-            try:
-                orig_w, orig_h = bubble_img_pil.size
-                if ai_vision_min_image_size > 0 and (orig_w < ai_vision_min_image_size or orig_h < ai_vision_min_image_size):
-                    scale = max(ai_vision_min_image_size / orig_w, ai_vision_min_image_size / orig_h)
-                    new_w = int(orig_w * scale)
-                    new_h = int(orig_h * scale)
-                    resized = bubble_img_pil.resize(
-                        (new_w, new_h),
-                        Image.Resampling.LANCZOS,
-                    )
-                    bubble_img_pil.close()
-                    bubble_img_pil = resized
+            extracted_text = ""
+            if not is_panel_rule(img_np, (x1, y1, x2, y2)):
+                bubble_img = Image.fromarray(img_np[y1:y2, x1:x2])
+                try:
+                    width, height = bubble_img.size
+                    short_side = min(width, height)
+                    if short_side < ai_vision_min_image_size:
+                        scale = ai_vision_min_image_size / short_side
+                        resized = bubble_img.resize(
+                            (int(width * scale), int(height * scale)), Image.Resampling.LANCZOS,
+                        )
+                        bubble_img.close()
+                        bubble_img = resized
 
-                extracted_text_final = call_ai_vision_ocr_service(
-                    bubble_img_pil,
-                    provider=ai_vision_provider,
-                    api_key=ai_vision_api_key,
-                    model_name=ai_vision_model_name,
-                    prompt=current_prompt,
-                    prompt_mode=ai_vision_prompt_mode,
-                    custom_base_url=custom_ai_vision_base_url,
-                    openai_options=effective_options,
-                    credential_version_id=credential_version_id,
-                    compress_vision_images=compress_vision_images,
-                )
-            finally:
-                bubble_img_pil.close()
+                    width, height = bubble_img.size
+                    short_side = min(width, height)
+                    if (
+                        ai_vision_min_image_size > 0
+                        and short_side <= constants.DEFAULT_AI_VISION_MIN_IMAGE_SIZE
+                        and max(width, height) >= 2 * short_side
+                    ):
+                        # Keep the glyph scale and separate thin text lines from the crop edges.
+                        corners = [bubble_img.getpixel(point) for point in (
+                            (0, 0), (width - 1, 0), (0, height - 1), (width - 1, height - 1),
+                        )]
+                        background = tuple(int(median(channel)) for channel in zip(*corners))
+                        padded = ImageOps.expand(bubble_img, border=max(1, short_side // 4), fill=background)
+                        bubble_img.close()
+                        bubble_img = padded
+
+                    extracted_text = call_ai_vision_ocr_service(
+                        bubble_img,
+                        provider=ai_vision_provider,
+                        api_key=ai_vision_api_key,
+                        model_name=ai_vision_model_name,
+                        prompt=current_prompt,
+                        prompt_mode=ai_vision_prompt_mode,
+                        custom_base_url=custom_ai_vision_base_url,
+                        openai_options=effective_options,
+                        credential_version_id=credential_version_id,
+                        compress_vision_images=compress_vision_images,
+                    )
+                finally:
+                    bubble_img.close()
 
             results.append(
                 create_ocr_result(
-                    extracted_text_final,
+                    extracted_text,
                     constants.AI_VISION_OCR_ENGINE_ID,
                     primary_engine=primary_engine,
                     fallback_used=fallback_used,

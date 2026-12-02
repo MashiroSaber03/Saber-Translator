@@ -72,7 +72,7 @@ import { useSettingsStore } from '@/stores/settings'
 const onlineChoice = {
   id: 'catalog-model', modelName: 'configured-model',
   connection: { id: 'connection', provider: 'deepseek', baseUrl: '' },
-  tags: ['text' as const, 'vision' as const], extraBody: {},
+  operation: 'text' as const, extraBody: {},
 }
 
 const componentSourcePath = resolve(process.cwd(), 'src/components/settings/TranslationSettings.vue')

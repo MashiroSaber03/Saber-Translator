@@ -15,10 +15,6 @@ export const LLM_PROVIDER_OPTIONS = getProviderOptionsForCapability('chat')
 
 export const EMBEDDING_PROVIDER_OPTIONS = getProviderOptionsForCapability('embedding')
 
-export const RERANKER_PROVIDER_OPTIONS = getProviderOptionsForCapability('rerank')
-
-export const IMAGE_GEN_PROVIDER_OPTIONS = getProviderOptionsForCapability('imageGen')
-
 export const ARCHITECTURE_OPTIONS = [
   { value: 'simple', label: '简洁模式 - 批量分析 → 全书总结（短篇）' },
   { value: 'standard', label: '标准模式 - 批量分析 → 段落总结 → 全书总结' },

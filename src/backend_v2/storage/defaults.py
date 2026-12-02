@@ -111,10 +111,11 @@ DEFAULT_INSIGHT_SETTINGS: dict[str, object] = {
         }
     },
     "vlm": {"provider": "gemini"},
-    "chat": {"provider": "gemini", "useSameAsVlm": False},
+    "chat": {"provider": "gemini"},
     "embedding": {"provider": "openai"},
     "reranker": {"provider": "jina"},
     "imageGen": {"provider": "gpt2api"},
+    "imageEdit": {"provider": "gpt2api"},
 }
 
 FACTORY_PROMPTS: dict[str, str] = {
@@ -187,6 +188,7 @@ def default_translation_settings() -> dict[str, object]:
         "enableSaberYoloRefine": True,
         "saberYoloRefineOverlapThreshold": 50.0,
         "baiduOcr": {
+            "provider": "online",
             "version": "standard",
             "sourceLanguage": "JAP",
         },
@@ -254,6 +256,7 @@ def default_translation_settings() -> dict[str, object]:
                 business_retries=3,
             ),
         },
+        "imageTranslation": {"provider": "openai", "modelName": "", "customBaseUrl": ""},
         "proofreading": {
             "enabled": False,
             "rounds": [],

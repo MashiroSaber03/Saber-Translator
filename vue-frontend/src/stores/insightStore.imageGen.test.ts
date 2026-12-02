@@ -37,59 +37,17 @@ describe('useInsightStore imageGen config', () => {
     })
   })
 
-  it('restores per-provider imageGen runtime settings when switching providers', () => {
+  it('restores retry settings by card ID even when both cards use the same supplier', () => {
     const store = useInsightStore()
-
-    store.updateImageGenConfig({
-      provider: 'gpt2api',
-      apiKey: 'first-key',
-      model: 'gpt-image-2',
-      baseUrl: 'https://first.example.com/v1',
-      transportRetries: 4,
-      businessRetries: 5,
-      timeoutSeconds: 6,
-    })
-
-    store.switchImageGenProviderDraft({
-      ...store.config.imageGen,
-      provider: 'future-image-provider',
-    })
-    store.updateImageGenConfig({
-      provider: 'future-image-provider',
-      apiKey: 'second-key',
-      model: 'future-image-model',
-      baseUrl: 'https://second.example.com/v1',
-      transportRetries: 7,
-      businessRetries: 8,
-      timeoutSeconds: 9,
-    })
-    store.switchImageGenProviderDraft({
-      ...store.config.imageGen,
-      provider: 'gpt2api',
-    })
-
-    expect(store.config.imageGen).toEqual({
-      provider: 'gpt2api',
-      apiKey: 'first-key',
-      model: 'gpt-image-2',
-      baseUrl: 'https://first.example.com/v1',
-      transportRetries: 4,
-      businessRetries: 5,
-      timeoutSeconds: 6,
-    })
-  })
-
-  it('does not backfill gpt-image-2 when switching to newapi without a cached model', () => {
-    const store = useInsightStore()
-
-    store.switchImageGenProviderDraft({
-      ...store.config.imageGen,
-      provider: 'newapi',
-    })
-
-    expect(store.config.imageGen.provider).toBe('newapi')
-    expect(store.config.imageGen.model).toBe('')
-    expect(store.config.imageGen.baseUrl).toBe('')
+    const first = {
+      id: 'first', operation: 'textToImage' as const, modelName: 'same-image-model', extraBody: {},
+      connection: { id: 'connection-first', provider: 'openai', baseUrl: '' },
+    }
+    const second = { ...first, id: 'second', connection: { ...first.connection, id: 'connection-second' } }
+    store.updateImageGenConfig({ ...store.onlineModelDraft('imageGen', first, store.config.imageGen), timeoutSeconds: 6 })
+    store.updateImageGenConfig({ ...store.onlineModelDraft('imageGen', second, store.config.imageGen), timeoutSeconds: 9 })
+    const restored = store.onlineModelDraft('imageGen', first, store.config.imageGen)
+    expect(restored).toMatchObject({ onlineModelId: first.id, timeoutSeconds: 6, apiKey: '', baseUrl: '' })
   })
 
   it('preserves explicit zero business retries in settings snapshots', () => {
@@ -162,6 +120,7 @@ describe('useInsightStore imageGen config', () => {
           timeoutSeconds: 0,
         },
       },
+      imageEdit: {},
       imageGen: {
         gpt2api: {
           apiKey: 'image-key',
@@ -183,17 +142,15 @@ describe('useInsightStore imageGen config', () => {
     expect(restored.imageGen.gpt2api?.businessRetries).toBe(0)
   })
 
-  it('preserves an explicitly empty cached base URL when switching back to a provider', () => {
+  it('uses the current card address instead of stale draft metadata', () => {
     const store = useInsightStore()
-    store.updateImageGenConfig({
-      ...store.config.imageGen,
-      baseUrl: '',
-    })
-
-    store.switchImageGenProviderDraft({ ...store.config.imageGen, provider: 'newapi' })
-    store.switchImageGenProviderDraft({ ...store.config.imageGen, provider: 'gpt2api' })
-
-    expect(store.config.imageGen.baseUrl).toBe('')
+    const card = {
+      id: 'card', operation: 'imageToImage' as const, modelName: 'same-image-model', extraBody: {},
+      connection: { id: 'connection', provider: 'openai', baseUrl: '' },
+    }
+    store.updateImageGenConfig({ onlineModelId: card.id, baseUrl: 'https://stale.example/v1' }, 'imageEdit')
+    expect(store.onlineModelDraft('imageEdit', card, store.config.imageEdit).baseUrl).toBe('')
+    expect(store.config.imageGen.onlineModelId).toBeUndefined()
   })
 
   it('does not retain references owned by an applied settings snapshot', () => {

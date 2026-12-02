@@ -48,7 +48,7 @@ describe('useValidation', () => {
     expect(useValidation().validateBeforeTranslation('proofread')).toBe(false)
   })
 
-  it('rejects a provider that does not support normal translation', async () => {
+  it('requires a card for online translation', async () => {
     const { useValidation } = await import('@/composables/useValidation')
     const settingsStore = useSettingsStore()
     settingsStore.settings.translation.provider = 'openai' as never
@@ -56,14 +56,17 @@ describe('useValidation', () => {
     settingsStore.settings.translation.modelName = 'gpt-4o'
 
     expect(useValidation().validateBeforeTranslation('normal')).toBe(false)
+    settingsStore.settings.translation.onlineModelId = 'text-card'
+    expect(useValidation().validateBeforeTranslation('normal')).toBe(true)
   })
 
-  it('allows a local custom AI vision OCR service without an API key', async () => {
+  it('allows a vision card on a local compatible endpoint without an API key in the workflow', async () => {
     const { useValidation } = await import('@/composables/useValidation')
     const settingsStore = useSettingsStore()
     settingsStore.setOcrEngine('ai_vision')
     settingsStore.setAiVisionOcrProvider('custom')
     settingsStore.updateAiVisionOcr({
+      onlineModelId: 'vision-card',
       apiKey: '',
       modelName: 'local-vision-model',
       customBaseUrl: 'http://127.0.0.1:8000/v1',

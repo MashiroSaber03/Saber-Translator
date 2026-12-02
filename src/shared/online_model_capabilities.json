@@ -1,27 +1,41 @@
 {
-  "tags": {
-    "text": { "label": "文本", "capabilities": ["translation", "hqTranslation", "chat", "pluginAgent", "webImportAgent"] },
-    "vision": { "label": "视觉", "capabilities": ["vlm", "visionOcr", "hqTranslation"] },
-    "embedding": { "label": "向量", "capabilities": ["embedding"] },
-    "rerank": { "label": "重排", "capabilities": ["rerank"] },
-    "imageGen": { "label": "生图", "capabilities": ["imageGen"] },
-    "decision": { "label": "决策", "capabilities": [] },
-    "tools": { "label": "工具调用", "capabilities": ["webImportAgent"] }
+  "operations": {
+    "text": { "label": "文本", "protocol": "chat" },
+    "vision": { "label": "文本-视觉", "protocol": "vlm" },
+    "translation": { "label": "机器翻译", "providers": ["caiyun", "baidu_translate", "youdao_translate"] },
+    "ocr": { "label": "机器OCR", "providers": ["baidu_ocr"] },
+    "embedding": { "label": "向量", "protocol": "embedding" },
+    "rerank": { "label": "重排", "protocol": "rerank" },
+    "textToImage": { "label": "文生图", "protocol": "textToImage" },
+    "imageToImage": { "label": "图生图", "protocol": "imageToImage" },
+    "decision": { "label": "决策", "providers": ["openai_decisions", "jev"] },
+    "tools": { "label": "工具调用", "protocol": "tools" }
   },
   "roles": {
-    "translation": { "tags": ["text"], "capability": "translation" },
-    "hq": { "tags": ["text", "vision"], "capability": "hqTranslation" },
-    "proofreading": { "tags": ["text", "vision"], "capability": "hqTranslation" },
-    "ai_vision_ocr": { "tags": ["vision"], "capability": "visionOcr" },
-    "ocr": { "tags": ["vision"] },
-    "insight_vlm": { "tags": ["vision"], "capability": "vlm" },
-    "insight_chat": { "tags": ["text"], "capability": "chat" },
-    "insight_embedding": { "tags": ["embedding"], "capability": "embedding" },
-    "insight_reranker": { "tags": ["rerank"], "capability": "rerank" },
-    "insight_image_gen": { "tags": ["imageGen"], "capability": "imageGen" },
-    "plugin_agent": { "tags": ["text"], "capability": "pluginAgent" },
-    "browser_dom_agent": { "tags": ["text"], "capability": "pluginAgent" },
-    "web_import_agent": { "tags": ["text", "tools"], "capability": "webImportAgent" },
-    "font_matching": { "tags": ["decision"] }
+    "translation": ["text", "vision", "translation"],
+    "image_translation": ["imageToImage"],
+    "hq": ["vision"],
+    "proofreading": ["vision"],
+    "ai_vision_ocr": ["vision"],
+    "ocr": ["ocr"],
+    "ocr_picker": ["vision", "ocr"],
+    "insight_vlm": ["vision"],
+    "insight_chat": ["text", "vision"],
+    "insight_embedding": ["embedding"],
+    "insight_reranker": ["rerank"],
+    "insight_image_gen": ["textToImage"],
+    "insight_image_edit": ["imageToImage"],
+    "plugin_agent": ["text", "vision"],
+    "browser_dom_agent": ["text", "vision"],
+    "web_import_agent": ["tools"],
+    "font_matching": ["decision"]
+  },
+  "protocolAliases": {
+    "translation": ["chat"],
+    "hqTranslation": ["vlm"],
+    "visionOcr": ["vlm"],
+    "pluginAgent": ["chat"],
+    "webImportAgent": ["tools"],
+    "imageGen": ["textToImage", "imageToImage"]
   }
 }

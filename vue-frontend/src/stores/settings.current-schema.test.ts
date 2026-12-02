@@ -141,168 +141,22 @@ describe('useSettingsStore backend-first loading', () => {
     expect(store.settings.textStyle.useAutoTextColor).toBe(false)
   })
 
-  it('loads provider memory and hydrates the stored API key into the form', async () => {
+  it('loads a selected card without copying its connection credential into the feature', async () => {
     const settings = createDefaultSettings()
-    settings.translation = {
-      ...settings.translation,
-      provider: 'custom',
-      apiKey: '',
-      modelName: 'translation-model',
-      customBaseUrl: 'https://translation.example.com/v1',
-    }
+    Object.assign(settings.translation, { provider: 'openai', modelName: 'gpt-4o-mini', onlineModelId: 'text-card' })
     settingsApiMocks.getV2Settings.mockResolvedValue({
       settings: [
-        {
-          domain: 'translation',
-          revision: 4,
-          payload: settings,
-        },
-        {
-          domain: 'text_style_defaults',
-          revision: 1,
-          payload: settings.textStyle,
-        },
-        workflowPreferencesEntry(),
-        exportPreferencesEntry(),
+        { domain: 'translation', revision: 4, payload: settings },
+        { domain: 'text_style_defaults', revision: 1, payload: settings.textStyle },
+        workflowPreferencesEntry(), exportPreferencesEntry(),
       ],
-      bookSettings: [],
-      providerSettings: [{
-        domain: 'translation',
-        provider: 'custom',
-        revision: 2,
-        credentialVersionId: 'version-1',
-        payload: {
-          modelName: 'cached-model',
-          customBaseUrl: 'https://cached.example.com/v1',
-          openaiOptions: settings.translation.openaiOptions,
-        },
-      }],
-      credentials: [{
-        credentialId: 'credential-1',
-        credentialVersionId: 'version-1',
-        currentVersion: 1,
-        domain: 'translation',
-        hasKey: true,
-        provider: 'custom',
-        revision: 1,
-        secret: { api_key: 'stored-api-key' },
-      }],
+      bookSettings: [], providerSettings: [], credentials: [],
     })
-
     const store = useSettingsStore()
-    store.initSettings()
     expect(await store.loadFromBackend()).toBe(true)
-
-    expect(store.settings.translation.provider).toBe('custom')
-    expect(store.settings.translation.apiKey).toBe('stored-api-key')
-    expect(store.providerConfigs.translation.custom?.modelName).toBe('cached-model')
-    expect(store.credentialSummaries[0]?.hasKey).toBe(true)
-
-    settingsApiMocks.saveV2SettingsTransaction.mockResolvedValue({
-      settings: [
-        { domain: 'translation', revision: 5 },
-        { domain: 'text_style_defaults', revision: 2 },
-      ],
-      bookSettings: [],
-      providerSettings: [{
-        domain: 'translation',
-        provider: 'custom',
-        revision: 3,
-      }],
-      credentials: [],
-      prompts: [],
-    })
+    expect(store.settings.translation).toMatchObject({ onlineModelId: 'text-card', apiKey: '', modelName: 'gpt-4o-mini' })
     expect(await store.saveToBackend()).toBe(true)
     expect(settingsApiMocks.saveV2SettingsTransaction).not.toHaveBeenCalled()
-    store.settings.translation.modelName = 'updated-model'
-    expect(await store.saveToBackend()).toBe(true)
-    const transaction = settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]?.[0]
-    expect(transaction.credentialEdits).not.toContainEqual(expect.objectContaining({
-      domain: 'translation',
-      provider: 'custom',
-    }))
-    expect(transaction.providerSettings).toContainEqual(expect.objectContaining({
-      domain: 'translation',
-      provider: 'custom',
-      credentialVersionId: 'version-1',
-    }))
-    expect(store.settings.translation.apiKey).toBe('stored-api-key')
-  })
-
-  it('saves a new API key, applies its returned summary, and keeps it usable', async () => {
-    const initialSettings = createDefaultSettings()
-    initialSettings.translation = {
-      ...initialSettings.translation,
-      provider: 'deepseek',
-      apiKey: '',
-      modelName: 'deepseek-chat',
-    }
-    const initialDocument = {
-      settings: [
-        {
-          domain: 'translation',
-          revision: 1,
-          payload: initialSettings,
-        },
-        {
-          domain: 'text_style_defaults',
-          revision: 1,
-          payload: initialSettings.textStyle,
-        },
-        workflowPreferencesEntry(),
-        exportPreferencesEntry(),
-      ],
-      bookSettings: [],
-      providerSettings: [],
-      credentials: [],
-    }
-    settingsApiMocks.getV2Settings.mockResolvedValueOnce(initialDocument)
-    settingsApiMocks.saveV2SettingsTransaction.mockResolvedValue({
-      settings: [
-        { domain: 'translation', revision: 2 },
-        { domain: 'text_style_defaults', revision: 2 },
-      ],
-      bookSettings: [],
-      providerSettings: [{
-        domain: 'translation',
-        provider: 'deepseek',
-        revision: 1,
-      }],
-      credentials: [{
-        credentialId: 'credential-1',
-        credentialVersionId: 'version-1',
-        currentVersion: 1,
-        domain: 'translation',
-        hasKey: true,
-        provider: 'deepseek',
-        revision: 1,
-        secret: { api_key: 'sk-new-secret' },
-      }],
-      prompts: [],
-    })
-
-    const store = useSettingsStore()
-    expect(await store.loadFromBackend()).toBe(true)
-    store.updateTranslationService({
-      apiKey: '  sk-new-secret  ',
-      modelName: 'deepseek-chat',
-    })
-
-    expect(await store.saveToBackend()).toBe(true)
-    const transaction = settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]?.[0]
-    expect(transaction.credentialEdits).toContainEqual(expect.objectContaining({
-      domain: 'translation',
-      provider: 'deepseek',
-      secret: { api_key: 'sk-new-secret' },
-    }))
-    expect(transaction.providerSettings).toContainEqual(expect.objectContaining({
-      domain: 'translation',
-      provider: 'deepseek',
-      credentialEditRef: 'credential:translation:deepseek',
-    }))
-    expect(store.settings.translation.apiKey).toBe('  sk-new-secret  ')
-    expect(store.credentialSummaries[0]?.secret).toEqual({ api_key: 'sk-new-secret' })
-    expect(settingsApiMocks.getV2Settings).toHaveBeenCalledTimes(1)
   })
 
   it('does not restore a stale chapter snapshot after saving parallel mode', async () => {
@@ -354,9 +208,10 @@ describe('useSettingsStore backend-first loading', () => {
     })
   })
 
-  it('keeps globally stored API keys when an active chapter state is reapplied', async () => {
+  it('keeps the saved card when an active chapter state is reapplied', async () => {
     const settings = createDefaultSettings()
     settings.translation.provider = 'siliconflow'
+    settings.translation.onlineModelId = '11111111-1111-4111-8111-111111111111'
     const document = {
       settings: [
         {
@@ -380,7 +235,7 @@ describe('useSettingsStore backend-first loading', () => {
     const store = useSettingsStore()
     expect(await store.loadFromBackend()).toBe(true)
     expect(store.hydrateChapterWorkState('chapter-1', {
-      translation: { provider: 'siliconflow' },
+      translation: { provider: '11111111-1111-4111-8111-111111111111' },
     })).toBe(true)
 
     settingsApiMocks.getV2Settings.mockResolvedValueOnce({
@@ -390,7 +245,7 @@ describe('useSettingsStore backend-first loading', () => {
         provider: 'siliconflow',
         revision: 1,
         credentialVersionId: 'version-1',
-        payload: { modelName: 'model-1' },
+        payload: { onlineModelId: '11111111-1111-4111-8111-111111111111', modelName: 'model-1', customBaseUrl: '' },
       }],
       credentials: [{
         credentialId: 'credential-1',
@@ -405,7 +260,11 @@ describe('useSettingsStore backend-first loading', () => {
     })
 
     expect(await store.loadFromBackend()).toBe(true)
-    expect(store.settings.translation.apiKey).toBe('stored-api-key')
+    expect(store.settings.translation).toMatchObject({
+      onlineModelId: '11111111-1111-4111-8111-111111111111',
+      modelName: 'model-1',
+      apiKey: '',
+    })
   })
 
   it('keeps current-page text style separate from reloaded global defaults', async () => {
@@ -518,36 +377,28 @@ describe('useSettingsStore backend-first loading', () => {
     expect(translationMutation).toBeUndefined()
   })
 
-  it('saves each Baidu OCR credential field even when one is empty', async () => {
+  it('writes the chosen Baidu OCR card and its language without connection fields', async () => {
     const settings = createDefaultSettings()
     settingsApiMocks.getV2Settings.mockResolvedValue({
       settings: [
-        {
-          domain: 'translation',
-          revision: 1,
-          payload: settings,
-        },
-        {
-          domain: 'text_style_defaults',
-          revision: 1,
-          payload: settings.textStyle,
-        },
-        workflowPreferencesEntry(),
-        exportPreferencesEntry(),
+        { domain: 'translation', revision: 1, payload: settings },
+        { domain: 'text_style_defaults', revision: 1, payload: settings.textStyle },
+        workflowPreferencesEntry(), exportPreferencesEntry(),
       ],
-      bookSettings: [],
-      providerSettings: [],
-      credentials: [],
+      bookSettings: [], providerSettings: [], credentials: [],
     })
-
     const store = useSettingsStore()
     expect(await store.loadFromBackend()).toBe(true)
-    store.updateBaiduOcr({ apiKey: 'replacement-only', secretKey: '' })
+    store.updateBaiduOcr({ onlineModelId: 'ocr-card', version: 'high_precision', sourceLanguage: 'JAP' })
     settingsApiMocks.saveV2SettingsTransaction.mockResolvedValue({ settings: [], providerSettings: [], credentials: [], prompts: [] })
-
     expect(await store.saveToBackend()).toBe(true)
-    expect(settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]![0].credentialEdits).toContainEqual(
-      expect.objectContaining({ domain: 'ocr', secret: { baidu_api_key: 'replacement-only', baidu_secret_key: '' } }),
-    )
+    const transaction = settingsApiMocks.saveV2SettingsTransaction.mock.calls[0]![0]
+    expect(transaction.settings[0].payload.baiduOcr.provider).toBe('ocr-card')
+    expect(transaction.providerSettings).toEqual([expect.objectContaining({
+      domain: 'ocr', provider: 'ocr-card', payload: { sourceLanguage: 'JAP' },
+    })])
+    expect(transaction.credentialEdits).toEqual([])
   })
+
+
 })

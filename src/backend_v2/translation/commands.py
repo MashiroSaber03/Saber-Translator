@@ -35,6 +35,7 @@ from src.backend_v2.runtime_profile import RuntimeProfile
 from src.backend_v2.timestamps import utcnow
 from src.shared.ai_providers import (
     HQ_TRANSLATION_CAPABILITY,
+    IMAGE_TO_IMAGE_CAPABILITY,
     TRANSLATION_CAPABILITY,
     VISION_OCR_CAPABILITY,
     get_provider_manifest,
@@ -44,7 +45,7 @@ from src.shared.model_catalog import require_local_models, upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 
 
-ALLOWED_MODES = frozenset({"standard", "hq", "proofread", "remove_text"})
+ALLOWED_MODES = frozenset({"standard", "hq", "image", "proofread", "remove_text"})
 ALLOWED_EXECUTION_MODES = frozenset({"sequential", "parallel"})
 ALLOWED_CONFIG_KEYS = frozenset(
     {
@@ -439,7 +440,7 @@ class TranslationJobCommandService:
                 mode,
                 skip_detection=page_id in skip_detection_page_ids,
                 proofreading_rounds=len(normalized.get("proofreadingRounds", ())),
-                remove_text_with_ocr=bool(normalized["removeTextWithOcr"]),
+                remove_text_with_ocr=bool(normalized.get("removeTextWithOcr")),
                 upscale2x=bool(normalized.get("upscale2x")),
             )
             for page_id in ordered_pages
@@ -703,6 +704,8 @@ def normalize_translation_command(config: Mapping[str, Any]) -> dict[str, Any]:
         raise ValueError(f"unsupported execution mode: {execution_mode}")
     source_page_id = config.get("styleSourcePageId")
     source_revision = config.get("styleSourceDocumentRevision")
+    if mode == "image" and (source_page_id is not None or source_revision is not None):
+        raise ValueError("生图翻译使用模型排版，不支持沿用编辑文本样式")
     if (source_page_id is None) != (source_revision is None):
         raise ValueError(
             "styleSourcePageId and styleSourceDocumentRevision must be provided together"
@@ -772,6 +775,8 @@ def step_kinds_for_mode(
             "save",
         )
         return steps[1:] if skip_detection else steps
+    if mode == "image":
+        return ("image_translate",)
     if mode == "proofread":
         if proofreading_rounds < 1:
             raise ValueError("proofread mode requires at least one proofreading round")
@@ -800,6 +805,12 @@ def validate_translation_job_requirements(
     steps = set(step_kinds)
     if "upscale" in steps:
         require_local_models((upscale_model_id(config),))
+    if "image_translate" in steps:
+        _validate_ai_provider_section(
+            config.get("imageTranslation"),
+            capability=IMAGE_TO_IMAGE_CAPABILITY,
+            label="生图翻译模型",
+        )
     translation_step = next(
         (step for step in ("translate", "hq_translate") if step in steps),
         None,
@@ -848,7 +859,7 @@ def _validate_ai_provider_section(
         raise ValueError(f"{label}服务商必须是字符串")
     provider = provider_value.strip()
     if not provider:
-        raise ValueError(f"{label}未选择服务商，请先在设置中完成配置")
+        raise ValueError(f"{label}未选择模型，请先在设置中完成配置")
     manifest = get_provider_manifest(provider)
     if capability not in manifest.capabilities:
         raise ValueError(f"{label}服务商 {manifest.display_name} 不支持当前任务")

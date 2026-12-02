@@ -424,7 +424,7 @@ export function usePluginAgentModal(props: PluginAgentModalProps, emit: PluginAg
   function selectOnlineModel(choice: OnlineModelChoice): void {
     modelDiscovery.invalidate()
     settingsStore.setPluginAgentProvider(onlineModelProvider(choice.connection.provider) as PluginAgentProvider)
-    settingsStore.updatePluginAgent(onlineSelection(choice))
+    settingsStore.updatePluginAgent({ ...settingsStore.getModelOptions('plugin_agent', choice.id), ...onlineSelection(choice) })
   }
 
   function updateAgentNumber(

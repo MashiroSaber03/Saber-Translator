@@ -332,6 +332,7 @@ function selectOnlineModel(index: number, model: OnlineModelChoice): void {
   const round = proofreadingRounds.value[index]
   if (round) roundModelDiscoveries.get(round.id)?.invalidate()
   settingsStore.updateProofreadingRound(index, {
+    ...(round ? settingsStore.getModelOptions(`proofreading_${round.id}`, model.id) : {}),
     provider: onlineModelProvider(model.connection.provider) as ProofreadingRound['provider'],
     ...onlineSelection(model),
   })

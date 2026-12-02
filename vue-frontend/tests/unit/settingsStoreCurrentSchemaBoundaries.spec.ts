@@ -136,6 +136,19 @@ describe('settings store current schema boundaries', () => {
     expect(parseCurrentSettings(retiredProofreadingRetry)).toBeNull()
   })
 
+  it('restores the image translation card while accepting settings saved before the feature', () => {
+    const settings = createDefaultSettings()
+    const old = { ...settings } as Partial<typeof settings>
+    delete old.imageTranslation
+    expect(parseCurrentSettings(old)?.imageTranslation).toEqual(settings.imageTranslation)
+
+    settings.imageTranslation.onlineModelId = '11111111-1111-4111-8111-111111111111'
+    settings.imageTranslation.modelName = 'test-image-model'
+    const store = useSettingsStore()
+    expect(store.hydrateFromBackendDocument(settingsDocument(settings))).toBe(true)
+    expect(store.settings.imageTranslation).toEqual(settings.imageTranslation)
+  })
+
   it('rejects malformed numeric runtime options instead of coercing them', () => {
     const fractionalRetry = deepClone(createDefaultSettings())
     fractionalRetry.translation.openaiOptions.execution.transportRetries = 1.5
@@ -176,6 +189,32 @@ describe('settings store current schema boundaries', () => {
     expect(parseCurrentSettings(settings)).toBeNull()
   })
 
+  it('restores chapter-only proofreading rounds from their own model references', () => {
+    const defaults = createDefaultSettings()
+    const round1 = '11111111-1111-4111-8111-111111111111'
+    const round2 = '22222222-2222-4222-8222-222222222222'
+    const card = '33333333-3333-4333-8333-333333333333'
+    const document = settingsDocument(defaults)
+    document.providerSettings = [{
+      domain: `proofreading_${round2}`, provider: 'openai', revision: 1,
+      payload: { onlineModelId: card, modelName: 'vision-model', customBaseUrl: 'https://vision.example/v1' },
+      credentialVersionId: null,
+    }]
+    const store = useSettingsStore()
+    expect(store.hydrateFromBackendDocument(document)).toBe(true)
+    const { prompt, batchSize, openaiOptions } = defaults.hqTranslation
+    const options = { prompt, batchSize, openaiOptions }
+    expect(store.hydrateChapterWorkState('chapter', { proofreading: { enabled: true, rounds: [
+      { ...options, id: round2, name: 'Selected', provider: card },
+      { ...options, id: round1, name: 'Unbound', provider: 'online' },
+    ] } })).toBe(true)
+    expect(store.settings.proofreading.rounds).toMatchObject([
+      { id: round2, onlineModelId: card, modelName: 'vision-model', apiKey: '' },
+      { id: round1, modelName: defaults.hqTranslation.modelName, apiKey: '' },
+    ])
+    expect(store.settings.proofreading.rounds[1]?.onlineModelId).toBeUndefined()
+  })
+
   it('accepts backend-valid text styles without frontend-only upper bounds', () => {
     const settings = createDefaultSettings()
     settings.textStyle = {
@@ -192,56 +231,25 @@ describe('settings store current schema boundaries', () => {
     })
   })
 
-  it('finishes a successful transaction without a post-commit settings reload', async () => {
+  it('finishes a successful card binding without a post-commit settings reload', async () => {
     const store = useSettingsStore()
     expect(await store.loadFromBackend()).toBe(true)
-    store.settings.translation.apiKey = 'new-secret'
-    store.settings.translation.modelName = 'new-model'
+    store.settings.translation.onlineModelId = 'text-card'
     settingsApiMocks.saveV2SettingsTransaction.mockResolvedValueOnce({
-      settings: [
-        { domain: 'translation', revision: 9 },
-        { domain: 'text_style_defaults', revision: 9 },
-      ],
-      bookSettings: [],
-      providerSettings: [{
-        domain: 'translation',
-        provider: 'siliconflow',
-        revision: 1,
-      }],
-      credentials: [{
-        credentialId: '11111111-1111-4111-8111-111111111111',
-        credentialVersionId: '22222222-2222-4222-8222-222222222222',
-        currentVersion: 1,
-        domain: 'translation',
-        hasKey: true,
-        provider: 'siliconflow',
-        revision: 1,
-        secret: { api_key: 'new-secret' },
-      }],
-      prompts: [],
+      settings: [{ domain: 'translation', revision: 9 }],
+      bookSettings: [], providerSettings: [{ domain: 'translation', provider: 'text-card', revision: 1 }],
+      credentials: [], prompts: [],
     })
-
     expect(await store.saveToBackend()).toBe(true)
-
     expect(settingsApiMocks.getV2Settings).toHaveBeenCalledTimes(1)
-    expect(store.settings.translation.apiKey).toBe('new-secret')
-
     expect(await store.saveToBackend()).toBe(true)
     expect(settingsApiMocks.saveV2SettingsTransaction).toHaveBeenCalledTimes(1)
-    store.settings.translation.modelName = 'another-model'
+    store.settings.translation.translationMode = 'single'
     expect(await store.saveToBackend()).toBe(true)
-    const secondTransaction = (
-      settingsApiMocks.saveV2SettingsTransaction.mock.calls[1]?.[0]
-    ) as V2SettingsTransaction
-    expect(secondTransaction.settings?.[0]?.baseRevision).toBe(9)
-    expect(secondTransaction.providerSettings?.find(
-      row => row.domain === 'translation' && row.provider === 'siliconflow',
-    )).toMatchObject({
-      baseRevision: 1,
-      credentialVersionId: '22222222-2222-4222-8222-222222222222',
-    })
-    expect(secondTransaction.credentialEdits).toEqual([])
-    expect(settingsApiMocks.getV2Settings).toHaveBeenCalledTimes(1)
+    const transaction = settingsApiMocks.saveV2SettingsTransaction.mock.calls[1]?.[0] as V2SettingsTransaction
+    expect(transaction.settings?.[0]?.baseRevision).toBe(9)
+    expect(transaction.providerSettings?.[0]).toMatchObject({ provider: 'text-card', baseRevision: 1, credentialVersionId: null })
+    expect(transaction.credentialEdits).toEqual([])
   })
 
   it('keeps proofreading provider identities stable after removing a middle round', async () => {
@@ -257,7 +265,7 @@ describe('settings store current schema boundaries', () => {
         ...deepClone(store.settings.hqTranslation),
         id,
         name: `第${index + 1}轮`,
-        apiKey: `proof-key-${index + 1}`,
+        onlineModelId: 'vision-card',
       })
     })
 
@@ -274,9 +282,7 @@ describe('settings store current schema boundaries', () => {
       `proofreading_${ids[0]}`,
       `proofreading_${ids[2]}`,
     ])
-    expect(transaction.credentialEdits
-      ?.filter(row => row.domain.startsWith('proofreading_'))
-      .map(row => row.domain)).toEqual(proofreadingDomains)
+    expect(transaction.credentialEdits).toEqual([])
   })
 
   it('does not send removed session reset fields in v2 settings transactions', async () => {
@@ -287,7 +293,8 @@ describe('settings store current schema boundaries', () => {
       id: '11111111-1111-4111-8111-111111111111',
       name: '第1轮',
       provider: 'siliconflow',
-      apiKey: 'proof-key',
+      apiKey: '',
+      onlineModelId: 'vision-card',
       modelName: 'proof-model',
       customBaseUrl: '',
       prompt: 'proof',
@@ -325,10 +332,8 @@ describe('settings store current schema boundaries', () => {
     )
     expect(proofreadingProvider).toMatchObject({
       domain: 'proofreading_11111111-1111-4111-8111-111111111111',
-      provider: 'siliconflow',
+      provider: 'vision-card',
       payload: {
-        modelName: 'proof-model',
-        customBaseUrl: '',
         prompt: 'proof',
         batchSize: 2,
         openaiOptions: { execution: { rpmLimit: 7 } },

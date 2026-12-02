@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from base64 import b64encode
+from concurrent.futures import ThreadPoolExecutor
 from io import BytesIO
 import json
 from pathlib import Path
@@ -12,7 +14,9 @@ import zipfile
 
 from PIL import Image
 import pytest
+from flask import Flask, request
 from sqlalchemy import delete, event, select, update
+from werkzeug.serving import make_server
 
 from src.backend_v2.api.app import ApiSettings, create_api_app
 from src.backend_v2.content.image_import import ImageImportService
@@ -26,7 +30,7 @@ from src.backend_v2.plugins.runtime import PluginJobRuntime
 from src.backend_v2.runtime_identity import RuntimeIdentity
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.backend_v2.storage.platform_repositories import (
-    CredentialEdit,
+    prepare_model_options,
     ProviderSettingMutation,
     SettingMutation,
     SettingsRepository,
@@ -83,6 +87,7 @@ from tests_backend.fake_provider import (
     DeterministicFakeProvider,
     registered_deterministic_fake_provider,
 )
+from tests_backend.v2.online_model_fixture import add_model_card
 
 
 LOCAL_PROFILE = resolve_runtime_profile("local")
@@ -898,11 +903,11 @@ def translation_platform(tmp_path: Path):
     metadata.create_all(engine)
     seed_system_records(engine)
     settings_payload = default_translation_settings()
-    settings_payload["translation"] = {
-        **settings_payload["translation"],
-        "provider": DETERMINISTIC_FAKE_PROVIDER_ID,
-    }
+    card = add_model_card(SettingsRepository(engine), DETERMINISTIC_FAKE_PROVIDER_ID,
+                          "fixture-model", "text", api_key="fixture-secret")
+    settings_payload["translation"]["provider"] = card
     with engine.begin() as connection:
+        prepare_model_options(connection, "translation", settings_payload)
         connection.execute(
             update(app_settings)
             .where(app_settings.c.domain == "translation")
@@ -914,26 +919,6 @@ def translation_platform(tmp_path: Path):
                 )
             )
         )
-    SettingsRepository(engine).save_transaction(
-        credentials_edits=(
-            CredentialEdit(
-                domain="translation",
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
-                secret={"api_key": "fixture-secret"},
-                base_revision=0,
-                client_ref="fixture-translation",
-            ),
-        ),
-        providers=(
-            ProviderSettingMutation(
-                domain="translation",
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
-                payload={"modelName": "fixture-model"},
-                base_revision=0,
-                credential_edit_ref="fixture-translation",
-            ),
-        ),
-    )
     content = ContentRepository(engine)
     book = content.create_book(title="Book")
     chapter = content.create_chapter(book_id=str(book["id"]), title="Chapter")
@@ -965,6 +950,7 @@ def translation_platform(tmp_path: Path):
             "chapter": chapter,
             "page_id": str(imported["page"]["id"]),
             "epoch_id": epoch_id,
+            "translation_card": card,
         }
     finally:
         engine.dispose()
@@ -1105,6 +1091,131 @@ def test_translation_job_executes_all_steps_and_publishes_each_page(
         "clean",
         "translated",
     }
+
+
+def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_data(
+    translation_platform,
+) -> None:
+    platform = translation_platform
+    engine = platform["engine"]
+    page = platform["page_id"]
+    other_page = _import_extra_page(platform, "other.png")
+    chapter = platform["chapter"]["id"]
+    settings = SettingsRepository(engine)
+    content = ContentRepository(engine)
+    queue = JobQueueRepository(engine)
+    command = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    algorithms = DeterministicFakeProvider()
+    command.create_chapter_job(chapter_id=chapter, config={"mode": "standard"}, page_ids=[page], idempotency_key="normal-before")
+    _run_translation_job(platform, algorithms)
+    before = content.get_page_summary(page)
+    bubbles_before = content.get_page_document(page)["bubbles"]
+    assert bubbles_before and before["cleanUrl"]
+
+    provider = Flask(__name__)
+    received = []
+    request_arrived = threading.Event()
+    release_request = threading.Event()
+    with Image.new("RGBA", (82, 106), (12, 174, 222, 255)) as image, BytesIO() as buffer:
+        image.putpixel((0, 0), (0, 0, 0, 0))
+        image.save(buffer, "PNG")
+        response_bytes = buffer.getvalue()
+
+    @provider.post("/v1/images/edits")
+    def edit_image():
+        received.append((request.headers.get("Authorization"), request.form["model"], request.form["prompt"],
+                         [upload.read() for upload in request.files.getlist("image[]")]))
+        if len(received) == 2:
+            request_arrived.set()
+            release_request.wait(10)
+        if len(received) == 3:
+            return {"error": {"message": "image model rejected the page"}}, 400
+        return {"data": [{"b64_json": b64encode(response_bytes).decode()}]}
+
+    server = make_server("127.0.0.1", 0, provider)
+    server_thread = threading.Thread(target=server.serve_forever, daemon=True)
+    server_thread.start()
+    app = create_api_app(ApiSettings(data_root=platform["data_root"], engine=engine, identity=RuntimeIdentity(
+        epoch_id="test-image-translation-route", epoch_token="test-only", test_mode=True,
+    )))
+    try:
+        client = app.test_client()
+        endpoint = f"/api/v2/chapters/{chapter}/translation-jobs"
+        request_body = {"config": {"mode": "image"}, "pageIds": [page]}
+        assert client.post(endpoint, json=request_body, headers={"Idempotency-Key": "no-image-model"}).status_code == 422
+        url = f"http://127.0.0.1:{server.server_port}/v1"
+        add_model_card(settings, "openai", "same-model", "textToImage", base_url=url, api_key="generation-key")
+        image_card = add_model_card(settings, "openai", "same-model", "imageToImage", base_url=url, api_key="edits-key")
+        saved = settings.load(domains=("translation",))["settings"][0]
+        payload = saved["payload"]
+        payload["imageTranslation"]["provider"] = image_card
+        payload["targetLanguage"] = "chinese_cht"
+        settings.save_transaction(settings=(SettingMutation("translation", payload, saved["revision"]),))
+
+        created = client.post(endpoint, json=request_body, headers={"Idempotency-Key": "image-page"})
+        assert created.status_code == 202, created.get_json()
+        job = created.get_json()["jobIds"][0]
+        assert _run_translation_job(platform, algorithms) == job
+        result = queue.get_job(job)
+        assert result["status"] == "completed", result["items"]
+        assert [(item["pageId"], [step["kind"] for step in item["steps"]]) for item in result["items"]] == [(page, ["image_translate"])]
+        key, model, prompt, uploaded = received[0]
+        assert (key, model) == ("Bearer edits-key", "same-model")
+        assert "Traditional Chinese" in prompt
+        assert uploaded == [client.get(before["sourceUrl"]).data]
+
+        output = client.get(f"/api/v2/pages/{page}").get_json()
+        assert output["isImageTranslation"] is True and output["renderStatus"] == "ready"
+        assert output["sourceUrl"] == before["sourceUrl"] and output["cleanUrl"] == before["cleanUrl"]
+        assert content.get_page_document(page)["bubbles"] == bubbles_before
+        assert content.get_page_summary(other_page)["translatedUrl"] is None
+        downloaded = client.get(output["translatedUrl"] + "?download=1")
+        assert downloaded.data == response_bytes
+        with Image.open(BytesIO(downloaded.data)) as raster:
+            assert raster.getpixel((0, 0)) == (0, 0, 0, 0)
+        psd = client.get(f"/api/v2/pages/{page}/export.psd")
+        assert psd.status_code == 200
+        with Image.open(BytesIO(psd.data)) as layered:
+            assert layered.size == (82, 106) and layered.convert("RGB").getpixel((5, 5)) == (12, 174, 222)
+
+        cancelled = client.post(endpoint, json=request_body, headers={"Idempotency-Key": "cancel-image-page"})
+        cancelled_job = cancelled.get_json()["jobIds"][0]
+        with ThreadPoolExecutor(max_workers=1) as worker:
+            run = worker.submit(_run_translation_job, platform, algorithms)
+            try:
+                assert request_arrived.wait(5)
+                assert client.post(f"/api/v2/jobs/{cancelled_job}/cancel").get_json()["status"] == "cancelled"
+                assert run.result(timeout=3) == cancelled_job
+            finally:
+                release_request.set()
+        assert content.get_page_summary(page)["translatedUrl"] == output["translatedUrl"]
+        assert len(received) == 2
+
+        rejected = client.post(endpoint, json=request_body, headers={"Idempotency-Key": "rejected-image-page"})
+        rejected_job = rejected.get_json()["jobIds"][0]
+        assert _run_translation_job(platform, algorithms) == rejected_job
+        assert queue.get_job(rejected_job)["items"][0]["status"] == "failed"
+        failed_page = content.get_page_summary(page)
+        assert failed_page["failedTranslationJobId"] == rejected_job
+        assert failed_page["translatedUrl"] == output["translatedUrl"]
+
+        command.create_chapter_job(chapter_id=chapter, config={"mode": "remove_text"}, page_ids=[page], idempotency_key="clean-only")
+        _run_translation_job(platform, algorithms)
+        assert content.get_page_summary(page)["translatedUrl"] == output["translatedUrl"]
+
+        command.create_chapter_job(chapter_id=chapter, config={"mode": "standard"}, page_ids=[page], idempotency_key="normal-after")
+        _run_translation_job(platform, algorithms)
+        restored = content.get_page_summary(page)
+        assert not restored.get("isImageTranslation")
+        assert restored["renderStatus"] == "ready" and not restored.get("failedTranslationJobId")
+        assert restored["translatedUrl"] != output["translatedUrl"]
+        with Image.open(BytesIO(client.get(restored["translatedUrl"]).data)) as rendered:
+            assert rendered.size == (64, 64)
+    finally:
+        app.extensions["saber_v2_runtime"].close()
+        server.shutdown()
+        server.server_close()
+        server_thread.join(timeout=5)
 
 
 def test_remove_text_uses_the_dedicated_plan_endpoint(
@@ -3115,30 +3226,17 @@ def test_translation_job_rejects_missing_backend_credential_before_admission(
     translation_platform,
 ) -> None:
     platform = translation_platform
+    settings = SettingsRepository(platform["engine"])
     payload = default_translation_settings()
-    payload["translation"] = {
-        **payload["translation"],
-        "provider": "custom",
-        "modelName": "must-not-be-trusted-from-app-payload",
-        "customBaseUrl": "https://custom.example/v1",
-    }
-    SettingsRepository(platform["engine"]).save_transaction(
+    payload["translation"]["provider"] = add_model_card(
+        settings, "custom", "custom-model", "text", base_url="https://custom.example/v1",
+    )
+    settings.save_transaction(
         settings=(
             SettingMutation(
                 domain="translation",
                 payload=payload,
                 base_revision=1,
-            ),
-        ),
-        providers=(
-            ProviderSettingMutation(
-                domain="translation",
-                provider="custom",
-                payload={
-                    "modelName": "custom-model",
-                    "customBaseUrl": "https://custom.example/v1",
-                },
-                base_revision=0,
             ),
         ),
     )
@@ -3309,37 +3407,17 @@ def test_failed_item_retry_refreezes_current_backend_settings(
         )
 
     settings_payload = default_translation_settings()
-    settings_payload["translation"] = {
-        **settings_payload["translation"],
-        "provider": "custom",
-    }
-    SettingsRepository(platform["engine"]).save_transaction(
+    settings = SettingsRepository(platform["engine"])
+    settings_payload["translation"]["provider"] = add_model_card(
+        settings, "custom", "retry-current-model", "text", api_key="new-backend-only-key",
+        base_url="https://retry.example/v1",
+    )
+    settings.save_transaction(
         settings=(
             SettingMutation(
                 domain="translation",
                 payload=settings_payload,
                 base_revision=1,
-            ),
-        ),
-        credentials_edits=(
-            CredentialEdit(
-                domain="translation",
-                provider="custom",
-                secret={"api_key": "new-backend-only-key"},
-                base_revision=0,
-                client_ref="retry-custom",
-            ),
-        ),
-        providers=(
-            ProviderSettingMutation(
-                domain="translation",
-                provider="custom",
-                payload={
-                    "modelName": "retry-current-model",
-                    "customBaseUrl": "https://retry.example/v1",
-                },
-                base_revision=0,
-                credential_edit_ref="retry-custom",
             ),
         ),
     )
@@ -3387,6 +3465,8 @@ def test_translation_job_resolves_backend_settings_and_reuses_manual_bubbles(
 ) -> None:
     platform = translation_platform
     settings = SettingsRepository(platform["engine"])
+    card = add_model_card(settings, "custom", "backend-model", "text",
+                          api_key="backend-only-secret", base_url="https://backend.example/v1")
     payload = default_translation_settings()
     payload["parallel"] = {
         "enabled": True,
@@ -3394,7 +3474,7 @@ def test_translation_job_resolves_backend_settings_and_reuses_manual_bubbles(
     }
     payload["translation"] = {
         **payload["translation"],
-        "provider": "custom",
+        "provider": card,
         "batchNormalPrompt": "backend prompt",
         "batchJsonPrompt": "backend json prompt",
         "singleNormalPrompt": "backend single prompt",
@@ -3413,26 +3493,12 @@ def test_translation_job_resolves_backend_settings_and_reuses_manual_bubbles(
                 base_revision=1,
             ),
         ),
-        credentials_edits=(
-            CredentialEdit(
-                domain="translation",
-                provider="custom",
-                secret={"api_key": "backend-only-secret"},
-                base_revision=0,
-                client_ref="translation",
-            ),
-        ),
         providers=(
             ProviderSettingMutation(
                 domain="translation",
-                provider="custom",
-                payload={
-                    "modelName": "backend-model",
-                    "customBaseUrl": "https://backend.example/v1",
-                    "translationMode": "batch",
-                },
+                provider=card,
+                payload={"translationMode": "batch"},
                 base_revision=0,
-                credential_edit_ref="translation",
             ),
         ),
     )
@@ -3503,27 +3569,30 @@ def test_translation_resolver_uses_provider_specific_hq_and_ocr_parameters(
     translation_platform,
 ) -> None:
     platform = translation_platform
+    settings = SettingsRepository(platform["engine"])
+    hq_card = add_model_card(settings, DETERMINISTIC_FAKE_PROVIDER_ID, "provider-hq-model", "vision", api_key="hq-secret")
+    ocr_card = add_model_card(settings, DETERMINISTIC_FAKE_PROVIDER_ID, "provider-ocr-model", "vision", api_key="ocr-secret")
     payload = default_translation_settings()
     payload["translation"] = {
         **payload["translation"],
-        "provider": DETERMINISTIC_FAKE_PROVIDER_ID,
+        "provider": platform["translation_card"],
     }
     payload["ocrEngine"] = "ai_vision"
     payload["aiVisionOcr"] = {
         **payload["aiVisionOcr"],
-        "provider": DETERMINISTIC_FAKE_PROVIDER_ID,
+        "provider": ocr_card,
         "prompt": "global ocr prompt",
         "promptMode": "normal",
         "minImageSize": 32,
     }
     payload["hqTranslation"] = {
         **payload["hqTranslation"],
-        "provider": DETERMINISTIC_FAKE_PROVIDER_ID,
+        "provider": hq_card,
         "batchSize": 2,
         "prompt": "global hq prompt",
     }
     payload["compressVisionImages"] = False
-    SettingsRepository(platform["engine"]).save_transaction(
+    settings.save_transaction(
         settings=(
             SettingMutation(
                 domain="translation",
@@ -3531,45 +3600,25 @@ def test_translation_resolver_uses_provider_specific_hq_and_ocr_parameters(
                 base_revision=1,
             ),
         ),
-        credentials_edits=(
-            CredentialEdit(
-                domain="hq",
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
-                secret={"api_key": "hq-secret"},
-                base_revision=0,
-                client_ref="hq",
-            ),
-            CredentialEdit(
-                domain="ai_vision_ocr",
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
-                secret={"ai_vision_api_key": "ocr-secret"},
-                base_revision=0,
-                client_ref="ocr",
-            ),
-        ),
         providers=(
             ProviderSettingMutation(
                 domain="hq",
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
+                provider=hq_card,
                 payload={
                     "batchSize": 7,
-                    "modelName": "provider-hq-model",
                     "prompt": "provider hq prompt",
                 },
                 base_revision=0,
-                credential_edit_ref="hq",
             ),
             ProviderSettingMutation(
                 domain="ai_vision_ocr",
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
+                provider=ocr_card,
                 payload={
                     "minImageSize": 96,
-                    "modelName": "provider-ocr-model",
                     "prompt": "provider ocr prompt",
                     "promptMode": "json",
                 },
                 base_revision=0,
-                credential_edit_ref="ocr",
             ),
         ),
     )
@@ -3662,7 +3711,9 @@ def _import_extra_page(
 
 
 def _configure_hq_and_proofreading(platform: Mapping[str, Any]) -> None:
+    settings = SettingsRepository(platform["engine"])
     payload = default_translation_settings()
+    payload["translation"]["provider"] = platform["translation_card"]
     proofreading_round_ids = (
         "11111111-1111-4111-8111-111111111111",
         "22222222-2222-4222-8222-222222222222",
@@ -3692,7 +3743,14 @@ def _configure_hq_and_proofreading(platform: Mapping[str, Any]) -> None:
             },
         ],
     }
-    SettingsRepository(platform["engine"]).save_transaction(
+    rounds = payload["proofreading"]["rounds"]
+    bindings = [("hq", payload["hqTranslation"]), *(
+        (f"proofreading_{round_id}", row) for round_id, row in zip(proofreading_round_ids, rounds, strict=True)
+    )]
+    for domain, selection in bindings:
+        selection["provider"] = add_model_card(settings, DETERMINISTIC_FAKE_PROVIDER_ID,
+                                               selection["modelName"], "vision", api_key=f"{domain}-secret")
+    settings.save_transaction(
         settings=(
             SettingMutation(
                 domain="translation",
@@ -3700,33 +3758,15 @@ def _configure_hq_and_proofreading(platform: Mapping[str, Any]) -> None:
                 base_revision=1,
             ),
         ),
-        credentials_edits=tuple(
-            CredentialEdit(
-                domain=domain,
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
-                secret={"api_key": f"{domain}-secret"},
-                base_revision=0,
-                client_ref=domain,
-            )
-            for domain in (
-                "hq",
-                *(f"proofreading_{round_id}" for round_id in proofreading_round_ids),
-            )
-        ),
         providers=tuple(
             ProviderSettingMutation(
                 domain=domain,
-                provider=DETERMINISTIC_FAKE_PROVIDER_ID,
+                provider=selected["provider"],
                 payload={key: value for key, value in selected.items()
-                         if key not in {"provider", "id", "name"}},
+                         if key not in {"provider", "id", "name", "modelName", "customBaseUrl"}},
                 base_revision=0,
-                credential_edit_ref=domain,
             )
-            for domain, selected in (
-                ("hq", payload["hqTranslation"]),
-                (f"proofreading_{proofreading_round_ids[0]}", payload["proofreading"]["rounds"][0]),
-                (f"proofreading_{proofreading_round_ids[1]}", payload["proofreading"]["rounds"][1]),
-            )
+            for domain, selected in bindings
         ),
     )
 
@@ -4014,6 +4054,7 @@ def _run_translation_job(
             "color",
             "auto_terms",
             "translate",
+            "image_translate",
             "hq_translate",
             "proofread",
             "repair",

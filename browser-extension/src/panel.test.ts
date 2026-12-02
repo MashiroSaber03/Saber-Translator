@@ -47,7 +47,7 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
         domain: 'online_models', revision: 1, payload: {
           providerDefaults: {},
           models: ['new-agent-model', 'updated-model'].map(modelName => ({
-            id: modelName, modelName, tags: ['text'], extraBody: {},
+            id: modelName, modelName, operation: 'text', extraBody: {},
             connection: { id: 'account', provider: 'siliconflow', baseUrl: '' },
           })),
         },
@@ -197,14 +197,13 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
       {
         domain: 'browser_dom_agent',
         baseRevision: 0,
-        payload: { provider: 'siliconflow' },
+        payload: { provider: 'new-agent-model' },
       },
     ],
     providerSettings: [
       {
         domain: 'browser_dom_agent',
-        provider: 'siliconflow',
-        payload: { onlineModelId: 'new-agent-model' },
+        provider: 'new-agent-model',
       },
     ],
     credentialEdits: [],
@@ -212,5 +211,9 @@ it('edits only plugin text style and the optional DOM assistant, preserving draf
   expect(input('API Key')).toBeNull()
   await selectAgentModel('updated-model')
   await vi.waitFor(() => expect(transactions).toHaveLength(2))
-  expect(transactions[1]).toMatchObject({ settings: [], credentialEdits: [], providerSettings: [{ baseRevision: 1, credentialVersionId: null, payload: { onlineModelId: 'updated-model' } }] })
+  expect(transactions[1]).toMatchObject({
+    settings: [{ domain: 'browser_dom_agent', payload: { provider: 'updated-model' } }],
+    credentialEdits: [],
+    providerSettings: [{ provider: 'updated-model', baseRevision: 0, credentialVersionId: null }],
+  })
 })
