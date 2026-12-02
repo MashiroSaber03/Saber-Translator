@@ -4968,17 +4968,22 @@ export interface components {
             /** Format: date-time */
             updatedAt: string;
         };
+        /** @description Provide a non-empty title for a manual document or select an active analysis candidate. */
         StudioDocumentCreateCommand: {
+            title: string;
+        } | {
+            candidateId: components["schemas"]["Uuid"];
             title?: string;
-            candidateId?: components["schemas"]["Uuid"];
         };
         StudioDocumentImportCommand: {
             payload: {
                 [key: string]: unknown;
             };
         };
+        /** @description Keep document.title, document.identity.name, and document.meta.title aligned when renaming. */
         StudioDocumentMutation: {
             baseRevision: number;
+            /** @description Optional title that must also match the document names. */
             title?: string;
             document: components["schemas"]["StudioDocumentContent"];
         };

@@ -661,10 +661,10 @@ export async function createCharacterStudioDocument(
   bookId: string,
   payload: { candidate_id: string; title?: string } | { candidate_id?: never; title: string }
 ): Promise<CharacterStudioDocument> {
-  const document = await createV2StudioDocument(bookId, {
-    ...(payload.title ? { title: payload.title } : {}),
-    ...(payload.candidate_id ? { candidateId: payload.candidate_id } : {}),
-  })
+  const command = payload.candidate_id === undefined
+    ? { title: payload.title }
+    : { candidateId: payload.candidate_id, title: payload.title }
+  const document = await createV2StudioDocument(bookId, command)
   const mapped = mapDocument(document)
   if (mapped.bookId !== bookId) throw new Error('新建角色文档书籍身份不匹配')
   return mapped

@@ -12,7 +12,15 @@ import stat
 import sys
 from pathlib import Path
 from importlib.util import find_spec
-from PyInstaller.utils.hooks import collect_data_files, collect_dynamic_libs, collect_submodules, collect_all, copy_metadata
+from PyInstaller.config import CONF
+from PyInstaller.utils.hooks import (
+    collect_all,
+    collect_data_files,
+    collect_dynamic_libs,
+    collect_submodules,
+    copy_metadata,
+    is_module_or_submodule,
+)
 
 block_cipher = None
 
@@ -20,6 +28,10 @@ block_cipher = None
 PROJECT_ROOT = os.path.abspath(os.path.dirname(SPEC))
 sys.path.insert(0, PROJECT_ROOT)
 from src.backend_v2.editor_runtime import NOTICE_FILES
+
+# PyInstaller imports Ultralytics during collection. Use the declared dependencies and build directory.
+os.environ.setdefault('YOLO_CONFIG_DIR', CONF['workpath'])
+os.environ['YOLO_AUTOINSTALL'] = 'False'
 
 # ===================== 初始化收集列表 =====================
 datas = [(os.path.join(PROJECT_ROOT, "version.json"), "."),
@@ -86,7 +98,15 @@ critical_packages = [
 for pkg in critical_packages:
     if find_spec(pkg) is None:
         raise ModuleNotFoundError(f"required packaging dependency is missing: {pkg}")
-    pkg_datas, pkg_binaries, pkg_hiddenimports = collect_all(pkg)
+    if pkg == 'ultralytics':
+        # Saber runs detection with YOLO and RT-DETR. Video tracking adds a separate dependency.
+        pkg_datas, pkg_binaries, pkg_hiddenimports = collect_all(
+            pkg,
+            filter_submodules=lambda name: not is_module_or_submodule(name, 'ultralytics.trackers'),
+            exclude_datas=['trackers/**'],
+        )
+    else:
+        pkg_datas, pkg_binaries, pkg_hiddenimports = collect_all(pkg)
     if pkg == 'rapidocr':
         # Runtime downloads in site-packages are caches, not application assets.
         model_cache = Path(find_spec(pkg).origin).parent / 'models'
@@ -241,9 +261,9 @@ hiddenimports += [
     'src.utils', 'src.utils.image_rearrange',
 ]
 
-# Collect submodules
+# Collect hidden imports for packages outside the full collection above.
 print("[SPEC] Collecting submodules...")
-for mod in ['src.backend_v2', 'flask', 'werkzeug', 'jinja2', 'torch', 'torchvision', 'onnxruntime', 'safetensors', 'ultralytics', 'networkx', 'kornia', 'litelama']:
+for mod in ['src.backend_v2', 'flask', 'werkzeug', 'jinja2', 'torch', 'torchvision', 'networkx', 'kornia', 'litelama']:
     hiddenimports += collect_submodules(mod)
 
 # ===================== 排除项 =====================
@@ -254,6 +274,7 @@ excludes = [
     'onnx', 'tensorboard', 'timm',
     'onnxruntime.quantization',  # 量化功能不需要
     'torch.utils.tensorboard',   # 训练可视化不需要
+    'ultralytics.trackers',
 ]
 
 # ===================== Analysis =====================
@@ -280,10 +301,13 @@ a = Analysis(
 # PATH (for example Poppler's ICU), which shadows System32 and makes QtCore fail
 # with ERROR_PROC_NOT_FOUND in the packaged desktop role.
 if os.name == 'nt':
+    # Wheels may bundle the same Python ABI. Keep the bootloader's root copy.
+    python_runtime = f'python{sys.version_info.major}{sys.version_info.minor}.dll'
     a.binaries = [
         entry
         for entry in a.binaries
         if os.path.basename(entry[0]).lower() != 'icuuc.dll'
+        and (os.path.basename(entry[0]).lower() != python_runtime or entry[0].lower() == python_runtime)
     ]
 
 # ===================== 打包 =====================
@@ -316,9 +340,8 @@ cli = Analysis(
 cli_exe = EXE(
     PYZ(cli.pure),
     cli.scripts,
-    cli.binaries,
-    cli.datas,
     [('X utf8', None, 'OPTION')],
+    exclude_binaries=True,
     name='saber',
     console=True,
     upx=False,
@@ -328,8 +351,10 @@ coll = COLLECT(
     exe,
     cli_exe,
     a.binaries,
+    cli.binaries,
     a.zipfiles,
     a.datas,
+    cli.datas,
     strip=False,
     upx=False,
     upx_exclude=[],

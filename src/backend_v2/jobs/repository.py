@@ -2035,6 +2035,7 @@ class JobQueueRepository:
             raise ValueError("unsupported queue discipline")
 
         now = utcnow()
+        queued = jobs.c.status == "queued"
         # Observe that common no-op case without taking SQLite's writer lock.
         with self.engine.connect() as connection:
             self._assert_worker_epoch(connection, worker_epoch_id)
@@ -2052,6 +2053,8 @@ class JobQueueRepository:
                 .limit(1)
             ).scalar_one_or_none()
             if current is not None:
+                return None
+            if connection.scalar(select(jobs.c.id).where(queued).limit(1)) is None:
                 return None
         with immediate_transaction(self.engine) as connection:
             self._assert_worker_epoch(connection, worker_epoch_id)
@@ -2074,7 +2077,7 @@ class JobQueueRepository:
             candidates = list(
                 connection.execute(
                     select(jobs)
-                    .where(jobs.c.status == "queued")
+                    .where(queued)
                     .order_by(jobs.c.queue_rank, jobs.c.created_at)
                 ).mappings()
             )

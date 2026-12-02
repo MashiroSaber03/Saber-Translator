@@ -7954,11 +7954,19 @@ components:
         createdAt: {type: string, format: date-time}
         updatedAt: {type: string, format: date-time}
     StudioDocumentCreateCommand:
-      type: object
-      additionalProperties: false
-      properties:
-        title: {type: string}
-        candidateId: {$ref: "#/components/schemas/Uuid"}
+      description: Provide a non-empty title for a manual document or select an active analysis candidate.
+      anyOf:
+        - type: object
+          additionalProperties: false
+          required: [title]
+          properties:
+            title: {type: string, minLength: 1}
+        - type: object
+          additionalProperties: false
+          required: [candidateId]
+          properties:
+            candidateId: {$ref: "#/components/schemas/Uuid"}
+            title: {type: string}
     StudioDocumentImportCommand:
       type: object
       additionalProperties: false
@@ -7969,9 +7977,10 @@ components:
       type: object
       additionalProperties: false
       required: [baseRevision, document]
+      description: Keep document.title, document.identity.name, and document.meta.title aligned when renaming.
       properties:
         baseRevision: {type: integer, minimum: 1}
-        title: {type: string}
+        title: {type: string, description: Optional title that must also match the document names.}
         document: {$ref: "#/components/schemas/StudioDocumentContent"}
     StudioDocumentOrigin:
       type: object

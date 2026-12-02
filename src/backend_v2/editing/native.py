@@ -18,6 +18,7 @@ from tempfile import TemporaryDirectory
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
+from PIL import Image, ImageOps
 from sqlalchemy import insert, select, update
 
 from src.backend_v2.rendering.fonts import (
@@ -62,6 +63,28 @@ class EditingResult:
 class NativeEditor:
     def __init__(self, storage: AssetStorageService):
         self.storage = storage
+
+    def _matches_clean_pixels(self, page_id: str, base_path: Path, clean_path: Path, *,
+                              normalize_source: bool) -> bool:
+        if not base_path.is_file():
+            return False
+        with Image.open(base_path) as previous, Image.open(clean_path) as updated:
+            if getattr(previous, "n_frames", 1) != 1:
+                return False
+            ImageOps.exif_transpose(previous, in_place=True)
+            clean_size = updated.size
+            if previous.size != clean_size:
+                return False
+            clean_pixels = updated.convert("RGBA").tobytes()
+            if previous.convert("RGBA").tobytes() == clean_pixels:
+                return True
+        if not normalize_source:
+            return False
+        # Imported images and the native clean PNG can be decoded by different libraries.
+        reference_path = clean_path.with_name("source-background.png")
+        self.invoke({"pageId": page_id, "source": str(base_path), "clean": str(reference_path), "fonts": []})
+        with Image.open(reference_path) as reference:
+            return reference.size == clean_size and reference.convert("RGBA").tobytes() == clean_pixels
 
     def font_files(self, connection):
         # The native FontDb keeps a file-backed catalog and chooses actual faces
@@ -179,7 +202,6 @@ class NativeEditor:
     @staticmethod
     def fit_payloads(payloads, *, minimum=1, maximum=80, fonts=None):
         """Compatibility/pipeline input; measurement stays in the native text engine."""
-        from PIL import Image
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -212,7 +234,6 @@ class NativeEditor:
     @staticmethod
     def render_image(image, payloads):
         """Pure algorithm entry point for existing pipeline/plug-in callers."""
-        from PIL import Image
 
         with TemporaryDirectory() as directory:
             root = Path(directory)
@@ -390,26 +411,34 @@ class NativeEditor:
                     if mask.size != (projection["width"], projection["height"]):
                         raise ValueError("手动修复范围尺寸与原图不一致")
             document = (root / "document.pcraft").read_bytes() if writing else None
+            clean_path = root / "clean.png" if "clean" in request else None
             # A clean pointer is valid for the next revision only if it was valid
             # for this snapshot and the saved document still has that background.
             # Pending graphic/repair edits therefore cannot mark an older clean
             # image as current when a text edit follows them.
             clean_asset_id = None
-            if clean_is_current and document is not None and "clean" not in request:
+            if clean_path is not None:
+                base = clean or source
+                if self._matches_clean_pixels(
+                    page_id, pointers[base.role], clean_path,
+                    normalize_source=base.asset_id == source.asset_id and background is None and repair is None,
+                ):
+                    clean_asset_id = base.asset_id
+            elif clean_is_current and document is not None:
                 if self._background(current_document) == self._background(self._project_document(document)):
                     clean_asset_id = clean.asset_id
             return EditingResult(document if writing else
                                  (current if not render and not text_only else None), projected,
                                  projection["width"], projection["height"],
                                  (root / "translated.png").read_bytes() if render else None,
-                                 (root / "clean.png").read_bytes() if "clean" in request else None,
+                                 clean_path.read_bytes() if clean_path is not None else None,
                                  (root / "text.png").read_bytes() if text_only else None, user_mask,
                                  clean_asset_id, upscaled_asset_id)
 
     def publish(self, connection, page_id: str, revision: int, result: EditingResult,
                 *, render_request_id=None, operation_id=None, job_step_id=None):
         source_revision = connection.execute(select(pages.c.source_revision).where(pages.c.id == page_id)).scalar_one()
-        if result.clean_asset_id is not None:
+        if result.clean_asset_id is not None and result.clean is None:
             connection.execute(update(page_assets).where(page_assets.c.page_id == page_id,
                 page_assets.c.role == "clean", page_assets.c.asset_id == result.clean_asset_id,
                 page_assets.c.input_source_revision == source_revision).values(input_document_revision=revision))
@@ -440,9 +469,11 @@ class NativeEditor:
             if payload is None:
                 continue
             size = result.translated_size if role == "translated" else (result.width, result.height)
-            asset = self.storage.publish_bytes(payload, extension=extension, mime_type=mime,
-                                              width=size[0], height=size[1], connection=connection)
-            values = dict(asset_id=asset.id, input_source_revision=source_revision,
+            asset_id = result.clean_asset_id if role == "clean" else None
+            if asset_id is None:
+                asset_id = self.storage.publish_bytes(payload, extension=extension, mime_type=mime,
+                    width=size[0], height=size[1], connection=connection).id
+            values = dict(asset_id=asset_id, input_source_revision=source_revision,
                           input_document_revision=revision, parent_asset_id=None,
                           producer_job_step_id=job_step_id, producer_operation_id=operation_id,
                           producer_render_request_id=render_request_id)

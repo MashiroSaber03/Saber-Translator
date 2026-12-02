@@ -7,6 +7,7 @@ from src.storage_migrator.control import business_ready
 
 from dataclasses import dataclass, field
 from copy import deepcopy
+from functools import cache
 import json
 import logging
 from pathlib import Path
@@ -66,13 +67,14 @@ class ApiRuntimeServices:
         self.job_events.close()
 
 
-def _load_openapi_document() -> dict[str, Any]:
+@cache
+def _openapi_json() -> str:
     spec_path = project_root() / "openapi" / "v2.yaml"
     with spec_path.open("r", encoding="utf-8") as handle:
         document = yaml.safe_load(handle)
     if not isinstance(document, dict):
         raise RuntimeError("OpenAPI document must be an object")
-    return document
+    return json.dumps(document, ensure_ascii=False)
 
 
 def _create_v2_blueprint(settings: ApiSettings) -> Blueprint:
@@ -130,7 +132,7 @@ def _create_v2_blueprint(settings: ApiSettings) -> Blueprint:
     @blueprint.get("/openapi.json")
     def openapi_document() -> Response:
         return Response(
-            json.dumps(_load_openapi_document(), ensure_ascii=False),
+            _openapi_json(),
             content_type="application/json; charset=utf-8",
         )
 

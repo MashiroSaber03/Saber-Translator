@@ -40,7 +40,7 @@ from src.backend_v2.jobs.worker_loop import (
 )
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.backend_v2.scheduling_policy import DEFAULT_SCHEDULING_POLICY
-from src.backend_v2.storage.database import create_sqlite_engine
+from src.backend_v2.storage.database import create_sqlite_engine, immediate_transaction
 from src.backend_v2.storage.epochs import EpochRegistration, ProcessEpochRepository
 from src.backend_v2.storage.schema import (
     assets,
@@ -1509,6 +1509,12 @@ def test_fairness_slice_serves_interactive_work_before_yielding(
     assert interactive_calls == 2
     with owner_scope(first_owner):
         assert repository.get_job(first_job_id)["status"] == "queued"
+
+
+def test_empty_job_claim_does_not_compete_for_sqlite_write_lock(job_platform) -> None:
+    engine, repository, _book, _chapter, worker_epoch_id = job_platform
+    with immediate_transaction(engine):
+        assert repository.claim_next(worker_epoch_id=worker_epoch_id) is None
 
 
 def test_persistent_queue_pause_blocks_only_new_job_admission(job_platform) -> None:

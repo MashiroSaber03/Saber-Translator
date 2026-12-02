@@ -1,13 +1,15 @@
 """Exercise native font fallback and clean-image reuse against the real kernel."""
 
-from PIL import Image
+from io import BytesIO
+
+from PIL import Image, ImageDraw
 import pytest
-from sqlalchemy import select
+from sqlalchemy import insert, select
 
 from src.backend_v2.editing.native import NativeEditor
 from src.backend_v2.rendering.fonts import character_font_style
 from src.backend_v2.storage import font_files
-from src.backend_v2.storage.defaults import DEFAULT_FONT_ID
+from src.backend_v2.storage.defaults import DEFAULT_FONT_ID, DEFAULT_TEXT_STYLE
 from src.backend_v2.storage.schema import page_assets
 from tests_backend.v2.test_native_editor import _text_page, _native_edit, _project_asset
 from tests_backend.v2.test_stage2_content import content_platform, _bubble_fields, _image_bytes
@@ -112,6 +114,41 @@ def test_text_commit_reuses_clean_but_still_renders_saved_text(content_platform,
     assert repository.get_page_document(page) == document
     assert _project_asset(content_platform, page)[1] is not None
     assert clean_pointer(engine, page)['asset_id'] == original['asset_id']
+
+
+@pytest.mark.parametrize('image_format', ['PNG', 'JPEG'])
+def test_first_text_render_keeps_standalone_upscale_of_unchanged_source(content_platform, image_format):
+    _, engine, repository, storage, importer, _, chapter = content_platform
+    source = BytesIO()
+    with Image.new('RGB', (200, 200), 'white') as image:
+        draw = ImageDraw.Draw(image)
+        draw.rectangle((13, 19, 143, 177), fill='#D62B77')
+        draw.line((5, 23, 144, 187), fill='#0CBC80', width=3)
+        image.save(source, format=image_format)
+    source.seek(0)
+    imported, _ = importer.import_page(chapter_id=chapter['id'], logical_path=f'page.{image_format.lower()}',
+        text_style=dict(DEFAULT_TEXT_STYLE), upload=source, idempotency_key='import')
+    page = imported['page']['id']
+    before = repository.get_page_summary(page)
+    assert before['cleanUrl'] is None
+    source_id = before['sourceUrl'].rsplit('/', 1)[-1]
+    with engine.begin() as connection:
+        upscale = storage.publish_bytes(_image_bytes((400, 400)), extension='png', mime_type='image/png',
+                                        width=400, height=400, connection=connection)
+        connection.execute(insert(page_assets).values(
+            page_id=page, role='upscaled', asset_id=upscale.id, parent_asset_id=source_id,
+        ))
+
+    repository.mutate_page_document(page_id=page, base_revision=1,
+        mutations=[dict(op='create', clientMutationId='text', fields=_bubble_fields(translatedText='ABCD'))],
+        idempotency_key='create')
+    result = render(content_platform, page)
+
+    after = repository.get_page_summary(page)
+    assert result.translated_size == (200, 200)
+    assert after['translatedUrl']
+    assert after['cleanUrl'] == before['sourceUrl']
+    assert after['upscaledUrl'] == f'/api/v2/assets/{upscale.id}'
 
 
 def test_pending_background_change_cannot_reuse_old_clean_after_a_text_edit(content_platform):

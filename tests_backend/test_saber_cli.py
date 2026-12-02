@@ -30,6 +30,11 @@ def test_discovers_existing_settings_and_editing_contracts(contract):
         schema = catalog["requestBody"]["content"]["application/json"]["schema"]
         assert schema["required"] == ["provider"]
         assert set(schema["properties"]) == {"provider", "domain", "baseUrl", "secret"}
+        studio = client.describe("createStudioDocument")
+        studio_schema = studio["requestBody"]["content"]["application/json"]["schema"]
+        manual, candidate = studio_schema["anyOf"]
+        assert manual["required"] == ["title"] and manual["properties"]["title"]["minLength"] == 1
+        assert candidate["required"] == ["candidateId"] and candidate["properties"]["candidateId"]["format"] == "uuid"
         assert client.operation("getSettings").target({"domains": "translation"}) == (
             "/settings", {"domains": "translation"},
         )
