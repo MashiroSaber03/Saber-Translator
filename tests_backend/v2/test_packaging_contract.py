@@ -149,7 +149,7 @@ def test_validation_builds_both_packages_without_publishing() -> None:
         (PROJECT_ROOT / ".github/workflows/release.yml").read_text(encoding="utf-8"),
         Loader=yaml.BaseLoader,
     )
-    assert workflow["on"]["push"]["branches"] == ["dev"]
+    assert workflow["on"]["push"] == {"tags": ["v*"]}
     assert workflow["on"]["pull_request"]["branches"] == ["dev"]
     assert workflow["on"]["workflow_dispatch"]["inputs"]["publish"]["default"] == "false"
     prepare = workflow["jobs"]["prepare"]
@@ -160,8 +160,7 @@ def test_validation_builds_both_packages_without_publishing() -> None:
     runtime_call = workflow["jobs"]["editor_runtime"]
     assert "if" not in runtime_call
     assert runtime_call["needs"] == "prepare"
-    assert "refs/heads/dev" in runtime_call["with"]["publish"]
-    assert "needs.prepare.outputs.publish == 'true'" in runtime_call["with"]["publish"]
+    assert runtime_call["with"]["publish"] == "${{ needs.prepare.outputs.publish == 'true' }}"
     assert build["needs"] == ["prepare", "editor_runtime"]
     uploads = [step for step in build["steps"] if "upload_release_assets.py" in step.get("run", "")]
     assert len(uploads) == 2
@@ -171,6 +170,7 @@ def test_validation_builds_both_packages_without_publishing() -> None:
         Loader=yaml.BaseLoader,
     )
     runtime_build, runtime_publish = (runtime["jobs"][key] for key in ("build", "publish"))
+    assert set(runtime["on"]) == {"workflow_dispatch", "workflow_call"}
     assert runtime["permissions"]["contents"] == "read"
     assert runtime["env"]["PYTHONUTF8"] == "1"
     assert runtime_publish["needs"] == "build"
@@ -183,6 +183,15 @@ def test_validation_builds_both_packages_without_publishing() -> None:
         assert download["with"]["name"] == artifact
     assert any("editor_runtime --bundle" in step.get("run", "") for step in build["steps"])
     assert any("cargo test" in step.get("run", "") and "text_overflow" in step["run"] for step in runtime_build["steps"])
+
+
+def test_docker_validation_runs_on_pull_requests_and_manual_dispatch() -> None:
+    workflow = yaml.load(
+        (PROJECT_ROOT / ".github/workflows/docker.yml").read_text(encoding="utf-8"),
+        Loader=yaml.BaseLoader,
+    )
+    assert set(workflow["on"]) == {"pull_request", "workflow_dispatch"}
+    assert workflow["on"]["pull_request"] == {"branches": ["dev"]}
 
 
 def test_direct_runtime_dependencies_are_declared() -> None:

@@ -435,7 +435,7 @@ GPU 版将上面的 CPU 安装命令替换为：
 .\venv\Scripts\python.exe -m pip install --force-reinstall --no-deps "onnxruntime-gpu>=1.27,<2"
 ```
 
-Windows x64 源码部署**不需要安装 Rust 或 C++ 编译工具**。首次启动、或更新到不同编辑内核的源码后，现有启动入口会下载并校验当前源码指定的内核包，再启动后端；准备过程显示在控制中心或终端里。CPU/GPU 共用同一个内核包，日常 Python/Vue 更新不会重复下载；本地已有匹配内核时无需联网。发行包已经包含内核。
+Windows x64 源码部署使用已发布的配套内核时，**无需安装 Rust 或 C++ 编译工具**。首次启动或更新到不同内核版本后，启动入口会下载并校验匹配的内核包，再启动后端。准备过程显示在控制中心或终端里。CPU/GPU 共用同一个内核包，本地已有匹配内核时可离线启动。发行包已经包含内核。
 
 日常更新时，先退出当前源码实例，执行 `git pull` 后按原命令启动。下载失败会明确提示原因和指定版本的下载地址。也可从对应 `editor-<build>` Release 下载 ZIP 和 `.sha256` 文件，校验后将 ZIP 解压到项目根目录，再照常启动。内核文件保存在 `native/` 和 `src/backend_v2/static/photocraft/`，不会写入用户数据库。需要提前准备或检查时可运行 `.\venv\Scripts\python.exe -m src.backend_v2.editor_runtime`。
 
@@ -459,7 +459,7 @@ Windows x64 源码部署**不需要安装 Rust 或 C++ 编译工具**。首次�
 
 维护者添加模型或更新权重时，先更新 `src/shared/model_manifest.json` 的包内文件记录，再运行 `.github/scripts/publish_models.py --prepare-dir <项目内临时目录>`，生成可重复的 ZIP 及其校验值。ZIP 按 `<模型ID>/<模型ID>.zip` 分目录保存，可直接上传魔搭；GitHub Release 附件使用同一 ZIP 的文件名。使用 `--dry-run` 核对本地权重，准备好 `GH_TOKEN`（模型仓库 contents:write 权限）后，运行 `--archives-dir <上述临时目录>` 上传已准备的 ZIP；不指定该参数时会逐个生成并上传 ZIP。发布不会替换已有资产。发布新模型版本时更新清单的 Release 标签和魔搭固定提交号；旧发布保留供旧客户端使用。应用构建不再下载或捆绑模型，发行工作流先检查模型 Release 完整。
 
-`dev` 推送、面向 `dev` 的 PR 和手动运行 Build and Release 都会验证 CPU/GPU 打包、无模型启动及实际下载安装，不创建版本标签或 Release。正式发布仍推送 `v*` 标签；手动发布时需勾选 `publish`，版本号必须与 `version.json` 一致。
+直接推送 `dev` 前在本地验证。面向 `dev` 的 PR 和手动运行 Build and Release 可验证 CPU/GPU 打包、无模型启动及模型下载安装。Docker 镜像验证也通过 PR 或手动运行。正式发布使用 `v*` 标签。手动发布时需勾选 `publish`，版本号必须与 `version.json` 一致。
 
 需要修改前端时，另开终端，使用 Node.js 22.12+：
 
@@ -471,7 +471,7 @@ npm run dev
 
 生产前端由 `npm run build:check` 输出到 `src/backend_v2/static/vue`，PyInstaller 使用 `app.spec` 打包统一桌面入口；API 与 Worker 仍由同一可执行文件以独立角色启动。
 
-只有修改 Rust 内核的开发者需要安装 Rust 1.95.0（Windows 使用 MSVC 工具链及 C++ Build Tools），并执行：
+本地构建编辑内核需要 Rust 1.95.0。Windows 使用 MSVC 工具链及 C++ Build Tools。
 
 ```powershell
 rustup target add wasm32-unknown-unknown
@@ -481,7 +481,7 @@ cargo install wasm-bindgen-cli --version 0.2.129 --locked
 .\venv\Scripts\python.exe scripts/build_editor.py
 ```
 
-`editor-runtime.json` 固定内核源码指纹，与应用版本独立。修改内核时将它与源码一起提交。PR、dev 推送和正式发行均在本次工作流内验证并传递同一份本地程序和浏览器 WASM 包。dev 推送和发行模式会发布源码用户需要的内核包，PR 和仅验证流程使用工作流产物。首次发布或内核更新时，需要等待内核包发布后再部署该版本源码。其他平台目前保留自行构建入口。
+`editor-runtime.json` 固定内核源码指纹，与应用版本独立。修改内核时将它与源码一起提交。PR、手动验证和正式发行会在工作流内验证并传递同一份本地程序和浏览器 WASM 包。正式发行会发布相应的内核包。使用尚未发布的 `dev` 内核时，按上述命令在本地构建。其他平台目前保留自行构建入口。
 
 开发参考：[前端说明](vue-frontend/README.md) · [HTTP 契约](openapi/v2.yaml) · [插件开发](plugins/README.md) · [存储升级](docs/storage-migrations.md)。
 

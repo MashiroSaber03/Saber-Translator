@@ -5,7 +5,7 @@
 #   1. 在要发布的提交上推送版本标签:
 #      git tag v3.3.0
 #      git push origin v3.3.0
-#   2. dev 推送、PR 或手动触发：运行相同的构建验证；dev 推送更新源码用户的编辑内核
+#   2. 面向 dev 的 PR 或手动运行：执行构建验证
 #   3. 手动发布：Run workflow 勾选 publish
 #
 # 流程:
@@ -18,7 +18,6 @@ name: Build and Release
 
 on:
   push:
-    branches: [dev]
     tags:
       - 'v*'
   pull_request:
@@ -167,7 +166,7 @@ jobs:
       contents: write
     uses: ./.github/workflows/editor-runtime.yml
     with:
-      publish: ${{ needs.prepare.outputs.publish == 'true' || (github.event_name == 'push' && github.ref == 'refs/heads/dev') }}
+      publish: ${{ needs.prepare.outputs.publish == 'true' }}
 
   build:
     needs: [prepare, editor_runtime]
