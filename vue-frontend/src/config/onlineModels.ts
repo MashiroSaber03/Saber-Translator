@@ -74,6 +74,10 @@ export function onlineSupplierLabel(provider: string): string {
   return ONLINE_SUPPLIERS.find(item => item.value === provider)?.label ?? provider
 }
 
+export function onlineModelSupplierLabel(model: OnlineModelChoice): string {
+  return model.providerDisplayName || onlineSupplierLabel(model.connection.provider)
+}
+
 export function onlineModelName(model: OnlineModelChoice): string {
   return model.connection.provider === 'baidu_ocr'
     ? (model.modelName === 'high_precision' ? '高精度版' : '标准版')
@@ -81,7 +85,7 @@ export function onlineModelName(model: OnlineModelChoice): string {
 }
 
 export function onlineModelLabel(model: OnlineModelChoice): string {
-  const provider = onlineSupplierLabel(model.connection.provider)
+  const provider = onlineModelSupplierLabel(model)
   const name = onlineModelName(model)
   return name ? `${provider} · ${name}` : provider
 }

@@ -6133,6 +6133,7 @@ components:
       properties:
         id: {$ref: "#/components/schemas/Uuid"}
         connection: {$ref: "#/components/schemas/OnlineModelConnection"}
+        providerDisplayName: {type: string, description: Optional card label that defaults to the supplier name.}
         modelName: {type: string}
         operation: {$ref: "#/components/schemas/OnlineModelOperation"}
         extraBody: {type: object, additionalProperties: true}

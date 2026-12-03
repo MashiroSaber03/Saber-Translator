@@ -6,7 +6,7 @@ import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import {
-  ONLINE_MODEL_LABELS, onlineModelLabel, onlineModelName, onlineSupplierLabel,
+  ONLINE_MODEL_LABELS, onlineModelLabel, onlineModelName, onlineModelSupplierLabel,
   type OnlineModelChoice, type OnlineModelOperation,
 } from '@/config/onlineModels'
 import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
@@ -75,7 +75,7 @@ function closeEditor() {
         class="online-models__card" :title="onlineModelLabel(model)" @click="editing = model"
       >
         <span class="online-models__supplier" :class="{ 'online-models__supplier--standalone': !onlineModelName(model) }">
-          {{ onlineSupplierLabel(model.connection.provider) }}
+          {{ onlineModelSupplierLabel(model) }}
         </span>
         <span v-if="onlineModelName(model)" class="online-models__name">{{ onlineModelName(model) }}</span>
         <OnlineModelTags class="online-models__card-tags" :operation="model.operation" />

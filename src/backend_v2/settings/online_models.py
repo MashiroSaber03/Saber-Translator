@@ -199,7 +199,8 @@ def validate_catalog(value: object) -> dict[str, Any]:
     model_ids: set[str] = set()
     model_keys: set[tuple[str, str, str]] = set()
     for row in value["models"]:
-        if not isinstance(row, dict) or set(row) != {"id", "connection", "modelName", "operation", "extraBody"}:
+        if (not isinstance(row, dict)
+                or set(row) - {"providerDisplayName"} != {"id", "connection", "modelName", "operation", "extraBody"}):
             raise ValueError("在线模型格式无效")
         model_id = identifier(row["id"])
         connection = _validate_connection(row["connection"])
@@ -216,7 +217,13 @@ def validate_catalog(value: object) -> dict[str, Any]:
         extra = validate_and_clone_openai_extra_body(row["extraBody"])
         if extra and not supports_extra_body(operation):
             raise ValueError("当前模型能力不使用附加请求字段")
-        models.append({**row, "connection": connection, "modelName": name, "extraBody": extra})
+        display_name = row.get("providerDisplayName", "")
+        if not isinstance(display_name, str):
+            raise ValueError("供应商显示名称必须是字符串")
+        model = {"id": model_id, "connection": connection, "modelName": name, "operation": operation, "extraBody": extra}
+        if display_name := display_name.strip():
+            model["providerDisplayName"] = display_name
+        models.append(model)
     catalog = {"providerDefaults": defaults, "models": models}
     connection_index(catalog)
     return catalog

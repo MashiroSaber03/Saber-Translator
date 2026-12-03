@@ -4079,6 +4079,8 @@ export interface components {
         OnlineModel: {
             id: components["schemas"]["Uuid"];
             connection: components["schemas"]["OnlineModelConnection"];
+            /** @description Optional card label that defaults to the supplier name. */
+            providerDisplayName?: string;
             modelName: string;
             operation: components["schemas"]["OnlineModelOperation"];
             extraBody: {

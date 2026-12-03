@@ -4,7 +4,7 @@ import UiButton from '../ui/UiButton.vue'
 import UiInput from '../ui/UiInput.vue'
 import type { UiSelectOption, UiSelectValue } from '../ui/selectTypes'
 import {
-  acceptedOnlineOperations, matchesOnlineModel, onlineModelLabel, onlineModelName, onlineSupplierLabel,
+  acceptedOnlineOperations, matchesOnlineModel, onlineModelLabel, onlineModelName, onlineModelSupplierLabel,
   ONLINE_MODEL_LABELS,
   type OnlineModelChoice,
 } from '../../config/onlineModels'
@@ -46,7 +46,7 @@ const selection = computed(() => {
   const model = eligible.value.find(entry => entry.id === props.modelId)
   if (model) {
     const name = onlineModelName(model)
-    const supplier = onlineSupplierLabel(model.connection.provider)
+    const supplier = onlineModelSupplierLabel(model)
     return { name: name || supplier, supplier: name ? supplier : '', label: onlineModelLabel(model) }
   }
   const local = props.localOptions?.find(entry => entry.value === props.localProvider)?.label
@@ -212,9 +212,9 @@ function add() {
             :title="onlineModelLabel(model)" @click="select(model)"
           >
             <span class="model-picker__identity">
-              <strong>{{ onlineModelName(model) || onlineSupplierLabel(model.connection.provider) }}</strong>
+              <strong>{{ onlineModelName(model) || onlineModelSupplierLabel(model) }}</strong>
               <span class="model-picker__metadata">
-                <span v-if="onlineModelName(model)" class="model-picker__supplier">{{ onlineSupplierLabel(model.connection.provider) }}</span>
+                <span v-if="onlineModelName(model)" class="model-picker__supplier">{{ onlineModelSupplierLabel(model) }}</span>
                 <OnlineModelTags :operation="model.operation" />
               </span>
             </span>

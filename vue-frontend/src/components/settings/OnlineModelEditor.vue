@@ -16,7 +16,8 @@ import { getProviderManifest, isLocalAiServiceUrl } from '@/config/aiProviders'
 import {
   FIXED_TRANSLATION_SERVICES, ONLINE_MODEL_LABELS, ONLINE_SUPPLIERS,
   acceptedOnlineOperations, connectionSecretFields, defaultOnlineAddress, onlineModelOperations,
-  onlineModelProvider, supportsOnlineModelRole, type OnlineModelChoice, type OnlineModelConnection,
+  onlineModelProvider, onlineModelSupplierLabel, onlineSupplierLabel, supportsOnlineModelRole,
+  type OnlineModelChoice, type OnlineModelConnection,
   type OnlineModelOperation, type OnlineModelRole,
 } from '@/config/onlineModels'
 import { confirmProductAction } from '@/composables/useProductConfirm'
@@ -33,6 +34,7 @@ const suppliers = computed(() => ONLINE_SUPPLIERS.filter(
 ))
 const draft = ref({
   provider: '',
+  providerDisplayName: '',
   modelName: '',
   baseUrl: '',
   secret: {} as Record<string, string>,
@@ -75,6 +77,7 @@ async function initialize(force = false) {
   if (props.model) {
     draft.value = {
       provider: props.model.connection.provider,
+      providerDisplayName: onlineModelSupplierLabel(props.model),
       modelName: props.model.modelName,
       ...connectionFields(props.model.connection.provider, props.model.connection),
       operation: props.model.operation,
@@ -102,6 +105,7 @@ function setProvider(value: string | number) {
   const operations = operationsFor(id)
   draft.value = {
     provider: id,
+    providerDisplayName: onlineSupplierLabel(id),
     ...connectionFields(id, store.catalog.providerDefaults[id]),
     modelName: id === 'baidu_ocr' ? 'standard' : '',
     operation: operations.length === 1 ? operations[0]! : '',
@@ -186,12 +190,16 @@ function save() {
     const connection = reuseCredential ? current : {
       id: createUuid(), provider: provider.value, baseUrl: normalizedAddress.value,
     }
+    const displayName = draft.value.providerDisplayName.trim()
     const model: OnlineModelChoice = {
       id: props.model?.id ?? createUuid(),
       connection,
       modelName: draft.value.modelName.trim(),
       operation,
       extraBody: hasExtraBody.value ? draft.value.extraBody : {},
+    }
+    if (displayName && displayName !== onlineSupplierLabel(provider.value)) {
+      model.providerDisplayName = displayName
     }
     await store.save({
       providerDefaults: props.model ? catalog.providerDefaults : {
@@ -235,12 +243,20 @@ async function remove() {
     </ProductStatusBanner>
     <p v-else-if="!provider">正在加载在线模型…</p>
     <div v-else class="online-model-editor">
-      <UiField class="online-model-editor__field" variant="settings" label="供应商" control-id="online-model-supplier">
-        <UiSelect
-          id="online-model-supplier" :model-value="provider" :options="suppliers"
-          :disabled="!!pending || !!model" @change="setProvider"
-        />
-      </UiField>
+      <UiFormGrid class="online-model-editor__field">
+        <UiField variant="settings" label="供应商" control-id="online-model-supplier">
+          <UiSelect
+            id="online-model-supplier" :model-value="provider" :options="suppliers"
+            :disabled="!!pending || !!model" @change="setProvider"
+          />
+        </UiField>
+        <UiField variant="settings" label="供应商显示名称" control-id="online-model-provider-display-name">
+          <UiInput
+            id="online-model-provider-display-name" v-model="draft.providerDisplayName"
+            :placeholder="onlineSupplierLabel(provider)" :disabled="!!pending"
+          />
+        </UiField>
+      </UiFormGrid>
 
       <UiFormGrid class="online-model-editor__field">
         <UiField v-if="canSetAddress" variant="settings" label="服务地址" control-id="online-model-address">

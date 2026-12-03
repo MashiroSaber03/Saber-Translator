@@ -768,11 +768,16 @@ def test_online_model_cards_keep_independent_credentials_and_frozen_jobs(platfor
          "extraBody": {"service_tier": "default"}}
         for operation, connection in (("text", first), ("vision", first), ("tools", first), ("text", second))
     ]
+    text_card["providerDisplayName"] = "  主网关  "
+    vision_card["providerDisplayName"] = "视觉网关"
     catalog = {"providerDefaults": {"openai": second}, "models": [text_card, vision_card, tools_card, other_card]}
     result = save("create-cards", settings=[{"domain": "online_models", "baseRevision": 1, "payload": catalog}],
                   credentialEdits=[credential(first, "fixture-one"), credential(second, "fixture-two")])
     assert result.status_code == 200, result.json
     initial = result.json["credentials"][0]
+    saved_catalog = repository.load(domains=("online_models",))["settings"][0]["payload"]
+    assert saved_catalog["providerDefaults"] == {"openai": second}
+    assert [card.get("providerDisplayName") for card in saved_catalog["models"]] == ["主网关", "视觉网关", None, None]
 
     entries = {row["domain"]: row for row in repository.load(domains=("translation", "web_import"))["settings"]}
     translation = entries["translation"]["payload"]
@@ -804,10 +809,13 @@ def test_online_model_cards_keep_independent_credentials_and_frozen_jobs(platfor
     assert agent["credentialVersionId"] == initial["credentialVersionId"]
     assert agent["extraBody"] == tools_card["extraBody"]
 
-    catalog["models"][0] = {**text_card, "connection": edited}
+    catalog["models"][0] = {**text_card, "connection": edited, "providerDisplayName": "  "}
     result = save("edit-one-card", settings=[{"domain": "online_models", "baseRevision": 2, "payload": catalog}],
                   credentialEdits=[credential(edited, "fixture-edited")])
     assert result.status_code == 200, result.json
+    saved_cards = repository.load(domains=("online_models",))["settings"][0]["payload"]["models"]
+    assert "providerDisplayName" not in saved_cards[0]
+    assert saved_cards[1]["providerDisplayName"] == "视觉网关"
     latest = freeze_translation()
     assert repository.resolve_secret(latest["translation"]["credentialVersionId"]) == {"api_key": "fixture-edited"}
     assert repository.resolve_secret(latest["ocr"]["credentialVersionId"]) == {"api_key": "fixture-one"}
