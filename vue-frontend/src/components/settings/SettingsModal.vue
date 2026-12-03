@@ -64,7 +64,7 @@
           v-show="activeTab === 'translate'"
           class="settings-modal__tab-pane"
         >
-          <TranslationSettings />
+          <TranslationServiceSettings />
         </div>
 
         <div
@@ -73,22 +73,6 @@
           class="settings-modal__tab-pane"
         >
           <DetectionSettings />
-        </div>
-
-        <div
-          v-if="hasVisitedTab('hq')"
-          v-show="activeTab === 'hq'"
-          class="settings-modal__tab-pane"
-        >
-          <HqTranslationSettings />
-        </div>
-
-        <div
-          v-if="hasVisitedTab('proofreading')"
-          v-show="activeTab === 'proofreading'"
-          class="settings-modal__tab-pane"
-        >
-          <ProofreadingSettings />
         </div>
 
         <div
@@ -177,10 +161,8 @@ import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import ProductSegmentedTabs from '@/components/product/ProductSegmentedTabs.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
 import OcrSettings from './OcrSettings.vue'
-import TranslationSettings from './TranslationSettings.vue'
+import TranslationServiceSettings from './TranslationServiceSettings.vue'
 import DetectionSettings from './DetectionSettings.vue'
-import HqTranslationSettings from './HqTranslationSettings.vue'
-import ProofreadingSettings from './ProofreadingSettings.vue'
 import PromptLibrary from './PromptLibrary.vue'
 import PluginManager from './PluginManager.vue'
 import MoreSettings from './MoreSettings.vue'
@@ -210,8 +192,6 @@ type SettingsTabId =
   | 'ocr'
   | 'translate'
   | 'detection'
-  | 'hq'
-  | 'proofreading'
   | 'prompt-library'
   | 'plugins'
   | 'browser-extension'
@@ -248,8 +228,6 @@ const allTabs = [
   { id: 'ocr', label: 'OCR识别' },
   { id: 'translate', label: '翻译服务' },
   { id: 'detection', label: '检测设置' },
-  { id: 'hq', label: '高质量翻译' },
-  { id: 'proofreading', label: 'AI校对' },
   { id: 'prompt-library', label: '提示词管理' },
   { id: 'plugins', label: '插件管理' },
   { id: 'browser-extension', label: '浏览器插件' },

@@ -108,6 +108,11 @@ export interface TranslationSettings {
     provider: string
     modelName: string
     customBaseUrl: string
+    prompt: string
+    rpmLimit: number
+    businessRetries: number
+    transportRetries: number
+    timeoutSeconds: number
   }
   targetLanguage: string
   translatePrompt: string

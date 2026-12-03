@@ -475,10 +475,10 @@ function fixtureSettingsDocument() {
         payload: {
           providerDefaults: { custom, gemini, siliconflow },
           models: [
-            { id: 'visual-chat', connection: custom, modelName: 'gpt-4o-mini', tags: ['text', 'vision'], extraBody: {} },
-            { id: 'visual-flash', connection: gemini, modelName: 'gemini-2.5-flash', tags: ['text', 'vision', 'tools'], extraBody: {} },
-            { id: 'visual-qwen', connection: siliconflow, modelName: 'Qwen/Qwen2.5-VL-32B-Instruct', tags: ['text', 'vision'], extraBody: {} },
-            { id: 'visual-embedding', connection: siliconflow, modelName: 'BAAI/bge-m3', tags: ['embedding'], extraBody: {} },
+            { id: 'visual-chat', connection: custom, modelName: 'gpt-4o-mini', operation: 'vision', extraBody: {} },
+            { id: 'visual-flash', connection: gemini, modelName: 'gemini-2.5-flash', operation: 'vision', extraBody: {} },
+            { id: 'visual-qwen', connection: siliconflow, modelName: 'Qwen/Qwen2.5-VL-32B-Instruct', operation: 'vision', extraBody: {} },
+            { id: 'visual-embedding', connection: siliconflow, modelName: 'BAAI/bge-m3', operation: 'embedding', extraBody: {} },
           ],
         },
         revision: 1,
@@ -2840,10 +2840,11 @@ test('translation settings modal keeps every tab layout contract', async ({ page
 
   const settingsTabs = [
     { label: 'OCR识别', snapshot: 'settings-tab-ocr.png' },
-    { label: '翻译服务', snapshot: 'settings-tab-translation.png' },
+    { label: '翻译服务', mode: '普通翻译', snapshot: 'settings-tab-translation.png' },
+    { label: '翻译服务', mode: '高质量翻译', snapshot: 'settings-tab-hq.png' },
+    { label: '翻译服务', mode: '生图翻译', snapshot: 'settings-tab-image-translation.png' },
+    { label: '翻译服务', mode: 'AI 校对', snapshot: 'settings-tab-proofreading.png' },
     { label: '检测设置', snapshot: 'settings-tab-detection.png' },
-    { label: '高质量翻译', snapshot: 'settings-tab-hq.png' },
-    { label: 'AI校对', snapshot: 'settings-tab-proofreading.png' },
     { label: '提示词管理', snapshot: 'settings-tab-prompt-library.png' },
     { label: '插件管理', snapshot: 'settings-tab-plugins.png' },
     { label: '文本默认值', snapshot: 'settings-tab-text-defaults.png' },
@@ -2852,9 +2853,15 @@ test('translation settings modal keeps every tab layout contract', async ({ page
     { label: '更多', snapshot: 'settings-tab-more.png' },
   ]
 
+  const categories = settingsModal.getByRole('tablist', { name: '设置分类' })
+  const translationModes = settingsModal.getByRole('tablist', { name: '翻译方式' })
   for (const tab of settingsTabs) {
-    await settingsModal.getByRole('tab', { name: tab.label }).click()
-    await expect(settingsModal.locator('[role="tab"][aria-selected="true"]')).toHaveText(tab.label)
+    await categories.getByRole('tab', { name: tab.label, exact: true }).click()
+    await expect(categories.getByRole('tab', { selected: true })).toHaveText(tab.label)
+    if (tab.mode) {
+      await translationModes.getByRole('tab', { name: tab.mode, exact: true }).click()
+      await expect(translationModes.getByRole('tab', { selected: true })).toHaveText(tab.mode)
+    }
     if (tab.label === '在线模型') {
       await expect(settingsModal.locator('.online-models__card')).toHaveCount(4)
     }

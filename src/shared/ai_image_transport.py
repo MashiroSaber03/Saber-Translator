@@ -27,6 +27,7 @@ from src.shared.ai_providers import (
 )
 from src.shared.ai_transport import RETRYABLE_EXCEPTIONS, RETRYABLE_STATUS_CODES
 from src.shared.http_config import build_httpx_kwargs, is_local_service
+from src.shared.openai_rate_limits import SharedRPMLimiter
 from src.shared.user_logging import (
     log_model_input,
     log_model_request,
@@ -56,6 +57,8 @@ class ImageGenClient:
         timeout_seconds: float = 0,
         transport_retries: int = 3,
         business_retries: int = 3,
+        rpm_limit: int = 0,
+        credential_version_id: str | None = None,
     ):
         self.provider = normalize_provider_id(provider)
         self.api_key = api_key.strip()
@@ -70,6 +73,9 @@ class ImageGenClient:
         self._timeout = None if timeout_seconds == 0 else timeout_seconds
         self._transport_retries = transport_retries
         self._business_retries = business_retries
+        self._limiter = SharedRPMLimiter(
+            rpm_limit, provider=self.provider, credential_version_id=credential_version_id,
+        )
         if is_local_service(self._base_url):
             logger.debug("检测到本地生图服务 (%s)，禁用代理", self._base_url)
         self.client = httpx.AsyncClient(
@@ -204,6 +210,7 @@ class ImageGenClient:
     ) -> dict[str, Any]:
 
         for attempt in range(self._transport_retries + 1):
+            await self._limiter.wait()
             try:
                 if uploads:
                     response = await self.client.post(

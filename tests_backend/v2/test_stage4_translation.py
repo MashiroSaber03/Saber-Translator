@@ -47,6 +47,7 @@ from src.backend_v2.storage.schema import (
     app_settings,
     assets,
     bubbles,
+    chapters,
     job_credential_snapshots,
     job_items,
     job_step_asset_outputs,
@@ -55,6 +56,7 @@ from src.backend_v2.storage.schema import (
     metadata,
     page_assets,
     pages,
+    provider_rate_limits,
     render_requests,
     translation_constraints,
 )
@@ -1125,10 +1127,14 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
     def edit_image():
         received.append((request.headers.get("Authorization"), request.form["model"], request.form["prompt"],
                          [upload.read() for upload in request.files.getlist("image[]")]))
+        if len(received) == 1:
+            return {"error": {"message": "temporarily unavailable"}}, 503
         if len(received) == 2:
+            return {"data": []}
+        if len(received) == 4:
             request_arrived.set()
             release_request.wait(10)
-        if len(received) == 3:
+        if len(received) == 5:
             return {"error": {"message": "image model rejected the page"}}, 400
         return {"data": [{"b64_json": b64encode(response_bytes).decode()}]}
 
@@ -1146,10 +1152,32 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         url = f"http://127.0.0.1:{server.server_port}/v1"
         add_model_card(settings, "openai", "same-model", "textToImage", base_url=url, api_key="generation-key")
         image_card = add_model_card(settings, "openai", "same-model", "imageToImage", base_url=url, api_key="edits-key")
+        with engine.begin() as connection:
+            stored = json.loads(connection.execute(
+                select(app_settings.c.payload_json).where(app_settings.c.domain == "translation")
+            ).scalar_one())
+            stored["imageTranslation"] = {"provider": image_card}
+            stored["targetLanguage"] = "chinese_cht"
+            connection.execute(
+                update(app_settings).where(app_settings.c.domain == "translation")
+                .values(payload_json=json.dumps(stored))
+            )
+            connection.execute(
+                update(chapters).where(chapters.c.id == chapter)
+                .values(settings_memory_json=json.dumps({"targetLanguage": "en"}))
+            )
+        legacy_job_config = SettingsResolver(engine).resolve_translation(
+            chapter_id=chapter, command=normalize_translation_command({"mode": "image"}),
+        )
+        assert "英语" in legacy_job_config["imageTranslation"]["prompt"]
         saved = settings.load(domains=("translation",))["settings"][0]
         payload = saved["payload"]
-        payload["imageTranslation"]["provider"] = image_card
-        payload["targetLanguage"] = "chinese_cht"
+        assert "繁体中文" in payload["imageTranslation"]["prompt"]
+        assert payload["imageTranslation"]["transportRetries"] == 0
+        custom_prompt = "把这张漫画的对话翻译成繁体中文，保留气泡和分镜。"
+        payload["imageTranslation"].update(
+            prompt=custom_prompt, rpmLimit=12, transportRetries=1, businessRetries=1, timeoutSeconds=20.5,
+        )
         settings.save_transaction(settings=(SettingMutation("translation", payload, saved["revision"]),))
 
         created = client.post(endpoint, json=request_body, headers={"Idempotency-Key": "image-page"})
@@ -1159,10 +1187,14 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         result = queue.get_job(job)
         assert result["status"] == "completed", result["items"]
         assert [(item["pageId"], [step["kind"] for step in item["steps"]]) for item in result["items"]] == [(page, ["image_translate"])]
-        key, model, prompt, uploaded = received[0]
-        assert (key, model) == ("Bearer edits-key", "same-model")
-        assert "Traditional Chinese" in prompt
-        assert uploaded == [client.get(before["sourceUrl"]).data]
+        assert received == [(
+            "Bearer edits-key", "same-model", custom_prompt, [client.get(before["sourceUrl"]).data],
+        )] * 3
+        with engine.connect() as connection:
+            limit = connection.execute(select(provider_rate_limits)).mappings().one()
+            assert (limit["rpm_limit"], limit["request_count"]) == (12, 3)
+            config = json.loads(connection.execute(select(jobs.c.config_json).where(jobs.c.id == job)).scalar_one())
+            assert config["imageTranslation"]["timeoutSeconds"] == 20.5
 
         output = client.get(f"/api/v2/pages/{page}").get_json()
         assert output["isImageTranslation"] is True and output["renderStatus"] == "ready"
@@ -1189,7 +1221,7 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
             finally:
                 release_request.set()
         assert content.get_page_summary(page)["translatedUrl"] == output["translatedUrl"]
-        assert len(received) == 2
+        assert len(received) == 4
 
         rejected = client.post(endpoint, json=request_body, headers={"Idempotency-Key": "rejected-image-page"})
         rejected_job = rejected.get_json()["jobIds"][0]
@@ -1198,6 +1230,7 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         failed_page = content.get_page_summary(page)
         assert failed_page["failedTranslationJobId"] == rejected_job
         assert failed_page["translatedUrl"] == output["translatedUrl"]
+        assert len(received) == 5
 
         command.create_chapter_job(chapter_id=chapter, config={"mode": "remove_text"}, page_ids=[page], idempotency_key="clean-only")
         _run_translation_job(platform, algorithms)

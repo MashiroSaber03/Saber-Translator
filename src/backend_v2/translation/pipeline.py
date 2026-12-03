@@ -37,6 +37,7 @@ from src.backend_v2.jobs.repository import (
 from src.backend_v2.rendering.service import publish_png_asset
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.assets import AssetRecord, AssetStorageService
+from src.backend_v2.storage.defaults import image_translation_options
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.settings.online_models import apply_provider_secret
 from src.backend_v2.storage.schema import (
@@ -57,6 +58,7 @@ from src.core.ocr_types import OcrResult
 from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.image_helpers import encode_vision_image
 from src.shared.ai_image_transport import ImageGenClient
+from src.shared.constants import DEFAULT_IMAGE_TRANSLATION_PROMPT
 from src.shared.model_catalog import upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 from src.shared.user_logging import (
@@ -3161,19 +3163,9 @@ class TranslationPipelineService:
             raise JobConflict("page source changed before image translation")
         config = self._config(step)
         model = self._with_credential(config["imageTranslation"])
-        language_code = str(config["targetLanguage"])
-        language = {
-            "zh": "Simplified Chinese", "chinese": "Simplified Chinese",
-            "zh-CN": "Simplified Chinese", "zh-TW": "Traditional Chinese",
-            "chinese_cht": "Traditional Chinese", "en": "English", "japan": "Japanese",
-        }.get(language_code, language_code)
-        prompt = (
-            f"Translate the visible text of this manga page into {language}. Replace the original lettering "
-            "in speech balloons, captions and readable signs with faithful, natural translations. "
-            "Keep each line with its original speaker. Preserve the full page, panel arrangement, artwork, "
-            "characters, colors, screentone and balloon outlines. Match the lettering placement to the original. "
-            "Do not add panels, borders, notes or illustrations. Return just the translated page as an image."
-        )
+        # Earlier jobs froze a language instead of the complete prompt.
+        options = image_translation_options(model, config.get("targetLanguage"))
+        prompt = options["prompt"].strip() or DEFAULT_IMAGE_TRANSLATION_PROMPT
         source_path = self.storage.resolve_relative_path(str(source["relative_path"]))
 
         async def translate() -> bytes:
@@ -3181,7 +3173,11 @@ class TranslationPipelineService:
             async with ImageGenClient(
                 provider=model["provider"], api_key=model.get("api_key", ""),
                 model=model["model_name"], base_url=model["custom_base_url"],
-                transport_retries=0, business_retries=0,
+                timeout_seconds=options["timeoutSeconds"],
+                transport_retries=options["transportRetries"],
+                business_retries=options["businessRetries"],
+                rpm_limit=options["rpmLimit"],
+                credential_version_id=model.get("credential_version_id"),
             ) as client:
                 operation = asyncio.create_task(client.edit(prompt, [source_path]))
                 try:

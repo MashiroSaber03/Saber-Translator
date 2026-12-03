@@ -184,22 +184,6 @@
         <SavedPromptsPicker prompt-type="textbox" @select="handleTextboxPromptSelect" />
       </UiField>
     </ProductFormSection>
-    <ProductFormSection>
-      <template #title>生图翻译</template>
-      <UiField variant="settings" label="目标语言" control-id="settingsTargetLanguage">
-        <UiSelect
-          id="settingsTargetLanguage"
-          :model-value="settings.targetLanguage"
-          :options="targetLanguageOptions"
-          @change="setTargetLanguage"
-        />
-      </UiField>
-      <OnlineModelSelect
-        role="image_translation" label="生图翻译模型" input-id="settingsImageTranslationModel"
-        :model-id="settings.imageTranslation.onlineModelId"
-        @select="selectImageTranslationModel"
-      />
-    </ProductFormSection>
   </div>
 </template>
 <script setup lang="ts">
@@ -254,24 +238,6 @@ const translationModeOptions = [
 const settingsStore = useSettingsStore()
 const toast = useToast()
 const settings = computed(() => settingsStore.settings)
-const targetLanguages = [
-  { value: 'zh', label: '简体中文' },
-  { value: 'chinese_cht', label: '繁體中文' },
-  { value: 'en', label: 'English' },
-  { value: 'japan', label: '日本語' },
-  { value: 'korean', label: '한국어' },
-  { value: 'french', label: 'Français' },
-  { value: 'german', label: 'Deutsch' },
-  { value: 'russian', label: 'Русский' },
-  { value: 'italian', label: 'Italiano' },
-  { value: 'spanish', label: 'Español' },
-]
-const targetLanguageOptions = computed(() => {
-  const value = settings.value.targetLanguage
-  return value && !targetLanguages.some(language => language.value === value)
-    ? [...targetLanguages, { value, label: value }]
-    : targetLanguages
-})
 const translationSettings = computed(() => settings.value.translation)
 const modelProvider = computed(() => normalizeProviderId(translationSettings.value.provider))
 const translatePromptMode = computed(() => (
@@ -327,19 +293,6 @@ function handlePromptModeSelect(value: UiSelectValue) {
 function selectOnlineModel(model: OnlineModelChoice) {
   handleProviderSelect(onlineModelProvider(model.connection.provider))
   settingsStore.updateTranslationService({ ...settingsStore.getModelOptions('translation', model.id), ...onlineSelection(model) })
-}
-
-function setTargetLanguage(value: UiSelectValue) {
-  if (typeof value === 'string') settings.value.targetLanguage = value
-}
-
-function selectImageTranslationModel(model: OnlineModelChoice) {
-  settings.value.imageTranslation = {
-    provider: onlineModelProvider(model.connection.provider),
-    onlineModelId: model.id,
-    modelName: model.modelName,
-    customBaseUrl: model.connection.baseUrl,
-  }
 }
 
 function updateTranslationNumber(

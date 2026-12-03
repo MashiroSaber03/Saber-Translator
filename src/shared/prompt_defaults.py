@@ -20,6 +20,7 @@ _REQUIRED_KEYS = frozenset(
         "aiVisionOcrNormal",
         "aiVisionOcrJson",
         "hqTranslation",
+        "imageTranslation",
         "proofreading",
         "autoGlossary",
         "webImportExtraction",

@@ -102,7 +102,7 @@ export function useValidation() {
 
   function validateHqTranslationConfig(): ValidationResult {
     const missingItems = missingModel(settingsStore.settings.hqTranslation, 'hqTranslation', '高质量翻译')
-    return { valid: !missingItems.length, message: '请在设置的高质量翻译中选择已配置的模型', missingItems }
+    return { valid: !missingItems.length, message: '请在设置 → 翻译服务 → 高质量翻译中选择模型', missingItems }
   }
 
   function validateProofreadingConfig(rounds = settingsStore.settings.proofreading.rounds): ValidationResult {
@@ -116,7 +116,7 @@ export function useValidation() {
       if (missingItems.length) {
         return {
           valid: false,
-          message: `请在设置的 AI 校对中为 ${roundName} 选择已配置的模型`,
+          message: `请在设置 → 翻译服务 → AI 校对中为 ${roundName} 选择模型`,
           missingItems,
         }
       }
@@ -140,7 +140,7 @@ export function useValidation() {
       case 'image':
         result = {
           valid: !!settingsStore.settings.imageTranslation.onlineModelId,
-          message: '请在设置的翻译服务中选择生图翻译模型',
+          message: '请在设置 → 翻译服务 → 生图翻译中选择图生图模型',
         }
         break
       case 'proofread':

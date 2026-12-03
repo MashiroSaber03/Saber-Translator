@@ -26,6 +26,7 @@ from src.backend_v2.settings.validation import (
 )
 from src.backend_v2.settings import online_models
 from src.backend_v2.storage.database import read_transaction
+from src.backend_v2.storage.defaults import image_translation_options
 from src.backend_v2.storage.schema import (
     app_settings,
     book_settings,
@@ -75,13 +76,14 @@ def _effective_translation_settings(
     app_row: Mapping[str, Any],
     chapter_row: Mapping[str, Any],
 ) -> dict[str, Any]:
-    global_settings = compose_editable_settings(
-        "translation",
-        json.loads(app_row["payload_json"]),
-    )
     chapter_memory_value = json.loads(chapter_row["settings_memory_json"])
     if not isinstance(chapter_memory_value, Mapping):
         raise ValueError("chapter settings memory must be an object")
+    stored_settings = json.loads(app_row["payload_json"])
+    # Older image settings derive the initial prompt from the effective language.
+    if "targetLanguage" in chapter_memory_value:
+        stored_settings["targetLanguage"] = chapter_memory_value["targetLanguage"]
+    global_settings = compose_editable_settings("translation", stored_settings)
     return validate_setting_payload(
         "translation",
         _deep_merge(global_settings, dict(chapter_memory_value)),
@@ -437,7 +439,7 @@ class SettingsResolver:
         provider_revision_keys: list[tuple[str, str]] = []
         if mode == "proofread":
             if not proofreading["enabled"]:
-                raise ValueError("AI 校对尚未启用，请先在设置中启用并保存")
+                raise ValueError("请在设置 → 翻译服务 → AI 校对中启用校对")
             if not isinstance(raw_rounds, list) or not raw_rounds:
                 raise ValueError("AI 校对至少需要一轮已保存的校对配置")
             for index, raw_round in enumerate(raw_rounds):
@@ -566,24 +568,22 @@ class SettingsResolver:
     def _resolve_image_translation(
         connection: Connection, effective: Mapping[str, Any], command: Mapping[str, Any],
     ) -> dict[str, Any]:
-        selector = effective["imageTranslation"]["provider"]
+        image = effective["imageTranslation"]
+        selector = image["provider"]
         if not online_models.is_card_id(selector):
-            raise ValueError("请先在设置 → 翻译服务中选择生图翻译模型")
+            raise ValueError("请在设置 → 翻译服务 → 生图翻译中选择图生图模型")
         provider, payload, version = online_models.OnlineModels(connection).materialize(
             "image_translation", selector, {}, runtime=True,
         )
-        language = effective["targetLanguage"]
-        if not isinstance(language, str) or not language.strip():
-            raise ValueError("请选择目标语言")
         return {
             "mode": command["mode"],
             "executionMode": command["executionMode"],
-            "targetLanguage": language,
             "skipCompleted": command["skipCompleted"],
             "imageTranslation": {
                 "provider": provider,
                 "model_name": payload["modelName"],
                 "custom_base_url": payload["customBaseUrl"],
+                **image_translation_options(image),
                 **({"credentialVersionId": version} if version else {}),
             },
         }

@@ -26,6 +26,7 @@ from src.backend_v2.storage.defaults import (
     DEFAULT_INSIGHT_SETTINGS,
     DEFAULT_WEB_IMPORT_SETTINGS,
     default_translation_settings,
+    image_translation_options,
 )
 from src.shared.ai_providers import (
     CHAT_CAPABILITY,
@@ -412,8 +413,14 @@ def _validate_proofreading_rounds(payload: dict[str, Any], model_defaults: Mappi
 def _validate_translation(payload: dict[str, Any]) -> None:
     payload["upscaleModel"] = upscale_model_id(payload)
     defaults = default_translation_settings()
-    payload.setdefault("imageTranslation", defaults["imageTranslation"])
+    image = _object(payload.get("imageTranslation", defaults["imageTranslation"]), "translation.imageTranslation")
+    image.update(image_translation_options(image, payload.get("targetLanguage")))
+    payload["imageTranslation"] = image
     _validate_shape(payload, defaults, "translation")
+    for key, maximum in (("rpmLimit", 100_000), ("businessRetries", 100), ("transportRetries", 100)):
+        _integer(image[key], f"translation.imageTranslation.{key}", minimum=0, maximum=maximum)
+    if image["timeoutSeconds"] < 0:
+        raise ValueError("translation.imageTranslation.timeoutSeconds must be at least 0")
     _validate_proofreading_rounds(payload, defaults["hqTranslation"])
     if payload["ocrEngine"] not in {
         "manga_ocr",
@@ -1212,6 +1219,8 @@ def compose_editable_settings(
             selected = _object(result[section], f"translation.{section}")
             if provider_domain == "ocr":
                 selected.setdefault("provider", ONLINE_SLOT)
+            if provider_domain == "image_translation":
+                selected.update(image_translation_options(selected, result.get("targetLanguage")))
             fields = _PROVIDER_PAYLOAD_FIELDS_BY_DOMAIN[provider_domain]
             _exact_keys(selected, set(defaults[section]) - fields, f"translation.{section}")
             provider = selected["provider"]
