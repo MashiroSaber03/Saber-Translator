@@ -21,6 +21,7 @@ from werkzeug.serving import make_server
 from src.backend_v2.api.app import ApiSettings, create_api_app
 from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.content.repository import ContentRepository
+from src.backend_v2.content.translation_constraints import empty_translation_constraints
 from src.backend_v2.jobs.repository import JobConflict, JobQueueRepository
 from src.backend_v2.jobs.retry import JobRetryService
 from src.backend_v2.jobs.worker_loop import JobWorkerLoop
@@ -4666,6 +4667,7 @@ def test_hq_and_multiround_proofreading_use_durable_stable_id_batches(
         {"images": [{"imageIndex": 0, "bubbles": []}]},
         {"pageId": "page-1", "bubbles": []},
         {"pages": []},
+        {"pages": [{"pageId": "unknown-page", "bubbles": []}]},
         {
             "pages": [
                 {
@@ -4722,22 +4724,44 @@ def test_hq_stable_id_contract_rejects_invalid_model_results(payload) -> None:
         _validate_stable_batch_result(payload, expected_pages=expected)
 
 
-def test_hq_transport_uses_batch_local_ids_and_restores_database_ids(
-    monkeypatch,
+@pytest.mark.parametrize("mode", ["hq_translate", "proofread"])
+def test_batch_transport_uses_the_same_page_ids_for_constraints_and_text(
+    monkeypatch: pytest.MonkeyPatch, mode: str,
 ) -> None:
     captured: dict[str, Any] = {}
-    raw_response = (
-        "处理完成：\n"
-        '{"pages":['
-        '{"pageId":"p1","bubbles":['
-        '{"bubbleId":"b1","translatedText":"第一页"}]},'
-        '{"pageId":"p2","bubbles":['
-        '{"bubbleId":"b1","translatedText":"第二页"}]}'
-        "]}\n以上"
+    first_constraints = empty_translation_constraints()
+    first_constraints["glossary"].update(
+        enabled=True,
+        entries=[{"source": "一ページ", "target": "第一页", "note": "", "matchMode": "text"}],
+    )
+    second_constraints = empty_translation_constraints()
+    second_constraints["nonTranslate"].update(
+        enabled=True,
+        entries=[{"pattern": "二ページ", "note": "", "matchMode": "text"}],
     )
 
     def execute(_executor, request, *, parser, **_kwargs):
         captured["request"] = request
+        rules = next(
+            json.loads(line)["pageConstraints"]
+            for line in request.messages[1]["content"][0]["text"].splitlines()
+            if line.startswith('{"pageConstraints":')
+        )
+        captured["rules"] = rules
+        pages = [
+            {
+                "pageId": rule["pageId"],
+                "bubbles": [{
+                    "bubbleId": "b1",
+                    "translatedText": (
+                        rule["glossary"][0]["target"] if rule["glossary"]
+                        else rule["nonTranslate"][0]["pattern"]
+                    ),
+                }],
+            }
+            for rule in reversed(rules)
+        ]
+        raw_response = "处理完成：\n" + json.dumps({"pages": pages}) + "\n以上"
         return SimpleNamespace(
             raw_content=raw_response,
             parsed=parser(raw_response),
@@ -4800,7 +4824,11 @@ def test_hq_transport_uses_batch_local_ids_and_restores_database_ids(
                     },
                 },
             },
-            mode="hq_translate",
+            constraints_by_page={
+                "database-page-2": second_constraints,
+                "database-page-1": first_constraints,
+            },
+            mode=mode,
         )
     finally:
         for image in images:
@@ -4808,7 +4836,7 @@ def test_hq_transport_uses_batch_local_ids_and_restores_database_ids(
 
     assert result["pages"] == {
         "database-page-1": {"database-bubble-1": "第一页"},
-        "database-page-2": {"database-bubble-2": "第二页"},
+        "database-page-2": {"database-bubble-2": "二ページ"},
     }
     request = captured["request"]
     assert [message["role"] for message in request.messages] == ["system", "user"]
@@ -4826,6 +4854,10 @@ def test_hq_transport_uses_batch_local_ids_and_restores_database_ids(
     assert "imageIndex" in user_content[0]["text"]
     assert json.loads(user_content[1]["text"])["pageId"] == "p1"
     assert json.loads(user_content[3]["text"])["pageId"] == "p2"
+    assert captured["rules"] == [
+        {"pageId": "p1", "glossary": first_constraints["glossary"]["entries"], "nonTranslate": []},
+        {"pageId": "p2", "glossary": [], "nonTranslate": second_constraints["nonTranslate"]["entries"]},
+    ]
     assert all(
         item["image_url"]["url"].startswith("data:image/jpeg;base64,")
         for item in user_content

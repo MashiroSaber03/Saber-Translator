@@ -99,7 +99,7 @@ class DeterministicFakeProvider:
             raise AssertionError("deterministic provider received unexpected source text")
         return {"translated": ["你好"], "textbox": ["你好"], "mode": mode}
 
-    def translate_batch(self, pages, _images, config, *, mode):
+    def translate_batch(self, pages, _images, config, *, constraints_by_page, mode):
         self.batch_calls.append(
             {
                 "mode": mode,

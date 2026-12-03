@@ -152,6 +152,7 @@ class TranslationAlgorithms(Protocol):
         images: list[Image.Image],
         config: Mapping[str, Any],
         *,
+        constraints_by_page: Mapping[str, Mapping[str, Any]],
         mode: str,
     ) -> Mapping[str, Any]: ...
 
@@ -404,7 +405,7 @@ def _batch_input_fingerprint(
     bubbles: list[Mapping[str, Any]],
     mode: str,
     round_index: int | None,
-    constraint_context: Mapping[str, Any],
+    constraints: Mapping[str, Any],
 ) -> str:
     payload = _json(
         {
@@ -413,10 +414,60 @@ def _batch_input_fingerprint(
             "bubbles": bubbles,
             "mode": mode,
             "roundIndex": round_index,
-            "translationConstraints": constraint_context,
+            "translationConstraints": {"pageId": page_id, "constraints": constraints},
         },
     )
     return hashlib.sha256(payload.encode("utf-8")).hexdigest()
+
+
+def _with_constraint_prompt(
+    section: Mapping[str, Any],
+    *,
+    constraints_by_page: Mapping[str, Mapping[str, Any]],
+) -> dict[str, Any]:
+    result = dict(section)
+    active_contexts: list[dict[str, Any]] = []
+    for page_id, constraints in constraints_by_page.items():
+        glossary = constraints["glossary"]
+        non_translate = constraints["nonTranslate"]
+        if not glossary["enabled"] and not non_translate["enabled"]:
+            continue
+        active_contexts.append(
+            {
+                "pageId": page_id,
+                "glossary": glossary["entries"] if glossary["enabled"] else [],
+                "nonTranslate": non_translate["entries"] if non_translate["enabled"] else [],
+            }
+        )
+    if not active_contexts:
+        return result
+    instruction = (
+        "必须遵守以下按 pageId 冻结的翻译约束。glossary 中 text/regex "
+        "规则规定原文到译文的固定映射；nonTranslate 中 text/regex 匹配到的"
+        "内容必须原样保留。不得把某一页稍后产生的术语反向用于更早页。\n"
+        + _json({"pageConstraints": active_contexts})
+    )
+    base_prompt_value = result.get("prompt_content")
+    if not isinstance(base_prompt_value, str):
+        raise JobConflict("frozen translation prompt is invalid")
+    base_prompt = base_prompt_value.rstrip()
+    result["prompt_content"] = (
+        f"{base_prompt}\n\n{instruction}" if base_prompt else instruction
+    )
+    if "use_textbox_prompt" in result:
+        use_textbox_prompt = result["use_textbox_prompt"]
+        textbox_prompt_value = result.get("textbox_prompt_content")
+        if not isinstance(use_textbox_prompt, bool) or not isinstance(
+            textbox_prompt_value,
+            str,
+        ):
+            raise JobConflict("frozen textbox translation prompt is invalid")
+        textbox_prompt = textbox_prompt_value.rstrip()
+        if use_textbox_prompt and textbox_prompt:
+            result["textbox_prompt_content"] = (
+                f"{textbox_prompt}\n\n{instruction}"
+            )
+    return result
 
 
 def _matching_fragments(
@@ -1210,6 +1261,7 @@ class CoreTranslationAlgorithms:
         images: list[Image.Image],
         config: Mapping[str, Any],
         *,
+        constraints_by_page: Mapping[str, Mapping[str, Any]],
         mode: str,
     ) -> Mapping[str, Any]:
         from src.shared.ai_providers import HQ_TRANSLATION_CAPABILITY
@@ -1250,6 +1302,14 @@ class CoreTranslationAlgorithms:
                     "bubbles": wire_bubbles,
                 }
             )
+        config = _with_constraint_prompt(
+            config,
+            constraints_by_page={
+                wire_page_id: constraints_by_page[page_id]
+                for wire_page_id, page_id in page_ids.items()
+                if page_id in constraints_by_page
+            },
+        )
         target_language = _config_string(config, "target_language")
         prompt = _config_string(
             config,
@@ -1635,24 +1695,14 @@ class TranslationPipelineService:
         if not prepared:
             return {"__already_published__": True, "skipped": len(steps)}
 
-        constraint_contexts = [
-            {
-                "pageId": snapshot.page_id,
-                "constraints": self._effective_constraints(
-                    step,
-                    include_current_page=True,
-                ),
-            }
+        constraints_by_page = {
+            snapshot.page_id: self._effective_constraints(
+                step,
+                include_current_page=True,
+            )
             for step, snapshot, _bubble_payloads in prepared
-        ]
-        constraint_context_by_page = {
-            context["pageId"]: context for context in constraint_contexts
         }
         restore_by_page_bubble: dict[str, dict[str, dict[str, str]]] = {}
-        section = self._with_constraint_prompt(
-            section,
-            constraint_contexts=constraint_contexts,
-        )
         images: list[Image.Image] = []
         request_pages: list[dict[str, Any]] = []
         try:
@@ -1692,9 +1742,7 @@ class TranslationPipelineService:
                 for index, bubble in enumerate(bubble_payloads):
                     bubble["originalText"] = original_texts[index]
                     bubble["translatedText"] = current_translations[index]
-                constraints = constraint_context_by_page[snapshot.page_id][
-                    "constraints"
-                ]
+                constraints = constraints_by_page[snapshot.page_id]
                 non_translate = constraints["nonTranslate"]
                 protected_bubbles: list[dict[str, Any]] = []
                 restore_by_bubble: dict[str, dict[str, str]] = {}
@@ -1750,6 +1798,7 @@ class TranslationPipelineService:
                 request_pages,
                 images,
                 section,
+                constraints_by_page=constraints_by_page,
                 mode=mode,
             )
         finally:
@@ -1855,6 +1904,7 @@ class TranslationPipelineService:
                 updated[index_by_id[bubble_id]]["translatedText"] = (
                     translated_by_id[bubble_id]
                 )
+            constraints = constraints_by_page[snapshot.page_id]
             warnings = _translation_constraint_warnings(
                 [
                     bubble["originalText"]
@@ -1864,7 +1914,7 @@ class TranslationPipelineService:
                     translated_by_id[bubble["bubbleId"]]
                     for bubble in requested_bubbles
                 ],
-                constraint_context_by_page[snapshot.page_id]["constraints"],
+                constraints,
             )
             fingerprint = _batch_input_fingerprint(
                 page_id=snapshot.page_id,
@@ -1872,7 +1922,7 @@ class TranslationPipelineService:
                 bubbles=requested_bubbles,
                 mode=mode,
                 round_index=round_index,
-                constraint_context=constraint_context_by_page[snapshot.page_id],
+                constraints=constraints,
             )
             self._publish_bubble_update(
                 fence,
@@ -2568,16 +2618,11 @@ class TranslationPipelineService:
             raise JobConflict(
                 "before_translate original text count does not match bubbles"
             )
-        section = self._with_constraint_prompt(
+        section = _with_constraint_prompt(
             self._with_credential(
                 before.get("translationConfig")
             ),
-            constraint_contexts=[
-                {
-                    "pageId": page_id,
-                    "constraints": constraints,
-                }
-            ],
+            constraints_by_page={page_id: constraints},
         )
         target_language = config.get("targetLanguage")
         if not isinstance(target_language, str) or not target_language:
@@ -3684,69 +3729,6 @@ class TranslationPipelineService:
                 [dict(entry) for entry in delta],
             )
         return constraints
-
-    @staticmethod
-    def _with_constraint_prompt(
-        section: Mapping[str, Any],
-        *,
-        constraint_contexts: list[Mapping[str, Any]],
-    ) -> dict[str, Any]:
-        result = dict(section)
-        active_contexts: list[dict[str, Any]] = []
-        for context in constraint_contexts:
-            page_id = context.get("pageId")
-            if not isinstance(page_id, str) or not page_id:
-                raise JobConflict("page translation constraint ID is invalid")
-            raw_constraints = context.get("constraints")
-            if not isinstance(raw_constraints, Mapping):
-                raise JobConflict("page translation constraints are missing")
-            constraints = validate_translation_constraints(raw_constraints)
-            glossary = constraints["glossary"]
-            non_translate = constraints["nonTranslate"]
-            if not glossary["enabled"] and not non_translate["enabled"]:
-                continue
-            active_contexts.append(
-                {
-                    "pageId": page_id,
-                    "glossary": (
-                        glossary["entries"] if glossary["enabled"] else []
-                    ),
-                    "nonTranslate": (
-                        non_translate["entries"]
-                        if non_translate["enabled"]
-                        else []
-                    ),
-                }
-            )
-        if not active_contexts:
-            return result
-        instruction = (
-            "必须遵守以下按 pageId 冻结的翻译约束。glossary 中 text/regex "
-            "规则规定原文到译文的固定映射；nonTranslate 中 text/regex 匹配到的"
-            "内容必须原样保留。不得把某一页稍后产生的术语反向用于更早页。\n"
-            + _json({"pageConstraints": active_contexts})
-        )
-        base_prompt_value = result.get("prompt_content")
-        if not isinstance(base_prompt_value, str):
-            raise JobConflict("frozen translation prompt is invalid")
-        base_prompt = base_prompt_value.rstrip()
-        result["prompt_content"] = (
-            f"{base_prompt}\n\n{instruction}" if base_prompt else instruction
-        )
-        if "use_textbox_prompt" in result:
-            use_textbox_prompt = result["use_textbox_prompt"]
-            textbox_prompt_value = result.get("textbox_prompt_content")
-            if not isinstance(use_textbox_prompt, bool) or not isinstance(
-                textbox_prompt_value,
-                str,
-            ):
-                raise JobConflict("frozen textbox translation prompt is invalid")
-            textbox_prompt = textbox_prompt_value.rstrip()
-            if use_textbox_prompt and textbox_prompt:
-                result["textbox_prompt_content"] = (
-                    f"{textbox_prompt}\n\n{instruction}"
-                )
-        return result
 
     def _publish_working_image(
         self, step: Mapping[str, Any], image: Image.Image | bytes, *, mode: str,
