@@ -1,6 +1,8 @@
-name: Verify Docker Images
+name: Docker Images
 
 on:
+  push:
+    branches: [dev]
   pull_request:
     branches: [dev]
   workflow_dispatch:
@@ -8,22 +10,30 @@ on:
 permissions:
   contents: read
 
+env:
+  DOCKERHUB_USERNAME: "3325273536"
+  IMAGE_REPOSITORY: docker.io/3325273536/saber-translator
+
 concurrency:
   group: docker-${{ github.ref }}
   cancel-in-progress: true
 
 jobs:
   image:
+    name: image (${{ matrix.torch }})
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        torch: [cpu, cu130]
+        include:
+          - torch: cpu
+            variant: cpu
+          - torch: cu130
+            variant: gpu
     env:
       SABER_IMAGE_TAG: ci-${{ matrix.torch }}
       TORCH_VARIANT: ${{ matrix.torch }}
-      IMAGE: docker.io/mashirosaber0309/saber-translator:ci-${{ matrix.torch }}
     steps:
       - uses: actions/checkout@v6
         with:
@@ -31,12 +41,12 @@ jobs:
 
       - name: Build runtime
         run: |
-          docker buildx build --platform linux/amd64 --load --tag "$IMAGE" \
+          docker buildx build --platform linux/amd64 --load --tag "$IMAGE_REPOSITORY:$SABER_IMAGE_TAG" \
             --build-arg "TORCH_VARIANT=$TORCH_VARIANT" .
 
       - name: Verify installed runtime
         run: |
-          docker run --rm --entrypoint python -e TORCH_VARIANT "$IMAGE" -c '
+          docker run --rm --entrypoint python -e TORCH_VARIANT "$IMAGE_REPOSITORY:$SABER_IMAGE_TAG" -c '
           import os
           import cv2
           import onnxruntime
@@ -67,3 +77,39 @@ jobs:
         run: |
           docker compose logs --tail 300
           docker compose down --volumes
+
+      - name: Log in to Docker Hub
+        if: github.event_name == 'push' && github.repository == 'MashiroSaber03/Saber-Translator'
+        uses: docker/login-action@v4
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Push verified image
+        if: github.event_name == 'push' && github.repository == 'MashiroSaber03/Saber-Translator'
+        env:
+          DEV_VARIANT: ${{ matrix.variant }}
+        run: |
+          versioned="$IMAGE_REPOSITORY:dev-${GITHUB_SHA:0:12}-$DEV_VARIANT"
+          docker tag "$IMAGE_REPOSITORY:$SABER_IMAGE_TAG" "$versioned"
+          docker push "$versioned"
+
+  publish:
+    name: Update Docker Hub dev tags
+    needs: image
+    if: github.event_name == 'push' && github.repository == 'MashiroSaber03/Saber-Translator'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Log in to Docker Hub
+        uses: docker/login-action@v4
+        with:
+          username: ${{ env.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+
+      - name: Update dev-cpu and dev-gpu
+        run: |
+          for variant in cpu gpu; do
+            docker buildx imagetools create --prefer-index=false \
+              --tag "$IMAGE_REPOSITORY:dev-$variant" \
+              "$IMAGE_REPOSITORY:dev-${GITHUB_SHA:0:12}-$variant"
+          done

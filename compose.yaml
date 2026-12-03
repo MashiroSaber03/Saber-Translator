@@ -1,6 +1,6 @@
 services:
   saber:
-    image: docker.io/mashirosaber0309/saber-translator:${SABER_IMAGE_TAG:-dev-cpu}
+    image: docker.io/3325273536/saber-translator:${SABER_IMAGE_TAG:-dev-cpu}
     init: true
     restart: unless-stopped
     stop_grace_period: 30s

@@ -178,7 +178,7 @@ Saber-Translator 提供了一站式的漫画翻译与管理解决方案，集成
 
 ### Docker 部署
 
-Docker 预览版提供 `linux/amd64` CPU 和 NVIDIA CUDA 13.0 镜像。下载仓库 `dev` 分支的 [compose.yaml](compose.yaml) 后，在文件所在目录运行 `docker compose up -d --wait`，再打开 `http://127.0.0.1:5000`。GPU 版还需要 [compose.gpu.yaml](compose.gpu.yaml)，运行以下命令。
+Docker 预览版提供 `linux/amd64` CPU 和 NVIDIA CUDA 13.0 镜像，发布在 [3325273536/saber-translator](https://hub.docker.com/r/3325273536/saber-translator/tags)。下载仓库 `dev` 分支的 [compose.yaml](compose.yaml) 后，在文件所在目录运行 `docker compose up -d --wait`，再打开 `http://127.0.0.1:5000`。GPU 版还需要 [compose.gpu.yaml](compose.gpu.yaml)，运行以下命令。
 
 ```sh
 docker compose -f compose.yaml -f compose.gpu.yaml up -d --wait
@@ -186,7 +186,7 @@ docker compose -f compose.yaml -f compose.gpu.yaml up -d --wait
 
 Windows GPU 部署使用 Docker Desktop 的 WSL 2 后端。Linux GPU 部署需要兼容驱动和 NVIDIA Container Toolkit。镜像已包含网页和编辑内核。进入「设置 → 更多 → 模型管理」按需安装模型，也可以用容器内的 CLI 下载。
 
-Compose 默认监听宿主机回环地址，可用 `SABER_PORT` 指定本机端口。数据卷包含工程、配置和存储升级备份，模型卷单独保存权重。升级时用相同的 Compose 项目执行 `docker compose pull` 和 `docker compose up -d --wait`。`SABER_IMAGE_TAG` 可固定到 Docker Hub 上的指定标签。
+Compose 默认监听宿主机回环地址，可用 `SABER_PORT` 指定本机端口。数据卷包含工程、配置和存储升级备份，模型卷单独保存权重。升级时更新 Compose 文件，用相同的 Compose 项目执行 `docker compose pull` 和 `docker compose up -d --wait`。`SABER_IMAGE_TAG` 可固定到 Docker Hub 上的指定标签。
 
 用 `docker compose ps` 查看服务健康状态，用 `docker compose logs -f saber` 查看启动或任务日志。`docker compose down` 移除容器并保留命名卷。GPU 部署在这些命令中沿用启动时的两份 Compose 文件。
 
@@ -459,7 +459,9 @@ Windows x64 源码部署使用已发布的配套内核时，**无需安装 Rust 
 
 维护者添加模型或更新权重时，先更新 `src/shared/model_manifest.json` 的包内文件记录，再运行 `.github/scripts/publish_models.py --prepare-dir <项目内临时目录>`，生成可重复的 ZIP 及其校验值。ZIP 按 `<模型ID>/<模型ID>.zip` 分目录保存，可直接上传魔搭；GitHub Release 附件使用同一 ZIP 的文件名。使用 `--dry-run` 核对本地权重，准备好 `GH_TOKEN`（模型仓库 contents:write 权限）后，运行 `--archives-dir <上述临时目录>` 上传已准备的 ZIP；不指定该参数时会逐个生成并上传 ZIP。发布不会替换已有资产。发布新模型版本时更新清单的 Release 标签和魔搭固定提交号；旧发布保留供旧客户端使用。应用构建不再下载或捆绑模型，发行工作流先检查模型 Release 完整。
 
-直接推送 `dev` 前在本地验证。面向 `dev` 的 PR 和手动运行 Build and Release 可验证 CPU/GPU 打包、无模型启动及模型下载安装。Docker 镜像验证也通过 PR 或手动运行。正式发布使用 `v*` 标签。手动发布时需勾选 `publish`，版本号必须与 `version.json` 一致。
+直接推送 `dev` 前在本地验证。面向 `dev` 的 PR 和手动运行 Build and Release 可验证 CPU/GPU 打包、无模型启动及模型下载安装。正式发布使用 `v*` 标签。手动发布时需勾选 `publish`，版本号必须与 `version.json` 一致。
+
+推送 `dev` 后，Docker 工作流验证 CPU 和 CUDA 13.0 镜像，两种镜像都验证通过后更新 Docker Hub 的 `dev-cpu` 和 `dev-gpu`。PR 和手动运行用于验证镜像。发布使用仓库 Actions Secret `DOCKERHUB_TOKEN` 中保存的 Docker Hub 读写令牌。
 
 需要修改前端时，另开终端，使用 Node.js 22.12+：
 

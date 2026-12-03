@@ -185,13 +185,38 @@ def test_validation_builds_both_packages_without_publishing() -> None:
     assert any("cargo test" in step.get("run", "") and "text_overflow" in step["run"] for step in runtime_build["steps"])
 
 
-def test_docker_validation_runs_on_pull_requests_and_manual_dispatch() -> None:
+def test_docker_publishes_verified_cpu_and_gpu_images_on_dev_push() -> None:
     workflow = yaml.load(
         (PROJECT_ROOT / ".github/workflows/docker.yml").read_text(encoding="utf-8"),
         Loader=yaml.BaseLoader,
     )
-    assert set(workflow["on"]) == {"pull_request", "workflow_dispatch"}
+    assert set(workflow["on"]) == {"push", "pull_request", "workflow_dispatch"}
+    assert workflow["on"]["push"] == {"branches": ["dev"]}
     assert workflow["on"]["pull_request"] == {"branches": ["dev"]}
+    assert workflow["permissions"] == {"contents": "read"}
+    image, publish = (workflow["jobs"][key] for key in ("image", "publish"))
+    username = workflow["env"]["DOCKERHUB_USERNAME"]
+    repository = workflow["env"]["IMAGE_REPOSITORY"]
+    assert repository == f"docker.io/{username}/saber-translator"
+    for filename, tag in (("compose.yaml", "dev-cpu"), ("compose.gpu.yaml", "dev-gpu")):
+        compose = yaml.safe_load((PROJECT_ROOT / filename).read_text(encoding="utf-8"))
+        assert compose["services"]["saber"]["image"] == f"{repository}:${{SABER_IMAGE_TAG:-{tag}}}"
+    for job in (image, publish):
+        login = next(step for step in job["steps"] if step.get("uses", "").startswith("docker/login-action@"))
+        assert login["with"] == {
+            "username": "${{ env.DOCKERHUB_USERNAME }}",
+            "password": "${{ secrets.DOCKERHUB_TOKEN }}",
+        }
+    assert image["strategy"]["matrix"]["include"] == [
+        {"torch": "cpu", "variant": "cpu"},
+        {"torch": "cu130", "variant": "gpu"},
+    ]
+    assert publish["needs"] == "image"
+    assert publish["if"] == "github.event_name == 'push' && github.repository == 'MashiroSaber03/Saber-Translator'"
+    for step in image["steps"][-2:]:
+        assert step["if"] == publish["if"]
+    assert 'docker push "$versioned"' in image["steps"][-1]["run"]
+    assert "imagetools create" in publish["steps"][-1]["run"]
 
 
 def test_direct_runtime_dependencies_are_declared() -> None:
