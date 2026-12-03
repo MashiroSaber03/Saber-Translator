@@ -1172,8 +1172,15 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         assert "英语" in legacy_job_config["imageTranslation"]["prompt"]
         saved = settings.load(domains=("translation",))["settings"][0]
         payload = saved["payload"]
-        assert "繁体中文" in payload["imageTranslation"]["prompt"]
         assert payload["imageTranslation"]["transportRetries"] == 0
+        payload["translatePrompt"] += "\n保留人物称呼。"
+        settings.save_transaction(settings=(SettingMutation("translation", payload, saved["revision"]),))
+        legacy_job_config = SettingsResolver(engine).resolve_translation(
+            chapter_id=chapter, command=normalize_translation_command({"mode": "image"}),
+        )
+        assert "英语" in legacy_job_config["imageTranslation"]["prompt"]
+        saved = settings.load(domains=("translation",))["settings"][0]
+        payload = saved["payload"]
         custom_prompt = "把这张漫画的对话翻译成繁体中文，保留气泡和分镜。"
         payload["imageTranslation"].update(
             prompt=custom_prompt, rpmLimit=12, transportRetries=1, businessRetries=1, timeoutSeconds=20.5,

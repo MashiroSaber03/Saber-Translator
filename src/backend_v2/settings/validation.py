@@ -414,7 +414,7 @@ def _validate_translation(payload: dict[str, Any]) -> None:
     payload["upscaleModel"] = upscale_model_id(payload)
     defaults = default_translation_settings()
     image = _object(payload.get("imageTranslation", defaults["imageTranslation"]), "translation.imageTranslation")
-    image.update(image_translation_options(image, payload.get("targetLanguage")))
+    image.update(image_translation_options(image))
     payload["imageTranslation"] = image
     _validate_shape(payload, defaults, "translation")
     for key, maximum in (("rpmLimit", 100_000), ("businessRetries", 100), ("transportRetries", 100)):
@@ -1220,7 +1220,7 @@ def compose_editable_settings(
             if provider_domain == "ocr":
                 selected.setdefault("provider", ONLINE_SLOT)
             if provider_domain == "image_translation":
-                selected.update(image_translation_options(selected, result.get("targetLanguage")))
+                selected.update(image_translation_options(selected))
             fields = _PROVIDER_PAYLOAD_FIELDS_BY_DOMAIN[provider_domain]
             _exact_keys(selected, set(defaults[section]) - fields, f"translation.{section}")
             provider = selected["provider"]

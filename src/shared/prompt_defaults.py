@@ -10,6 +10,9 @@ from pathlib import Path
 PROMPT_FACTORY_DEFAULTS_PATH = Path(__file__).with_name(
     "prompt_defaults_factory.json"
 )
+_IMAGE_TRANSLATION_LANGUAGES = json.loads(
+    Path(__file__).with_name("image_translation_languages.json").read_text("utf-8")
+)
 
 _REQUIRED_KEYS = frozenset(
     {
@@ -43,3 +46,12 @@ def load_prompt_factory_defaults() -> dict[str, str]:
 
 def get_prompt_factory_defaults() -> dict[str, str]:
     return dict(load_prompt_factory_defaults())
+
+
+def resolve_image_translation_prompt(prompt: str, target_language: str | None = None) -> str:
+    prompt = prompt.strip()
+    if prompt:
+        return prompt
+    language = (target_language or "zh").strip() or "zh"
+    label = _IMAGE_TRANSLATION_LANGUAGES.get(language.lower(), language)
+    return load_prompt_factory_defaults()["imageTranslation"].replace("{target_language}", label)

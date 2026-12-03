@@ -1,4 +1,5 @@
 import promptDefaults from '../../../src/shared/prompt_defaults_factory.json'
+import imageTranslationLanguages from '../../../src/shared/image_translation_languages.json'
 import type { PaddleOcrVlLanguage } from '@/types/settings'
 
 export const DEFAULT_AI_VISION_OCR_PROMPT = promptDefaults.aiVisionOcrNormal
@@ -57,7 +58,14 @@ export function inferPaddleOcrVlPromptLanguage(
 }
 
 export const DEFAULT_HQ_TRANSLATE_PROMPT = promptDefaults.hqTranslation
-export const DEFAULT_IMAGE_TRANSLATION_PROMPT = promptDefaults.imageTranslation.replace('{target_language}', '简体中文')
+const imageTranslationLanguageLabels = new Map(Object.entries(imageTranslationLanguages))
+
+export function getImageTranslationDefaultPrompt(targetLanguage: string): string {
+  const language = targetLanguage.trim() || 'zh'
+  const label = imageTranslationLanguageLabels.get(language.toLowerCase()) ?? language
+  return promptDefaults.imageTranslation.replace('{target_language}', () => label)
+}
+
 export const DEFAULT_PROOFREADING_PROMPT = promptDefaults.proofreading
 export const DEFAULT_AUTO_GLOSSARY_PROMPT = promptDefaults.autoGlossary
 export const DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT = promptDefaults.webImportExtraction

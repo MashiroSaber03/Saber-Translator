@@ -27,6 +27,7 @@ from src.backend_v2.settings.validation import (
 from src.backend_v2.settings import online_models
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.defaults import image_translation_options
+from src.shared.prompt_defaults import resolve_image_translation_prompt
 from src.backend_v2.storage.schema import (
     app_settings,
     book_settings,
@@ -76,14 +77,10 @@ def _effective_translation_settings(
     app_row: Mapping[str, Any],
     chapter_row: Mapping[str, Any],
 ) -> dict[str, Any]:
+    global_settings = compose_editable_settings("translation", json.loads(app_row["payload_json"]))
     chapter_memory_value = json.loads(chapter_row["settings_memory_json"])
     if not isinstance(chapter_memory_value, Mapping):
         raise ValueError("chapter settings memory must be an object")
-    stored_settings = json.loads(app_row["payload_json"])
-    # Older image settings derive the initial prompt from the effective language.
-    if "targetLanguage" in chapter_memory_value:
-        stored_settings["targetLanguage"] = chapter_memory_value["targetLanguage"]
-    global_settings = compose_editable_settings("translation", stored_settings)
     return validate_setting_payload(
         "translation",
         _deep_merge(global_settings, dict(chapter_memory_value)),
@@ -584,6 +581,7 @@ class SettingsResolver:
                 "model_name": payload["modelName"],
                 "custom_base_url": payload["customBaseUrl"],
                 **image_translation_options(image),
+                "prompt": resolve_image_translation_prompt(image["prompt"], effective["targetLanguage"]),
                 **({"credentialVersionId": version} if version else {}),
             },
         }

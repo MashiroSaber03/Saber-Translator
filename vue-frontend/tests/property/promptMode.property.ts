@@ -8,13 +8,13 @@ import {
   DEFAULT_AI_VISION_OCR_PROMPT,
   DEFAULT_AUTO_GLOSSARY_PROMPT,
   DEFAULT_HQ_TRANSLATE_PROMPT,
-  DEFAULT_IMAGE_TRANSLATION_PROMPT,
   DEFAULT_PROOFREADING_PROMPT,
   DEFAULT_SINGLE_BUBBLE_JSON_PROMPT,
   DEFAULT_SINGLE_BUBBLE_PROMPT,
   DEFAULT_TRANSLATE_JSON_PROMPT,
   DEFAULT_TRANSLATE_PROMPT,
   DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT,
+  getImageTranslationDefaultPrompt,
   getPaddleOcrVlPrompt,
 } from '@/constants'
 import type { TranslationMode } from '@/types/settings'
@@ -94,7 +94,7 @@ describe('prompt mode properties', () => {
       aiVisionOcrNormal: DEFAULT_AI_VISION_OCR_PROMPT,
       aiVisionOcrJson: DEFAULT_AI_VISION_OCR_JSON_PROMPT,
       hqTranslation: DEFAULT_HQ_TRANSLATE_PROMPT,
-      imageTranslation: DEFAULT_IMAGE_TRANSLATION_PROMPT,
+      imageTranslation: getImageTranslationDefaultPrompt('zh'),
       proofreading: DEFAULT_PROOFREADING_PROMPT,
       autoGlossary: DEFAULT_AUTO_GLOSSARY_PROMPT,
       webImportExtraction: DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT,

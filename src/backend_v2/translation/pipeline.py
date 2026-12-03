@@ -58,7 +58,7 @@ from src.core.ocr_types import OcrResult
 from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.image_helpers import encode_vision_image
 from src.shared.ai_image_transport import ImageGenClient
-from src.shared.constants import DEFAULT_IMAGE_TRANSLATION_PROMPT
+from src.shared.prompt_defaults import resolve_image_translation_prompt
 from src.shared.model_catalog import upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 from src.shared.user_logging import (
@@ -3164,8 +3164,8 @@ class TranslationPipelineService:
         config = self._config(step)
         model = self._with_credential(config["imageTranslation"])
         # Earlier jobs froze a language instead of the complete prompt.
-        options = image_translation_options(model, config.get("targetLanguage"))
-        prompt = options["prompt"].strip() or DEFAULT_IMAGE_TRANSLATION_PROMPT
+        options = image_translation_options(model)
+        prompt = resolve_image_translation_prompt(options["prompt"], config.get("targetLanguage"))
         source_path = self.storage.resolve_relative_path(str(source["relative_path"]))
 
         async def translate() -> bytes:

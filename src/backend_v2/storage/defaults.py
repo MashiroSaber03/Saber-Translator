@@ -9,12 +9,10 @@ from src.shared.constants import (
     BATCH_TRANSLATE_SYSTEM_TEMPLATE,
     DEFAULT_AI_VISION_OCR_PROMPT,
     DEFAULT_HQ_TRANSLATE_PROMPT,
-    DEFAULT_IMAGE_TRANSLATION_PROMPT,
     DEFAULT_PROMPT,
     DEFAULT_PROOFREADING_PROMPT,
     DEFAULT_TRANSLATE_JSON_PROMPT,
     DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT,
-    IMAGE_TRANSLATION_PROMPT_TEMPLATE,
 )
 from src.shared.model_catalog import DEFAULT_UPSCALE_MODEL_ID
 
@@ -158,31 +156,15 @@ FACTORY_PROMPTS: dict[str, str] = {
 
 
 DEFAULT_IMAGE_TRANSLATION_OPTIONS = {
-    "prompt": DEFAULT_IMAGE_TRANSLATION_PROMPT,
+    "prompt": "",  # The default prompt follows the chapter's effective language.
     "rpmLimit": 0,
     "businessRetries": 0,
     "transportRetries": 0,
     "timeoutSeconds": 0.0,
 }
 
-_IMAGE_TARGET_LANGUAGES = {
-    "zh": "简体中文", "zh-cn": "简体中文", "chinese": "简体中文",
-    "zh-tw": "繁体中文", "chinese_cht": "繁体中文",
-    "en": "英语", "japan": "日语", "korean": "韩语", "french": "法语",
-    "german": "德语", "russian": "俄语", "italian": "意大利语", "spanish": "西班牙语",
-}
-
-
-def image_translation_options(
-    section: Mapping[str, Any], target_language: object = "zh",
-) -> dict[str, Any]:
-    options = {key: section.get(key, value) for key, value in DEFAULT_IMAGE_TRANSLATION_OPTIONS.items()}
-    if "prompt" not in section and isinstance(target_language, str) and target_language.strip():
-        language = target_language.strip()
-        options["prompt"] = IMAGE_TRANSLATION_PROMPT_TEMPLATE.replace(
-            "{target_language}", _IMAGE_TARGET_LANGUAGES.get(language.lower(), language),
-        )
-    return options
+def image_translation_options(section: Mapping[str, Any]) -> dict[str, Any]:
+    return {key: section.get(key, value) for key, value in DEFAULT_IMAGE_TRANSLATION_OPTIONS.items()}
 
 
 def default_translation_settings() -> dict[str, object]:

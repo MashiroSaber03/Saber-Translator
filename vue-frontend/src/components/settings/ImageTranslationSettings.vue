@@ -8,12 +8,16 @@ import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiTextarea from '@/components/ui/UiTextarea.vue'
 import { onlineModelProvider, type OnlineModelChoice } from '@/config/onlineModels'
-import { DEFAULT_IMAGE_TRANSLATION_PROMPT } from '@/constants'
+import { getImageTranslationDefaultPrompt } from '@/constants'
 import { useSettingsStore } from '@/stores/settings'
 import OnlineModelSelect from './OnlineModelSelect.vue'
 
 const settingsStore = useSettingsStore()
 const settings = computed(() => settingsStore.settings.imageTranslation)
+const prompt = computed({
+  get: () => settings.value.prompt || getImageTranslationDefaultPrompt(settingsStore.settings.targetLanguage),
+  set: (value: string) => { settings.value.prompt = value },
+})
 type RequestOption = 'rpmLimit' | 'businessRetries' | 'transportRetries' | 'timeoutSeconds'
 const requestFields: { key: RequestOption; label: string; hint: string; max?: number; step: number }[] = [
   { key: 'rpmLimit', label: 'RPM 限制', hint: '每分钟请求数，0 表示不限', max: 100000, step: 1 },
@@ -65,11 +69,11 @@ function selectModel(model: OnlineModelChoice) {
         hint="在提示词中指定译文语言和画面要求。留空使用默认提示词。"
       >
         <UiTextarea
-          id="settingsImageTranslationPrompt" v-model="settings.prompt"
+          id="settingsImageTranslationPrompt" v-model="prompt"
           variant="panel" rows="5" placeholder="输入生图翻译提示词"
         />
         <ProductActionRow aria-label="生图翻译提示词操作" justify="start">
-          <UiButton variant="secondary" type="button" size="sm" @click="settings.prompt = DEFAULT_IMAGE_TRANSLATION_PROMPT">
+          <UiButton variant="secondary" type="button" size="sm" @click="settings.prompt = ''">
             重置为默认
           </UiButton>
         </ProductActionRow>

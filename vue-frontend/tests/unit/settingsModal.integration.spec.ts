@@ -12,10 +12,10 @@ vi.mock('@/stores/settings', () => ({
     backendError: null,
     isBackendReady: true,
     settings: {
-      targetLanguage: 'zh',
+      targetLanguage: 'french',
       imageTranslation: {
         onlineModelId: 'image-edit-card',
-        prompt: '请将漫画翻译成简体中文。',
+        prompt: '',
         rpmLimit: 7,
         businessRetries: 1,
         transportRetries: 2,
@@ -167,7 +167,7 @@ describe('SettingsModal integration', () => {
 
     expect(image?.getAttribute('aria-selected')).toBe('true')
     expect(modal.querySelector<HTMLTextAreaElement>('#settingsImageTranslationPrompt')?.value)
-      .toBe('请将漫画翻译成简体中文。')
+      .toContain('翻译成法语')
     expect(modal.querySelector<HTMLInputElement>('#settingsImageTranslation-rpmLimit')?.value).toBe('7')
     const model = modal.querySelector('#settingsImageTranslationModel')
     expect(model?.getAttribute('data-model-role')).toBe('image_translation')
