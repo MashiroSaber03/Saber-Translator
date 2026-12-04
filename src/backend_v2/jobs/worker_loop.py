@@ -7,7 +7,7 @@ from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 import logging
 import threading
 import time
-from typing import Any
+from typing import TYPE_CHECKING, Any
 
 from src.backend_v2.auth.ownership import owner_scope
 from src.backend_v2.jobs import DEEP_LEARNING_STEP_KINDS, MAX_DEEP_LEARNING_CONCURRENCY
@@ -29,6 +29,9 @@ from src.shared.user_logging import (
     user_log,
     user_log_context,
 )
+
+if TYPE_CHECKING:
+    from src.backend_v2.worker.model_lifecycle import WorkerModelLifecycle
 
 
 StepHandler = Callable[[AttemptFence, Mapping[str, Any]], Mapping[str, Any]]
@@ -105,7 +108,7 @@ class JobWorkerLoop:
         idle_work: Callable[[], bool] | None = None,
         scheduling_policy: Callable[[], Mapping[str, Any]] | None = None,
         admission_check: Callable[[], bool] | None = None,
-        on_activity: Callable[[], None] | None = None,
+        model_lifecycle: WorkerModelLifecycle | None = None,
         on_attempt_finished: Callable[[], None] | None = None,
         on_control_timeout: ControlTimeoutHandler | None = None,
         control_timeout_seconds: float = DEFAULT_CONTROL_TIMEOUT_SECONDS,
@@ -124,7 +127,7 @@ class JobWorkerLoop:
         self.idle_work = idle_work
         self.scheduling_policy = scheduling_policy
         self.admission_check = admission_check
-        self.on_activity = on_activity
+        self.model_lifecycle = model_lifecycle
         self.on_attempt_finished = on_attempt_finished
         self.on_control_timeout = on_control_timeout
         if control_timeout_seconds <= 0:
@@ -330,8 +333,13 @@ class JobWorkerLoop:
             return
 
     def _note_activity(self) -> None:
-        if self.on_activity is not None:
-            self.on_activity()
+        if self.model_lifecycle is not None:
+            self.model_lifecycle.note_activity()
+
+    def _prepare_model_step(self, step: Mapping[str, Any]) -> None:
+        kind = step["stepKind"]
+        if self.model_lifecycle is not None and kind in DEEP_LEARNING_STEP_KINDS:
+            self.model_lifecycle.prepare_model_step(kind, step["config"])
 
     def _policy(self) -> Mapping[str, Any] | None:
         if self.scheduling_policy is None:
@@ -547,6 +555,7 @@ class JobWorkerLoop:
                         continue
                     try:
                         with owner_scope(fence.owner_user_id):
+                            self._prepare_model_step(step)
                             checkpoint = handler(
                                 fence,
                                 step,
@@ -646,13 +655,13 @@ class JobWorkerLoop:
             raise ValueError("deepLearningConcurrency must be a positive integer")
 
         def current_deep_learning_limit() -> int:
+            limit = deep_learning_concurrency
             current_policy = self._policy()
-            if current_policy is None:
-                return deep_learning_concurrency
-            return min(
-                deep_learning_concurrency,
-                int(current_policy["maxDeepLearningConcurrency"]),
-            )
+            if current_policy is not None:
+                limit = min(limit, int(current_policy["maxDeepLearningConcurrency"]))
+            if self.model_lifecycle is not None:
+                limit = self.model_lifecycle.model_concurrency(config, limit)
+            return limit
 
         LOGGER.debug(
             "并行流水线参数：job=%s pools=%s deep_learning_concurrency=%s "
@@ -726,7 +735,7 @@ class JobWorkerLoop:
                 waiting,
             )
 
-        def acquire_model_slot(pool_kind: str) -> None:
+        def acquire_model_slot(pool_kind: str, step: Mapping[str, Any]) -> None:
             nonlocal active_model_calls
             waiting_recorded = False
             while True:
@@ -734,6 +743,8 @@ class JobWorkerLoop:
                     raise AttemptFenced("parallel attempt admission closed")
                 with model_gate:
                     if active_model_calls < current_deep_learning_limit():
+                        if active_model_calls == 0:
+                            self._prepare_model_step(step)
                         active_model_calls += 1
                         break
                     model_gate.wait(timeout=pipeline_wait_seconds)
@@ -832,7 +843,7 @@ class JobWorkerLoop:
                 )
             elif step is not None:
                 if pool_kind in DEEP_LEARNING_STEP_KINDS:
-                    acquire_model_slot(pool_kind)
+                    acquire_model_slot(pool_kind, step)
                     try:
                         if model_waiting:
                             set_lock_waiting(pool_kind, False)

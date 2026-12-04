@@ -494,7 +494,7 @@ def run_worker(args: object) -> int:
                 admission_check=(
                     memory_admitted if scheduling_policy is not None else None
                 ),
-                on_activity=model_lifecycle.note_activity,
+                model_lifecycle=model_lifecycle,
                 on_attempt_finished=translation.release_upscaler,
                 on_control_timeout=abort_stalled_attempt,
                 plugin_runtime=plugin_job_runtime,

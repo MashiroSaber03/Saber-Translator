@@ -170,6 +170,14 @@ def _load_local_model(model_id: str) -> None:
     raise ValueError(f"unsupported local model: {model_id}")
 
 
+def loaded_local_model_device(model_id: str) -> str | None:
+    """Read a singleton's device without importing or loading the model."""
+    module_name, singleton_name, _ = _SINGLETON_RESETTERS[model_id]
+    singleton = getattr(sys.modules.get(module_name), singleton_name, None)
+    device = getattr(singleton, "device", None)
+    return str(device) if device is not None else None
+
+
 def release_loaded_local_model(model_id: str) -> bool:
     """Release one model only when its process-local singleton is loaded."""
 

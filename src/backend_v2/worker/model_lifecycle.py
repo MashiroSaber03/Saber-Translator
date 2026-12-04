@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping, Sequence
+from functools import cached_property
 import gc
 import logging
 import sys
@@ -14,8 +15,13 @@ from sqlalchemy import Engine, exists, select, update
 
 from src.backend_v2.local_models import (
     LOCAL_MODEL_IDS,
+    loaded_local_model_device,
     normalize_resident_models,
     release_loaded_local_model,
+)
+from src.backend_v2.scheduling_policy import (
+    DEFAULT_SCHEDULING_POLICY,
+    available_memory_mib,
 )
 from src.backend_v2.serialization import canonical_json as _json
 from src.backend_v2.timestamps import utcnow
@@ -28,9 +34,14 @@ from src.backend_v2.storage.schema import (
     process_epochs,
     transient_requests,
 )
+from src.shared.model_catalog import ocr_model_ids
 from src.shared.user_logging import inline_log_text, user_log
 
 LOGGER = logging.getLogger("saber.worker.models")
+_PADDLEOCR_VL = "paddleocr_vl"
+# The CPU FP32 weights occupy about 3.6 GiB. Reserve room for inference as well.
+_PADDLEOCR_VL_CPU_LOAD_MIB = 4608
+_MODEL_TRANSITION_HEADROOM_MIB = int(DEFAULT_SCHEDULING_POLICY["minAvailableMemoryMiB"])
 
 
 LOCAL_MODEL_JOB_STEPS = frozenset({"detect", "ocr", "color", "repair", "font_matching_local"})
@@ -51,6 +62,17 @@ def _log_list(value: object) -> str:
     if not isinstance(value, list) or not value:
         return "-"
     return ",".join(str(item) for item in value)
+
+
+def _reclaim_host_memory() -> None:
+    gc.collect()
+    if sys.platform == "linux":
+        from ctypes import CDLL, c_size_t
+
+        # glibc can keep freed tensor memory in its arenas after models are dropped.
+        trim = getattr(CDLL(None), "malloc_trim", None)
+        if trim is not None:
+            trim(c_size_t(0))
 
 
 class WorkerModelControlRepository:
@@ -294,6 +316,55 @@ class WorkerModelLifecycle:
         self.last_activity = self.monotonic()
         self.released_since_activity = False
 
+    @cached_property
+    def _paddle_uses_cpu(self) -> bool:
+        import torch
+
+        return not (torch.cuda.is_available() or torch.backends.mps.is_available())
+
+    @staticmethod
+    def _uses_paddle(config: Mapping[str, Any]) -> bool:
+        ocr = config.get("ocr")
+        return isinstance(ocr, Mapping) and _PADDLEOCR_VL in ocr_model_ids(ocr)
+
+    def model_concurrency(self, config: Mapping[str, Any], requested: int) -> int:
+        if (
+            requested > 1
+            and (
+                loaded_local_model_device(_PADDLEOCR_VL) == "cpu"
+                or (self._uses_paddle(config) and self._paddle_uses_cpu)
+            )
+            and available_memory_mib() < _PADDLEOCR_VL_CPU_LOAD_MIB + _MODEL_TRANSITION_HEADROOM_MIB
+        ):
+            # CPU PaddleOCR-VL and the other model steps share the same host RAM.
+            return 1
+        return requested
+
+    def prepare_model_step(self, kind: str, config: Mapping[str, Any]) -> None:
+        """Make room for the next model while the Worker owns the inference slot."""
+        paddle_loaded_on_cpu = loaded_local_model_device(_PADDLEOCR_VL) == "cpu"
+        if kind == "ocr" and self._uses_paddle(config):
+            if (
+                not paddle_loaded_on_cpu
+                and self._paddle_uses_cpu
+                and available_memory_mib() < _PADDLEOCR_VL_CPU_LOAD_MIB
+            ):
+                result = unload_loaded_models(resident_models=self.resident_models)
+                if result["released"]:
+                    user_log(
+                        "system",
+                        "为 CPU PaddleOCR-VL 释放闲置模型｜" + _log_list(result["released"]),
+                    )
+            return
+        if (
+            paddle_loaded_on_cpu
+            and _PADDLEOCR_VL not in self.resident_models
+            and available_memory_mib() < _MODEL_TRANSITION_HEADROOM_MIB
+            and release_loaded_local_model(_PADDLEOCR_VL)
+        ):
+            _reclaim_host_memory()
+            user_log("system", "CPU 内存不足，已释放闲置的 PaddleOCR-VL")
+
     def run_pending_release(self) -> bool:
         if self.repository.model_inference_busy():
             return False
@@ -426,7 +497,7 @@ def unload_loaded_models(
             released.append(label)
         except Exception as exc:
             failures.append(f"{label}: {exc}")
-    gc.collect()
+    _reclaim_host_memory()
     torch_module = sys.modules.get("torch")
     cuda = getattr(torch_module, "cuda", None)
     if cuda is not None and callable(getattr(cuda, "is_available", None)):

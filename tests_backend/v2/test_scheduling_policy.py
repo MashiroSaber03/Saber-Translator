@@ -1,13 +1,14 @@
 from __future__ import annotations
 
+import json
 import threading
 import time
+from types import SimpleNamespace
 
 import pytest
-import json
 from sqlalchemy import update
-from src.backend_v2.storage.schema import platform_config
 
+from src.backend_v2 import scheduling_policy
 from src.backend_v2.operations.executor import DurableOperationExecutor
 from src.backend_v2.operations.repository import OperationFence
 from src.backend_v2.scheduling_policy import (
@@ -17,6 +18,25 @@ from src.backend_v2.scheduling_policy import (
 )
 from src.backend_v2.storage.database import create_sqlite_engine
 from src.backend_v2.storage.lifecycle import initialize_database
+from src.backend_v2.storage.schema import platform_config
+
+
+def test_available_memory_respects_cgroup_limit(tmp_path, monkeypatch) -> None:
+    mib = 1024 * 1024
+    monkeypatch.setattr(scheduling_policy, "_CGROUP_ROOT", tmp_path)
+    monkeypatch.setattr(
+        scheduling_policy.psutil,
+        "virtual_memory",
+        lambda: SimpleNamespace(available=8192 * mib),
+    )
+    assert scheduling_policy.available_memory_mib() == 8192
+    limit = tmp_path / "memory.max"
+    limit.write_text(str(5120 * mib))
+    (tmp_path / "memory.current").write_text(str(5000 * mib))
+    (tmp_path / "memory.stat").write_text(f"inactive_file {380 * mib}\n")
+    assert scheduling_policy.available_memory_mib() == 500
+    limit.write_text("max")
+    assert scheduling_policy.available_memory_mib() == 8192
 
 
 def test_scheduling_policy_uses_the_small_machine_defaults_and_closed_schema(

@@ -5,6 +5,7 @@ from __future__ import annotations
 from collections.abc import Mapping
 from copy import deepcopy
 import json
+from pathlib import Path
 import threading
 import time
 from typing import Any, Callable
@@ -103,10 +104,25 @@ def validate_scheduling_policy(value: object) -> dict[str, Any]:
 DEFAULT_SCHEDULING_POLICY = validate_scheduling_policy(
     json.loads(DEFAULT_SCHEDULING_POLICY_JSON)
 )
+_CGROUP_ROOT = Path("/sys/fs/cgroup")
 
 
 def available_memory_mib() -> int:
-    return int(psutil.virtual_memory().available // (1024 * 1024))
+    available = psutil.virtual_memory().available
+    try:
+        limit = (_CGROUP_ROOT / "memory.max").read_text().strip()
+        if limit != "max":
+            used = int((_CGROUP_ROOT / "memory.current").read_text())
+            stats = dict(
+                line.split()
+                for line in (_CGROUP_ROOT / "memory.stat").read_text().splitlines()
+            )
+            # Inactive file cache can be reclaimed for inference allocations.
+            reclaimable = int(stats.get("inactive_file", 0))
+            available = min(available, max(0, int(limit) - used + reclaimable))
+    except OSError:
+        pass  # The host has no readable cgroup v2 memory controller.
+    return int(available // (1024 * 1024))
 
 
 class SchedulingPolicyRepository:

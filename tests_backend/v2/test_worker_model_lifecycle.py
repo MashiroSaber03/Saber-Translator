@@ -27,6 +27,7 @@ from src.backend_v2.storage.schema import (
     process_epochs,
 )
 from src.backend_v2.storage.seeding import seed_system_records
+from src.backend_v2.worker import model_lifecycle
 from src.backend_v2.worker.model_lifecycle import (
     WorkerModelControlRepository,
     WorkerModelLifecycle,
@@ -264,6 +265,116 @@ def test_model_release_includes_loaded_paddle_onnx_sessions(monkeypatch) -> None
     assert handler.initialized is False
 
 
+@pytest.mark.parametrize("execution_mode", ["sequential", "parallel"])
+def test_cpu_model_handoff_runs_inside_inference_slot(
+    model_platform, monkeypatch, execution_mode: str,
+) -> None:
+    engine, worker_epoch_id, page_id = model_platform
+    lifecycle = WorkerModelLifecycle(
+        WorkerModelControlRepository(engine),
+        worker_epoch_id=worker_epoch_id,
+        resident_models=("manga_ocr",),
+    )
+    monkeypatch.setattr(WorkerModelLifecycle, "_paddle_uses_cpu", True)
+    model_device = None
+    timeline = []
+
+    def unload(*, resident_models):
+        assert resident_models == ("manga_ocr",)
+        timeline.append("release_idle")
+        return {"released": ["ocr_48px"]}
+
+    def release(model_id):
+        nonlocal model_device
+        assert model_id == "paddleocr_vl" and model_device == "cpu"
+        timeline.append("release_paddle")
+        model_device = None
+        return True
+
+    monkeypatch.setattr(model_lifecycle, "loaded_local_model_device", lambda _id: model_device)
+    monkeypatch.setattr(model_lifecycle, "available_memory_mib", lambda: 650 if model_device else 4096)
+    monkeypatch.setattr(model_lifecycle, "unload_loaded_models", unload)
+    monkeypatch.setattr(model_lifecycle, "release_loaded_local_model", release)
+    config = {
+        "executionMode": execution_mode,
+        "deepLearningConcurrency": 4,
+        "ocr": {"ocr_engine": "paddleocr_vl"},
+    }
+    assert lifecycle.model_concurrency(config, 4) == 1
+    jobs = JobQueueRepository(engine)
+    with engine.connect() as connection:
+        chapter_id = connection.execute(
+            select(pages.c.chapter_id).where(pages.c.id == page_id)
+        ).scalar_one()
+    created = jobs.create_batch(
+        display_name="CPU model handoff",
+        specs=[
+            JobSpec(
+                kind="translation",
+                chapter_id=chapter_id,
+                config=config,
+                items=(JobItemSpec(page_id=page_id, step_kinds=("ocr", "ocr", "color")),),
+            )
+        ],
+    )
+    job_id = str(created["jobIds"][0])
+    stop = threading.Event()
+
+    def ocr(_fence, _step):
+        nonlocal model_device
+        timeline.append("ocr")
+        model_device = "cpu"
+        return {}
+
+    def color(_fence, _step):
+        assert model_device is None
+        timeline.append("color")
+        return {}
+
+    loop = JobWorkerLoop(
+        jobs,
+        worker_epoch_id=worker_epoch_id,
+        handlers={"ocr": ocr, "color": color},
+        model_lifecycle=lifecycle,
+        idle_poll_seconds=0.01,
+    )
+    thread = threading.Thread(target=loop.run, args=(stop,), daemon=True)
+    thread.start()
+    try:
+        deadline = time.monotonic() + 4
+        while time.monotonic() < deadline:
+            if jobs.get_job(job_id)["status"] in {"completed", "failed"}:
+                break
+            time.sleep(0.01)
+        assert jobs.get_job(job_id)["status"] == "completed"
+    finally:
+        stop.set()
+        thread.join(timeout=2)
+    assert timeline == ["release_idle", "ocr", "ocr", "release_paddle", "color"]
+
+
+@pytest.mark.parametrize("device,available,pinned", [
+    ("cuda", 600, ()),
+    ("cpu", 4096, ()),
+    ("cpu", 600, ("paddleocr_vl",)),
+])
+def test_model_handoff_keeps_accelerated_or_resident_cache(
+    model_platform, monkeypatch, device, available, pinned,
+) -> None:
+    engine, worker_epoch_id, _page_id = model_platform
+    lifecycle = WorkerModelLifecycle(
+        WorkerModelControlRepository(engine),
+        worker_epoch_id=worker_epoch_id,
+        resident_models=pinned,
+    )
+    released = []
+    monkeypatch.setattr(model_lifecycle, "loaded_local_model_device", lambda _id: device)
+    monkeypatch.setattr(model_lifecycle, "available_memory_mib", lambda: available)
+    monkeypatch.setattr(model_lifecycle, "release_loaded_local_model", released.append)
+    lifecycle.prepare_model_step("color", {})
+    assert released == []
+
+
 def test_durable_job_activity_rearms_idle_release_after_models_reload(
     model_platform,
     monkeypatch,
@@ -315,7 +426,7 @@ def test_durable_job_activity_rearms_idle_release_after_models_reload(
         jobs,
         worker_epoch_id=worker_epoch_id,
         handlers={"model_step": handle},
-        on_activity=lifecycle.note_activity,
+        model_lifecycle=lifecycle,
         idle_poll_seconds=0.01,
     )
     thread = threading.Thread(target=loop.run, args=(stop,), daemon=True)
