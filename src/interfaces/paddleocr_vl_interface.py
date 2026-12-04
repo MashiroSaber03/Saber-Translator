@@ -1,4 +1,4 @@
-"""PaddleOCR-VL-1.6 bubble OCR using the native Transformers 5 model."""
+"""PaddleOCR-VL bubble OCR using the native Transformers model."""
 
 from __future__ import annotations
 
@@ -7,7 +7,7 @@ from typing import List, Tuple
 
 import numpy as np
 import torch
-from PIL import Image
+from PIL import Image, ImageOps
 
 from src.shared import constants
 from src.shared.memory_errors import is_memory_allocation_error
@@ -21,10 +21,32 @@ from src.shared.user_logging import inline_log_text, user_log
 logger = logging.getLogger("PaddleOCR_VL")
 
 PADDLEOCR_VL_MAX_NEW_TOKENS = 512
+_REPEATED_TAIL_TOKENS = 96
+_MAX_REPEAT_PERIOD = 16
+
+
+class _StopOnRepeatedTail:
+    """Stop only sustained short-period repetition in the generated text."""
+
+    def __init__(self, input_length: int) -> None:
+        self.input_length = input_length
+        self.repeated: bool | torch.Tensor = False
+
+    def __call__(self, input_ids: torch.Tensor, _scores: object) -> bool | torch.Tensor:
+        length = input_ids.shape[-1] - self.input_length
+        if length < _REPEATED_TAIL_TOKENS or length % 8:
+            return False
+
+        tail = input_ids[:, -_REPEATED_TAIL_TOKENS:]
+        # Compare the suffix with each preceding shift in one tensor operation.
+        windows = tail.unfold(-1, _REPEATED_TAIL_TOKENS - _MAX_REPEAT_PERIOD, 1)
+        repeated = (windows[:, -1:] == windows[:, :-1]).all(dim=-1).any(dim=-1)
+        self.repeated = repeated
+        return repeated
 
 
 class PaddleOCRVLHandler:
-    """Process-local native PaddleOCR-VL-1.6 handler."""
+    """Process-local native PaddleOCR-VL handler."""
 
     def __init__(self) -> None:
         self.model = None
@@ -110,74 +132,80 @@ class PaddleOCRVLHandler:
                 raise
             return False
 
-    def _recognize_single(
-        self,
-        image: np.ndarray | Image.Image,
-        source_language: str,
-    ) -> str:
-        if not self.initialized or self.model is None or self.processor is None:
-            raise RuntimeError("PaddleOCR-VL 未初始化")
+    def _generate_ocr(
+        self, image: Image.Image, prompt: str, *, retry: bool = False,
+    ) -> str | None:
+        messages = [
+            {
+                "role": "user",
+                "content": [
+                    {"type": "image", "image": image},
+                    {"type": "text", "text": prompt},
+                ],
+            }
+        ]
+        inputs = self.processor.apply_chat_template(
+            messages,
+            add_generation_prompt=True,
+            tokenize=True,
+            return_dict=True,
+            return_tensors="pt",
+        ).to(self.device)
+        input_length = inputs["input_ids"].shape[-1]
+        stop = _StopOnRepeatedTail(input_length)
+        logits_processors = None
+        if retry:
+            from transformers import RepetitionPenaltyLogitsProcessor
 
-        prompt = build_paddleocr_vl_prompt(source_language)
-
-        owns_image = False
-        if isinstance(image, np.ndarray):
-            pil_image = Image.fromarray(image)
-            owns_image = True
-        else:
-            pil_image = image
-
-        if pil_image.mode != "RGB":
-            converted = pil_image.convert("RGB")
-            if owns_image:
-                pil_image.close()
-            pil_image = converted
-            owns_image = True
-
-        try:
-            messages = [
-                {
-                    "role": "user",
-                    "content": [
-                        {"type": "image", "image": pil_image},
-                        {"type": "text", "text": prompt},
-                    ],
-                }
+            logits_processors = [
+                RepetitionPenaltyLogitsProcessor(1.15, prompt_ignore_length=input_length)
             ]
-            inputs = self.processor.apply_chat_template(
-                messages,
-                add_generation_prompt=True,
-                tokenize=True,
-                return_dict=True,
-                return_tensors="pt",
-            ).to(self.device)
+        with torch.inference_mode():
+            generated_ids = self.model.generate(
+                **inputs,
+                max_new_tokens=PADDLEOCR_VL_MAX_NEW_TOKENS,
+                do_sample=False,
+                use_cache=True,
+                stopping_criteria=[stop],
+                logits_processor=logits_processors,
+            )[0, input_length:]
 
-            with torch.inference_mode():
-                generated_ids = self.model.generate(
-                    **inputs,
-                    max_new_tokens=PADDLEOCR_VL_MAX_NEW_TOKENS,
-                    do_sample=False,
-                    use_cache=True,
-                )
+        if bool(stop.repeated):
+            return None
+        if generated_ids.numel() == PADDLEOCR_VL_MAX_NEW_TOKENS:
+            eos = self.model.generation_config.eos_token_id
+            eos_ids = (eos,) if isinstance(eos, int) else (eos or ())
+            if generated_ids[-1].item() not in eos_ids:
+                return None
+        return self.processor.decode(
+            generated_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False,
+        ).strip()
 
-            input_length = inputs["input_ids"].shape[-1]
-            output_text = self.processor.decode(
-                generated_ids[0][input_length:],
-                skip_special_tokens=True,
-                clean_up_tokenization_spaces=False,
-            )
-            return output_text.strip()
+    def _recognize_single(self, image: Image.Image, prompt: str) -> str:
+        try:
+            text = self._generate_ocr(image, prompt)
+            if text is not None:
+                return text
+
+            # Keep the original glyphs and language. A small background border
+            # changes the visual token alignment for the second pass.
+            pixels = np.asarray(image)
+            edges = np.concatenate((pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]))
+            fill = tuple(np.median(edges, axis=0).astype(np.uint8).tolist())
+            border = max(4, round(min(image.size) * 0.1))
+            with ImageOps.expand(image, border=border, fill=fill) as padded:
+                text = self._generate_ocr(padded, prompt, retry=True)
+            if text is None:
+                raise RuntimeError("PaddleOCR-VL 识别未正常结束，请调整文字框后重试")
+            return text
         except Exception as error:
             logger.error(
                 "PaddleOCR-VL 识别失败 (%s, image=%s): %s",
                 type(error).__name__,
-                pil_image.size,
+                image.size,
                 error,
             )
             raise
-        finally:
-            if owns_image:
-                pil_image.close()
 
     def recognize_text(
         self,
@@ -190,7 +218,7 @@ class PaddleOCRVLHandler:
         if not bubble_coords:
             return []
 
-        build_paddleocr_vl_prompt(source_language)
+        prompt = build_paddleocr_vl_prompt(source_language)
         logger.debug(
             "使用 %s 识别 %d 个气泡，源语言=%s",
             constants.PADDLEOCR_VL_VERSION,
@@ -198,18 +226,16 @@ class PaddleOCRVLHandler:
             PADDLEOCR_VL_LANGUAGE_NAMES[source_language],
         )
 
-        converted = image.convert("RGB")
-        try:
-            image_array = np.array(converted)
-        finally:
-            converted.close()
-
         results: List[str] = []
         for index, (x1, y1, x2, y2) in enumerate(bubble_coords):
-            bubble = image_array[y1:y2, x1:x2]
-            if bubble.size == 0:
+            if x1 >= x2 or y1 >= y2:
                 raise ValueError(f"气泡 {index} 图像区域无效")
-            text = self._recognize_single(bubble, source_language)
+            with image.crop((x1, y1, x2, y2)) as bubble:
+                if bubble.mode == "RGB":
+                    text = self._recognize_single(bubble, prompt)
+                else:
+                    with bubble.convert("RGB") as rgb:
+                        text = self._recognize_single(rgb, prompt)
             results.append(text)
             logger.debug(
                 "气泡 %d/%d %s 识别完成",

@@ -13,6 +13,7 @@ import torch
 from src.interfaces.paddle_ocr_onnx_interface import PaddleOCRHandlerONNX
 from src.interfaces.paddleocr_vl_interface import (
     PaddleOCRVLHandler,
+    _StopOnRepeatedTail,
 )
 from src.shared import constants
 from src.shared.model_catalog import MODELS_BY_ID
@@ -416,19 +417,19 @@ class _FakeModel:
         return torch.tensor([[10, 11, 20, 2]])
 
 
-def test_paddleocr_vl_16_uses_selected_language_prompt() -> None:
+def test_paddleocr_vl_uses_selected_language_prompt() -> None:
     handler = PaddleOCRVLHandler()
     handler.initialized = True
     handler.device = "cpu"
     handler.processor = _FakeProcessor()
     handler.model = _FakeModel()
 
-    result = handler._recognize_single(
-        np.full((8, 8, 3), 255, dtype=np.uint8),
-        "chinese_cht",
-    )
+    with Image.new("L", (16, 16), 255) as image:
+        result = handler.recognize_text(image, [(4, 4, 12, 12)], "chinese_cht")
 
-    assert result == "识别结果"
+    assert result == ["识别结果"]
+    assert handler.processor.messages[0]["content"][0]["image"].size == (8, 8)
+    assert handler.processor.messages[0]["content"][0]["image"].mode == "RGB"
     assert handler.processor.messages[0]["content"][1] == {
         "type": "text",
         "text": "对图中的繁体中文进行OCR:",
@@ -438,6 +439,71 @@ def test_paddleocr_vl_16_uses_selected_language_prompt() -> None:
     assert handler.processor.template_kwargs["return_tensors"] == "pt"
     assert handler.processor.inputs.moved_to == "cpu"
     assert handler.processor.decoded_tokens == [20, 2]
+
+
+def test_paddleocr_vl_generation_guard_only_stops_a_sustained_generated_tail() -> None:
+    prompt = [8] * 120
+    stop = _StopOnRepeatedTail(len(prompt))
+    # A repetitive prompt and ordinary repeated punctuation are valid input.
+    assert not stop(torch.tensor([prompt + [31] * 64]), None)
+    assert not stop(torch.tensor([prompt + list(range(160))]), None)
+    assert stop(torch.tensor([prompt + [31, 32, 33, 34] * 24]), None).item()
+    assert stop(torch.tensor([prompt + list(range(31, 47)) * 6]), None).item()
+
+
+@pytest.mark.parametrize("failure", ["repeat", "limit"])
+@pytest.mark.parametrize("recover", [True, False])
+def test_paddleocr_vl_retries_incomplete_ocr_once(failure, recover) -> None:
+    handler = PaddleOCRVLHandler()
+    handler.initialized = True
+    handler.device = "cpu"
+    handler.processor = _FakeProcessor()
+    handler.model = mock.Mock()
+    handler.model.generation_config.eos_token_id = 2
+    seen = []
+
+    def generate(**options):
+        content = handler.processor.messages[0]["content"]
+        seen.append((content[0]["image"].size, content[1]["text"], options["logits_processor"]))
+        if recover and len(seen) == 2:
+            return torch.tensor([[10, 11, 20, 2]])
+        if failure == "limit":
+            return torch.tensor([[10, 11] + list(range(50, 562))])
+        tokens = torch.tensor([[10, 11] + [20] * 96])
+        assert options["stopping_criteria"][0](tokens, None).item()
+        return tokens
+
+    handler.model.generate.side_effect = generate
+    with Image.new("RGB", (16, 16), "white") as image:
+        if recover:
+            assert handler.recognize_text(image, [(4, 4, 12, 12)], "french") == ["识别结果"]
+            assert handler.processor.decoded_tokens == [20, 2]
+        else:
+            with pytest.raises(RuntimeError, match="识别未正常结束"):
+                handler.recognize_text(image, [(4, 4, 12, 12)], "french")
+            assert handler.processor.decoded_tokens is None
+
+    assert [entry[0] for entry in seen] == [(8, 8), (16, 16)]
+    assert all(entry[1] == build_paddleocr_vl_prompt("french") for entry in seen)
+    assert seen[0][2] is None
+    assert len(seen[1][2]) == 1
+
+
+def test_paddleocr_vl_accepts_eos_at_token_limit() -> None:
+    handler = PaddleOCRVLHandler()
+    handler.initialized = True
+    handler.device = "cpu"
+    handler.processor = _FakeProcessor()
+    handler.model = mock.Mock()
+    handler.model.generation_config.eos_token_id = [2]
+    tokens = [*range(50, 561), 2]
+    handler.model.generate.return_value = torch.tensor([[10, 11, *tokens]])
+
+    with Image.new("RGB", (16, 16), "white") as image:
+        assert handler.recognize_text(image, [(0, 0, 16, 16)], "japanese") == ["识别结果"]
+
+    assert handler.model.generate.call_count == 1
+    assert handler.processor.decoded_tokens == tokens
 
 
 def test_paddleocr_vl_prompt_builder_covers_every_supported_language() -> None:
