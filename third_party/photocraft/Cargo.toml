@@ -141,3 +141,5 @@ opt-level = 3
 [profile.wasm-release.package.photocraft-paint]
 opt-level = 3
 
+# Windows runtime publication acceptance fixture 2026-12-05.
+
