@@ -20,15 +20,16 @@ describe('ordinary rich text input', () => {
     const preview = () => (wrapper.get('[data-saber-run]').element as HTMLElement).style.fontSize
     const initial = preview()
     vm.format({ size_pt: 80 })
-    expect(preview()).toBe('40px')
-    expect(preview()).not.toBe(initial)
+    const updated = preview()
+    expect(updated).toBe('min(40px, var(--rich-text-input-max-font-size, 40px))')
+    expect(updated).not.toBe(initial)
     const value = wrapper.emitted('update')!.at(-1)![0] as Partial<typeof bubble>
     expect(value.richText!.runs[0]!.style.size_pt).toBe(80)
     // The local rich-text draft leads the server's summarized fontSize.
     await wrapper.setProps({ bubble: { ...bubble, ...value } })
-    expect(preview()).toBe('40px')
+    expect(preview()).toBe(updated)
     await wrapper.setProps({ bubble: { ...bubble, ...value, fontSize: 80 } })
-    expect(preview()).toBe('40px')
+    expect(preview()).toBe(updated)
     expect(wrapper.emitted('update')).toHaveLength(1)
   })
 

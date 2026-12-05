@@ -2258,14 +2258,15 @@ test('selected characters stay visible while ordinary editor style controls own 
   await expect(size).toBeFocused()
   await expect(highlighted).not.toHaveCSS('background-color', 'rgba(0, 0, 0, 0)')
   expect(fixture.mutations).toHaveLength(writesBeforeSelection)
-  await size.fill('42')
+  await size.fill('77')
   await size.press('ArrowUp')
   await expect(size).toBeFocused()
-  await expect(size).toHaveValue('43')
+  await expect(size).toHaveValue('79')
   await expect(highlighted).toHaveText('丙丁戊己')
+  await expect(input.locator('[data-saber-run]').filter({ hasText: '丙丁戊己' })).toHaveCSS('font-size', '24px')
   await expect.poll(() => (fixture.document.bubbles[0]!.payload as {
     richText?: { runs: { len: number; style: { size_pt: number } }[] }
-  }).richText?.runs.map(run => [run.len, run.style.size_pt])).toEqual([[6, 28], [12, 43]])
+  }).richText?.runs.map(run => [run.len, run.style.size_pt])).toEqual([[6, 28], [12, 79]])
   expect(JSON.stringify(fixture.document)).not.toContain('rich-text-input__selection')
   await page.evaluate(() => {
     const scope = window as unknown as { copiedEditorText: string }

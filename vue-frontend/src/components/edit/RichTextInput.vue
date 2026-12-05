@@ -241,7 +241,16 @@ defineExpose({
 </template>
 
 <style scoped>
-.rich-text-input { padding: 10px 12px; height: 160px; overflow-y: auto; border: 1px solid var(--color-border-muted); border-radius: var(--radius-md); background: var(--color-surface-input); color: var(--color-text-default); }
+.rich-text-input {
+  --rich-text-input-max-font-size: 24px;
+  padding: 10px 12px;
+  height: 160px;
+  overflow-y: auto;
+  border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-input);
+  color: var(--color-text-default);
+}
 .rich-text-input:focus-within { border-color: var(--color-border-brand); box-shadow: 0 0 0 3px var(--color-focus-brand-soft); }
 .rich-text-input[data-selection-active]:not(:focus-within) { --rich-text-input-selection-background: color-mix(in srgb, var(--color-action-brand) 25%, transparent); }
 .rich-text-input--disabled { opacity: 0.6; pointer-events: none; }
