@@ -191,6 +191,8 @@ class AuxiliaryTranslationCommands:
         )
         config = {
             "deepLearningConcurrency": int(resolved["deepLearningConcurrency"]),
+            "maxActiveStages": resolved["maxActiveStages"],
+            "stageConcurrency": resolved["stageConcurrency"],
             "detector": dict(resolved["detector"]),
             "executionMode": str(resolved["executionMode"]),
             "settingsSnapshot": dict(resolved["settingsSnapshot"]),

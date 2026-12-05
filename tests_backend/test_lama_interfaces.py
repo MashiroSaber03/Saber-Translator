@@ -141,10 +141,10 @@ def test_lama_mpe_rejects_malformed_inputs() -> None:
 def test_selected_lama_model_failure_does_not_switch_models(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
-    selected = mock.Mock(side_effect=RuntimeError("selected model failed"))
-    other = mock.Mock()
-    monkeypatch.setattr(lama_interface, "_clean_with_lama_mpe", selected)
-    monkeypatch.setattr(lama_interface, "_clean_with_litelama", other)
+    inpainter = mock.Mock()
+    inpainter.inpaint.side_effect = RuntimeError("selected model failed")
+    load = mock.Mock(return_value=inpainter)
+    monkeypatch.setattr(lama_interface, "_loaded_lama_inpainter", load)
 
     with Image.new("RGB", (8, 8), "white") as image, Image.new(
         "L",
@@ -158,8 +158,8 @@ def test_selected_lama_model_failure_does_not_switch_models(
                 lama_model="lama_mpe",
             )
 
-    selected.assert_called_once()
-    other.assert_not_called()
+    load.assert_called_once_with("lama_mpe")
+    inpainter.inpaint.assert_called_once()
 
 
 def test_litelama_preserves_pixels_outside_the_mask(

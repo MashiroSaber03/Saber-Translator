@@ -23,6 +23,7 @@ import {
   DEFAULT_HQ_TRANSLATE_PROMPT,
   DEFAULT_RPM_TRANSLATION,
   DEFAULT_RPM_AI_VISION_OCR,
+  PARALLEL_STAGE_KINDS,
   DEFAULT_AI_VISION_OCR_MIN_IMAGE_SIZE,
   DEFAULT_TRANSLATION_MAX_RETRIES,
   DEFAULT_HQ_TRANSLATION_MAX_RETRIES
@@ -144,7 +145,9 @@ export const DEFAULT_PRECISE_MASK: PreciseMaskSettings = {
 
 export const DEFAULT_PARALLEL: ParallelSettings = {
   enabled: false,
-  deepLearningLockSize: 1
+  deepLearningLockSize: 1,
+  maxActiveStages: 0,
+  stageConcurrency: Object.fromEntries(PARALLEL_STAGE_KINDS.map(stage => [stage, 1])) as ParallelSettings['stageConcurrency'],
 }
 
 export function createDefaultSettings(): TranslationSettings {

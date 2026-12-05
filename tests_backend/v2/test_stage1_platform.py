@@ -1010,15 +1010,30 @@ def test_old_parallel_setting_loads_without_resetting_other_fields(platform) -> 
     repository.save_transaction(settings=(SettingMutation("translation", payload, 0),))
     with engine.begin() as connection:
         stored = json.loads(connection.execute(select(app_settings.c.payload_json).where(app_settings.c.domain == "translation")).scalar_one())
-        stored["parallel"]["deepLearningLockSize"] = 8
+        stored["parallel"] = {"enabled": True, "deepLearningLockSize": 8}
         connection.execute(update(app_settings).where(app_settings.c.domain == "translation").values(payload_json=json.dumps(stored)))
     loaded = repository.load(domains=("translation",))["settings"][0]
     assert loaded["payload"]["parallel"]["deepLearningLockSize"] == 4
+    assert loaded["payload"]["parallel"]["maxActiveStages"] == 0
+    assert set(loaded["payload"]["parallel"]["stageConcurrency"].values()) == {1}
     assert loaded["payload"]["targetLanguage"] == "zh"
     repository.save_transaction(settings=(SettingMutation("translation", loaded["payload"], loaded["revision"]),))
     with engine.connect() as connection:
         saved = json.loads(connection.execute(select(app_settings.c.payload_json).where(app_settings.c.domain == "translation")).scalar_one())
     assert saved["parallel"]["deepLearningLockSize"] == 4
+
+
+@pytest.mark.parametrize("limits, invalid_field", [
+    ({"maxActiveStages": -1}, "maxActiveStages"),
+    ({"stageConcurrency": {"translate": 0}}, "stageConcurrency.translate"),
+    ({"stageConcurrency": {"ocr": True}}, "stageConcurrency.ocr"),
+    ({"stageConcurrency": {"export": 2}}, "unknown parallel stage"),
+])
+def test_translation_settings_reject_invalid_parallel_stage_limits(limits, invalid_field) -> None:
+    payload = default_translation_settings()
+    payload["parallel"].update(limits)
+    with pytest.raises(ValueError, match=invalid_field):
+        validate_setting_payload("translation", payload)
 
 
 def test_ai_translation_batch_sizes_have_no_fixed_upper_bound() -> None:

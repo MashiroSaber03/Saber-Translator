@@ -327,6 +327,31 @@ class WorkerModelLifecycle:
         ocr = config.get("ocr")
         return isinstance(ocr, Mapping) and _PADDLEOCR_VL in ocr_model_ids(ocr)
 
+    @classmethod
+    def stage_concurrency(cls, kind: str, config: Mapping[str, Any], requested: int) -> int:
+        if requested == 1:
+            return 1
+        # PaddleOCR-VL stores active generation state on the model.
+        if kind == "ocr" and cls._uses_paddle(config):
+            return 1
+        if kind == "detect":
+            detector = config.get("detector", {})
+            # CTD and YOLO reuse mutable inference state. DBNet can share its weights.
+            if (
+                detector.get("detector_type", "default") != "default"
+                or detector.get("enable_aux_yolo_detection")
+                or detector.get("enable_saber_yolo_refine")
+            ):
+                return 1
+        if kind == "repair":
+            repair = config.get("inpainting", {})
+            # FLUX.3 owns a single subprocess slot; regional LaMA adjusts the cuFFT cache.
+            if repair.get("method") == "flux3" or (
+                repair.get("method") == "lama" and repair.get("regional_inpainting")
+            ):
+                return 1
+        return requested
+
     def model_concurrency(self, config: Mapping[str, Any], requested: int) -> int:
         if (
             requested > 1

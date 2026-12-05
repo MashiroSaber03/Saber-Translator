@@ -4,6 +4,7 @@ from __future__ import annotations
 
 from typing import Any, Mapping
 
+from src.backend_v2.jobs import PARALLEL_STAGE_KINDS
 from src.shared.constants import (
     BATCH_TRANSLATE_JSON_SYSTEM_TEMPLATE,
     BATCH_TRANSLATE_SYSTEM_TEMPLATE,
@@ -289,7 +290,12 @@ def default_translation_settings() -> dict[str, object]:
         },
         "preciseMask": {"dilateSize": 10, "boxExpandRatio": 20.0},
         "showDetectionDebug": False,
-        "parallel": {"enabled": False, "deepLearningLockSize": 1},
+        "parallel": {
+            "enabled": False,
+            "deepLearningLockSize": 1,
+            "maxActiveStages": 0,
+            "stageConcurrency": dict.fromkeys(PARALLEL_STAGE_KINDS, 1),
+        },
         "removeTextWithOcr": False,
         "compressVisionImages": True,
         "lamaDisableResize": False,

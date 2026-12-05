@@ -18,7 +18,7 @@ import {
   createDefaultSettings,
 } from './defaults'
 import { isProofreadingRoundId } from './proofreadingIdentity'
-import { isPaddleOcrVlLanguage, MAX_DEEP_LEARNING_CONCURRENCY } from '@/constants'
+import { isPaddleOcrVlLanguage, MAX_DEEP_LEARNING_CONCURRENCY, MAX_STAGE_CONCURRENCY, PARALLEL_STAGE_KINDS } from '@/constants'
 
 type PlainRecord = Record<string, unknown>
 type AiVisionPromptMode = TranslationSettings['aiVisionOcr']['promptMode']
@@ -263,12 +263,19 @@ function sanitizeProofreadingRounds(value: unknown): TranslationSettings['proofr
 }
 
 export function parseCurrentSettings(value: unknown): TranslationSettings | null {
-  if (!isPlainRecord(value)) return null
+  if (!isPlainRecord(value) || !isPlainRecord(value.parallel)) return null
   const defaults = createDefaultSettings()
+  const { stageConcurrency = {}, ...parallel } = value.parallel
+  if (!isPlainRecord(stageConcurrency)) return null
   const sanitized = sanitizeByTemplate({
     upscaleModel: defaults.upscaleModel,
     imageTranslation: defaults.imageTranslation,
     ...value,
+    parallel: {
+      maxActiveStages: defaults.parallel.maxActiveStages,
+      ...parallel,
+      stageConcurrency: { ...defaults.parallel.stageConcurrency, ...stageConcurrency },
+    },
   }, defaults) as TranslationSettings | null
   if (!sanitized) return null
   if (!isCurrentProviderForCapability(sanitized.translation.provider, 'translation')) return null
@@ -321,6 +328,8 @@ export function parseCurrentSettings(value: unknown): TranslationSettings | null
   if (!isIntegerRange(sanitized.aiVisionOcr.minImageSize, 0)) return null
   if (!isIntegerRange(sanitized.parallel.deepLearningLockSize, 1)) return null
   sanitized.parallel.deepLearningLockSize = Math.min(sanitized.parallel.deepLearningLockSize, MAX_DEEP_LEARNING_CONCURRENCY)
+  if (!isIntegerRange(sanitized.parallel.maxActiveStages, 0, PARALLEL_STAGE_KINDS.length)) return null
+  if (!Object.values(sanitized.parallel.stageConcurrency).every(count => isIntegerRange(count, 1, MAX_STAGE_CONCURRENCY))) return null
   if (!isIntegerRange(sanitized.hqTranslation.batchSize, 1)) return null
   const rounds = sanitizeProofreadingRounds((value.proofreading as PlainRecord).rounds)
   if (!rounds) return null

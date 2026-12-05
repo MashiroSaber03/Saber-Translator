@@ -4103,7 +4103,7 @@ export interface components {
         };
         SettingMutation: {
             domain: string;
-            /** @description The translation domain stores upscaleModel, a local model ID that defaults to waifu2x_art_scan. */
+            /** @description The translation domain stores upscaleModel, a local model ID that defaults to waifu2x_art_scan. In parallel mode, parallel.maxActiveStages caps how many stage kinds can be running at once (0 uses the default). parallel.stageConcurrency maps a stage kind to its concurrency from 1 to 8. High-quality translation and proofreading count batches. Other stages count pages. Missing per-stage limits default to 1. The shared deep-learning limit still applies. */
             payload: {
                 [key: string]: unknown;
             };

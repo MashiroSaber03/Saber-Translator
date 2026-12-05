@@ -2891,6 +2891,7 @@ class JobQueueRepository:
         fence: AttemptFence,
         *,
         step_kind: str,
+        step_ordinal: int,
         limit: int,
         max_item_ordinal: int | None = None,
     ) -> list[dict[str, object]]:
@@ -2923,17 +2924,10 @@ class JobQueueRepository:
                 job_items.c.status.in_(("pending", "running")),
                 job_steps.c.status == "pending",
                 job_steps.c.kind == step_kind,
+                job_steps.c.ordinal == step_ordinal,
             ]
             if max_item_ordinal is not None:
                 base_conditions.append(job_items.c.ordinal <= max_item_ordinal)
-            first_ordinal = connection.execute(
-                select(func.min(job_steps.c.ordinal))
-                .join(job_items, job_items.c.id == job_steps.c.job_item_id)
-                .join(jobs, jobs.c.id == job_items.c.job_id)
-                .where(*base_conditions, ready_condition)
-            ).scalar_one_or_none()
-            if first_ordinal is None:
-                return []
 
             rows = list(
                 connection.execute(
@@ -2965,15 +2959,13 @@ class JobQueueRepository:
                     )
                     .join(job_items, job_items.c.id == job_steps.c.job_item_id)
                     .join(jobs, jobs.c.id == job_items.c.job_id)
-                    .where(
-                        *base_conditions,
-                        job_steps.c.ordinal == int(first_ordinal),
-                        ready_condition,
-                    )
+                    .where(*base_conditions, ready_condition)
                     .order_by(job_items.c.ordinal)
                     .limit(limit)
                 ).mappings()
             )
+            if not rows:
+                return []
             if len(rows) < limit:
                 blocked_prior = job_steps.alias("blocked_prior_step")
                 blocked_conditions = [
@@ -2981,7 +2973,7 @@ class JobQueueRepository:
                     job_items.c.status.in_(("pending", "running")),
                     job_steps.c.status == "pending",
                     job_steps.c.kind == step_kind,
-                    job_steps.c.ordinal == int(first_ordinal),
+                    job_steps.c.ordinal == step_ordinal,
                     exists(
                         select(blocked_prior.c.id).where(
                             blocked_prior.c.job_item_id
@@ -3068,7 +3060,7 @@ class JobQueueRepository:
                         "pageId": row["page_id"],
                         "stepId": row["step_id"],
                         "stepKind": row["step_kind"],
-                        "batchOrdinal": int(first_ordinal),
+                        "batchOrdinal": step_ordinal,
                     },
                     now=now,
                 )
@@ -3081,41 +3073,17 @@ class JobQueueRepository:
         step_kind: str,
         max_item_ordinal: int | None = None,
     ) -> int | None:
-        return self.ready_step_ordinals(
-            fence,
-            step_kinds=(step_kind,),
-            max_item_ordinal=max_item_ordinal,
-        ).get(step_kind)
-
-    def ready_step_ordinals(
-        self,
-        fence: AttemptFence,
-        *,
-        step_kinds: Sequence[str],
-        max_item_ordinal: int | None = None,
-    ) -> dict[str, int]:
-        """Return claimable rounds for a bounded set of batch stage pools.
-
-        This read-only admission preflight is shared by the parallel
-        coordinator.  Each subsequent claim still revalidates every condition
-        inside ``BEGIN IMMEDIATE``.
-        """
-
-        unique_kinds = tuple(dict.fromkeys(step_kinds))
-        if not unique_kinds:
-            return {}
+        """Find the first ready batch round; the claim checks readiness again."""
         if max_item_ordinal is not None and max_item_ordinal < 1:
             raise ValueError("maximum item ordinal must be positive")
         with self.engine.connect() as connection:
             self._assert_attempt(connection, fence, allowed_statuses=("running",))
             prior_step = job_steps.alias("ready_prior_step")
-            proofread_barrier_step = job_steps.alias("ready_proofread_barrier_step")
-            proofread_barrier_item = job_items.alias("ready_proofread_barrier_item")
             conditions = [
                 job_items.c.job_id == fence.job_id,
                 job_items.c.status.in_(("pending", "running")),
                 job_steps.c.status == "pending",
-                job_steps.c.kind.in_(unique_kinds),
+                job_steps.c.kind == step_kind,
                 ~exists(
                     select(prior_step.c.id).where(
                         prior_step.c.job_item_id == job_steps.c.job_item_id,
@@ -3123,39 +3091,14 @@ class JobQueueRepository:
                         prior_step.c.status.in_(("pending", "running")),
                     )
                 ),
-                or_(
-                    job_steps.c.kind != "render",
-                    ~exists(
-                        select(proofread_barrier_step.c.id)
-                        .select_from(
-                            proofread_barrier_step.join(
-                                proofread_barrier_item,
-                                proofread_barrier_item.c.id
-                                == proofread_barrier_step.c.job_item_id,
-                            )
-                        )
-                        .where(
-                            proofread_barrier_item.c.job_id == fence.job_id,
-                            proofread_barrier_step.c.kind == "proofread",
-                            proofread_barrier_step.c.status.in_(
-                                ("pending", "running")
-                            ),
-                        )
-                    ),
-                ),
             ]
             if max_item_ordinal is not None:
                 conditions.append(job_items.c.ordinal <= max_item_ordinal)
-            rows = connection.execute(
-                select(
-                    job_steps.c.kind,
-                    func.min(job_steps.c.ordinal),
-                )
+            return connection.execute(
+                select(func.min(job_steps.c.ordinal))
                 .join(job_items, job_items.c.id == job_steps.c.job_item_id)
                 .where(*conditions)
-                .group_by(job_steps.c.kind)
-            )
-            return {str(kind): int(ordinal) for kind, ordinal in rows}
+            ).scalar_one()
 
     def checkpoint_step(
         self,

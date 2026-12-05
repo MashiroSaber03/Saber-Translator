@@ -15,6 +15,7 @@
 
 import torch
 import numpy as np
+from threading import Lock
 from typing import List, Tuple, Dict, Optional, NamedTuple
 from PIL import Image
 import logging
@@ -32,6 +33,7 @@ from src.core.ocr_types import OcrResult, OcrTextlineResult, create_ocr_result, 
 logger = logging.getLogger("Model48pxOCR")
 
 _model_48px_instance = None
+_model_48px_load_lock = Lock()
 DEFAULT_BATCH_CHUNK_SIZE = 16
 
 
@@ -132,6 +134,10 @@ class Model48pxOCR:
         
     def initialize(self, device='cpu') -> bool:
         """加载模型"""
+        with _model_48px_load_lock:
+            return self._initialize(device)
+
+    def _initialize(self, device: str) -> bool:
         if self.initialized:
             if self.model is not None and self.device != device:
                 try:
@@ -775,9 +781,10 @@ class Model48pxOCR:
 def get_48px_ocr_handler() -> Model48pxOCR:
     """获取单例"""
     global _model_48px_instance
-    if _model_48px_instance is None:
-        _model_48px_instance = Model48pxOCR()
-    return _model_48px_instance
+    with _model_48px_load_lock:
+        if _model_48px_instance is None:
+            _model_48px_instance = Model48pxOCR()
+        return _model_48px_instance
 
 
 def reset_48px_ocr_handler():

@@ -532,6 +532,8 @@ class SettingsResolver:
             "mode": mode,
             "executionMode": command["executionMode"],
             "deepLearningConcurrency": parallel["deepLearningLockSize"],
+            "maxActiveStages": parallel["maxActiveStages"],
+            "stageConcurrency": parallel["stageConcurrency"],
             "targetLanguage": effective["targetLanguage"],
             "detector": detector,
             "ocr": ocr,

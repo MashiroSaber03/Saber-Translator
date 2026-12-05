@@ -2,6 +2,7 @@ import os
 import logging
 import math
 from contextlib import ExitStack
+from threading import Lock
 import numpy as np
 import cv2
 from PIL import Image
@@ -15,31 +16,8 @@ logger = logging.getLogger("LAMAInterface")
 
 # Weight availability is checked when used, so installation needs no restart.
 import torch
-from src.interfaces.lama_mpe_interface import inpaint_with_lama_mpe
 
-
-# ============================================================
-# LAMA MPE 修复函数
-# ============================================================
-
-
-def _clean_with_lama_mpe(image, mask, disable_resize=False):
-    """使用 LAMA MPE 进行修复"""
-    with image.convert("RGB") as converted_image, mask.convert("L") as converted_mask:
-        image_np = np.array(converted_image, dtype=np.uint8)
-        mask_np = np.array(converted_mask, dtype=np.uint8)
-    result_np = inpaint_with_lama_mpe(
-        image_np,
-        mask_np,
-        disable_resize=disable_resize,
-    )
-    if (
-        not isinstance(result_np, np.ndarray)
-        or result_np.dtype != np.uint8
-        or result_np.shape != image_np.shape
-    ):
-        raise RuntimeError("LAMA MPE 返回了无效图像")
-    return Image.fromarray(result_np)
+_lama_load_lock = Lock()
 
 
 
@@ -251,12 +229,6 @@ def reset_litelama_inpainter():
     LiteLamaInpainter._instance = None
 
 
-def _clean_with_litelama(image, mask, disable_resize=False):
-    """使用 litelama 进行修复"""
-    inpainter = get_litelama_inpainter()
-    return inpainter.inpaint(image, mask, disable_resize=disable_resize)
-
-
 class LamaMangaInpainter:
     """漫画版 LaMA；与其他本地模型一样按需加载、由 Worker 释放。"""
 
@@ -326,6 +298,21 @@ def reset_lama_manga_inpainter():
     _lama_manga_inpainter = None
 
 
+def _loaded_lama_inpainter(lama_model):
+    from src.interfaces.lama_mpe_interface import get_lama_mpe_inpainter
+
+    loaders = {
+        'lama_mpe': get_lama_mpe_inpainter,
+        'litelama': get_litelama_inpainter,
+        'lama_manga': get_lama_manga_inpainter,
+    }
+    with _lama_load_lock:
+        inpainter = loaders[lama_model]()
+        if inpainter._model is None:
+            inpainter.load()
+    return inpainter
+
+
 # ============================================================
 # 统一的公开接口
 # ============================================================
@@ -349,21 +336,23 @@ def lama_clean_object(image, mask, lama_model='lama_mpe', disable_resize=False):
         raise ValueError("LaMA 掩膜尺寸与图像不一致")
     if not isinstance(disable_resize, bool):
         raise ValueError("disable_resize 必须是布尔值")
-    if lama_model == 'lama_mpe':
-        logger.debug("使用 LAMA MPE 进行修复")
-        return _clean_with_lama_mpe(image, mask, disable_resize=disable_resize)
-    if lama_model == 'litelama':
-        logger.debug("使用 litelama 进行修复")
-        return _clean_with_litelama(image, mask, disable_resize=disable_resize)
-    if lama_model == 'lama_manga':
-        return get_lama_manga_inpainter().inpaint(image, mask, disable_resize=disable_resize)
-    raise ValueError(f"未知的 LaMA 模型: {lama_model}")
+    if lama_model not in {'lama_mpe', 'litelama', 'lama_manga'}:
+        raise ValueError(f"未知的 LaMA 模型: {lama_model}")
+    inpainter = _loaded_lama_inpainter(lama_model)
+    if lama_model != 'lama_mpe':
+        return inpainter.inpaint(image, mask, disable_resize=disable_resize)
+    with image.convert("RGB") as converted_image, mask.convert("L") as converted_mask:
+        image_np = np.array(converted_image, dtype=np.uint8)
+        mask_np = np.array(converted_mask, dtype=np.uint8)
+    result = inpainter.inpaint(image_np, mask_np, disable_resize=disable_resize)
+    if not isinstance(result, np.ndarray) or result.dtype != np.uint8 or result.shape != image_np.shape:
+        raise RuntimeError("LAMA MPE 返回了无效图像")
+    return Image.fromarray(result)
 
 
 def _clean_lama_regions(image, mask, lama_model, disable_resize):
     """Repair independent local targets from the same source, in FP32."""
-    import torch
-    from src.interfaces.lama_mpe_interface import get_lama_mpe_inpainter, inpaint_with_model
+    from src.interfaces.lama_mpe_interface import inpaint_with_model
 
     source = np.array(image)
     target = np.array(mask) >= 128
@@ -373,13 +362,7 @@ def _clean_lama_regions(image, mask, lama_model, disable_resize):
     height, width = target.shape
     if count == 1:
         return Image.fromarray(output)
-    loaders = {
-        'lama_mpe': get_lama_mpe_inpainter,
-        'litelama': get_litelama_inpainter,
-        'lama_manga': get_lama_manga_inpainter,
-    }
-    inpainter = loaders[lama_model]()
-    inpainter.load()
+    inpainter = _loaded_lama_inpainter(lama_model)
     cuda = str(inpainter._device).startswith('cuda')
     # Different crop shapes otherwise retain large CUDA/FFT caches for a whole page.
     if cuda:

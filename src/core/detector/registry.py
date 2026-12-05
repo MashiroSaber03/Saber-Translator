@@ -5,6 +5,7 @@
 """
 
 import logging
+from threading import Lock
 from typing import Dict, Type, Literal
 
 from PIL import Image
@@ -28,6 +29,7 @@ DEFAULT_DETECTOR = DETECTOR_DEFAULT
 # 检测器注册表
 _detector_registry: Dict[str, Type[BaseTextDetector]] = {}
 _detector_instances: Dict[str, BaseTextDetector] = {}
+_detector_load_lock = Lock()
 
 
 def register_detector(name: str, detector_class: Type[BaseTextDetector]):
@@ -71,24 +73,19 @@ def get_detector(
     Returns:
         BaseTextDetector: 检测器实例
     """
-    _lazy_register_builtin()
-    
-    if detector_type is None:
-        detector_type = DEFAULT_DETECTOR
-    
-    if detector_type not in _detector_registry:
-        raise ValueError(
-            f"未知的检测器类型: {detector_type}\n"
-            f"支持的类型: {list(_detector_registry.keys())}"
-        )
-    
-    # 检查是否需要创建新实例
-    if detector_type not in _detector_instances:
-        logger.debug(f"创建检测器实例: {detector_type}")
-        detector_class = _detector_registry[detector_type]
-        _detector_instances[detector_type] = detector_class()
-    
-    return _detector_instances[detector_type]
+    with _detector_load_lock:
+        _lazy_register_builtin()
+        if detector_type is None:
+            detector_type = DEFAULT_DETECTOR
+        if detector_type not in _detector_registry:
+            raise ValueError(
+                f"未知的检测器类型: {detector_type}\n"
+                f"支持的类型: {list(_detector_registry.keys())}"
+            )
+        if detector_type not in _detector_instances:
+            logger.debug(f"创建检测器实例: {detector_type}")
+            _detector_instances[detector_type] = _detector_registry[detector_type]()
+        return _detector_instances[detector_type]
 
 
 def reset_detector(detector_type: DetectorType = None):

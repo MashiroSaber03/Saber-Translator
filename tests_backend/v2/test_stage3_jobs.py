@@ -3251,6 +3251,160 @@ def test_parallel_worker_uses_serial_stage_pools_with_cross_stage_overlap(
     assert cross_stage_overlap.is_set()
 
 
+def test_parallel_worker_limits_active_stages_and_pages_per_stage(job_platform) -> None:
+    _engine, repository, _book, chapter, worker_epoch_id = job_platform
+    kinds = ("translate", "translate", "translate", "render", "render", "save", "save")
+    job_id = repository.create_batch(
+        display_name="two active stages",
+        specs=[JobSpec(
+            kind="translation",
+            chapter_id=str(chapter["id"]),
+            config={
+                "executionMode": "parallel",
+                "maxActiveStages": 2,
+                "stageConcurrency": {"translate": 3, "render": 2},
+            },
+            items=tuple(JobItemSpec(page_id=None, step_kinds=(kind,)) for kind in kinds),
+        )],
+    )["jobIds"][0]
+    release = threading.Event()
+    first_wave = threading.Event()
+    lock = threading.Lock()
+    started: list[int] = []
+
+    def handle(_fence, step):
+        with lock:
+            started.append(step["itemOrdinal"])
+            if len(started) == 5:
+                first_wave.set()
+        assert release.wait(8)
+        return {}
+
+    stop = threading.Event()
+    loop = JobWorkerLoop(
+        repository, worker_epoch_id=worker_epoch_id,
+        handlers={kind: handle for kind in kinds}, idle_poll_seconds=0.01,
+    )
+    thread = threading.Thread(target=loop.run, args=(stop,), daemon=True)
+    thread.start()
+    try:
+        assert first_wave.wait(5)
+        pools = repository.get_job(job_id)["progress"]["pools"]
+        assert {pool["kind"]: pool["processing"] for pool in pools} == {
+            "translate": 3, "render": 2, "save": 0,
+        }
+        release.set()
+        deadline = time.monotonic() + 5
+        while repository.get_job(job_id)["status"] != "completed" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert repository.get_job(job_id)["status"] == "completed"
+        assert sorted(started) == list(range(1, len(kinds) + 1))
+    finally:
+        release.set()
+        stop.set()
+        thread.join(timeout=2)
+
+
+def test_parallel_stage_limit_leaves_room_for_ready_translation(job_platform) -> None:
+    _engine, repository, _book, chapter, worker_epoch_id = job_platform
+    kinds = ("detect", "ocr", "translate")
+    job_id = repository.create_batch(
+        display_name="translation while inference is occupied",
+        specs=[JobSpec(
+            kind="translation",
+            chapter_id=str(chapter["id"]),
+            config={"executionMode": "parallel", "maxActiveStages": 2, "deepLearningConcurrency": 1},
+            items=tuple(JobItemSpec(page_id=None, step_kinds=(kind,)) for kind in kinds),
+        )],
+    )["jobIds"][0]
+    model_started = threading.Event()
+    translation_started = threading.Event()
+    release = threading.Event()
+
+    def detect(*_args):
+        model_started.set()
+        assert release.wait(8)
+        return {}
+
+    def translate(*_args):
+        translation_started.set()
+        assert release.wait(8)
+        return {}
+
+    stop = threading.Event()
+    loop = JobWorkerLoop(
+        repository, worker_epoch_id=worker_epoch_id,
+        handlers={"detect": detect, "ocr": lambda *_: {}, "translate": translate},
+        idle_poll_seconds=0.01,
+    )
+    thread = threading.Thread(target=loop.run, args=(stop,), daemon=True)
+    thread.start()
+    try:
+        assert model_started.wait(5)
+        assert translation_started.wait(3)
+        pools = repository.get_job(job_id)["progress"]["pools"]
+        assert {pool["kind"]: pool["processing"] for pool in pools} == {
+            "detect": 1, "ocr": 0, "translate": 1,
+        }
+    finally:
+        release.set()
+        stop.set()
+        thread.join(timeout=2)
+
+
+@pytest.mark.parametrize("kind", ["hq_translate", "proofread"])
+def test_parallel_batch_limit_keeps_existing_pages_per_request(job_platform, kind: str) -> None:
+    _engine, repository, _book, chapter, worker_epoch_id = job_platform
+    job_id = repository.create_batch(
+        display_name="parallel batches",
+        specs=[JobSpec(
+            kind="translation",
+            chapter_id=str(chapter["id"]),
+            config={
+                "executionMode": "parallel",
+                "maxActiveStages": 1,
+                "stageConcurrency": {kind: 2},
+                "translation": {"batchSize": 2},
+                "proofreadingRounds": [{"batchSize": 2}],
+            },
+            items=tuple(JobItemSpec(page_id=None, step_kinds=(kind,)) for _ in range(5)),
+        )],
+    )["jobIds"][0]
+    release = threading.Event()
+    second_batch = threading.Event()
+    lock = threading.Lock()
+    batches: list[tuple[int, ...]] = []
+
+    def handle_batch(_fence, steps):
+        with lock:
+            batches.append(tuple(step["itemOrdinal"] for step in steps))
+            if len(batches) == 2:
+                second_batch.set()
+        assert release.wait(8)
+        return {}
+
+    stop = threading.Event()
+    loop = JobWorkerLoop(
+        repository, worker_epoch_id=worker_epoch_id,
+        handlers={kind: lambda *_: {}}, batch_handlers={kind: handle_batch}, idle_poll_seconds=0.01,
+    )
+    thread = threading.Thread(target=loop.run, args=(stop,), daemon=True)
+    thread.start()
+    try:
+        assert second_batch.wait(5)
+        assert repository.get_job(job_id)["progress"]["pools"][0]["processing"] == 4
+        release.set()
+        deadline = time.monotonic() + 5
+        while repository.get_job(job_id)["status"] != "completed" and time.monotonic() < deadline:
+            time.sleep(0.01)
+        assert repository.get_job(job_id)["status"] == "completed"
+        assert sorted(batches) == [(1, 2), (3, 4), (5,)]
+    finally:
+        release.set()
+        stop.set()
+        thread.join(timeout=2)
+
+
 def test_parallel_pipeline_limits_upstream_lead_to_fifty_items(
     job_platform,
 ) -> None:

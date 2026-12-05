@@ -265,6 +265,24 @@ def test_model_release_includes_loaded_paddle_onnx_sessions(monkeypatch) -> None
     assert handler.initialized is False
 
 
+@pytest.mark.parametrize(("kind", "config", "expected"), [
+    ("detect", {"detector": {"detector_type": "default"}}, 3),
+    ("detect", {"detector": {"detector_type": "ctd"}}, 1),
+    ("detect", {"detector": {"enable_saber_yolo_refine": True}}, 1),
+    ("ocr", {"ocr": {"ocr_engine": "ai_vision"}}, 3),
+    ("ocr", {"ocr": {"ocr_engine": "48px_ocr"}}, 3),
+    ("ocr", {"ocr": {"ocr_engine": "paddle_ocr"}}, 3),
+    ("ocr", {"ocr": {
+        "ocr_engine": "ai_vision", "enable_hybrid_ocr": True, "secondary_ocr_engine": "paddleocr_vl",
+    }}, 1),
+    ("repair", {"inpainting": {"method": "lama"}}, 3),
+    ("repair", {"inpainting": {"method": "lama", "regional_inpainting": True}}, 1),
+    ("repair", {"inpainting": {"method": "flux3"}}, 1),
+])
+def test_stage_concurrency_keeps_shared_inference_state_exclusive(kind, config, expected) -> None:
+    assert WorkerModelLifecycle.stage_concurrency(kind, config, 3) == expected
+
+
 @pytest.mark.parametrize("execution_mode", ["sequential", "parallel"])
 def test_cpu_model_handoff_runs_inside_inference_slot(
     model_platform, monkeypatch, execution_mode: str,

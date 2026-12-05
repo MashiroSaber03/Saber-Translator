@@ -38,7 +38,8 @@ describe('ParallelSettings', () => {
     store.settings.parallel.deepLearningLockSize = 2
 
     const wrapper = mount(ParallelSettings)
-    const numberField = wrapper.getComponent(UiNumberField)
+    const numberField = wrapper.findAllComponents(UiNumberField)
+      .find(control => control.props('inputId') === 'parallelDeepLearningLockSize')!
 
     expect(numberField.props('modelValue')).toBe(2)
     expect(numberField.props('min')).toBe(1)

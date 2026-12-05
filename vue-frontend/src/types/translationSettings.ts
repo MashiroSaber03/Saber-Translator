@@ -13,6 +13,7 @@ import type {
   PaddleOcrVlSettings,
 } from './ocrSettings'
 import type { UpscaleModelId } from '@/utils/localModelAvailability'
+import type { ParallelStageKind } from '@/constants'
 import type { TextStyleSettings } from './textStyleSettings'
 
 export type TranslationMode = 'batch' | 'single'
@@ -85,6 +86,8 @@ export interface PreciseMaskSettings {
 export interface ParallelSettings {
   enabled: boolean
   deepLearningLockSize: number
+  maxActiveStages: number
+  stageConcurrency: Record<ParallelStageKind, number>
 }
 
 export interface TranslationSettings {

@@ -12,6 +12,7 @@ import logging
 import math
 from pathlib import Path
 import re
+from threading import Lock
 from typing import TYPE_CHECKING, Any, Protocol
 import uuid
 
@@ -1539,6 +1540,7 @@ class TranslationPipelineService:
         self.algorithms = algorithms or CoreTranslationAlgorithms()
         self.plugin_runtime = plugin_runtime
         self.upscaler: Upscaler | None = None
+        self._upscaler_load_lock = Lock()
 
     def release_upscaler(self) -> None:
         if self.upscaler is not None:
@@ -2935,10 +2937,12 @@ class TranslationPipelineService:
             input_role = "clean"
             input_id = str(self._bound_asset(fence, step, page_id, input_role)["id"])
         self.jobs.assert_attempt_active(fence)
-        if self.upscaler is None:
-            self.upscaler = UPSCALERS[upscale_model_id(self._config(step))]()
+        with self._upscaler_load_lock:
+            if self.upscaler is None:
+                self.upscaler = UPSCALERS[upscale_model_id(self._config(step))]()
+            upscaler = self.upscaler
         with self._open_asset(input_id, "RGB") as image:
-            with self.upscaler.run(image, lambda: self.jobs.assert_attempt_active(fence)) as output:
+            with upscaler.run(image, lambda: self.jobs.assert_attempt_active(fence)) as output:
                 record = self._publish_working_image(step, output, mode="RGB")
 
         def publish(connection: Connection) -> None:

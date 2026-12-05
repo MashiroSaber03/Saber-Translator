@@ -9,6 +9,7 @@ from __future__ import annotations
 import logging
 import os
 from pathlib import Path
+from threading import Lock
 import time
 from numbers import Real
 from typing import List, Tuple
@@ -24,6 +25,7 @@ from src.shared.model_catalog import model_directory
 from src.shared.user_logging import inline_log_text, user_log
 
 logger = logging.getLogger("PaddleOCR_ONNX")
+_paddle_ocr_load_lock = Lock()
 
 
 class PaddleOCRHandlerONNX:
@@ -39,6 +41,7 @@ class PaddleOCRHandlerONNX:
         self.text_recognizer = None
         self._global_config = None
         self.initialized = False
+        self._detection_lock = Lock()
 
     def _get_model_paths(self) -> Tuple[str, str, str]:
         return (
@@ -91,6 +94,10 @@ class PaddleOCRHandlerONNX:
         return True
 
     def initialize(self) -> bool:
+        with _paddle_ocr_load_lock:
+            return self._initialize()
+
+    def _initialize(self) -> bool:
         try:
             if (
                 self.initialized
@@ -283,7 +290,9 @@ class PaddleOCRHandlerONNX:
             rgb = image_to_rgb_array(image)
             image_bgr = np.ascontiguousarray(rgb[:, :, ::-1])
             prepared, operations = self._prepare_image(image_bgr, detection=True)
-            output = self.text_detector(prepared)
+            # RapidOCR stores preprocessing state on its shared detector.
+            with self._detection_lock:
+                output = self.text_detector(prepared)
         except Exception as error:
             logger.error("Paddle OCR 文本行检测失败: %s", error, exc_info=True)
             raise
@@ -519,9 +528,10 @@ def get_paddle_ocr_handler() -> PaddleOCRHandlerONNX:
     """Return the process-local lazy PP-OCRv6 handler."""
 
     global _paddle_ocr_onnx_handler
-    if _paddle_ocr_onnx_handler is None:
-        _paddle_ocr_onnx_handler = PaddleOCRHandlerONNX()
-    return _paddle_ocr_onnx_handler
+    with _paddle_ocr_load_lock:
+        if _paddle_ocr_onnx_handler is None:
+            _paddle_ocr_onnx_handler = PaddleOCRHandlerONNX()
+        return _paddle_ocr_onnx_handler
 
 
 def reset_paddle_ocr_handler() -> None:

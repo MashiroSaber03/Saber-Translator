@@ -101,7 +101,8 @@ describe('ordinary public-user policy projection', () => {
     runtime.capabilities = capabilities('public')
     runtime.capabilities.publicUserPolicy.settings.parallel.allowed = true
     const wrapper = mount(ParallelSettings)
-    const field = wrapper.getComponent(UiNumberField)
+    const field = wrapper.findAllComponents(UiNumberField)
+      .find(control => control.props('inputId') === 'parallelDeepLearningLockSize')!
     expect(field.props('max')).toBe(2)
     field.vm.$emit('update:modelValue', 4)
     expect(store.settings.parallel.deepLearningLockSize).toBe(2)

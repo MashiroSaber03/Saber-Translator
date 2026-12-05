@@ -3512,6 +3512,8 @@ def test_translation_job_resolves_backend_settings_and_reuses_manual_bubbles(
     payload["parallel"] = {
         "enabled": True,
         "deepLearningLockSize": 3,
+        "maxActiveStages": 2,
+        "stageConcurrency": {"ocr": 2},
     }
     payload["translation"] = {
         **payload["translation"],
@@ -3600,6 +3602,9 @@ def test_translation_job_resolves_backend_settings_and_reuses_manual_bubbles(
     assert frozen["inpainting"]["disable_resize"] is True
     assert frozen["inpainting"]["regional_inpainting"] is True
     assert frozen["deepLearningConcurrency"] == 3
+    assert frozen["maxActiveStages"] == 2
+    assert frozen["stageConcurrency"]["ocr"] == 2
+    assert frozen["stageConcurrency"]["render"] == 1
     assert "backend-only-secret" not in json.dumps(frozen)
     assert steps[0] == "ocr"
     assert "detect" not in steps
@@ -3751,10 +3756,11 @@ def _import_extra_page(
     return str(imported["page"]["id"])
 
 
-def _configure_hq_and_proofreading(platform: Mapping[str, Any]) -> None:
+def _configure_hq_and_proofreading(platform: Mapping[str, Any], *, parallel_batches: int = 1) -> None:
     settings = SettingsRepository(platform["engine"])
     payload = default_translation_settings()
     payload["translation"]["provider"] = platform["translation_card"]
+    payload["parallel"]["stageConcurrency"].update(hq_translate=parallel_batches, proofread=parallel_batches)
     proofreading_round_ids = (
         "11111111-1111-4111-8111-111111111111",
         "22222222-2222-4222-8222-222222222222",
@@ -4580,25 +4586,26 @@ def test_sequential_and_parallel_pipeline_results_are_equivalent(
     assert parallel_result == sequential_result
 
 
+@pytest.mark.parametrize("parallel_batches", (1, 2))
 def test_hq_and_multiround_proofreading_use_durable_stable_id_batches(
-    translation_platform,
+    translation_platform, parallel_batches: int,
 ) -> None:
     platform = translation_platform
     _import_extra_page(platform, "page-2.png")
     _import_extra_page(platform, "page-3.png")
-    _configure_hq_and_proofreading(platform)
+    _configure_hq_and_proofreading(platform, parallel_batches=parallel_batches)
     command = TranslationJobCommandService(platform["engine"], profile=LOCAL_PROFILE)
 
     hq = command.create_chapter_job(
         chapter_id=str(platform["chapter"]["id"]),
-        config={"mode": "hq", "executionMode": "sequential"},
+        config={"mode": "hq", "executionMode": "parallel" if parallel_batches > 1 else "sequential"},
         page_ids=None,
         idempotency_key="hq-batches",
     )
     algorithms = DeterministicFakeProvider()
     hq_job_id = _run_translation_job(platform, algorithms)
     assert hq_job_id == hq["jobIds"][0]
-    assert [len(call["pageIds"]) for call in algorithms.batch_calls] == [2, 1]
+    assert sorted(len(call["pageIds"]) for call in algorithms.batch_calls) == [1, 2]
     assert all(call["mode"] == "hq_translate" for call in algorithms.batch_calls)
     assert len(
         {
@@ -4619,12 +4626,12 @@ def test_hq_and_multiround_proofreading_use_durable_stable_id_batches(
     proof_calls = [
         call for call in algorithms.batch_calls if call["mode"] == "proofread"
     ]
-    assert [
+    assert sorted(
         (call["model"], len(call["pageIds"]))
         for call in proof_calls
-    ] == [
-        ("proof-model-1", 2),
+    ) == [
         ("proof-model-1", 1),
+        ("proof-model-1", 2),
         ("proof-model-2", 1),
         ("proof-model-2", 1),
         ("proof-model-2", 1),

@@ -20,7 +20,7 @@ from src.backend_v2.settings.online_models import (
     role_operations,
     validate_catalog,
 )
-from src.backend_v2.jobs import MAX_DEEP_LEARNING_CONCURRENCY
+from src.backend_v2.jobs import MAX_DEEP_LEARNING_CONCURRENCY, parallel_stage_limits
 from src.backend_v2.storage.defaults import (
     DEFAULT_BROWSER_DOM_AGENT,
     DEFAULT_INSIGHT_SETTINGS,
@@ -416,6 +416,11 @@ def _validate_translation(payload: dict[str, Any]) -> None:
     image = _object(payload.get("imageTranslation", defaults["imageTranslation"]), "translation.imageTranslation")
     image.update(image_translation_options(image))
     payload["imageTranslation"] = image
+    parallel = _object(payload.get("parallel"), "translation.parallel")
+    stage_limit, concurrency = parallel_stage_limits(parallel)
+    parallel["maxActiveStages"] = stage_limit
+    parallel["stageConcurrency"] = {**defaults["parallel"]["stageConcurrency"], **concurrency}
+    payload["parallel"] = parallel
     _validate_shape(payload, defaults, "translation")
     for key, maximum in (("rpmLimit", 100_000), ("businessRetries", 100), ("transportRetries", 100)):
         _integer(image[key], f"translation.imageTranslation.{key}", minimum=0, maximum=maximum)

@@ -197,14 +197,20 @@ describe('useSettingsStore backend-first loading', () => {
       parallel: { enabled: false, deepLearningLockSize: 1 },
     })).toBe(true)
 
-    store.updateSettings({
-      parallel: { enabled: true, deepLearningLockSize: 2 },
+    store.updateParallel({
+      enabled: true,
+      deepLearningLockSize: 2,
+      maxActiveStages: 2,
+      stageConcurrency: { ...store.settings.parallel.stageConcurrency, ocr: 2, translate: 3 },
     })
 
     expect(await store.saveToBackend()).toBe(true)
     expect(store.settings.parallel).toEqual({
+      ...initialSettings.parallel,
       enabled: true,
       deepLearningLockSize: 2,
+      maxActiveStages: 2,
+      stageConcurrency: { ...initialSettings.parallel.stageConcurrency, ocr: 2, translate: 3 },
     })
   })
 

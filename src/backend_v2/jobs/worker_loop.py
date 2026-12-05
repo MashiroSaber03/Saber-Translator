@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+from collections import Counter
 from collections.abc import Callable, Mapping, Sequence
 from concurrent.futures import FIRST_COMPLETED, Future, ThreadPoolExecutor, wait
 import logging
@@ -10,7 +11,11 @@ import time
 from typing import TYPE_CHECKING, Any
 
 from src.backend_v2.auth.ownership import owner_scope
-from src.backend_v2.jobs import DEEP_LEARNING_STEP_KINDS, MAX_DEEP_LEARNING_CONCURRENCY
+from src.backend_v2.jobs import (
+    DEEP_LEARNING_STEP_KINDS,
+    MAX_DEEP_LEARNING_CONCURRENCY,
+    parallel_stage_limits,
+)
 from src.backend_v2.jobs.repository import (
     AttemptFence,
     AttemptFenced,
@@ -442,6 +447,7 @@ class JobWorkerLoop:
                     batch = self.repository.next_step_batch(
                         fence,
                         step_kind=batch_kind,
+                        step_ordinal=step_ordinal,
                         limit=self._batch_size(
                             batch_kind,
                             config,
@@ -653,6 +659,19 @@ class JobWorkerLoop:
             deep_learning_concurrency = min(value, MAX_DEEP_LEARNING_CONCURRENCY)
         if deep_learning_concurrency < 1:
             raise ValueError("deepLearningConcurrency must be a positive integer")
+        max_active_stages, configured_concurrency = parallel_stage_limits(config)
+        stage_concurrency = {kind: configured_concurrency.get(kind, 1) for kind in pool_kinds}
+        if self.model_lifecycle is not None:
+            for kind in DEEP_LEARNING_STEP_KINDS.intersection(pool_kinds):
+                stage_concurrency[kind] = self.model_lifecycle.stage_concurrency(
+                    kind, config, stage_concurrency[kind]
+                )
+        stage_limit = max_active_stages or len(pool_kinds)
+        ordinary_workers = sum(
+            stage_concurrency[kind]
+            for kind in pool_kinds
+            if kind not in DEEP_LEARNING_STEP_KINDS
+        )
 
         def current_deep_learning_limit() -> int:
             limit = deep_learning_concurrency
@@ -677,8 +696,8 @@ class JobWorkerLoop:
                 else "disabled"
             ),
         )
-        lock_waiting_states = {
-            kind: False
+        lock_waiting_steps: dict[str, set[str]] = {
+            kind: set()
             for kind in pool_kinds
             if kind in DEEP_LEARNING_STEP_KINDS
         }
@@ -686,48 +705,51 @@ class JobWorkerLoop:
         model_gate = threading.Condition()
         active_model_calls = 0
 
-        def set_lock_waiting(pool_kind: str, waiting: bool) -> None:
+        def set_lock_waiting(pool_kind: str, step_id: str, waiting: bool) -> None:
             with lock_waiting_state_lock:
-                lock_waiting_states[pool_kind] = waiting
-                snapshot = dict(lock_waiting_states)
-            busy_failures = 0
-            while True:
-                try:
-                    self.repository.write_pipeline_progress(
-                        fence,
-                        lock_waiting=snapshot,
-                    )
-                    break
-                except AttemptFenced:
-                    raise
-                except Exception as exc:
-                    if not is_sqlite_busy_error(exc):
+                steps = lock_waiting_steps[pool_kind]
+                was_waiting = bool(steps)
+                if waiting:
+                    steps.add(step_id)
+                else:
+                    steps.discard(step_id)
+                if was_waiting == bool(steps):
+                    return
+                snapshot = {kind: bool(waiters) for kind, waiters in lock_waiting_steps.items()}
+                busy_failures = 0
+                while True:
+                    try:
+                        self.repository.write_pipeline_progress(fence, lock_waiting=snapshot)
+                        break
+                    except AttemptFenced:
                         raise
-                    if busy_failures >= PIPELINE_BUSY_RETRY_LIMIT:
+                    except Exception as exc:
+                        if not is_sqlite_busy_error(exc):
+                            raise
+                        if busy_failures >= PIPELINE_BUSY_RETRY_LIMIT:
+                            LOGGER.debug(
+                                "深度学习并发锁遥测持续遇到 SQLite 写锁竞争，"
+                                "跳过本次遥测：job=%s pool=%s waiting=%s",
+                                _short(fence.job_id),
+                                pool_kind,
+                                waiting,
+                            )
+                            break
+                        busy_failures += 1
+                        delay = min(
+                            PIPELINE_BUSY_RETRY_BASE_SECONDS * (2 ** (busy_failures - 1)),
+                            pipeline_wait_seconds,
+                        )
                         LOGGER.debug(
-                            "深度学习并发锁遥测持续遇到 SQLite 写锁竞争，"
-                            "跳过本次遥测：job=%s pool=%s waiting=%s",
+                            "深度学习并发锁遥测遇到 SQLite 写锁竞争，将有限重试："
+                            "job=%s pool=%s attempt=%s/%s",
                             _short(fence.job_id),
                             pool_kind,
-                            waiting,
+                            busy_failures,
+                            PIPELINE_BUSY_RETRY_LIMIT,
                         )
-                        break
-                    busy_failures += 1
-                    delay = min(
-                        PIPELINE_BUSY_RETRY_BASE_SECONDS
-                        * (2 ** (busy_failures - 1)),
-                        pipeline_wait_seconds,
-                    )
-                    LOGGER.debug(
-                        "深度学习并发锁遥测遇到 SQLite 写锁竞争，将有限重试："
-                        "job=%s pool=%s attempt=%s/%s",
-                        _short(fence.job_id),
-                        pool_kind,
-                        busy_failures,
-                        PIPELINE_BUSY_RETRY_LIMIT,
-                    )
-                    if stop_event.wait(delay):
-                        break
+                        if stop_event.wait(delay):
+                            break
             LOGGER.debug(
                 "深度学习并发锁状态：job=%s pool=%s waiting=%s",
                 _short(fence.job_id),
@@ -737,6 +759,7 @@ class JobWorkerLoop:
 
         def acquire_model_slot(pool_kind: str, step: Mapping[str, Any]) -> None:
             nonlocal active_model_calls
+            step_id = str(step["stepId"])
             waiting_recorded = False
             while True:
                 if admission_closed.is_set():
@@ -749,10 +772,8 @@ class JobWorkerLoop:
                         break
                     model_gate.wait(timeout=pipeline_wait_seconds)
                 if not waiting_recorded:
-                    set_lock_waiting(pool_kind, True)
+                    set_lock_waiting(pool_kind, step_id, True)
                     waiting_recorded = True
-            if waiting_recorded:
-                set_lock_waiting(pool_kind, False)
 
         def release_model_slot() -> None:
             nonlocal active_model_calls
@@ -833,7 +854,6 @@ class JobWorkerLoop:
             pool_kind: str,
             steps: Sequence[Mapping[str, Any]],
             step: Mapping[str, Any] | None,
-            model_waiting: bool = False,
         ) -> None:
             if steps:
                 self._execute_batch(
@@ -845,8 +865,7 @@ class JobWorkerLoop:
                 if pool_kind in DEEP_LEARNING_STEP_KINDS:
                     acquire_model_slot(pool_kind, step)
                     try:
-                        if model_waiting:
-                            set_lock_waiting(pool_kind, False)
+                        set_lock_waiting(pool_kind, str(step["stepId"]), False)
                         execute_step(pool_kind, step)
                     finally:
                         release_model_slot()
@@ -936,7 +955,7 @@ class JobWorkerLoop:
             thread_name_prefix="job-model",
         )
         executor = ThreadPoolExecutor(
-            max_workers=len(pool_kinds),
+            max_workers=max(1, ordinary_workers),
             thread_name_prefix="job-pipeline",
         )
         active_futures: dict[Future[None], str] = {}
@@ -1003,64 +1022,58 @@ class JobWorkerLoop:
                             if max_item_ordinal is not None
                             else {}
                         )
-                        active_pool_kinds = set(active_futures.values())
-                        batch_pool_kinds = tuple(
-                            kind
-                            for kind in pool_kinds
-                            if (
-                                kind in self.batch_handlers
-                                and kind not in active_pool_kinds
-                            )
+                        active_stages = Counter(active_futures.values())
+                        active_model_steps = sum(
+                            active_stages[kind] for kind in DEEP_LEARNING_STEP_KINDS
                         )
-                        ready_batch_ordinals = (
-                            self.repository.ready_step_ordinals(
-                                fence,
-                                step_kinds=batch_pool_kinds,
-                                **ordinal_limit,
-                            )
-                            if batch_pool_kinds
-                            else {}
-                        )
-                        for pool_kind, step_ordinal in ready_batch_ordinals.items():
-                            steps, _step = claim_with_retry(
-                                pool_kind,
-                                lambda pool_kind=pool_kind, step_ordinal=step_ordinal: (
-                                    self.repository.next_step_batch(
-                                        fence,
-                                        step_kind=pool_kind,
-                                        limit=self._batch_size(
-                                            pool_kind,
-                                            config,
-                                            step_ordinal=step_ordinal,
-                                        ),
-                                        **ordinal_limit,
-                                    ),
-                                    None,
-                                ),
-                            )
-                            if admission_closed.is_set():
-                                break
-                            if not steps:
-                                continue
-                            future = executor.submit(
-                                execute_claimed,
-                                pool_kind,
-                                tuple(steps),
-                                None,
-                            )
-                            active_futures[future] = pool_kind
-                            active_pool_kinds.add(pool_kind)
+                        model_limit = current_deep_learning_limit()
 
-                        ordinary_pool_kinds = [
-                            kind
-                            for kind in pool_kinds
-                            if (
-                                kind not in self.batch_handlers
-                                and kind not in active_pool_kinds
+                        def has_capacity(kind: str) -> bool:
+                            count = active_stages[kind]
+                            limit = stage_concurrency[kind]
+                            if kind in DEEP_LEARNING_STEP_KINDS:
+                                if max_active_stages and active_model_steps >= model_limit:
+                                    return False
+                                limit = min(limit, model_limit)
+                            return count < limit and (count > 0 or len(active_stages) < stage_limit)
+
+                        for pool_kind in pool_kinds:
+                            if pool_kind not in self.batch_handlers:
+                                continue
+                            while has_capacity(pool_kind) and not admission_closed.is_set():
+                                step_ordinal = self.repository.ready_step_ordinal(
+                                    fence, step_kind=pool_kind, **ordinal_limit
+                                )
+                                if step_ordinal is None:
+                                    break
+                                steps, _step = claim_with_retry(
+                                    pool_kind,
+                                    lambda: (
+                                        self.repository.next_step_batch(
+                                            fence,
+                                            step_kind=pool_kind,
+                                            step_ordinal=step_ordinal,
+                                            limit=self._batch_size(
+                                                pool_kind, config, step_ordinal=step_ordinal
+                                            ),
+                                            **ordinal_limit,
+                                        ),
+                                        None,
+                                    ),
+                                )
+                                if not steps or admission_closed.is_set():
+                                    break
+                                future = executor.submit(execute_claimed, pool_kind, tuple(steps), None)
+                                active_futures[future] = pool_kind
+                                active_stages[pool_kind] += 1
+
+                        while not admission_closed.is_set():
+                            allowed_kinds = tuple(
+                                kind for kind in pool_kinds
+                                if kind not in self.batch_handlers and has_capacity(kind)
                             )
-                        ]
-                        while ordinary_pool_kinds and not admission_closed.is_set():
-                            allowed_kinds = tuple(ordinary_pool_kinds)
+                            if not allowed_kinds:
+                                break
                             _steps, step = claim_with_retry(
                                 ",".join(allowed_kinds),
                                 lambda allowed_kinds=allowed_kinds: (
@@ -1075,34 +1088,24 @@ class JobWorkerLoop:
                             if step is None:
                                 break
                             pool_kind = str(step["stepKind"])
-                            if pool_kind not in ordinary_pool_kinds:
+                            if pool_kind not in allowed_kinds:
                                 raise RuntimeError(
-                                    "claimed step does not belong to an idle pool"
+                                    "claimed step does not belong to an eligible pool"
                                 )
                             target_executor = executor
-                            model_waiting = False
                             if pool_kind in DEEP_LEARNING_STEP_KINDS:
-                                active_model_steps = sum(
-                                    1
-                                    for active_kind in active_futures.values()
-                                    if active_kind in DEEP_LEARNING_STEP_KINDS
-                                )
-                                model_waiting = (
-                                    active_model_steps
-                                    >= current_deep_learning_limit()
-                                )
-                                if model_waiting:
-                                    set_lock_waiting(pool_kind, True)
+                                if active_model_steps >= model_limit:
+                                    set_lock_waiting(pool_kind, str(step["stepId"]), True)
+                                active_model_steps += 1
                                 target_executor = deep_learning_executor
                             future = target_executor.submit(
                                 execute_claimed,
                                 pool_kind,
                                 (),
                                 step,
-                                model_waiting,
                             )
                             active_futures[future] = pool_kind
-                            ordinary_pool_kinds.remove(pool_kind)
+                            active_stages[pool_kind] += 1
                 except AttemptFenced:
                     admission_closed.set()
                     break
