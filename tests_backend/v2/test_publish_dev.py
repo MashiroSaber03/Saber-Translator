@@ -1,5 +1,6 @@
 """The dev update must follow a successful, unauthenticated package check."""
 
+import json
 from urllib.error import HTTPError
 
 import pytest
@@ -18,10 +19,10 @@ def steps(monkeypatch):
     git_values = {
         ("branch", "--show-current"): "dev",
         ("status", "--porcelain"): "",
-        ("rev-parse", "HEAD"): COMMIT,
+        ("rev-parse", "refs/heads/dev"): COMMIT,
+        ("show", f"{COMMIT}:editor-runtime.json"): json.dumps({"build": BUILD}),
     }
     monkeypatch.setattr(publish_dev, "git_output", lambda *args: git_values[args])
-    monkeypatch.setattr(publish_dev, "pinned_build", lambda root: BUILD)
     monkeypatch.setattr(publish_dev, "source_fingerprint", lambda root: BUILD)
     steps = []
     monkeypatch.setattr(publish_dev, "publish_runtime", lambda *args: steps.append(("publish", *args)))
@@ -46,6 +47,14 @@ def test_present_runtime_skips_the_build(monkeypatch, steps):
     monkeypatch.setattr(publish_dev, "verify_public_runtime", lambda build, directory: steps.append(("verify", build)))
     publish_dev.prepare_dev(push=True)
     assert steps == [("verify", BUILD), PUSH]
+
+
+def test_checkout_must_match_the_pinned_commit(monkeypatch, steps):
+    monkeypatch.setattr(publish_dev, "source_fingerprint", lambda root: "c" * 24)
+    monkeypatch.setattr(publish_dev, "verify_public_runtime", lambda *args: pytest.fail("commit pin differs"))
+    with pytest.raises(ValueError, match="源码指纹已变化"):
+        publish_dev.prepare_dev(push=True)
+    assert steps == []
 
 
 @pytest.mark.parametrize("first_download_missing", [False, True])

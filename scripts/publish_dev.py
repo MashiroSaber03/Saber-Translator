@@ -18,7 +18,7 @@ sys.path.insert(0, str(ROOT))
 
 from scripts.build_editor import source_fingerprint
 from src.backend_v2.editor_runtime import (
-    LEGACY_REPOSITORY, RUNTIME_REPOSITORY, download_runtime_bundle, pinned_build, unpack_runtime_bundle,
+    LEGACY_REPOSITORY, RUNTIME_REPOSITORY, download_runtime_bundle, unpack_runtime_bundle,
 )
 
 
@@ -62,9 +62,10 @@ def verify_public_runtime(build: str, directory: Path) -> None:
 def prepare_dev(*, push: bool) -> None:
     if git_output("branch", "--show-current") != "dev" or git_output("status", "--porcelain"):
         raise ValueError("请先在干净的 dev 工作区提交待发布的变更")
-    commit = git_output("rev-parse", "HEAD")
-    build = pinned_build(ROOT)
-    if build != source_fingerprint(ROOT):
+    commit = git_output("rev-parse", "refs/heads/dev")
+    build = source_fingerprint(ROOT)
+    manifest = json.loads(git_output("show", f"{commit}:editor-runtime.json"))
+    if not isinstance(manifest, dict) or manifest.get("build") != build:
         raise ValueError("源码指纹已变化，请执行 scripts/build_editor.py --pin 并提交 editor-runtime.json")
     with TemporaryDirectory(prefix="saber-dev-runtime-") as directory:
         temporary = Path(directory)
