@@ -1,4 +1,5 @@
 import { apiClient } from '@/api/client'
+import { downloadBlob, type ApiDownloadResult } from '@/api/download'
 import { createUuid } from '@/utils/uuid'
 import type { components } from '@/api/generated/v2'
 
@@ -56,6 +57,14 @@ export const jobsApi = {
 
   get(jobId: string): Promise<V2JobDetail> {
     return apiClient.get(`/api/v2/jobs/${encodeURIComponent(jobId)}`)
+  },
+
+  downloadLog(jobId: string): Promise<ApiDownloadResult> {
+    return downloadBlob({
+      url: `/api/v2/jobs/${encodeURIComponent(jobId)}/logs`,
+      fallbackFilename: `saber-job-${jobId}.txt`,
+      fallbackErrorMessage: '无法读取任务日志',
+    })
   },
 
   snapshot(jobIds: string[]): Promise<JobSnapshotResponse> {

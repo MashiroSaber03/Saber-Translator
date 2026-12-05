@@ -18,6 +18,7 @@ from src.backend_v2.logging_config import (
     ProductRotatingFileHandler,
     SecretSafeFormatter,
     configure_backend_logging,
+    read_job_log,
     set_backend_console_level,
 )
 from src.backend_v2.operations.executor import (
@@ -57,7 +58,9 @@ def test_secret_safe_formatter_redacts_messages_and_tracebacks() -> None:
         logging.ERROR,
         __file__,
         1,
-        "request failed: api_key=sk-sensitive Authorization: Bearer token-value",
+        "request failed: api_key=sk-sensitive Authorization: Bearer token-value "
+        """'Authorization': 'Basic repr-value' "Authorization": "Bearer json-value" """
+        r"""\"Authorization\": \"Bearer nested-value\" "API key": "spaced-value" """,
         (),
         exception_info,
     )
@@ -66,8 +69,12 @@ def test_secret_safe_formatter_redacts_messages_and_tracebacks() -> None:
 
     assert "sk-sensitive" not in rendered
     assert "token-value" not in rendered
+    assert "repr-value" not in rendered
+    assert "json-value" not in rendered
+    assert "nested-value" not in rendered
+    assert "spaced-value" not in rendered
     assert "trace-sensitive" not in rendered
-    assert rendered.count("[REDACTED]") >= 3
+    assert rendered.count("[REDACTED]") >= 7
 
 
 def test_product_log_multiline_output_keeps_role_and_category_on_every_line() -> None:
@@ -114,6 +121,15 @@ def test_backend_logging_keeps_product_and_diagnostics_in_separate_files(
             "高质量翻译",
             ("仅写入详细产品日志的提示词 api_key=sk-model-secret",),
         )
+        first_job = "12345678-first"
+        with user_log_context(job_id=first_job):
+            user_log("step", "本任务开始", details=("不导出正文",))
+            stream = StreamLog("翻译")
+            stream("不导出流式正文", "不导出流式正文")
+            stream.finish()
+            user_log("step", "不导出调试输出", level=logging.DEBUG)
+        with user_log_context(job_id="12345678-second"):
+            user_log("step", f"另一个任务提到了 {first_job}")
         for handler in root.handlers:
             handler.flush()
 
@@ -152,6 +168,13 @@ def test_backend_logging_keeps_product_and_diagnostics_in_separate_files(
         assert "sk-do-not-log" not in diagnostic_text
         assert "\x1b[" not in product_text
         assert "\x1b[" not in diagnostic_text
+        assert "不导出流式正文" in product_text
+        scoped_log = "\n".join(read_job_log(tmp_path, first_job))
+        assert "本任务开始" in scoped_log
+        assert "流式接收完成" in scoped_log
+        assert "另一个任务" not in scoped_log
+        assert "不导出" not in scoped_log
+        assert "OCR 识别完成" not in scoped_log
     finally:
         for handler in list(root.handlers):
             if handler not in original_handlers:
@@ -329,7 +352,11 @@ def test_console_level_can_change_without_disabling_detailed_file_logging(
         set_backend_console_level("WARNING")
 
         assert console.level == logging.WARNING
-        assert {handler.level for handler in file_handlers} == {logging.DEBUG}
+        assert {Path(handler.baseFilename).name: handler.level for handler in file_handlers} == {
+            "saber-api.log": logging.DEBUG,
+            "saber-api-diagnostic.log": logging.DEBUG,
+            "saber-api-jobs.jsonl": logging.INFO,
+        }
     finally:
         for handler in list(root.handlers):
             if handler not in original_handlers:

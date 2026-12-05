@@ -3,10 +3,11 @@
 from __future__ import annotations
 
 import json
+from pathlib import Path
 import queue
 from typing import Iterator
 
-from flask import Blueprint, Response, jsonify, request, stream_with_context
+from flask import Blueprint, Response, jsonify, request, send_file, stream_with_context
 from sqlalchemy import Engine
 
 from src.backend_v2.auth.ownership import effective_owner_id
@@ -19,6 +20,7 @@ from src.backend_v2.api.request_helpers import (
     required_string as _required_string,
 )
 from src.backend_v2.jobs.events import JobEventBroadcaster
+from src.backend_v2.jobs.log_export import build_job_log
 from src.backend_v2.jobs.repository import (
     InvalidJobTransition,
     JobConflict,
@@ -39,6 +41,7 @@ def create_jobs_blueprint(
     engine: Engine,
     broadcaster: JobEventBroadcaster,
     profile: RuntimeProfile,
+    data_root: Path | None = None,
 ) -> Blueprint:
     blueprint = Blueprint("jobs_v2", __name__, url_prefix="/api/v2")
     repository = JobQueueRepository(engine)
@@ -179,6 +182,21 @@ def create_jobs_blueprint(
     @blueprint.get("/jobs/<job_id>")
     def get_job(job_id: str) -> Response:
         return jsonify(repository.get_job(job_id))
+
+    if data_root is not None:
+        @blueprint.get("/jobs/<job_id>/logs")
+        def download_job_log(job_id: str) -> Response:
+            response = send_file(
+                build_job_log(
+                    repository, data_root, job_id,
+                    browser_credentials=profile.browser_credentials,
+                ),
+                mimetype="text/plain",
+                as_attachment=True,
+                download_name=f"saber-job-{job_id}.txt",
+            )
+            response.headers["Cache-Control"] = "no-store"
+            return response
 
     @blueprint.get("/jobs/<job_id>/events")
     def get_job_events(job_id: str) -> Response:

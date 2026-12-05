@@ -23,6 +23,7 @@ from src.shared.memory_errors import is_memory_allocation_error
 USER_LOGGER_NAME: Final = "saber.user"
 USER_LOG_MARKER: Final = "saber_user_log"
 CATEGORY_FIELD: Final = "saber_log_category"
+JOB_ID_FIELD: Final = "saber_log_job_id"
 STREAM_ACTION_FIELD: Final = "saber_stream_action"
 STREAM_ID_FIELD: Final = "saber_stream_id"
 STREAM_CHUNK_FIELD: Final = "saber_stream_chunk"
@@ -242,6 +243,7 @@ def _publish_product_record(
     fields: dict[str, object] = {
         USER_LOG_MARKER: True,
         CATEGORY_FIELD: category,
+        JOB_ID_FIELD: _CONTEXT.get().job_id,
     }
     if extra:
         fields.update(extra)

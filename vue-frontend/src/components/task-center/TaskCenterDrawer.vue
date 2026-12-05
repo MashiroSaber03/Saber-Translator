@@ -21,7 +21,7 @@ import {
   type JobBatchProjection,
 } from '@/stores/taskCenterProjection'
 import { jobsApi } from '@/api/v2/jobs'
-import { triggerUrlDownload } from '@/utils/browserDownload'
+import { triggerBlobDownload, triggerUrlDownload } from '@/utils/browserDownload'
 import { showToast } from '@/utils/toast'
 import { releaseWorkerModelCache } from '@/api/v2/system'
 import type { V2InsightAnalysisJobAccepted } from '@/api/v2/insight'
@@ -42,6 +42,7 @@ const runtime = useRuntimeStore()
 const tab = ref<'queue' | 'history'>('queue')
 const expanded = ref(new Set<string>())
 const downloading = ref(new Set<string>())
+const downloadingLogs = ref(new Set<string>())
 const analysisModalOpen = ref(false)
 const releasingModels = ref(false)
 const queueControlBusy = ref(false)
@@ -408,6 +409,18 @@ async function downloadArtifact(job: V2Job) {
     const next = new Set(downloading.value)
     next.delete(job.jobId)
     downloading.value = next
+  }
+}
+
+async function downloadLog(job: V2Job) {
+  downloadingLogs.value.add(job.jobId)
+  try {
+    const { blob, filename } = await jobsApi.downloadLog(job.jobId)
+    triggerBlobDownload(blob, filename)
+  } catch (error) {
+    showToast(`导出日志失败：${error instanceof Error ? error.message : '未知错误'}`, 'error')
+  } finally {
+    downloadingLogs.value.delete(job.jobId)
   }
 }
 
@@ -786,6 +799,14 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                         @click="retryJob(job, 'original')"
                       >
                         沿用原快照
+                      </UiButton>
+                      <UiButton
+                        size="xs"
+                        variant="ghost"
+                        :disabled="downloadingLogs.has(job.jobId)"
+                        @click="downloadLog(job)"
+                      >
+                        {{ downloadingLogs.has(job.jobId) ? '导出中…' : '导出日志' }}
                       </UiButton>
                       <UiButton size="xs" variant="ghost" @click="toggleDetail(job)">
                         {{ store.selectedDetailJobId === job.jobId ? '收起详情' : '详情' }}

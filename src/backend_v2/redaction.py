@@ -8,7 +8,9 @@ when the normal data flow never places a secret in their payload.
 
 from __future__ import annotations
 
-from collections.abc import Mapping, Sequence
+from collections.abc import Iterable, Iterator, Mapping, Sequence
+from contextlib import contextmanager
+from contextvars import ContextVar
 import hashlib
 import json
 import re
@@ -16,28 +18,34 @@ from typing import Any
 
 
 REDACTED = "[REDACTED]"
+_RESOLVED_CREDENTIALS: ContextVar[set[str] | None] = ContextVar(
+    "saber_resolved_credentials", default=None,
+)
 
 _SENSITIVE_KEY = re.compile(
     r"(?:"
-    r"api[_-]?key|secret(?:[_-]?key)?|client[_-]?secret|"
+    r"api[ _-]?key|secret(?:[_-]?key)?|client[_-]?secret|"
     r"access[_-]?token|refresh[_-]?token|auth(?:orization)?|"
     r"password|passwd|cookie|session[_-]?token"
     r")",
     re.IGNORECASE,
 )
 _AUTHORIZATION = re.compile(
-    r"(?i)\b(authorization|x-authorization)\b"
-    r"(\s*[:=]\s*)(bearer|basic|token)?(\s*)"
-    r"([^\s,;\"']+)"
+    r"""(?ix)
+    \b((?:x-)?authorization)\b
+    ((?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)
+    ((?:bearer|basic|token)\s+)?
+    ([^"'\s,;}]+)
+    """
 )
 _LABELED_SECRET = re.compile(
     r"""(?ix)
     \b(
-        api[_-]?key|secret(?:[_-]?key)?|client[_-]?secret|
+        api[ _-]?key|secret(?:[_-]?key)?|client[_-]?secret|
         access[_-]?token|refresh[_-]?token|password|passwd|
         cookie|session[_-]?token
     )
-    (\s*["']?\s*[:=]\s*["']?)
+    ((?:\\?["'])?\s*[:=]\s*(?:\\?["'])?)
     ([^"'\s,;}]+)
     """
 )
@@ -105,6 +113,22 @@ def secret_values_from_json(secret_json: str | None) -> tuple[str, ...]:
     return tuple(sorted(values, key=len, reverse=True))
 
 
+@contextmanager
+def credential_redaction_scope() -> Iterator[None]:
+    """Remember leased keys until the current job or worker-stage call returns."""
+    token = _RESOLVED_CREDENTIALS.set(set())
+    try:
+        yield
+    finally:
+        _RESOLVED_CREDENTIALS.reset(token)
+
+
+def remember_credential_values(values: Iterable[str]) -> None:
+    resolved = _RESOLVED_CREDENTIALS.get()
+    if resolved is not None:
+        resolved.update(value.strip() for value in values)
+
+
 def redact_sensitive_text(
     value: object,
     *,
@@ -115,7 +139,10 @@ def redact_sensitive_text(
 
     text = str(value)
     for secret in sorted(
-        {item for item in secret_values if isinstance(item, str) and len(item) >= 4},
+        {
+            item for item in (*secret_values, *(_RESOLVED_CREDENTIALS.get() or ()))
+            if isinstance(item, str) and len(item) >= 4
+        },
         key=len,
         reverse=True,
     ):
@@ -123,7 +150,7 @@ def redact_sensitive_text(
     text = _AUTHORIZATION.sub(
         lambda match: (
             f"{match.group(1)}{match.group(2)}"
-            f"{match.group(3) or ''}{match.group(4)}{REDACTED}"
+            f"{match.group(3) or ''}{REDACTED}"
         ),
         text,
     )

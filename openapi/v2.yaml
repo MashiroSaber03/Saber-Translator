@@ -1089,6 +1089,22 @@ paths:
                 $ref: "#/components/schemas/JobDetail"
         "404":
           $ref: "#/components/responses/NotFound"
+  /jobs/{job_id}/logs:
+    get:
+      tags: [jobs]
+      operationId: downloadJobLog
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      responses:
+        "200":
+          description: Downloadable task log with redacted diagnostic information.
+          headers:
+            Content-Disposition:
+              schema: {type: string}
+          content:
+            text/plain:
+              schema: {type: string, format: binary}
+        "404": {$ref: "#/components/responses/NotFound"}
   /jobs/{job_id}/events:
     get:
       tags: [jobs]

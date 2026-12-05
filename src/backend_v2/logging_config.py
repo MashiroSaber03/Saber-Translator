@@ -16,6 +16,7 @@ from src.backend_v2.redaction import redact_sensitive_text
 from src.shared.user_logging import (
     CATEGORY_FIELD,
     CATEGORY_LABELS,
+    JOB_ID_FIELD,
     STREAM_ACTION_FIELD,
     STREAM_CHUNK_FIELD,
     STREAM_FRAME_PREFIX,
@@ -27,6 +28,8 @@ from src.shared.user_logging import (
 LOG_LEVEL_ENV: Final = "SABER_V2_LOG_LEVEL"
 STREAM_FRAME_ENV: Final = "SABER_V2_STREAM_FRAMES"
 _HANDLER_MARKER: Final = "_saber_v2_handler"
+_JOB_LOG_ROLES: Final = ("api", "worker")
+_JOB_LOG_BACKUPS: Final = 2
 _NOISY_LOGGERS: Final = {
     "PIL": logging.WARNING,
     "charset_normalizer": logging.WARNING,
@@ -84,11 +87,13 @@ class ProductLogFormatter(logging.Formatter):
         role: str,
         *,
         colored: bool = False,
+        summary_only: bool = False,
     ) -> None:
         super().__init__(datefmt="%Y-%m-%d %H:%M:%S")
         normalized_role = role.upper()
         self._role = _ROLE_LABELS.get(normalized_role, normalized_role)
         self._colored = colored
+        self._summary_only = summary_only
 
     def format(self, record: logging.LogRecord) -> str:
         category = CATEGORY_LABELS.get(
@@ -99,11 +104,12 @@ class ProductLogFormatter(logging.Formatter):
         level_marker = " [调试]" if record.levelno == logging.DEBUG else ""
         prefix = f"{timestamp} [{self._role}]{level_marker} [{category}]"
         message = record.getMessage().replace("\r\n", "\n").replace("\r", "\n")
+        if self._summary_only:
+            message = message.split("\n", 1)[0]
         lines = message.splitlines() or [""]
-        continuation_prefix = f"{timestamp} [{self._role}]{level_marker} [{category}]"
         rendered_lines = [f"{prefix} {lines[0]}"]
         rendered_lines.extend(
-            f"{continuation_prefix}   {line}" for line in lines[1:]
+            f"{prefix}   {line}" for line in lines[1:]
         )
         rendered = "\n".join(rendered_lines)
         rendered = redact_sensitive_text(rendered, redact_paths=False)
@@ -130,6 +136,44 @@ class DiagnosticFileFilter(logging.Filter):
 
     def filter(self, record: logging.LogRecord) -> bool:
         return not bool(getattr(record, USER_LOG_MARKER, False))
+
+
+class _JobLogFormatter(ProductLogFormatter):
+    def format(self, record: logging.LogRecord) -> str:
+        return json.dumps(
+            (getattr(record, JOB_ID_FIELD), record.created, super().format(record)),
+            ensure_ascii=False,
+            separators=(",", ":"),
+        )
+
+
+def _job_log_path(data_root: Path, role: str) -> Path:
+    return data_root / "logs" / f"saber-{role}-jobs.jsonl"
+
+
+def read_job_log(data_root: Path, job_id: str) -> list[str]:
+    """Read retained summaries for one full job ID, in time order."""
+    entries: set[tuple[float, str]] = set()
+    needle = job_id.encode("utf-8")
+    for role in _JOB_LOG_ROLES:
+        path = _job_log_path(data_root, role)
+        for index in range(_JOB_LOG_BACKUPS + 1):
+            log = path.with_name(f"{path.name}.{index}") if index else path
+            try:
+                content = log.read_bytes()
+            except OSError:
+                # A missing or rotating file should not prevent exporting recorded events.
+                continue
+            for line in content.splitlines():
+                if needle not in line:
+                    continue
+                try:
+                    record_id, created, message = json.loads(line)
+                except ValueError:
+                    continue  # A concurrent write may leave an incomplete last line.
+                if record_id == job_id:
+                    entries.add((created, message))
+    return [message for _, message in sorted(entries)]
 
 
 def product_stream_frame(
@@ -371,6 +415,25 @@ def configure_backend_logging(
     product_file_handler.addFilter(ProductLogFilter())
     product_file_handler.setFormatter(product_file_formatter)
     root.addHandler(product_file_handler)
+
+    if normalized_role in _JOB_LOG_ROLES:
+        job_file_handler = _mark(
+            RotatingFileHandler(
+                _job_log_path(data_root, normalized_role),
+                maxBytes=2 * 1024 * 1024,
+                backupCount=_JOB_LOG_BACKUPS,
+                encoding="utf-8",
+                delay=True,
+            )
+        )
+        job_file_handler.setLevel(logging.INFO)
+        job_file_handler.addFilter(ProductLogFilter())
+        job_file_handler.addFilter(
+            lambda record: bool(getattr(record, JOB_ID_FIELD, None))
+            and getattr(record, STREAM_ACTION_FIELD, None) != "chunk"
+        )
+        job_file_handler.setFormatter(_JobLogFormatter(role_label, summary_only=True))
+        root.addHandler(job_file_handler)
 
     diagnostic_file_handler = _mark(
         RotatingFileHandler(

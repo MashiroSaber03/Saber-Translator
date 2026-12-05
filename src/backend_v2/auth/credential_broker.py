@@ -16,6 +16,8 @@ from urllib.error import HTTPError, URLError
 from urllib.parse import quote, unquote, urlsplit
 from urllib.request import Request, urlopen
 
+from src.backend_v2.redaction import remember_credential_values
+
 
 BROKER_URL_ENV = "SABER_V2_CREDENTIAL_BROKER_URL"
 BROKER_TOKEN_ENV = "SABER_V2_CREDENTIAL_BROKER_TOKEN"
@@ -285,6 +287,8 @@ def resolve_credential_reference(value: str, owner_user_id: str) -> dict[str, st
     if parsed is None:
         return None
     domain, provider = parsed
-    return CredentialLeaseClient.from_environment().resolve(
+    secret = CredentialLeaseClient.from_environment().resolve(
         owner_user_id, domain, provider
     )
+    remember_credential_values(secret.values())
+    return secret

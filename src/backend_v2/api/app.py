@@ -538,6 +538,7 @@ def create_api_app(settings: ApiSettings) -> Flask:
             engine=engine,
             broadcaster=broadcaster,
             profile=settings.profile,
+            data_root=settings.data_root,
         )
     )
     app.register_blueprint(

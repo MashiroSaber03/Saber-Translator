@@ -21,6 +21,7 @@ from src.backend_v2.jobs.repository import (
     AttemptFenced,
     JobQueueRepository,
 )
+from src.backend_v2.redaction import credential_redaction_scope
 from src.backend_v2.storage.database import is_sqlite_busy_error
 from src.backend_v2.timestamps import utcnow
 from src.shared.user_logging import (
@@ -198,7 +199,7 @@ class JobWorkerLoop:
                 stop_event.wait(self.idle_poll_seconds)
                 continue
             self._note_activity()
-            with owner_scope(fence.owner_user_id):
+            with owner_scope(fence.owner_user_id), credential_redaction_scope():
                 self._run_attempt(fence, stop_event)
         LOGGER.debug("持久任务调度器已停止")
 
@@ -855,22 +856,23 @@ class JobWorkerLoop:
             steps: Sequence[Mapping[str, Any]],
             step: Mapping[str, Any] | None,
         ) -> None:
-            if steps:
-                self._execute_batch(
-                    fence,
-                    self.batch_handlers[pool_kind],
-                    steps,
-                )
-            elif step is not None:
-                if pool_kind in DEEP_LEARNING_STEP_KINDS:
-                    acquire_model_slot(pool_kind, step)
-                    try:
-                        set_lock_waiting(pool_kind, str(step["stepId"]), False)
+            with credential_redaction_scope():
+                if steps:
+                    self._execute_batch(
+                        fence,
+                        self.batch_handlers[pool_kind],
+                        steps,
+                    )
+                elif step is not None:
+                    if pool_kind in DEEP_LEARNING_STEP_KINDS:
+                        acquire_model_slot(pool_kind, step)
+                        try:
+                            set_lock_waiting(pool_kind, str(step["stepId"]), False)
+                            execute_step(pool_kind, step)
+                        finally:
+                            release_model_slot()
+                    else:
                         execute_step(pool_kind, step)
-                    finally:
-                        release_model_slot()
-                else:
-                    execute_step(pool_kind, step)
 
         def claim_with_retry(
             pool_kind: str,

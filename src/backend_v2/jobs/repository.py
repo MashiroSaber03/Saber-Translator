@@ -1344,6 +1344,17 @@ class JobQueueRepository:
         ]
         return result
 
+    def job_secret_values(self, job_id: str) -> tuple[str, ...]:
+        with read_transaction(self.engine) as connection:
+            if connection.scalar(
+                select(jobs.c.id).where(
+                    jobs.c.id == job_id,
+                    jobs.c.owner_user_id == effective_owner_id(),
+                )
+            ) is None:
+                raise JobNotFound("job not found")
+            return _job_secret_values(connection, job_id)
+
     def events_after(
         self,
         *,

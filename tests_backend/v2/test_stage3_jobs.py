@@ -16,6 +16,13 @@ from flask import Flask
 from sqlalchemy import event, insert, select, update
 from sqlalchemy.exc import OperationalError as SqlAlchemyOperationalError
 
+from src.backend_v2.auth.credential_broker import (
+    BROKER_TOKEN_ENV,
+    BROKER_URL_ENV,
+    CredentialLeaseBroker,
+    CredentialLeaseClient,
+    credential_reference,
+)
 from src.backend_v2.auth.ownership import effective_owner_id, owner_scope
 from src.backend_v2.content.repository import ContentLocked, ContentRepository
 from src.backend_v2.jobs.events import JobEventBroadcaster
@@ -38,10 +45,12 @@ from src.backend_v2.jobs.worker_loop import (
     PARALLEL_PIPELINE_LEAD_WINDOW,
     JobWorkerLoop,
 )
+from src.backend_v2.logging_config import ProductLogFormatter
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.backend_v2.scheduling_policy import DEFAULT_SCHEDULING_POLICY
 from src.backend_v2.storage.database import create_sqlite_engine, immediate_transaction
 from src.backend_v2.storage.epochs import EpochRegistration, ProcessEpochRepository
+from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.storage.schema import (
     assets,
     chapter_write_locks,
@@ -2237,7 +2246,7 @@ def test_worker_rss_remains_bounded_for_large_durable_job_graphs(
     )
 
 
-def test_job_failures_never_expose_frozen_credentials(job_platform) -> None:
+def test_job_failures_never_expose_frozen_credentials(job_platform, tmp_path: Path) -> None:
     engine, repository, _book, _chapter, worker_epoch_id = job_platform
     canary = "CANARY-JOB-API-KEY-18462"
     credential_id = str(uuid.uuid4())
@@ -2306,6 +2315,109 @@ def test_job_failures_never_expose_frozen_credentials(job_platform) -> None:
     )
     assert canary not in exposed
     assert "[REDACTED]" in exposed
+
+    broadcaster = JobEventBroadcaster(repository)
+    app = Flask(__name__)
+    app.register_blueprint(create_jobs_blueprint(
+        engine=engine, broadcaster=broadcaster, profile=LOCAL_PROFILE, data_root=tmp_path,
+    ))
+    client = app.test_client()
+    url = f"/api/v2/jobs/{job_id}/logs"
+    try:
+        with owner_scope(str(uuid.uuid4())):
+            assert client.get(url).status_code == 404
+        legacy_report = client.get(url)
+        assert legacy_report.status_code == 200
+        assert "暂无可关联的运行日志" in legacy_report.text
+        assert "PROVIDER_FAILED" in legacy_report.text
+
+        log_dir = tmp_path / "logs"
+        log_dir.mkdir()
+        backup_entry = json.dumps([job_id, 1.0, "此前运行：开始处理"], ensure_ascii=False)
+        (log_dir / "saber-worker-jobs.jsonl.1").write_text(backup_entry + "\n", encoding="utf-8")
+        live_entry = json.dumps([job_id, 2.0, rf"provider rejected {canary} D:\private\page.png"])
+        (log_dir / "saber-worker-jobs.jsonl").write_text(
+            live_entry + "\n" + f'["{job_id}",', encoding="utf-8",
+        )
+        report = client.get(url)
+        assert report.status_code == 200
+        assert report.mimetype == "text/plain"
+        assert f"filename=saber-job-{job_id}.txt" in report.headers["Content-Disposition"]
+        assert report.headers["Cache-Control"] == "no-store"
+        assert "PROVIDER_FAILED" in report.text
+        assert "job_finished" in report.text
+        assert "暂无可关联的运行日志" not in report.text
+        assert canary not in report.text
+        assert "provider accepted" not in report.text
+        assert report.text.index("此前运行") < report.text.index("provider rejected [REDACTED] [LOCAL_PATH]")
+    finally:
+        broadcaster.close()
+
+
+@pytest.mark.parametrize(
+    ("execution_mode", "batch"),
+    [("sequential", False), ("parallel", False), ("parallel", True)],
+)
+def test_worker_redacts_revoked_browser_keys(
+    job_platform, monkeypatch, caplog, execution_mode: str, batch: bool,
+) -> None:
+    engine, repository, _book, chapter, worker_epoch_id = job_platform
+    key = "BROWSER-LEASE-CANARY-7421"
+    reference = credential_reference("translation", "custom")
+    job_id = repository.create_batch(
+        display_name="Browser credential",
+        specs=[JobSpec(
+            kind="translation",
+            chapter_id=str(chapter["id"]),
+            config={
+                "executionMode": execution_mode,
+                "translation": {"credentialVersionId": reference, "batchSize": 1},
+            },
+            items=(JobItemSpec(page_id=None, step_kinds=("hq_translate",)),),
+        )],
+    )["jobIds"][0]
+    stop = threading.Event()
+    broker = CredentialLeaseBroker()
+    broker.start()
+    try:
+        monkeypatch.setenv(BROKER_URL_ENV, broker.url)
+        monkeypatch.setenv(BROKER_TOKEN_ENV, broker.token)
+        client = CredentialLeaseClient(broker.url, broker.token)
+        owner = effective_owner_id()
+        client.put(owner, "translation", "custom", {"api_key": key})
+
+        def call_provider(*_args):
+            resolved = SettingsRepository(engine).resolve_secret(reference)["api_key"]
+            client.delete(owner, "translation", "custom")
+            raise ValueError(f"Remote response echoed {resolved}")
+
+        worker = JobWorkerLoop(
+            repository, worker_epoch_id=worker_epoch_id,
+            handlers={"hq_translate": call_provider},
+            batch_handlers={"hq_translate": call_provider} if batch else {},
+        )
+        caplog.handler.setFormatter(ProductLogFormatter("worker"))
+        with caplog.at_level(logging.INFO, logger="saber.user"):
+            thread = threading.Thread(target=worker.run, args=(stop,), daemon=True)
+            thread.start()
+            try:
+                deadline = time.monotonic() + 5
+                while time.monotonic() < deadline:
+                    if repository.get_job(job_id)["status"] == "completed_with_errors":
+                        break
+                    time.sleep(0.01)
+            finally:
+                stop.set()
+                thread.join(2)
+
+        assert "Remote response echoed [REDACTED]" in caplog.text
+        assert key not in caplog.text
+        detail = repository.get_job(job_id)
+        assert detail["status"] == "completed_with_errors"
+        error = detail["failedItems"][0]["error"]
+        assert error["message"] == "Remote response echoed [REDACTED]"
+    finally:
+        broker.close()
 
 
 def test_job_level_failure_closes_active_items_and_steps(job_platform) -> None:

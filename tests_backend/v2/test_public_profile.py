@@ -12,6 +12,7 @@ import socket
 import sqlite3
 import subprocess
 import sys
+from uuid import uuid4
 
 import pytest
 from PIL import Image
@@ -27,7 +28,9 @@ from src.backend_v2.auth.credential_broker import (
     CredentialLeaseUnavailable,
 )
 from src.backend_v2.auth.constants import LOCAL_USER_ID
+from src.backend_v2.auth.ownership import owner_scope
 from src.backend_v2.auth.repository import AuthRepository
+from src.backend_v2.jobs.repository import JobItemSpec, JobQueueRepository, JobSpec
 from src.backend_v2.paths import data_root_fingerprint
 from src.backend_v2.runtime_identity import (
     INTERNAL_HEALTH_TOKEN_HEADER,
@@ -48,6 +51,7 @@ from src.backend_v2.scheduling_policy import DEFAULT_SCHEDULING_POLICY
 from src.backend_v2.storage.font_files import bundled_font_files
 from src.backend_v2.storage.database import create_sqlite_engine
 from src.backend_v2.storage.defaults import DEFAULT_TEXT_STYLE
+from src.backend_v2.storage.epochs import EpochRegistration, ProcessEpochRepository
 from src.backend_v2.storage.lifecycle import initialize_database
 from src.backend_v2.storage.schema import assets, credentials, jobs, users
 from src.backend_v2.timestamps import utcnow
@@ -550,6 +554,35 @@ def test_public_authentication_csrf_admin_gate_and_owner_isolation(
     }
     assert book_id not in bob_book_ids
     assert bob_client.get("/api/v2/admin/users", base_url=PUBLIC_BASE).status_code == 403
+
+    engine = public_platform["engine"]
+    jobs_repository = JobQueueRepository(engine)
+    worker_id = str(uuid4())
+    ProcessEpochRepository(engine).register(
+        EpochRegistration(epoch_id=worker_id, token="public-log-test", role="worker", pid=123)
+    )
+    with owner_scope(str(public_platform["alice"]["id"])):
+        job_id = jobs_repository.create_batch(
+            display_name="Old failed job",
+            specs=[JobSpec(
+                kind="export", config={}, book_id=book_id,
+                items=(JobItemSpec(page_id=None, step_kinds=("package",)),),
+            )],
+        )["jobIds"][0]
+    fence = jobs_repository.claim_next(worker_epoch_id=worker_id)
+    assert fence is not None
+    old_key = "BROWSER-LEASE-BEFORE-EXPORT-TEST"
+    jobs_repository.fail_job(fence, code="UPSTREAM_ERROR", message=f"Upstream echoed {old_key}")
+    with owner_scope(str(public_platform["alice"]["id"])):
+        assert old_key in jobs_repository.get_job(job_id)["error"]["message"]
+
+    logs_url = f"/api/v2/jobs/{job_id}/logs"
+    assert anonymous.get(logs_url, base_url=PUBLIC_BASE).status_code == 401
+    assert bob_client.get(logs_url, base_url=PUBLIC_BASE).status_code == 404
+    response = alice_client.get(logs_url, base_url=PUBLIC_BASE)
+    assert response.status_code == 200
+    assert "UPSTREAM_ERROR" in response.text
+    assert old_key not in response.text
 
 
 def test_admin_user_list_includes_retained_task_activity(public_platform) -> None:
@@ -1357,7 +1390,6 @@ def test_browser_credentials_are_memory_only_and_owner_scoped(
     public_platform,
     monkeypatch,
 ) -> None:
-    from src.backend_v2.auth.ownership import owner_scope
     from src.backend_v2.storage.platform_repositories import SettingsRepository
 
     broker = CredentialLeaseBroker()
