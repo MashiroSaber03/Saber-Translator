@@ -7,6 +7,10 @@
     }"
     :style="{ '--scale': interactionScale() }"
     ref="overlayRef"
+    @pointermove="handlePointerMove"
+    @pointerup="handlePointerUp"
+    @pointercancel="handlePointerCancel"
+    @lostpointercapture="handlePointerCancel"
   >
     <template
       v-for="(bubble, index) in bubbles"
@@ -25,7 +29,8 @@
         :aria-label="`气泡 ${index + 1}`"
         :aria-pressed="index === selectedIndex || selectedIndexSet.has(index)"
         :aria-disabled="disabled || undefined"
-        @mousedown.stop="handleBubbleMouseDown(index, $event)"
+        @pointerdown.stop="handleBubblePointerDown(index, $event)"
+        @mousedown.stop
         @keydown.enter.stop.prevent="selectBubbleFromKeyboard(index)"
         @keydown.space.stop.prevent="selectBubbleFromKeyboard(index)"
       >
@@ -33,41 +38,41 @@
         <template v-if="index === selectedIndex">
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--nw"
-            @mousedown.stop="handleResizeStart('nw', index, $event)"
+            @pointerdown.stop="handleResizeStart('nw', index, $event)"
           ></div>
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--n"
-            @mousedown.stop="handleResizeStart('n', index, $event)"
+            @pointerdown.stop="handleResizeStart('n', index, $event)"
           ></div>
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--ne"
-            @mousedown.stop="handleResizeStart('ne', index, $event)"
+            @pointerdown.stop="handleResizeStart('ne', index, $event)"
           ></div>
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--e"
-            @mousedown.stop="handleResizeStart('e', index, $event)"
+            @pointerdown.stop="handleResizeStart('e', index, $event)"
           ></div>
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--se"
-            @mousedown.stop="handleResizeStart('se', index, $event)"
+            @pointerdown.stop="handleResizeStart('se', index, $event)"
           ></div>
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--s"
-            @mousedown.stop="handleResizeStart('s', index, $event)"
+            @pointerdown.stop="handleResizeStart('s', index, $event)"
           ></div>
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--sw"
-            @mousedown.stop="handleResizeStart('sw', index, $event)"
+            @pointerdown.stop="handleResizeStart('sw', index, $event)"
           ></div>
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--w"
-            @mousedown.stop="handleResizeStart('w', index, $event)"
+            @pointerdown.stop="handleResizeStart('w', index, $event)"
           ></div>
           <div class="bubble-overlay__rotate-line"></div>
           <div
             class="bubble-overlay__rotate-handle"
             title="拖拽旋转"
-            @mousedown.stop="handleRotateStart(index, $event)"
+            @pointerdown.stop="handleRotateStart(index, $event)"
           ></div>
         </template>
       </div>
@@ -75,7 +80,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, ref, onUnmounted } from 'vue'
+import { computed, onBeforeUnmount, ref, watch } from 'vue'
 import type { BubbleState, BubbleCoords } from '@/types/bubble'
 import { calculateDraggedCoords } from '@/utils/bubbleDrag'
 import { calculateResizedCoords, type ResizeHandle } from '@/utils/bubbleResize'
@@ -126,6 +131,7 @@ const emit = defineEmits<{
   (e: 'rotateEnd', index: number, angle: number): void
 }>()
 const overlayRef = ref<HTMLElement | null>(null)
+let activePointerId: number | null = null
 const selectedIndexSet = computed(() => new Set(props.selectedIndices))
 function getBubbleStyle(bubble: BubbleState, index: number): Record<string, string> {
   return buildBubbleOverlayStyle({
@@ -161,26 +167,32 @@ function hasImageBounds(): boolean {
     && props.imageHeight > 0
 }
 
-function handleBubbleMouseDown(index: number, event: MouseEvent): void {
-  if (props.disabled || props.isBrushMode) return
-  if (event.button !== 0) return
+function canStartPointerInteraction(event: PointerEvent): boolean {
+  return event.isPrimary && event.button === 0 && activePointerId === null && !props.disabled && !props.isBrushMode
+}
+
+function capturePointer(event: PointerEvent): HTMLElement | null {
+  const overlay = overlayRef.value
+  if (!overlay) return null
+  overlay.setPointerCapture(event.pointerId)
+  activePointerId = event.pointerId
+  window.addEventListener('blur', cancelPointerInteraction)
+  return overlay
+}
+
+function handleBubblePointerDown(index: number, event: PointerEvent): void {
+  if (!canStartPointerInteraction(event)) return
   event.preventDefault()
-  event.stopPropagation()
   if (event.shiftKey) {
     emit('multiSelect', index)
     return
   }
-  if (index !== props.selectedIndex) {
-    emit('select', index)
-    return
-  }
+  if (index !== props.selectedIndex) emit('select', index)
   startDragging(index, event)
 }
-function startDragging(index: number, event: MouseEvent): void {
+function startDragging(index: number, event: PointerEvent): void {
   const bubble = props.bubbles[index]
-  if (!bubble || !hasImageBounds()) return
-  document.removeEventListener('mousemove', handleMouseMove)
-  document.removeEventListener('mouseup', handleMouseUp)
+  if (!bubble || !hasImageBounds() || !capturePointer(event)) return
   isDragging.value = true
   draggingIndex.value = index
   dragStartX.value = event.clientX
@@ -189,17 +201,15 @@ function startDragging(index: number, event: MouseEvent): void {
   dragOffsetY.value = 0
   dragInitialX.value = bubble.coords[0]
   dragInitialY.value = bubble.coords[1]
-  document.addEventListener('mousemove', handleMouseMove)
-  document.addEventListener('mouseup', handleMouseUp)
 }
-function updateDragging(event: MouseEvent): void {
+function updateDragging(event: PointerEvent): void {
   const scale = interactionScale()
   const deltaX = (event.clientX - dragStartX.value) / scale
   const deltaY = (event.clientY - dragStartY.value) / scale
   dragOffsetX.value = deltaX
   dragOffsetY.value = deltaY
 }
-function finishDragging(event: MouseEvent): void {
+function finishDragging(event: PointerEvent): void {
   const wasIndex = draggingIndex.value
   const movement = Math.hypot(
     event.clientX - dragStartX.value,
@@ -222,15 +232,11 @@ function finishDragging(event: MouseEvent): void {
   )
   emit('dragEnd', wasIndex, newCoords)
 }
-function handleResizeStart(handle: ResizeHandle, index: number, event: MouseEvent): void {
-  if (props.disabled || props.isBrushMode) return
-  if (event.button !== 0) return
+function handleResizeStart(handle: ResizeHandle, index: number, event: PointerEvent): void {
+  if (!canStartPointerInteraction(event)) return
   const bubble = props.bubbles[index]
-  if (!bubble || !hasImageBounds()) return
+  if (!bubble || !hasImageBounds() || !capturePointer(event)) return
   event.preventDefault()
-  event.stopPropagation()
-  document.removeEventListener('mousemove', handleMouseMove)
-  document.removeEventListener('mouseup', handleMouseUp)
   isResizing.value = true
   resizingIndex.value = index
   resizeHandle.value = handle
@@ -238,10 +244,8 @@ function handleResizeStart(handle: ResizeHandle, index: number, event: MouseEven
   resizeStartY.value = event.clientY
   resizeInitialCoords.value = [...bubble.coords] as BubbleCoords
   resizeCurrentCoords.value = [...bubble.coords] as BubbleCoords
-  document.addEventListener('mousemove', handleMouseMove)
-  document.addEventListener('mouseup', handleMouseUp)
 }
-function updateResizing(event: MouseEvent): void {
+function updateResizing(event: PointerEvent): void {
   if (!resizeInitialCoords.value || !resizeHandle.value) return
   const scale = interactionScale()
   const deltaX = (event.clientX - resizeStartX.value) / scale
@@ -260,7 +264,7 @@ function updateResizing(event: MouseEvent): void {
   if (!nextCoords) return
   resizeCurrentCoords.value = nextCoords
 }
-function finishResizing(event: MouseEvent): void {
+function finishResizing(event: PointerEvent): void {
   const initialCoords = resizeInitialCoords.value
   const handle = resizeHandle.value
   const index = resizingIndex.value
@@ -300,20 +304,18 @@ function finishResizing(event: MouseEvent): void {
   emit('resizeEnd', index, nextCoords)
   resetResizing()
 }
-function handleRotateStart(index: number, event: MouseEvent): void {
-  if (props.disabled || props.isBrushMode) return
-  if (event.button !== 0) return
+function handleRotateStart(index: number, event: PointerEvent): void {
+  if (!canStartPointerInteraction(event)) return
   const bubble = props.bubbles[index]
-  if (!bubble || !overlayRef.value) return
+  if (!bubble) return
+  const overlay = capturePointer(event)
+  if (!overlay) return
   event.preventDefault()
-  event.stopPropagation()
-  document.removeEventListener('mousemove', handleMouseMove)
-  document.removeEventListener('mouseup', handleMouseUp)
   isRotating.value = true
   rotatingIndex.value = index
   const [x1, y1, x2, y2] = bubble.coords
   const scale = interactionScale()
-  const overlayRect = overlayRef.value.getBoundingClientRect()
+  const overlayRect = overlay.getBoundingClientRect()
   rotateCenterX.value = overlayRect.left + ((x1 + x2) / 2) * scale
   rotateCenterY.value = overlayRect.top + ((y1 + y2) / 2) * scale
   const dx = event.clientX - rotateCenterX.value
@@ -321,10 +323,8 @@ function handleRotateStart(index: number, event: MouseEvent): void {
   rotateStartAngle.value = Math.atan2(dy, dx) * 180 / Math.PI
   rotateInitialAngle.value = bubble.rotationAngle
   rotateCurrentAngle.value = bubble.rotationAngle
-  document.addEventListener('mousemove', handleMouseMove)
-  document.addEventListener('mouseup', handleMouseUp)
 }
-function updateRotating(event: MouseEvent): void {
+function updateRotating(event: PointerEvent): void {
   const dx = event.clientX - rotateCenterX.value
   const dy = event.clientY - rotateCenterY.value
   const currentAngle = Math.atan2(dy, dx) * 180 / Math.PI
@@ -346,7 +346,12 @@ function finishRotating(): void {
     emit('rotateEnd', index, finalAngle)
   }
 }
-function handleMouseMove(event: MouseEvent): void {
+function handlePointerMove(event: PointerEvent): void {
+  if (event.pointerId !== activePointerId) return
+  if (!(event.buttons & 1)) {
+    cancelPointerInteraction()
+    return
+  }
   if (isDragging.value) {
     updateDragging(event)
   } else if (isResizing.value) {
@@ -355,9 +360,9 @@ function handleMouseMove(event: MouseEvent): void {
     updateRotating(event)
   }
 }
-function handleMouseUp(event: MouseEvent): void {
-  document.removeEventListener('mousemove', handleMouseMove)
-  document.removeEventListener('mouseup', handleMouseUp)
+function handlePointerUp(event: PointerEvent): void {
+  if (event.pointerId !== activePointerId) return
+  releasePointer()
   if (isDragging.value) {
     finishDragging(event)
   } else if (isResizing.value) {
@@ -366,10 +371,31 @@ function handleMouseUp(event: MouseEvent): void {
     finishRotating()
   }
 }
-onUnmounted(() => {
-  document.removeEventListener('mousemove', handleMouseMove)
-  document.removeEventListener('mouseup', handleMouseUp)
+
+function releasePointer(): void {
+  const pointerId = activePointerId
+  if (pointerId === null) return
+  activePointerId = null
+  window.removeEventListener('blur', cancelPointerInteraction)
+  const overlay = overlayRef.value
+  if (overlay?.hasPointerCapture(pointerId)) overlay.releasePointerCapture(pointerId)
+}
+
+function cancelPointerInteraction(): void {
+  releasePointer()
+  resetDragging()
+  resetResizing()
+  resetRotating()
+}
+
+function handlePointerCancel(event: PointerEvent): void {
+  if (event.pointerId === activePointerId) cancelPointerInteraction()
+}
+
+watch(() => props.disabled || props.isBrushMode, blocked => {
+  if (blocked) cancelPointerInteraction()
 })
+onBeforeUnmount(cancelPointerInteraction)
 </script>
 
 <style scoped>
