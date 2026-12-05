@@ -20,7 +20,8 @@ from src.backend_v2.paths import project_root
 
 WEB_ROOT = Path("src/backend_v2/static/photocraft")
 STAMP = Path("native/editor-runtime.json")
-REPOSITORY = "MashiroSaber03/Saber-Translator"
+RUNTIME_REPOSITORY = "MashiroSaber03/Saber-Translator-Runtimes"
+LEGACY_REPOSITORY = "MashiroSaber03/Saber-Translator"
 NOTICE_FILES = (
     "LICENSE-MIT", "LICENSE-APACHE", "NOTICE", "ATTRIBUTION.md", "UPSTREAM.json",
     "assets/fonts/OFL-Inter.txt", "assets/fonts/OFL-JetBrainsMono.txt",
@@ -75,6 +76,10 @@ def bundle_name(build: str) -> str:
     return f"saber-editor-{build}-{platform_name()}.zip"
 
 
+def bundle_url(build: str, repository: str = RUNTIME_REPOSITORY) -> str:
+    return f"https://github.com/{repository}/releases/download/editor-{build}/{bundle_name(build)}"
+
+
 def _install(root: Path, staged: Path) -> None:
     """Replace files under the startup lock; commit the stamp last.
 
@@ -108,9 +113,15 @@ def _expected_checksum(content: bytes) -> str:
     return fields[0]
 
 
-def _download_bundle(url: str, path: Path, progress) -> str:
+def download_runtime_bundle(
+    build: str, directory: Path, progress=print, *, repository: str = RUNTIME_REPOSITORY,
+) -> Path:
+    url = bundle_url(build, repository)
     with urlopen(url + ".sha256", timeout=30) as response:
-        expected = _expected_checksum(response.read(1024))
+        sidecar = response.read(1024)
+    _expected_checksum(sidecar)
+    directory.mkdir(parents=True, exist_ok=True)
+    path = directory / bundle_name(build)
     with urlopen(url, timeout=30) as response, path.open("wb") as output:
         total = int(response.headers.get("Content-Length", 0))
         received, last_percent = 0, -1
@@ -121,7 +132,23 @@ def _download_bundle(url: str, path: Path, progress) -> str:
             if total and percent // 10 != last_percent // 10:
                 progress(f"正在下载编辑内核：{min(percent, 100)}%")
                 last_percent = percent
-    return expected
+    path.with_suffix(".zip.sha256").write_bytes(sidecar)
+    return path
+
+
+def unpack_runtime_bundle(archive_path: Path, staged: Path, build: str) -> None:
+    with archive_path.with_suffix(".zip.sha256").open("rb") as sidecar:
+        expected = _expected_checksum(sidecar.read(1024))
+    if checksum(archive_path) != expected:
+        raise ValueError("编辑内核下载不完整或校验失败")
+    allowed = {path.as_posix() for path in (*runtime_files(), STAMP)}
+    with ZipFile(archive_path) as archive:
+        if (set(archive.namelist()) != allowed or len(archive.infolist()) != len(allowed)
+                or sum(item.file_size for item in archive.infolist()) > 512 * 1024 * 1024):
+            raise ValueError("编辑内核包的文件清单不正确")
+        archive.extractall(staged)
+    if not runtime_ready(staged, build):
+        raise ValueError("编辑内核包与当前源码不匹配或内容损坏")
 
 
 def ensure_editor_runtime(
@@ -133,8 +160,7 @@ def ensure_editor_runtime(
     build = pinned_build(root)
     if bundle is None and runtime_ready(root, build):
         return
-    filename = bundle_name(build)
-    url = f"https://github.com/{REPOSITORY}/releases/download/editor-{build}/{filename}"
+    url = bundle_url(build)
     # Reuse the project's OS lock; different data directories share these binaries.
     from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock
 
@@ -146,23 +172,17 @@ def ensure_editor_runtime(
                 temporary = Path(directory)
                 if bundle is None:
                     progress("正在准备编辑内核，首次使用或内核更新时需要下载一次…")
-                    archive_path = temporary / filename
-                    expected = _download_bundle(url, archive_path, progress)
+                    try:
+                        archive_path = download_runtime_bundle(build, temporary, progress)
+                    except HTTPError as error:
+                        if error.code != 404:
+                            raise
+                        url = bundle_url(build, LEGACY_REPOSITORY)
+                        archive_path = download_runtime_bundle(build, temporary, progress, repository=LEGACY_REPOSITORY)
                 else:
                     archive_path = bundle
-                    with bundle.with_suffix(".zip.sha256").open("rb") as sidecar:
-                        expected = _expected_checksum(sidecar.read(1024))
-                if checksum(archive_path) != expected:
-                    raise ValueError("编辑内核下载不完整或校验失败")
                 staged = temporary / "unpacked"
-                allowed = {path.as_posix() for path in (*runtime_files(), STAMP)}
-                with ZipFile(archive_path) as archive:
-                    if (set(archive.namelist()) != allowed or len(archive.infolist()) != len(allowed)
-                            or sum(item.file_size for item in archive.infolist()) > 512 * 1024 * 1024):
-                        raise ValueError("编辑内核包的文件清单不正确")
-                    archive.extractall(staged)  # Only the explicit relative paths above are accepted.
-                if not runtime_ready(staged, build):
-                    raise ValueError("编辑内核包与当前源码不匹配或内容损坏")
+                unpack_runtime_bundle(archive_path, staged, build)
                 progress("编辑内核校验通过，正在安装…")
                 _install(root, staged)
             progress("编辑内核已就绪")
@@ -171,7 +191,7 @@ def ensure_editor_runtime(
     except (OSError, ValueError, IndexError, BadZipFile) as error:
         if bundle is not None:
             raise RuntimeError(f"编辑内核包安装失败：{error}") from error
-        detail = ("当前源码对应的内核包尚未发布，请等待 GitHub Actions 的 Publish Editor Runtime 构建完成后重试"
+        detail = ("当前源码对应的内核包尚未发布，请联系维护者确认该指纹的 ZIP 和校验文件"
                   if isinstance(error, HTTPError) and error.code == 404 else str(error))
         raise RuntimeError(
             f"编辑内核准备失败：{detail}\n请检查网络或项目目录写入权限后重启。"

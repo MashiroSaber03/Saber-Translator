@@ -437,7 +437,7 @@ GPU 版将上面的 CPU 安装命令替换为：
 
 Windows x64 源码部署使用已发布的配套内核时，**无需安装 Rust 或 C++ 编译工具**。首次启动或更新到不同内核版本后，启动入口会下载并校验匹配的内核包，再启动后端。准备过程显示在控制中心或终端里。CPU/GPU 共用同一个内核包，本地已有匹配内核时可离线启动。发行包已经包含内核。
 
-日常更新时，先退出当前源码实例，执行 `git pull` 后按原命令启动。下载失败会明确提示原因和指定版本的下载地址。也可从对应 `editor-<build>` Release 下载 ZIP 和 `.sha256` 文件，校验后将 ZIP 解压到项目根目录，再照常启动。内核文件保存在 `native/` 和 `src/backend_v2/static/photocraft/`，不会写入用户数据库。需要提前准备或检查时可运行 `.\venv\Scripts\python.exe -m src.backend_v2.editor_runtime`。
+日常更新时，先退出当前源码实例，执行 `git pull` 后按原命令启动。下载失败会明确提示原因和指定版本的下载地址。也可从 [编辑内核仓库的 Releases](https://github.com/MashiroSaber03/Saber-Translator-Runtimes/releases) 下载对应指纹的 ZIP 和 `.sha256`，校验后将 ZIP 解压到项目根目录。历史内核包仍可从主仓库的原地址下载。内核文件保存在 `native/` 和 `src/backend_v2/static/photocraft/`。需要提前准备或检查时可运行 `.\venv\Scripts\python.exe -m src.backend_v2.editor_runtime`。
 
 侧栏文字设置、普通编辑与精细编辑共用 PhotoCraft 的 Rust 文字模型和渲染引擎；浏览器使用 WebAssembly，Python Worker 调用同一源码构建的本地程序。字符样式、图层与背景以当前页的编辑文档为准；数据库保存 OCR 等业务字段及文字投影，文档保存时在同一事务中更新投影，读取和渲染不再反向同步文字。旧数据仍可读取，读取不会改写已有图片。精细编辑中的选区修复仍使用原有修复任务和模型。
 
@@ -483,7 +483,15 @@ cargo install wasm-bindgen-cli --version 0.2.129 --locked
 .\venv\Scripts\python.exe scripts/build_editor.py
 ```
 
-`editor-runtime.json` 固定内核源码指纹，与应用版本独立。修改内核时将它与源码一起提交。PR、手动验证和正式发行会在工作流内验证并传递同一份本地程序和浏览器 WASM 包。正式发行会发布相应的内核包。使用尚未发布的 `dev` 内核时，按上述命令在本地构建。其他平台目前保留自行构建入口。
+`editor-runtime.json` 固定内核源码指纹，与应用版本独立。修改内核时将它与源码一起提交。PR、手动验证和正式发行会在工作流内验证并传递同一份本地程序和浏览器 WASM 包。其他平台目前保留自行构建入口。
+
+维护者在干净的 Windows x64 `dev` 工作区提交变更后，通过以下命令推送。它会下载并校验当前指纹的公开包。缺包时，用 GitHub CLI 已登录的维护者账户在源码仓创建候选标签，启动内核仓库的 Windows 构建。ZIP 和 `.sha256` 发布并通过公网校验后才推送 `dev`。推送继续自动更新 Docker 镜像，正式版仍按原版本标签发布。
+
+```powershell
+.\venv\Scripts\python.exe scripts/publish_dev.py --push
+```
+
+省略 `--push` 可以只准备并验证内核。缺包时需要 GitHub CLI 和触发内核仓库 Actions 的权限，Rust 由构建任务提供。
 
 开发参考：[前端说明](vue-frontend/README.md) · [HTTP 契约](openapi/v2.yaml) · [插件开发](plugins/README.md) · [存储升级](docs/storage-migrations.md)。
 

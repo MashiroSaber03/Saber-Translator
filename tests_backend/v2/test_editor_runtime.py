@@ -6,6 +6,7 @@ import json
 import os
 from pathlib import Path
 import threading
+from urllib.error import HTTPError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
@@ -97,6 +98,25 @@ def test_update_replaces_both_halves_once(checkout, tmp_path, monkeypatch):
         runtime.ensure_editor_runtime(lambda *_: None, root=checkout)
     assert len(requests) == 2
     assert runtime.runtime_ready(checkout, NEXT_BUILD)
+
+
+def test_missing_primary_zip_downloads_the_whole_legacy_pair(checkout, tmp_path, monkeypatch):
+    attempted = []
+    primary = runtime.bundle_url(BUILD)
+    legacy = runtime.bundle_url(BUILD, runtime.LEGACY_REPOSITORY)
+    with serve_bundle(tmp_path, monkeypatch):
+        local_download = runtime.urlopen
+
+        def missing_primary_zip(url, **kwargs):
+            attempted.append(url)
+            if url == primary:
+                raise HTTPError(url, 404, "missing", None, None)
+            return local_download(url, **kwargs)
+
+        monkeypatch.setattr(runtime, "urlopen", missing_primary_zip)
+        runtime.ensure_editor_runtime(root=checkout)
+    assert attempted == [primary + ".sha256", primary, legacy + ".sha256", legacy]
+    assert runtime.runtime_ready(checkout, BUILD)
 
 
 @pytest.mark.parametrize("damage", ["checksum", "zip", "version", "extra", "missing", "content", "truncated"])

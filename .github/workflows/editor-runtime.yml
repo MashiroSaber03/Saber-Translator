@@ -50,6 +50,12 @@ jobs:
           EDITOR_ASSET: ${{ steps.editor.outputs.asset }}
         run: |
           $PSNativeCommandUseErrorActionPreference = $false
+          python scripts/build_editor.py --fetch-package .tmp-editor-dist
+          if ($LASTEXITCODE -eq 0) {
+            'ready=true' >> $env:GITHUB_OUTPUT
+            exit 0
+          }
+          if ($LASTEXITCODE -ne 4) { throw 'Cannot fetch the editor runtime from its public repository' }
           $release = gh release view $env:EDITOR_TAG --json isDraft,assets 2>$null | ConvertFrom-Json
           if ($LASTEXITCODE -eq 0 -and -not $release.isDraft) {
             $names = @($release.assets.name)

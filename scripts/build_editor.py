@@ -16,6 +16,7 @@ import os
 import sys
 import tomllib
 from collections.abc import Iterator
+from urllib.error import HTTPError
 from zipfile import ZipFile, ZIP_DEFLATED
 
 
@@ -26,7 +27,8 @@ WEB_HOST_FILES = ("index.html", "host.js")
 sys.path.insert(0, str(ROOT))
 
 from src.backend_v2.editor_runtime import (
-    NOTICE_FILES, STAMP, bundle_name, checksum, pinned_build, runtime_files, runtime_ready, runtime_stamp,
+    NOTICE_FILES, STAMP, bundle_name, checksum, download_runtime_bundle, pinned_build,
+    runtime_files, runtime_ready, runtime_stamp,
 )
 
 
@@ -113,6 +115,7 @@ def main():
     parser.add_argument("--check", action="store_true", help="Verify and print the pinned fingerprint; no Rust required")
     parser.add_argument("--package", type=Path, help="Write the source-user runtime ZIP to this directory")
     parser.add_argument("--package-only", action="store_true", help="Package an already complete build without compiling")
+    parser.add_argument("--fetch-package", type=Path, help="Download the pinned ZIP and SHA-256 from the runtime repository")
     args = parser.parse_args()
     build = source_fingerprint(ROOT)
     if args.pin:
@@ -123,6 +126,14 @@ def main():
         raise SystemExit("Editor source changed: run python scripts/build_editor.py --pin and commit editor-runtime.json")
     if args.check:
         print(build)
+        return
+    if args.fetch_package:
+        try:
+            download_runtime_bundle(build, args.fetch_package)
+        except HTTPError as error:
+            if error.code != 404:
+                raise
+            raise SystemExit(4) from None
         return
     if args.package_only:
         if not args.package:
