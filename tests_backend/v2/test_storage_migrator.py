@@ -231,6 +231,93 @@ def test_online_model_upgrade_reuses_connection_and_preserves_feature_overrides(
         engine.dispose()
 
 
+def test_atomic_upgrade_keeps_legacy_profiles_missing_required_addresses(root):
+    from hashlib import sha256
+    from uuid import uuid4
+
+    from src.backend_v2.settings.online_models import REFERENCE, SLOT
+    from src.backend_v2.settings.validation import insight_model_options
+    from src.backend_v2.storage.database import create_sqlite_engine
+    from src.backend_v2.storage.platform_repositories import SettingsRepository
+
+    with StorageManager(root, "local", target="3.5.6") as migration:
+        migration.prepare(initialize_database)
+        migration.before_start()
+        migration.confirm_ready()
+
+    database = root / "saber.sqlite3"
+    unfinished = (
+        ("insight_chat", "custom", "legacy-chat", ""),
+        ("insight_vlm", "custom", "legacy-vision", ""),
+        ("insight_image_gen", "gpt2api", "legacy-image", " \t"),
+    )
+    usable = (
+        ("insight_vlm", "openai", "configured-vision", ""),
+        ("insight_embedding", "custom", "configured-embedding", "https://legacy.invalid/v1"),
+    )
+    preserved = {}
+    with closing(sqlite3.connect(database)) as db, db:
+        owner, raw = db.execute("SELECT owner_user_id,payload_json FROM app_settings WHERE domain='insight'").fetchone()
+        settings = json.loads(raw)
+        settings.pop("imageEdit")
+        for section, provider in (("chat", "custom"), ("vlm", "openai"), ("embedding", "custom"), ("imageGen", "gpt2api")):
+            settings[section] = {"provider": provider}
+        db.execute("UPDATE app_settings SET payload_json=? WHERE owner_user_id=? AND domain='insight'",
+                   (json.dumps(settings), owner))
+
+        for domain, provider, model, address in (*unfinished, *usable):
+            credential_id, version_id = str(uuid4()), str(uuid4())
+            secret = json.dumps({"api_key": f"fixture-key-{model}"})
+            payload = json.dumps({**insight_model_options(domain), "modelName": model, "customBaseUrl": address})
+            db.execute("INSERT INTO credentials(id,owner_user_id,domain,provider) VALUES(?,?,?,?)",
+                       (credential_id, owner, domain, provider))
+            db.execute("INSERT INTO credential_versions(id,credential_id,version,secret_json,key_fingerprint) VALUES(?,?,1,?,?)",
+                       (version_id, credential_id, secret, sha256(secret.encode()).hexdigest()))
+            db.execute("INSERT INTO credential_current_versions(credential_id,credential_version_id,revision) VALUES(?,?,1)",
+                       (credential_id, version_id))
+            db.execute("INSERT INTO provider_settings(owner_user_id,domain,provider,payload_json,credential_version_id,revision) "
+                       "VALUES(?,?,?,?,?,4)", (owner, domain, provider, payload, version_id))
+            if (domain, provider, model, address) in unfinished:
+                preserved[domain, provider] = (payload, 4, version_id, version_id, secret)
+
+    with StorageManager(root, "local") as migration:
+        assert migration.prepare(initialize_database)["status"] == "awaiting_health"
+        migration.before_start()
+        migration.confirm_ready()
+        assert migration.check()["status"] == "current"
+
+    pending_sections = ("chat", "imageGen", "imageEdit")
+    with closing(sqlite3.connect(database)) as db:
+        raw, = db.execute("SELECT payload_json FROM app_settings WHERE owner_user_id=? AND domain='insight'", (owner,)).fetchone()
+        settings = json.loads(raw)
+        assert all(settings[section]["provider"] == SLOT for section in pending_sections)
+        for (domain, provider), expected in preserved.items():
+            assert db.execute(
+                "SELECT p.payload_json,p.revision,p.credential_version_id,n.credential_version_id,v.secret_json "
+                "FROM provider_settings p JOIN credential_versions v ON v.id=p.credential_version_id "
+                "JOIN credential_current_versions n ON n.credential_id=v.credential_id "
+                "WHERE p.owner_user_id=? AND p.domain=? AND p.provider=?", (owner, domain, provider),
+            ).fetchone() == expected
+
+    engine = create_sqlite_engine(database)
+    try:
+        document = SettingsRepository(engine).load(domains=("insight", "online_models"))
+        sections = {row["domain"]: row["payload"] for row in document["settings"]}
+        cards = {row["modelName"]: row for row in sections["online_models"]["models"]}
+        assert all(model not in cards for _, _, model, _ in unfinished)
+        insight = sections["insight"]
+        assert all(REFERENCE not in insight[section] for section in pending_sections)
+        for section, model, operation, address in (
+            ("vlm", "configured-vision", "vision", ""),
+            ("embedding", "configured-embedding", "embedding", "https://legacy.invalid/v1"),
+        ):
+            assert insight[section][REFERENCE] == cards[model]["id"]
+            assert cards[model]["operation"] == operation
+            assert cards[model]["connection"]["baseUrl"] == address
+    finally:
+        engine.dispose()
+
+
 def test_atomic_upgrade_preserves_insight_images_and_vlm_reuse(root):
     from copy import deepcopy
     from uuid import uuid4

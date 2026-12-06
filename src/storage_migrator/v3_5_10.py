@@ -133,13 +133,20 @@ def _convert_owner(db: sqlite3.Connection, owner: str, public: bool) -> None:
                 model = ""
             if not model and (supplier not in online.DEDICATED_TRANSLATION or (not public and not any(legacy_secret.values()))):
                 continue
+            configured_address = payload.get("customBaseUrl", "")
+            try:
+                address = online.base_url(supplier, configured_address)
+            except ValueError:
+                if isinstance(configured_address, str) and not configured_address.strip():
+                    continue  # Preserve settings that still need a required address.
+                raise
             model = online.model_name(supplier, model)
             connection_id = str(uuid5(NAMESPACE_URL, f"saber/online-models/{domain}/{provider}")) if public else str(
                 uuid5(NAMESPACE_URL, f"saber/atomic-card-connection/{owner}/{domain}/{provider}")
             )
             service = {
                 "id": connection_id, "provider": supplier,
-                "baseUrl": online.base_url(supplier, payload.get("customBaseUrl", "")),
+                "baseUrl": address,
             }
             defaults.setdefault(supplier, service)
             card_id = str(uuid5(UUID(connection_id), model))
