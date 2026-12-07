@@ -11,7 +11,7 @@ import type { MaskOverlay } from '@/utils/maskPreview'
 import BubbleEditor from './BubbleEditor.vue'
 import BubbleOverlay from './BubbleOverlay.vue'
 import type { TextStyleTemplate } from './textStyleClipboard'
-import type { FontStyleSnapshot, RunStyle } from './richTextDocument'
+import type { FontStyleSnapshot, RunStylePatch } from './richTextDocument'
 
 type ViewMode = 'dual' | 'original' | 'translated'
 type LayoutMode = 'horizontal' | 'vertical'
@@ -131,7 +131,7 @@ const emit = defineEmits<{
   bubbleResizeEnd: [index: number, newCoords: BubbleCoords]
   bubbleRotateEnd: [index: number, angle: number]
   bubbleUpdate: [updates: Partial<BubbleState>]
-  formatText: [style: RunStyle, reset?: boolean]
+  formatText: [style: RunStylePatch, reset?: boolean]
   restoreFonts: [originals: FontStyleSnapshot[]]
   openFontMatchingSettings: []
   fitText: []

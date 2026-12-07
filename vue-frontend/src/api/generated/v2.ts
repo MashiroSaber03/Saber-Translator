@@ -10518,6 +10518,8 @@ export interface operations {
                             scope: "shared" | "private";
                             isDefault: boolean;
                             url: string;
+                            /** @description OpenType layout feature tags advertised by the selected face. */
+                            openTypeFeatures: string[];
                             style: {
                                 font_family: string;
                                 font_style: string;

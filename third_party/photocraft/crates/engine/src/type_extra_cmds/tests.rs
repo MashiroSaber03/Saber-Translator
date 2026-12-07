@@ -248,6 +248,9 @@ fn opentype_toggles_store_features() {
     let id = text_layer(&mut s, "office 1/2");
     let st = |s: &Session| text(s, id).char_runs()[0].style.clone();
     assert!(st(&s).ligatures);
+    assert!(feature_on(&st(&s), "calt"));
+    s.execute("type.openType.contextualAlternates", json!({})).unwrap();
+    assert!(!feature_on(&st(&s), "calt"));
     s.execute("type.openType.standardLigatures", json!({})).unwrap();
     assert!(!st(&s).ligatures);
     s.execute("type.openType.fractions", json!({})).unwrap();
@@ -261,6 +264,9 @@ fn opentype_toggles_store_features() {
     // PSD round trip of the toggles.
     let back = reopen_psd_text(&s);
     assert!(feature_on(&back.char_runs()[0].style, "swsh") && !back.char_runs()[0].style.ligatures);
+    assert!(!feature_on(&back.char_runs()[0].style, "calt"));
+    s.execute("type.openType.contextualAlternates", json!({})).unwrap();
+    assert!(feature_on(&st(&s), "calt"));
 }
 
 #[test]

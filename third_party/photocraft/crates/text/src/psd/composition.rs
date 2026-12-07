@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use photocraft_doc::TextLayer;
 
-use super::{D, E, HARD_KINSOKU, HARD_KINSOKU_RULES, MAX_TEXT_INDEX, TATE_CHU_YOKO, ed, engine_data, parse_tysh, real, txt2_mode_runs, with_modes};
+use super::{D, E, HARD_KINSOKU, HARD_KINSOKU_RULES, MAX_TEXT_INDEX, TATE_CHU_YOKO, ed, engine_data, parse_tysh, real, txt2_style_runs, with_txt2_styles};
 
 fn dict<const N: usize>(entries: [(&str, E); N]) -> E {
     E::Dict(entries.into_iter().map(|(key, value)| (key.into(), value)).collect())
@@ -168,7 +168,9 @@ fn style_runs(engine: &E, fonts: &mut Vec<String>, layer: &TextLayer, needs_mode
             Some(tagged_run("6", "5", style, length))
         })
         .collect::<Option<Vec<_>>>()?;
-    with_modes(&runs, &txt2_mode_runs(layer))
+    let settings = txt2_style_runs(layer);
+    *needs_model |= settings.iter().any(|(style, _)| style.has_opentype());
+    with_txt2_styles(&runs, &settings)
 }
 
 fn paragraph_runs(engine: &E, has_strict: &mut bool) -> Option<Vec<E>> {
@@ -227,7 +229,7 @@ fn paragraph_runs(engine: &E, has_strict: &mut bool) -> Option<Vec<E>> {
         .collect()
 }
 
-/// New PSDs with strict composition or vertical comic styles need a real text model.
+/// Strict composition, vertical comic styles, and OpenType settings need a real text model.
 /// Use the final `TySh` payloads so run lengths, styles, geometry and TextIndex stay in agreement.
 pub fn build_composition_txt2<'a>(tysh: impl Iterator<Item = &'a [u8]>, layers: &[(i32, &TextLayer)]) -> Option<Vec<u8>> {
     let mut objects = BTreeMap::new();

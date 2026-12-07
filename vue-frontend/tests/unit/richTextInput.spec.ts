@@ -1,6 +1,7 @@
 import { mount, flushPromises } from '@vue/test-utils'
 import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import RichTextInput from '@/components/edit/RichTextInput.vue'
+import { openTypeEnabled, openTypePatch, type RunStylePatch } from '@/components/edit/richTextDocument'
 import { createBubbleState } from '@/utils/bubbleFactory'
 
 const wrappers: ReturnType<typeof mount>[] = []
@@ -18,7 +19,7 @@ function editor(text = '中文😀') {
   const bubble = createBubbleState({ coords: [0, 0, 100, 200], fontFamily: '', translatedText: text })
   const wrapper = mount(RichTextInput, { props: { bubble, fonts: [] }, attachTo: document.body })
   wrappers.push(wrapper)
-  const vm = wrapper.vm as unknown as { format: (value: object) => void; insertText: (text: string) => void; deleteBackward: () => void }
+  const vm = wrapper.vm as unknown as { format: (value: RunStylePatch) => void; insertText: (text: string) => void; deleteBackward: () => void }
   return { wrapper, vm, bubble }
 }
 
@@ -32,6 +33,30 @@ function paste(target: Element, plain: string, html: string) {
 }
 
 describe('ordinary rich text input', () => {
+  it('reflects the shaper default and explicitly disables contextual alternates', () => {
+    expect(openTypeEnabled({}, 'calt')).toBe(true)
+    const off = openTypePatch({}, 'calt', false)
+    expect(off.features).toEqual([{ tag: 'calt', value: 0 }])
+    expect(openTypeEnabled(off, 'calt')).toBe(false)
+    expect(openTypeEnabled(openTypePatch(off, 'calt', true), 'calt')).toBe(true)
+  })
+
+  it('previews and undoes OpenType changes while preserving each run’s other features', async () => {
+    const { wrapper, vm, bubble } = editor('AB')
+    const leftStyle = { size_pt: 30, features: [{ tag: 'onum', value: 1 }] }
+    const rightStyle = { size_pt: 60, features: [{ tag: 'salt', value: 2 }] }
+    const richText = { runs: [{ len: 1, style: leftStyle }, { len: 1, style: rightStyle }], paragraphs: [{ len: 2, style: {} }] }
+    await wrapper.setProps({ bubble: { ...bubble, richText } })
+    vm.format(style => openTypePatch(style, 'onum', true))
+    expect(wrapper.findAll<HTMLElement>('[data-saber-run]').map(run => run.element.style.fontFeatureSettings))
+      .toEqual(['"onum" 1', '"salt" 2, "onum" 1'])
+    expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ translatedText: 'AB', richText: {
+      ...richText, runs: [richText.runs[0], { len: 1, style: { ...rightStyle, features: [...rightStyle.features, ...leftStyle.features] } }],
+    } })
+    await wrapper.get('[role=textbox]').trigger('keydown', { key: 'z', ctrlKey: true })
+    expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ translatedText: 'AB', richText })
+  })
+
   it.each([
     ['literal LF in HTML', '甲 乙 丙', '<p>甲\n乙\n丙</p>', false, '甲\n乙\n丙'],
     ['blank lines in plain text', '甲\n\n乙\n丙', '<p>甲 乙 丙</p>', false, '甲\n\n乙\n丙'],

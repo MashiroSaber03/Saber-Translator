@@ -363,16 +363,20 @@ def create_content_blueprint(
 
     @blueprint.get("/editor/fonts")
     def editor_fonts() -> Response:
-        from src.backend_v2.rendering.fonts import character_font_style, resolve_font_path
+        from src.backend_v2.rendering.fonts import character_font_face, resolve_font_paths
 
         public_access.require_feature("editMode")
         catalog = font_repository.list()
         with engine.connect() as connection:
-            return jsonify({"items": [
-                {**font, "url": f"/api/v2/editor/fonts/{font['id']}",
-                 "style": character_font_style(resolve_font_path(connection, storage, font["id"]))}
-                for font in catalog
-            ]})
+            paths = {item["id"]: item["path"] for item in resolve_font_paths(
+                connection, storage, [font["id"] for font in catalog],
+            )}
+        items = []
+        for font in catalog:
+            style, features = character_font_face(paths[font["id"]])
+            items.append({**font, "url": f"/api/v2/editor/fonts/{font['id']}", "style": style,
+                          "openTypeFeatures": features})
+        return jsonify({"items": items})
 
     @blueprint.get("/editor/layer-styles")
     def editor_layer_styles() -> Response:

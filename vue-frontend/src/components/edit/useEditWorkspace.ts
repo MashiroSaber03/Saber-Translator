@@ -22,7 +22,7 @@ import {
 } from '@/services/pageDocumentPersistence'
 import { deepClone } from '@/utils/deepClone'
 import { applyTextStyle, copiedTextStyle, type TextStyleTemplate } from './textStyleClipboard'
-import { plainRun, formatBubbleText, restoreFontRuns, type FontStyleSnapshot, type RunStyle } from './richTextDocument'
+import { plainRun, formatBubbleText, restoreFontRuns, type FontStyleSnapshot, type RunStylePatch } from './richTextDocument'
 import { showToast } from '@/utils/toast'
 import { isRequestCanceled } from '@/api/client'
 import type EditImageComparison from './EditImageComparison.vue'
@@ -1013,7 +1013,7 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     }
   }
 
-  function handleFormatText(style: RunStyle, reset = false): void {
+  function handleFormatText(style: RunStylePatch, reset = false): void {
     if (isBusy.value) return
     const indices = selectedIndices.value.length ? selectedIndices.value : [selectedBubbleIndex.value]
     updateBubbles(indices.flatMap(index => bubbles.value[index]

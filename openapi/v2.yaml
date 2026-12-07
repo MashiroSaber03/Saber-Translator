@@ -2691,13 +2691,18 @@ paths:
                     items:
                       type: object
                       additionalProperties: false
-                      required: [id, displayName, scope, isDefault, url, style]
+                      required: [id, displayName, scope, isDefault, url, style, openTypeFeatures]
                       properties:
                         id: {$ref: '#/components/schemas/Uuid'}
                         displayName: {type: string}
                         scope: {type: string, enum: [shared, private]}
                         isDefault: {type: boolean}
                         url: {type: string}
+                        openTypeFeatures:
+                          type: array
+                          description: OpenType layout feature tags advertised by the selected face.
+                          uniqueItems: true
+                          items: {type: string, minLength: 4, maxLength: 4}
                         style:
                           type: object
                           additionalProperties: false
