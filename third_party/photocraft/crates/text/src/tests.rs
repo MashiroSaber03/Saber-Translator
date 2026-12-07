@@ -1152,6 +1152,46 @@ fn txt2_carries_opentype_features() {
     assert_eq!(feats(&t), vec![vec![f("ss01", 0)]]);
 }
 
+#[test]
+fn editable_psd_writes_and_clears_opentype_in_txt2() {
+    let plain = styled("12AB", CharStyle::default());
+    let featured = CharStyle {
+        features: ["onum", "salt", "ornm"].into_iter().map(|tag| FontFeature { tag: tag.into(), value: 1 }).collect(),
+        ..CharStyle::default()
+    };
+    let layer = runs_of("12AB", &[(2, featured.clone()), (2, CharStyle::default())]);
+    let tysh = with_text_index(&crate::psd::build_tysh(&layer, 72.0, None), 0);
+    let bytes = crate::psd::build_composition_txt2(std::iter::once(tysh.as_slice()), &[(0, &layer)]).unwrap();
+    let assert_styles = |raw: &[u8], enabled| {
+        let parsed = crate::psd::parse_txt2(raw).unwrap();
+        let objects = parsed.path(&["1", "1"]).unwrap().as_array().unwrap();
+        let runs = objects[0].path(&["0", "6", "0"]).unwrap().as_array().unwrap();
+        let first = runs[0].path(&["0", "0", "6"]).unwrap();
+        let second = runs[1].path(&["0", "0", "6"]).unwrap();
+        assert_eq!(first.get("30").unwrap().as_i64(), Some(if enabled { 2 } else { 0 }));
+        for key in ["28", "29"] {
+            assert_eq!(first.get(key).unwrap().as_bool(), Some(enabled));
+            assert!(second.get(key).is_none());
+        }
+        assert!(second.get("30").is_none());
+        // Read the numeric OpenType fields without the legacy EngineData feature flags.
+        let plain_tysh = with_text_index(&crate::psd::build_tysh(&plain, 72.0, None), 0);
+        let mut reopened = crate::psd::text_layer_from_tysh(&plain_tysh, 72.0).unwrap();
+        crate::psd::apply_txt2(&mut reopened, &plain_tysh, &parsed);
+        if enabled {
+            for feature in &featured.features {
+                assert!(reopened.char_runs()[0].style.features.contains(feature));
+            }
+            assert_eq!(reopened.char_runs()[0].len, 2);
+            assert!(reopened.char_runs()[1].style.features.is_empty());
+        } else {
+            assert!(reopened.char_runs().iter().all(|run| run.style.features.is_empty()));
+        }
+    };
+    assert_styles(&bytes, true);
+    assert_styles(&crate::psd::build_txt2(&[(0, &plain)], Some(&bytes)), false);
+}
+
 /// A `Txt2` written by [`crate::psd::build_txt2`] (what PSD export writes for the type layers)
 /// restores every auto-kern mode on import (#1348: a new Optical layer used to reopen as
 /// Metrics, because EngineData's `AutoKerning true` covers both).

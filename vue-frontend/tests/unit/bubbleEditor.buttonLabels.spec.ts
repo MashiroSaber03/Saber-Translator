@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs'
 import { resolve } from 'node:path'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mount } from '@vue/test-utils'
+import { flushPromises, mount } from '@vue/test-utils'
 import { nextTick } from 'vue'
 import { createPinia, setActivePinia } from 'pinia'
 import BubbleEditor from '@/components/edit/BubbleEditor.vue'
@@ -16,6 +16,7 @@ import { nativeColor } from '@/components/edit/richTextDocument'
 import { copiedTextStyle } from '@/components/edit/textStyleClipboard'
 import type { BubbleState } from '@/types/bubble'
 import { useRuntimeStore } from '@/stores/runtimeStore'
+import { apiClient } from '@/api/client'
 
 vi.mock('@/api/client', () => ({ apiClient: { get: vi.fn().mockResolvedValue({ items: [] }) } }))
 
@@ -47,6 +48,35 @@ function makeBubble(): BubbleState {
 }
 
 describe('BubbleEditor button labels', () => {
+  it('shows the OpenType options common to the selected font faces and reflects mixed values', async () => {
+    const regular = { font_family: 'Test Face', weight: 400 }
+    const heavy = { font_family: 'Test Face', weight: 900 }
+    vi.mocked(apiClient.get).mockResolvedValueOnce({ items: [
+      { id: 'regular', displayName: 'Regular', style: regular, openTypeFeatures: ['dlig', 'onum'] },
+      { id: 'heavy', displayName: 'Heavy', style: heavy, openTypeFeatures: ['onum', 'salt'] },
+    ] })
+    const wrapper = mount(BubbleEditor, { props: { bubble: makeBubble(), bubbleIndex: 0 }, global: {
+      stubs: { RichTextInput: { name: 'RichTextInput', template: '<div />' } },
+    } })
+    const rich = wrapper.findComponent({ name: 'RichTextInput' })
+    const select = (styles: object[]) => rich.vm.$emit('selection', { active: true, count: 2, styles })
+    const trigger = 'button[title="连字与替代字形"]'
+    const labels = () => wrapper.findAll('[role="group"][aria-label="OpenType 字形特性"] button').map(button => button.text())
+    await flushPromises()
+    select([heavy])
+    await nextTick()
+    await wrapper.get(trigger).trigger('click')
+    expect(labels()).toEqual(['旧样式', '文体替代字'])
+    select([regular, { ...heavy, features: [{ tag: 'onum', value: 1 }] }])
+    await nextTick()
+    expect(labels()).toEqual(['旧样式'])
+    expect(wrapper.get('[aria-pressed="mixed"]').text()).toBe('旧样式')
+    select([{ ...regular, font_family: 'Another font' }])
+    await nextTick()
+    expect(wrapper.find(trigger).exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('toggles emphasis only on selected characters through the existing rich-text action', async () => {
     const format = vi.fn()
     const wrapper = mount(BubbleEditor, { props: { bubble: makeBubble(), bubbleIndex: 0 }, global: {

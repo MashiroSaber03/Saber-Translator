@@ -7,7 +7,7 @@ import { baseKeymap, joinBackward, splitBlockKeepMarks } from 'prosemirror-comma
 import { keymap } from 'prosemirror-keymap'
 import { history, undo, redo } from 'prosemirror-history'
 import type { BubbleState } from '@/types/bubble'
-import { defaultParagraph, defaultRun, externalClipboardText, fromTextDocument, patchRunStyle, restoreFontRuns, textSchema, toTextDocument, type EditorFont, type RunStyle } from './richTextDocument'
+import { defaultParagraph, defaultRun, externalClipboardText, fromTextDocument, patchRunStyle, restoreFontRuns, textSchema, toTextDocument, type EditorFont, type RunStyle, type RunStylePatch } from './richTextDocument'
 
 type TextScope = { active: boolean; count: number; range?: [number, number]; styles: RunStyle[] }
 
@@ -131,7 +131,7 @@ async function loadFonts(): Promise<void> {
   }
 }
 
-function format(patch: RunStyle, replace = false): void {
+function format(patch: RunStylePatch, replace = false): void {
   if (!view || props.disabled || view.composing) return
   const { state } = view
   const { from, to, empty } = state.selection

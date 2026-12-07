@@ -344,11 +344,42 @@
         </div>
 
         <div class="bubble-editor__character-layout">
-          <div class="bubble-editor__metrics-header"><span>字符调整</span><UiIconButton variant="plain" size="xs" label="重置字距和字形" title="恢复正常字距和文字宽高；保留字体、字号与颜色" @click="formatText({ tracking: 0, horizontal_scale: 1, vertical_scale: 1 })"><UiIcon name="rotate-ccw" size="14" /></UiIconButton></div>
+          <div class="bubble-editor__metrics-header">
+            <span>字符调整</span>
+            <div class="bubble-editor__metrics-actions">
+              <UiButton
+                v-if="openTypeOptions.length"
+                variant="ghost"
+                size="xs"
+                class="bubble-editor__opentype-trigger"
+                title="连字与替代字形"
+                :aria-expanded="showOpenType"
+                :aria-controls="openTypePanelId"
+                @click="showOpenType = !showOpenType"
+              >
+                OpenType <UiIcon :name="showOpenType ? 'chevron-up' : 'chevron-down'" size="12" />
+              </UiButton>
+              <UiIconButton variant="plain" size="xs" label="重置字距和字形" title="恢复正常字距和文字宽高；保留字体、字号与颜色" @click="formatText({ tracking: 0, horizontal_scale: 1, vertical_scale: 1 })"><UiIcon name="rotate-ccw" size="14" /></UiIconButton>
+            </div>
+          </div>
           <div class="bubble-editor__metrics">
             <UiField v-for="metric in characterMetrics" :key="metric.field" class="bubble-editor__toolbar-field" variant="editor" :label="`${metric.label} %`" :control-id="`bubble-${metric.field}`">
               <UiNumberField :input-id="`bubble-${metric.field}`" :model-value="metric.value" :empty-value="metric.initial / metric.factor" nullable placeholder="混合" class="bubble-editor__number-field" variant="editor" :min="metric.min" :max="metric.max" :step="1" :spin-step="1" :aria-label="metric.label" :title="metric.title" @change="setCharacterMetric(metric.field, $event)" />
             </UiField>
+          </div>
+          <div v-if="openTypeOptions.length" v-show="showOpenType" :id="openTypePanelId" class="bubble-editor__opentype" role="group" aria-label="OpenType 字形特性">
+            <UiButton
+              v-for="option in openTypeOptions"
+              :key="option.tag"
+              variant="secondary"
+              size="xs"
+              class="bubble-editor__opentype-option"
+              :aria-pressed="option.state"
+              @click="setOpenType(option.tag, option.state !== true)"
+            >
+              <UiIcon :name="option.state === 'mixed' ? 'minus' : 'check'" size="13" aria-hidden="true" />
+              {{ option.label }}
+            </UiButton>
           </div>
 
           <div class="bubble-editor__toolbar-row bubble-editor__toolbar-row--bottom">
@@ -503,7 +534,7 @@
 </template>
 
 <script setup lang="ts">
-import { ref } from 'vue'
+import { ref, useId } from 'vue'
 
 import UiTextarea from '@/components/ui/UiTextarea.vue'
 import UiInput from '@/components/ui/UiInput.vue'
@@ -525,6 +556,8 @@ import { useBubbleEditor, type BubbleEditorEmit, type BubbleEditorProps } from '
 const props = defineProps<BubbleEditorProps>()
 const emit = defineEmits<BubbleEditorEmit>()
 const showOriginalText = ref(false)
+const showOpenType = ref(false)
+const openTypePanelId = useId()
 
 const {
   favoriteName, selectedStyleOption, styleSelectGroups, canDeleteSelectedStyle, removeFavorite, saveStyleFavorite, applySelectedStyle, clearFormatting,
@@ -542,6 +575,8 @@ const {
   emphasis,
   characterMetrics,
   setCharacterMetric,
+  openTypeOptions,
+  setOpenType,
   handleRichSelection,
   handleRichChange,
   toggleTextStyle,
@@ -716,7 +751,31 @@ defineExpose({ focusText: () => translatedTextInput.value?.focus(), applyPickedC
 .bubble-editor__advanced[open] > .bubble-editor__disclosure .bubble-editor__disclosure-chevron { rotate: 90deg; }
 .bubble-editor__character-layout { display: grid; gap: 12px; min-width: 0; padding-top: 12px; border-top: 1px solid var(--color-border-muted); }
 .bubble-editor__metrics-header { display: flex; align-items: center; justify-content: space-between; min-height: 24px; color: var(--color-text-strong); font-size: 12px; font-weight: 600; }
+.bubble-editor__metrics-actions { display: flex; align-items: center; gap: 6px; }
+
+.bubble-editor__opentype-trigger {
+  --ui-button-xs-padding: 2px 6px;
+  --ui-button-xs-font-size: 11px;
+
+  min-height: 24px;
+}
 .bubble-editor__metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.bubble-editor__opentype { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px; border: 1px solid var(--color-border-muted); border-radius: 8px; background: var(--color-surface-input); }
+
+.bubble-editor__opentype-option {
+  --ui-button-xs-padding: 4px 6px;
+  --ui-button-xs-font-size: 12px;
+
+  min-height: 28px;
+}
+.bubble-editor__opentype-option[aria-pressed='false'] > svg { visibility: hidden; }
+
+.bubble-editor__opentype-option[aria-pressed='true'],
+.bubble-editor__opentype-option[aria-pressed='mixed'] {
+  --ui-button-secondary-border: 1px solid var(--color-border-brand);
+  --ui-button-secondary-background: var(--ui-icon-button-active-background);
+  --ui-button-secondary-color: var(--color-text-brand);
+}
 .bubble-editor__toolbar-row--bottom { grid-template-columns: repeat(auto-fit, minmax(min(100%, 228px), 1fr)); padding-top: 12px; border-top: 1px solid var(--color-border-muted); }
 .bubble-editor__favorites { display: grid; gap: 10px; padding-top: 8px; }
 .bubble-editor__favorite-row { display: flex; align-items: center; gap: 6px; min-width: 0; }

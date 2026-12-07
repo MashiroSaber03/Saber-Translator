@@ -15,7 +15,7 @@ from sqlalchemy import insert, select, update
 
 from src.backend_v2.auth.constants import LOCAL_USER_ID
 from src.backend_v2.auth.ownership import owner_scope
-from src.backend_v2.rendering.fonts import resolve_font_path
+from src.backend_v2.rendering.fonts import character_font_face, character_font_style, resolve_font_path
 from src.backend_v2.storage import font_files
 from src.backend_v2.storage.assets import AssetQuotaExceeded, AssetStorageService
 from src.backend_v2.storage.database import create_sqlite_engine
@@ -85,6 +85,14 @@ def test_batch_paths_scan_once_and_observe_removal_on_next_request(directory_fon
         font_files.font_paths(root, entries, require_files=True)
     # Single-file resolution still supports a not-yet-created upload path.
     assert font_files.font_path(root, entries[1][0], None) == second
+
+
+def test_character_face_reports_features_separately_from_applied_style():
+    path = next(font.path for font in font_files.bundled_font_files() if '丸书体' in font.path.name)
+    style, features = character_font_face(str(path))
+    assert style == character_font_style(str(path))
+    assert 'features' not in style
+    assert {'dlig', 'onum', 'vert', 'palt', 'vpal'} <= set(features)
 
 
 def test_batch_paths_allow_readable_files_without_directory_list_permission(directory_fonts, monkeypatch):

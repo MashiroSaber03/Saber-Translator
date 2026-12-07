@@ -14,7 +14,10 @@ import type {
 import { apiClient } from '@/api/client'
 import { listEditorLayerStyles, type LayerStyleSelection } from '@/api/v2/content'
 import type { UiSelectGroup } from '@/components/ui/selectTypes'
-import { defaultRun, plainRun, nativeColor, textColor, type EditorFont, type FontStyleSnapshot, type RunStyle } from './richTextDocument'
+import {
+  defaultRun, plainRun, nativeColor, textColor, OPEN_TYPE_OPTIONS, openTypeEnabled, openTypePatch,
+  type EditorFont, type FontStyleSnapshot, type OpenTypeTag, type RunStyle, type RunStylePatch,
+} from './richTextDocument'
 import { copiedTextStyle, copyTextStyle, textStyleTemplate, type TextStyleTemplate } from './textStyleClipboard'
 import { useTextStyleFavorites } from './useTextStyleFavorites'
 import { createBubbleState } from '@/utils/bubbleFactory'
@@ -36,7 +39,7 @@ export type BubbleEditorEmit = {
   (e: 'openFontMatchingSettings'): void
   (e: 'openStyleImitation'): void
   (e: 'update', updates: Partial<BubbleState>): void
-  (e: 'formatText', style: RunStyle, reset?: boolean): void
+  (e: 'formatText', style: RunStylePatch, reset?: boolean): void
   (e: 'restoreFonts', originals: FontStyleSnapshot[]): void
   (e: 'fitText'): void
   (e: 'moveText', dx: number, dy: number): void
@@ -51,7 +54,7 @@ type TextareaFieldRef = {
   focus: () => void
   selectionStart: number | null
   selectionEnd: number | null
-  format?: (patch: RunStyle, replace?: boolean) => void
+  format?: (patch: RunStylePatch, replace?: boolean) => void
   captureFontUndo?: () => (() => void) | undefined
   insertText?: (text: string) => void
   deleteBackward?: () => void
@@ -109,6 +112,26 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     ? props.selectedBubbles!.flatMap(bubble => bubble.richText?.runs.map(run => run.style)
       ?? [defaultRun(bubble, editorFonts.value.find(font => font.id === bubble.fontFamily)?.style)])
     : textSelection.value.styles)
+  function fontForStyle(style: RunStyle): EditorFont | undefined {
+    return editorFonts.value.find(font => style.postscript_name
+      ? font.style.postscript_name === style.postscript_name
+      : font.style.font_family === style.font_family
+        && font.style.weight === (style.weight ?? 400)
+        && Boolean(font.style.italic) === Boolean(style.italic)
+        && (!style.font_style || font.style.font_style === style.font_style))
+  }
+
+  const openTypeOptions = computed(() => {
+    const styles = selectedStyles.value
+    if (!styles.length) return []
+    const supportedTags = styles.map(style => fontForStyle(style)?.openTypeFeatures ?? [])
+    return OPEN_TYPE_OPTIONS.filter(({ tag }) => supportedTags.every(tags =>
+      tags.includes(tag) || (tag === 'liga' && tags.includes('clig')))).map(option => {
+      const states = styles.map(style => openTypeEnabled(style, option.tag))
+      const state = states.every(Boolean) ? true : states.some(Boolean) ? 'mixed' as const : false
+      return { ...option, state }
+    })
+  })
   const bold = computed(() => selectedStyles.value.length > 0 && selectedStyles.value.every(style => style.faux_bold))
   const italic = computed(() => selectedStyles.value.length > 0 && selectedStyles.value.every(style => style.faux_italic))
   const underline = computed(() => selectedStyles.value.length > 0 && selectedStyles.value.every(style => style.underline))
@@ -224,20 +247,23 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     const size = styles[0]!.size_pt
     localFontSize.value = styles.every(style => style.size_pt === size) ? Number(Number(size).toFixed(2)) : null
     const first = styles[0]!
-    const font = editorFonts.value.find(item => first.postscript_name
-      ? item.style.postscript_name === first.postscript_name : item.style.font_family === first.font_family)
+    const font = fontForStyle(first)
     localFontFamily.value = styles.every(style => style.font_family === first.font_family && style.postscript_name === first.postscript_name)
       ? font?.id ?? props.bubble?.fontFamily ?? '' : ''
     localTextColor.value = textColor(first) ?? props.bubble?.textColor ?? TEXT_STYLE_DEFAULTS.textColor
   }, { deep: true })
 
   function handleRichChange(value: Partial<BubbleState>): void { emit('update', value) }
-  function formatText(style: RunStyle): void {
+  function formatText(style: RunStylePatch): void {
     if (!textSelection.value.active && (props.selectedBubbles?.length ?? 0) > 1) emit('formatText', style)
     else translatedTextInput.value?.format?.(style)
   }
   function toggleTextStyle(field: 'faux_bold' | 'faux_italic' | 'underline' | 'emphasis'): void {
     formatText({ [field]: !selectedStyles.value.every(style => style[field]) })
+  }
+
+  function setOpenType(tag: OpenTypeTag, enabled: boolean): void {
+    formatText(style => openTypePatch(style, tag, enabled))
   }
 
   const colorPopover = shallowRef<{ field: BubbleColorField; anchor: HTMLElement } | null>(null)
@@ -577,6 +603,8 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     emphasis,
     characterMetrics,
     setCharacterMetric,
+    openTypeOptions,
+    setOpenType,
     handleRichSelection,
     handleRichChange,
     toggleTextStyle,

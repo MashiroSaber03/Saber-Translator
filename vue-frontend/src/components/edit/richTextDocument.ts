@@ -3,12 +3,50 @@ import type { BubbleState } from '@/types/bubble'
 import type { operations } from '@/api/generated/v2'
 
 export type RunStyle = Record<string, unknown>
+export type RunStylePatch = RunStyle | ((style: RunStyle) => RunStyle)
 export type NativeRichText = NonNullable<BubbleState['richText']>
 export type FontStyleSnapshot = { id: string; text: string; runs: NativeRichText['runs'] }
 export type EditorFont = operations['listEditorFonts']['responses'][200]['content']['application/json']['items'][number]
 const encoder = new TextEncoder()
 const bytes = (text: string) => encoder.encode(text).length
 const faceFields = ['font_family', 'font_style', 'postscript_name', 'weight', 'italic'] as const
+
+export const OPEN_TYPE_OPTIONS = [
+  { tag: 'liga', label: '标准连字' },
+  { tag: 'dlig', label: '自由连字' },
+  { tag: 'onum', label: '旧样式' },
+  { tag: 'calt', label: '上下文替代字' },
+  { tag: 'salt', label: '文体替代字' },
+  { tag: 'swsh', label: '花饰字' },
+  { tag: 'titl', label: '标题替代字' },
+  { tag: 'ornm', label: '装饰字' },
+  { tag: 'ordn', label: '序号' },
+  { tag: 'frac', label: '分数' },
+] as const
+export type OpenTypeTag = typeof OPEN_TYPE_OPTIONS[number]['tag']
+
+type FontFeature = { tag: string; value: number }
+
+function runFeatures(style: RunStyle): FontFeature[] {
+  if (!Array.isArray(style.features)) return []
+  return style.features.filter((feature): feature is FontFeature =>
+    typeof feature?.tag === 'string' && /^[ -~]{4}$/.test(feature.tag)
+    && Number.isInteger(feature.value) && feature.value >= 0)
+}
+
+export function openTypeEnabled(style: RunStyle, tag: OpenTypeTag): boolean {
+  if (tag === 'liga') return style.ligatures !== false
+  if (tag === 'dlig') return style.discretionary_ligatures === true
+  return runFeatures(style).some(feature => feature.tag === tag && feature.value > 0)
+}
+
+export function openTypePatch(style: RunStyle, tag: OpenTypeTag, enabled: boolean): RunStyle {
+  if (tag === 'liga') return { ligatures: enabled }
+  if (tag === 'dlig') return { discretionary_ligatures: enabled }
+  const features = runFeatures(style).filter(feature => feature.tag !== tag)
+  if (enabled) features.push({ tag, value: 1 })
+  return { features }
+}
 
 export function textColor(style: RunStyle): string | undefined {
   const color = style.color as { mode?: string; c?: number[]; alpha?: number } | undefined
@@ -27,11 +65,17 @@ function runCss(style: RunStyle): string {
   const color = textColor(style)
   const rgb = (style.color as { c?: number[] } | undefined)?.c
   const lightInk = color && rgb && 0.299 * rgb[0]! + 0.587 * rgb[1]! + 0.114 * rgb[2]! > 0.7
+  const features = [
+    ...(style.ligatures === false ? ['"liga" 0', '"clig" 0'] : []),
+    ...(style.discretionary_ligatures ? ['"dlig" 1'] : []),
+    ...runFeatures(style).map(feature => `${JSON.stringify(feature.tag)} ${feature.value}`),
+  ]
   return `font-family:"${family}",sans-serif;font-size:min(${previewSize}px, var(--rich-text-input-max-font-size, ${previewSize}px));`
     + `font-weight:${style.faux_bold ? 900 : Number(style.weight) || 400};font-style:${style.faux_italic || style.italic ? 'italic' : 'normal'};`
     + `text-decoration:${[style.underline && 'underline', style.strikethrough && 'line-through'].filter(Boolean).join(' ') || 'none'};`
     + `text-emphasis:${style.emphasis ? 'filled dot' : 'none'};text-emphasis-position:over right;`
     + `letter-spacing:${(Number(style.tracking) || 0) / 1000}em;`
+    + (features.length ? `font-feature-settings:${features.join(', ')};` : '')
     + (color ? `color:${color};` : '')
     // Display-only contrast for white/light lettering; native styles remain unchanged.
     + (lightInk ? '-webkit-text-stroke:1.4px var(--color-text-default);paint-order:stroke fill;' : '')
@@ -121,17 +165,18 @@ export function plainRun(bubble: BubbleState, font?: RunStyle): RunStyle {
   return defaultRun(bubble, face)
 }
 
-export function patchRunStyle(style: RunStyle, patch: RunStyle, replace = false): RunStyle {
+export function patchRunStyle(style: RunStyle, patch: RunStylePatch, replace = false): RunStyle {
   const base = replace ? (style.leading_pt === undefined ? {} : { leading_pt: style.leading_pt }) : style
-  const result = { ...base, ...patch }
+  const values = typeof patch === 'function' ? patch(style) : patch
+  const result = { ...base, ...values }
   // Ordinary controls express spacing as a multiple of character size.
-  if (patch.size_pt !== undefined && patch.leading_pt === undefined && style.leading_pt != null)
-    result.leading_pt = Number(style.leading_pt) * Number(patch.size_pt) / (Number(style.size_pt) || 1)
+  if (values.size_pt !== undefined && values.leading_pt === undefined && style.leading_pt != null)
+    result.leading_pt = Number(style.leading_pt) * Number(values.size_pt) / (Number(style.size_pt) || 1)
   return result
 }
 
 /** Whole-frame formatting uses the same character data as the rich-text input. */
-export function formatBubbleText(bubble: BubbleState, patch: RunStyle, replace = false): Partial<BubbleState> {
+export function formatBubbleText(bubble: BubbleState, patch: RunStylePatch, replace = false): Partial<BubbleState> {
   const fallback = defaultRun(bubble)
   const { richText } = fromTextDocument(toTextDocument(bubble.translatedText, bubble.richText, fallback, defaultParagraph(bubble)), fallback)
   return { richText: { ...richText, runs: richText.runs.map(run => ({ ...run, style: patchRunStyle(run.style, patch, replace) })) } }

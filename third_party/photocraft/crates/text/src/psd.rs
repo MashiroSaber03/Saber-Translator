@@ -305,6 +305,11 @@ pub fn apply_txt2_frame(layer: &mut TextLayer, tysh: &[u8], txt2: &E) {
 /// discretionary ligatures, which EngineData carries too; `/27` is Arabic connection forms.)
 pub const TXT2_FEATURES: [(&str, &str); 7] = [("20", "calt"), ("23", "frac"), ("24", "ordn"), ("25", "swsh"), ("26", "titl"), ("28", "salt"), ("29", "ornm")];
 
+// Photoshop stores its figure style as an enum, not a boolean OpenType flag.
+const TXT2_FIGURE_STYLE: &str = "30";
+const PROPORTIONAL_OLDSTYLE: i64 = 2;
+const TABULAR_OLDSTYLE: i64 = 4;
+
 /// The `Txt2` style key holding the Stylistic Sets as a bit mask: bit n is set n + 1
 /// (`ss01`..`ss20`).
 pub const TXT2_STYLISTIC_SETS: &str = "85";
@@ -325,6 +330,9 @@ fn add_txt2_features(style: &mut CharStyle, txt2_style: &E) {
             Some(false) if tag == "calt" => set(tag.to_string(), 0),
             _ => {}
         }
+    }
+    if matches!(txt2_style.get(TXT2_FIGURE_STYLE).and_then(E::as_i64), Some(PROPORTIONAL_OLDSTYLE | TABULAR_OLDSTYLE)) {
+        set("onum".into(), 1);
     }
     // A mask beyond the 20 sets is not Photoshop's: ignore it.
     let sets = txt2_style.get(TXT2_STYLISTIC_SETS).and_then(E::as_i64).filter(|m| (0..1 << 20).contains(m)).unwrap_or(0);
@@ -818,8 +826,8 @@ pub(crate) fn postscript_for(s: &CharStyle) -> String {
     format!("{}-{style}", fam.replace(' ', ""))
 }
 
-/// EngineData style keys for the Type › OpenType toggles and the OpenType feature each one turns
-/// on (the standard and discretionary ligature keys map to dedicated [`CharStyle`] fields).
+/// Legacy EngineData keys kept for readers of that block alone. Photoshop reads these features
+/// from the document's `Txt2` style runs.
 pub const OPENTYPE_KEYS: [(&str, &str); 8] = [
     ("ContextualLigatures", "calt"),
     ("Swash", "swsh"),
@@ -925,20 +933,53 @@ fn txt2_mode(s: &CharStyle) -> i64 {
     }
 }
 
-/// `Txt2` style runs for `layer`: `(mode, UTF-16 length)` over the engine text (`\r` breaks and
-/// the trailing `\r`, which takes the last run's mode), split where the auto-kern mode changes.
-fn txt2_mode_runs(layer: &TextLayer) -> Vec<(i64, usize)> {
+#[derive(PartialEq)]
+struct Txt2Style {
+    mode: i64,
+    flags: [bool; TXT2_FEATURES.len()],
+    oldstyle: bool,
+}
+
+impl Txt2Style {
+    fn from_style(style: &CharStyle) -> Self {
+        let has = |tag| style.features.iter().any(|feature| feature.tag == tag && feature.value > 0);
+        Self { mode: txt2_mode(style), flags: TXT2_FEATURES.map(|(_, tag)| has(tag)), oldstyle: has("onum") }
+    }
+
+    fn has_opentype(&self) -> bool {
+        self.oldstyle || self.flags.contains(&true)
+    }
+
+    fn write_into(&self, style: &mut E) {
+        // Leave unchanged keys in their original representation on a save of an imported PSD.
+        if style.get("11").and_then(E::as_i64) != Some(self.mode) {
+            style.set("11", E::Int(self.mode));
+        }
+        for ((key, _), enabled) in TXT2_FEATURES.into_iter().zip(self.flags) {
+            if (style.get(key).and_then(E::as_bool) == Some(true)) != enabled {
+                style.set(key, E::Bool(enabled));
+            }
+        }
+        let oldstyle = matches!(style.get(TXT2_FIGURE_STYLE).and_then(E::as_i64), Some(PROPORTIONAL_OLDSTYLE | TABULAR_OLDSTYLE));
+        if oldstyle != self.oldstyle {
+            style.set(TXT2_FIGURE_STYLE, E::Int(if self.oldstyle { PROPORTIONAL_OLDSTYLE } else { 0 }));
+        }
+    }
+}
+
+/// `Txt2` runs over the engine text in UTF-16 units. The trailing carriage return uses the last style.
+fn txt2_style_runs(layer: &TextLayer) -> Vec<(Txt2Style, usize)> {
     let mut remaining = layer.text.as_str();
-    let mut out: Vec<(i64, usize)> = Vec::new();
+    let mut out: Vec<(Txt2Style, usize)> = Vec::new();
     for run in layer.char_runs() {
         let Some((part, rest)) = remaining.split_at_checked(run.len) else { break };
         remaining = rest;
-        let mode = txt2_mode(&run.style);
+        let style = Txt2Style::from_style(&run.style);
         // LF and CR both take one UTF-16 code unit. The terminal CR uses the last style.
         let length = part.encode_utf16().count() + usize::from(rest.is_empty());
         match out.last_mut() {
-            Some(last) if last.0 == mode => last.1 += length,
-            _ => out.push((mode, length)),
+            Some(last) if last.0 == style => last.1 += length,
+            _ => out.push((style, length)),
         }
     }
     out
@@ -960,17 +1001,15 @@ pub fn needs_txt2(objects: &[(i32, &TextLayer)]) -> bool {
 
 /// The document's `Txt2` block for `objects`: `(TextIndex, layer)` pairs, one text object each
 /// at the slot its `TextIndex` names (see [`set_text_index`] and [`text_index`]; unused slots are
-/// empty dictionaries), carrying the automatic kerning mode of every pair (`/11`: 0 manual,
-/// 1 metrics, 2 optical) — the one thing EngineData can't say (`AutoKerning true` covers Metrics
-/// and Optical alike). PSD export writes this block for the type layers it writes `TySh` data
-/// for; [`apply_txt2`] reads it back. Numbers outside `0..=`[`MAX_TEXT_INDEX`] are skipped: the
-/// slot array is sized by real text objects, never by a file's numbers.
+/// empty dictionaries), carrying automatic kerning and OpenType choices. PSD export writes this
+/// block for layers with `TySh` data; [`apply_txt2`] reads it back. Numbers outside
+/// `0..=`[`MAX_TEXT_INDEX`] are skipped: the slot array is sized by real text objects.
 ///
 /// `previous` is the block this replaces (the file's own). A kept object — one whose text is
 /// unchanged — keeps everything the file held beyond the two regenerated keys (its model's text
 /// and style runs): Photoshop stores glyph pen positions under `/21 /1` there, and a save with
-/// no text edit must not drop them. Its own style runs keep every style key too: only their
-/// auto-kern mode is set (split where a mode changes inside a run). A changed text invalidates
+/// no text edit must not drop them. Style keys other than the updated kerning and OpenType settings
+/// are kept (splitting a run where settings change). Changed text invalidates
 /// those extras along with the old runs, so they are dropped rather than left stale. Everything
 /// else the file's block held — the other keys beside the text objects, objects no layer names —
 /// is kept, and a block whose content comes out unchanged is returned byte for byte (#2374:
@@ -984,20 +1023,20 @@ pub fn build_txt2(objects: &[(i32, &TextLayer)], previous: Option<&[u8]>) -> Vec
             continue;
         }
         let text = format!("{}\r", layer.text.replace('\n', "\r"));
-        let modes = txt2_mode_runs(layer);
+        let styles = txt2_style_runs(layer);
         let at = *index as usize;
         let kept = prev_objects.get(at).filter(|o| o.get("0").and_then(|m| m.get("0")).and_then(E::as_str) == Some(text.as_str()));
         let mut object = kept.cloned().unwrap_or_else(E::dict);
         let mut model = object.get("0").cloned().filter(|m| matches!(m, E::Dict(_))).unwrap_or_else(E::dict);
-        let file_runs = kept.and_then(|_| model.path(&["6", "0"]).and_then(E::as_array)).and_then(|runs| with_modes(runs, &modes));
+        let file_runs = kept.and_then(|_| model.path(&["6", "0"]).and_then(E::as_array)).and_then(|runs| with_txt2_styles(runs, &styles));
         let runs = file_runs.unwrap_or_else(|| {
-            modes
+            styles
                 .iter()
-                .map(|&(mode, len)| {
-                    // `<< /0 << /0 << /0 () /6 << /0 0 /11 mode >> >> >> /1 len >>`.
-                    let style = E::Dict(vec![("0".into(), E::Int(0)), ("11".into(), E::Int(mode))]);
-                    let data = E::Dict(vec![("0".into(), E::String(String::new())), ("6".into(), style)]);
-                    E::Dict(vec![("0".into(), E::Dict(vec![("0".into(), data)])), ("1".into(), E::Int(len as i64))])
+                .map(|(style, len)| {
+                    let mut encoded = E::Dict(vec![("0".into(), E::Int(0))]);
+                    style.write_into(&mut encoded);
+                    let data = E::Dict(vec![("0".into(), E::String(String::new())), ("6".into(), encoded)]);
+                    E::Dict(vec![("0".into(), E::Dict(vec![("0".into(), data)])), ("1".into(), E::Int(*len as i64))])
                 })
                 .collect()
         });
@@ -1034,18 +1073,16 @@ pub fn build_txt2(objects: &[(i32, &TextLayer)], previous: Option<&[u8]>) -> Vec
     }
 }
 
-/// The file's own `Txt2` style runs `runs` with the auto-kern modes `modes` (`(mode, UTF-16
-/// length)`, see [`txt2_mode_runs`]) set at `/0 /0 /6 /11`, keeping every other style key. A
-/// run a mode change falls inside is split there. `None` when the runs don't cover the text or
-/// lack a style dictionary: the caller writes its own runs instead.
-fn with_modes(runs: &[E], modes: &[(i64, usize)]) -> Option<Vec<E>> {
+/// Apply the model's kerning and OpenType settings to the file's UTF-16 runs, retaining their
+/// other fields. Return `None` if the file runs do not match the text or are missing a style.
+fn with_txt2_styles(runs: &[E], settings: &[(Txt2Style, usize)]) -> Option<Vec<E>> {
     let lens: Vec<usize> = runs.iter().map(|r| r.get("1").and_then(E::as_i64).and_then(|l| usize::try_from(l).ok())).collect::<Option<_>>()?;
-    let total = modes.iter().try_fold(0usize, |a, m| a.checked_add(m.1))?;
+    let total = settings.iter().try_fold(0usize, |a, m| a.checked_add(m.1))?;
     if lens.iter().try_fold(0usize, |a, l| a.checked_add(*l))? != total {
         return None;
     }
     let mut out = Vec::with_capacity(runs.len());
-    let (mut mi, mut mode_end) = (0usize, modes.first()?.1);
+    let (mut si, mut style_end) = (0usize, settings.first()?.1);
     let mut at = 0usize;
     for (run, len) in runs.iter().zip(lens) {
         if len == 0 {
@@ -1054,11 +1091,11 @@ fn with_modes(runs: &[E], modes: &[(i64, usize)]) -> Option<Vec<E>> {
         }
         let end = at + len;
         while at < end {
-            while at >= mode_end && mi + 1 < modes.len() {
-                mi += 1;
-                mode_end = mode_end.saturating_add(modes.get(mi)?.1);
+            while at >= style_end && si + 1 < settings.len() {
+                si += 1;
+                style_end = style_end.saturating_add(settings.get(si)?.1);
             }
-            let piece_end = end.min(mode_end);
+            let piece_end = end.min(style_end);
             if piece_end <= at {
                 return None;
             }
@@ -1067,11 +1104,7 @@ fn with_modes(runs: &[E], modes: &[(i64, usize)]) -> Option<Vec<E>> {
                 piece.set("1", E::Int(i64::try_from(piece_end - at).ok()?));
             }
             let style = piece.get_mut("0").and_then(|v| v.get_mut("0")).and_then(|v| v.get_mut("6")).filter(|v| matches!(v, E::Dict(_)))?;
-            let mode = modes.get(mi)?.0;
-            // Keep the file's value (and its number type) when the mode is the same.
-            if style.get("11").and_then(E::as_i64) != Some(mode) {
-                style.set("11", E::Int(mode));
-            }
+            settings.get(si)?.0.write_into(style);
             out.push(piece);
             at = piece_end;
         }

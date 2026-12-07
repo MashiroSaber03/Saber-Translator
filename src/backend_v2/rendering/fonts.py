@@ -23,12 +23,18 @@ from src.core.config_models import validate_bubble_payload
 
 
 def character_font_style(path: str) -> dict[str, object]:
+    style, _ = character_font_face(path)
+    return style
+
+
+def character_font_face(path: str) -> tuple[dict[str, object], tuple[str, ...]]:
     """Describe the first face, matching the shared native font registration."""
-    return dict(_character_font_style(path, Path(path).stat().st_mtime_ns))
+    style, features = _character_font_face(path, Path(path).stat().st_mtime_ns)
+    return dict(style), features
 
 
 @lru_cache(maxsize=128)
-def _character_font_style(path: str, modified_ns: int) -> dict[str, object]:
+def _character_font_face(path: str, modified_ns: int) -> tuple[dict[str, object], tuple[str, ...]]:
     from fontTools.ttLib import TTFont
 
     with TTFont(path, fontNumber=0, lazy=True) as font:
@@ -46,7 +52,7 @@ def _character_font_style(path: str, modified_ns: int) -> dict[str, object]:
                             return value
             return None
 
-        return {
+        style = {
             # Match the native collection's canonical family, before localized labels.
             "font_family": english_name(16) or english_name(1) or names.getDebugName(16) or names.getDebugName(1) or "",
             "font_style": names.getDebugName(17) or names.getDebugName(2) or "",
@@ -54,6 +60,12 @@ def _character_font_style(path: str, modified_ns: int) -> dict[str, object]:
             "weight": int(font["OS/2"].usWeightClass) if "OS/2" in font else 400,
             "italic": bool(font["head"].macStyle & 2) if "head" in font else False,
         }
+        features = set()
+        for table in ("GSUB", "GPOS"):
+            feature_list = font[table].table.FeatureList if table in font else None
+            if feature_list is not None:
+                features.update(record.FeatureTag for record in feature_list.FeatureRecord)
+        return style, tuple(sorted(features))
 
 
 def resolve_font_path(
