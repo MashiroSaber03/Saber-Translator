@@ -4458,6 +4458,10 @@ export interface components {
         RemovedCount: {
             removed: number;
         };
+        JobResumeRequest: {
+            /** @description Use the saved channel for the original text translation mode for steps still waiting to translate. Omit to keep the frozen configuration. */
+            useCurrentTranslationChannel?: boolean;
+        };
         JobCommandResult: {
             jobId: components["schemas"]["Uuid"];
             status: components["schemas"]["JobStatus"];
@@ -8252,7 +8256,11 @@ export interface operations {
             };
             cookie?: never;
         };
-        requestBody?: never;
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["JobResumeRequest"];
+            };
+        };
         responses: {
             /** @description A paused job was returned to queued. */
             200: {
@@ -8264,6 +8272,7 @@ export interface operations {
                 };
             };
             409: components["responses"]["InvalidTransition"];
+            422: components["responses"]["ValidationError"];
         };
     };
     cancelJob: {

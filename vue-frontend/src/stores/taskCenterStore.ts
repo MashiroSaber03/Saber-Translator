@@ -6,6 +6,7 @@ import {
   NONTERMINAL_JOB_STATUSES,
   jobsApi,
   type JobListResponse,
+  type JobResumeRequest,
   type JobRetryAccepted,
   type V2Job,
   type V2JobDetail,
@@ -760,7 +761,8 @@ export const useTaskCenterStore = defineStore('taskCenter', () => {
       drawerOpen.value = false
     },
     pause: (jobId: string) => runCommand(() => jobsApi.pause(jobId)),
-    resume: (jobId: string) => runCommand(() => jobsApi.resume(jobId)),
+    resume: (jobId: string, options?: JobResumeRequest) =>
+      runCommand(() => jobsApi.resume(jobId, options)),
     continueJob: (jobId: string) => runCommand(() => jobsApi.continue(jobId)),
     cancel: (jobId: string) => runCommand(() => jobsApi.cancel(jobId)),
     retry,

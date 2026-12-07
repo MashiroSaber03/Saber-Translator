@@ -180,6 +180,12 @@ function canCancel(job: V2Job) {
   return ['queued', 'running', 'paused', 'interrupted'].includes(job.status)
 }
 
+function canResumeWithNewChannel(job: V2Job) {
+  return job.status === 'paused' && job.kind === 'translation' && job.progress.pools.some(
+    pool => pool.waiting > 0 && (pool.kind === 'translate' || pool.kind === 'hq_translate'),
+  )
+}
+
 function hasBatchContinuations(jobs: V2Job[]) {
   return jobs.some(job => ['paused', 'interrupted'].includes(job.status))
 }
@@ -748,6 +754,17 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                         @click="runAction(() => store.resume(job.jobId), '任务已继续排队')"
                       >
                         继续
+                      </UiButton>
+                      <UiButton
+                        v-if="canResumeWithNewChannel(job)"
+                        size="xs"
+                        variant="secondary"
+                        @click="runAction(
+                          () => store.resume(job.jobId, { useCurrentTranslationChannel: true }),
+                          '任务已按新渠道继续排队'
+                        )"
+                      >
+                        按新渠道继续
                       </UiButton>
                       <UiButton
                         v-if="job.status === 'interrupted'"

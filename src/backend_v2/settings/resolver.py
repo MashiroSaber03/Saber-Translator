@@ -141,6 +141,25 @@ def _resolved_provider_rows(
     return result
 
 
+def _selected_provider_row(
+    connection: Connection, key: tuple[str, str],
+) -> dict[tuple[str, str], dict[str, Any]]:
+    rows = connection.execute(
+        select(
+            provider_settings.c.domain,
+            provider_settings.c.provider,
+            provider_settings.c.payload_json,
+            provider_settings.c.credential_version_id,
+            provider_settings.c.revision,
+        ).where(
+            provider_settings.c.domain == key[0],
+            provider_settings.c.provider == key[1],
+            provider_settings.c.owner_user_id == effective_owner_id(),
+        )
+    ).mappings()
+    return _resolved_provider_rows(connection, rows)
+
+
 def _frozen_openai_options(
     value: object,
     *,
@@ -472,45 +491,24 @@ class SettingsResolver:
                 )
             translation = proofreading_rounds[0]
         else:
-            selected_translation = dict(
-                effective["hqTranslation"]
-                if mode == "hq"
-                else effective["translation"]
-            )
-            translation_domain = "hq" if mode == "hq" else "translation"
-            selected_translation = _provider_payload(
-                domain=translation_domain,
-                selected=selected_translation,
-                provider_rows=provider_rows,
-            )
-            translation = _provider_section(
-                domain=translation_domain,
-                payload=selected_translation,
-                provider_rows=provider_rows,
-            )
-            translation["prompt_content"] = self._translation_prompt(
-                selected_translation,
+            domain, selected = self._translation_selection(effective, mode)
+            translation = self._translation_channel(
+                domain, selected, provider_rows,
                 mode=mode,
             )
-            if mode not in {"hq", "proofread"}:
+            if mode == "hq":
+                translation["batchSize"] = translation["batch_size"]
+                translation["compress_vision_images"] = effective[
+                    "compressVisionImages"
+                ]
+            else:
                 translation.update(
                     {
-                        "translation_mode": selected_translation["translationMode"],
                         "use_textbox_prompt": effective["useTextboxPrompt"],
                         "textbox_prompt_content": effective["textboxPrompt"],
                     }
                 )
-            if mode == "hq":
-                translation["batchSize"] = selected_translation["batchSize"]
-                translation["compress_vision_images"] = effective[
-                    "compressVisionImages"
-                ]
-            provider_revision_keys.append(
-                (
-                    translation_domain,
-                    selected_translation["provider"],
-                )
-            )
+            provider_revision_keys.append((domain, selected["provider"]))
 
         detector = _detector_section(effective)
 
@@ -562,6 +560,36 @@ class SettingsResolver:
                 "providerRevisions": provider_revisions,
             },
         }
+
+    def resolve_current_translation_channel(
+        self, connection: Connection, *, mode: str,
+    ) -> dict[str, Any]:
+        row = _translation_app_row(connection)
+        effective = compose_editable_settings("translation", json.loads(row["payload_json"]))
+        domain, selected = self._translation_selection(effective, mode)
+        provider_rows = _selected_provider_row(connection, (domain, selected["provider"]))
+        return self._translation_channel(domain, selected, provider_rows, mode=mode)
+
+    @staticmethod
+    def _translation_selection(
+        settings: Mapping[str, Any], mode: str,
+    ) -> tuple[str, Mapping[str, Any]]:
+        if mode == "hq":
+            return "hq", settings["hqTranslation"]
+        return "translation", settings["translation"]
+
+    def _translation_channel(
+        self,
+        domain: str,
+        selected: Mapping[str, Any],
+        provider_rows: Mapping[tuple[str, str], Mapping[str, Any]],
+        *,
+        mode: str,
+    ) -> dict[str, Any]:
+        payload = _provider_payload(domain=domain, selected=selected, provider_rows=provider_rows)
+        section = _provider_section(domain=domain, payload=payload, provider_rows=provider_rows)
+        section["prompt_content"] = self._translation_prompt(payload, mode=mode)
+        return section
 
     @staticmethod
     def _resolve_image_translation(
@@ -704,21 +732,7 @@ class SettingsResolver:
 
             provider_rows: dict[tuple[str, str], Mapping[str, Any]] = {}
             if provider_key is not None:
-                provider_row = connection.execute(
-                    select(
-                        provider_settings.c.domain,
-                        provider_settings.c.provider,
-                        provider_settings.c.payload_json,
-                        provider_settings.c.credential_version_id,
-                        provider_settings.c.revision,
-                    ).where(
-                        provider_settings.c.domain == provider_key[0],
-                        provider_settings.c.provider == provider_key[1],
-                        provider_settings.c.owner_user_id == effective_owner_id(),
-                    )
-                ).mappings().one_or_none()
-                if provider_row is not None:
-                    provider_rows = _resolved_provider_rows(connection, [provider_row])
+                provider_rows = _selected_provider_row(connection, provider_key)
 
         settings_snapshot: dict[str, Any] = {
             "appRevision": int(row["revision"]),

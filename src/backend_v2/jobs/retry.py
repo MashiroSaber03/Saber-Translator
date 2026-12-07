@@ -1159,6 +1159,9 @@ class JobRetryService:
             for item in selected_items
         )
         config = _json_object(source.get("config_json"))
+        if source["kind"] == "translation" and config.get("mode") in {"standard", "hq"}:
+            # The frozen config selects the active version. Log redaction also retains earlier keys.
+            credentials.pop("translation", None)
         if str(source["kind"]) in {
             "translation",
             "remove_text",

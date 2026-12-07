@@ -10,6 +10,10 @@ from typing import Any
 from sqlalchemy import Engine, func, select, update
 from sqlalchemy.engine import Connection
 
+from src.backend_v2.auth.credential_broker import (
+    CredentialLeaseUnavailable,
+    resolve_credential_reference,
+)
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.content.page_style import validate_page_style
 from src.backend_v2.jobs.repository import (
@@ -794,6 +798,39 @@ def step_kinds_for_mode(
         )
         return steps[1:] if skip_detection else steps
     raise ValueError(f"unsupported translation mode: {mode}")
+
+
+def refresh_translation_channel(
+    connection: Connection,
+    config: dict[str, Any],
+    *,
+    waiting_steps: Sequence[str],
+) -> dict[str, Any]:
+    mode = config["mode"]
+    step = {"standard": "translate", "hq": "hq_translate"}.get(mode)
+    if step is None or step not in waiting_steps:
+        raise ValueError("只有仍有待翻译步骤的暂停文字翻译任务可以按新渠道继续")
+
+    previous = config["translation"]
+    channel = SettingsResolver(connection.engine).resolve_current_translation_channel(
+        connection, mode=mode,
+    )
+    # Keep the original graph's grouping and input preparation.
+    for field in (
+        "batch_size", "batchSize", "compress_vision_images",
+        "use_textbox_prompt", "textbox_prompt_content",
+    ):
+        if field in previous:
+            channel[field] = previous[field]
+    updated = {**config, "translation": channel}
+    validate_translation_job_requirements(updated, (step,))
+    version = channel.get("credentialVersionId")
+    if version:
+        try:
+            resolve_credential_reference(version, effective_owner_id())
+        except CredentialLeaseUnavailable as exc:
+            raise ValueError(str(exc)) from exc
+    return updated
 
 
 def validate_translation_job_requirements(

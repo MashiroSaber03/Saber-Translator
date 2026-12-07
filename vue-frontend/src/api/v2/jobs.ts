@@ -13,6 +13,7 @@ export type JobRetryAccepted = components['schemas']['JobRetryAccepted']
 export type JobEventList = components['schemas']['JobEventList']
 export type QueueControlState = components['schemas']['QueueControlState']
 export type JobCommandResult = components['schemas']['JobCommandResult']
+export type JobResumeRequest = components['schemas']['JobResumeRequest']
 
 export const NONTERMINAL_JOB_STATUSES: ReadonlySet<V2JobStatus> = new Set([
   'queued',
@@ -97,9 +98,10 @@ export const jobsApi = {
     )
   },
 
-  resume(jobId: string): Promise<JobCommandResult> {
+  resume(jobId: string, options?: JobResumeRequest): Promise<JobCommandResult> {
     return apiClient.post(
       `/api/v2/jobs/${encodeURIComponent(jobId)}/resume`,
+      options,
     )
   },
 

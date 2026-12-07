@@ -1144,6 +1144,10 @@ paths:
       operationId: resumePausedJob
       parameters:
         - $ref: "#/components/parameters/JobId"
+      requestBody:
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/JobResumeRequest"}
       responses:
         "200":
           description: A paused job was returned to queued.
@@ -1153,6 +1157,8 @@ paths:
                 $ref: "#/components/schemas/JobCommandResult"
         "409":
           $ref: "#/components/responses/InvalidTransition"
+        "422":
+          $ref: "#/components/responses/ValidationError"
   /jobs/{job_id}/cancel:
     post:
       tags: [jobs]
@@ -6863,6 +6869,13 @@ components:
       required: [removed]
       properties:
         removed: {type: integer, minimum: 0}
+    JobResumeRequest:
+      type: object
+      additionalProperties: false
+      properties:
+        useCurrentTranslationChannel:
+          type: boolean
+          description: Use the saved channel for the original text translation mode for steps still waiting to translate. Omit to keep the frozen configuration.
     JobCommandResult:
       type: object
       additionalProperties: false

@@ -22,7 +22,7 @@ from src.backend_v2.api.app import ApiSettings, create_api_app
 from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.content.repository import ContentRepository
 from src.backend_v2.content.translation_constraints import empty_translation_constraints
-from src.backend_v2.jobs.repository import JobConflict, JobQueueRepository
+from src.backend_v2.jobs.repository import AttemptFenced, JobConflict, JobQueueRepository
 from src.backend_v2.jobs.retry import JobRetryService
 from src.backend_v2.jobs.worker_loop import JobWorkerLoop
 from src.backend_v2.operations.repository import RenderRequestRepository
@@ -5015,3 +5015,90 @@ def test_hq_hard_pause_discards_and_retries_the_active_batch(
     assert _run_translation_job(platform, algorithms) == job_id
     assert repository.get_job(job_id)["status"] == "completed"
     assert [len(call["pageIds"]) for call in algorithms.batch_calls] == [2, 2, 1]
+
+
+@pytest.mark.parametrize("mode, section, operation", (
+    ("standard", "translation", "text"),
+    ("hq", "hqTranslation", "vision"),
+))
+def test_resume_can_refresh_only_the_pending_text_translation_channel(
+    translation_platform, mode: str, section: str, operation: str,
+) -> None:
+    platform = translation_platform
+    engine = platform["engine"]
+    settings = SettingsRepository(engine)
+    if mode == "hq":
+        _configure_hq_and_proofreading(platform)
+    missing_key = add_model_card(settings, "openai", "missing-key", operation)
+    replacement = add_model_card(
+        settings, "custom", "new-channel", operation,
+        api_key="new-channel-secret", base_url="https://replacement.invalid/v1",
+        extra_body={"seed": 42},
+    )
+
+    def select_channel(card_id: str) -> None:
+        saved = settings.load(domains=("translation",))["settings"][0]
+        payload = saved["payload"]
+        payload[section].pop("onlineModelId", None)
+        payload[section]["provider"] = card_id
+        payload["targetLanguage"] = "en"
+        payload["ocrEngine"] = "paddleocr_vl"
+        if mode == "hq":
+            payload[section]["batchSize"] = 5
+        settings.save_transaction(
+            settings=(SettingMutation("translation", payload, saved["revision"]),),
+        )
+
+    accepted = TranslationJobCommandService(engine, profile=LOCAL_PROFILE).create_chapter_job(
+        chapter_id=platform["chapter"]["id"], config={"mode": mode}, page_ids=None,
+        idempotency_key="resume-new-channel",
+    )
+    repository = JobQueueRepository(engine)
+    job_id = accepted["jobIds"][0]
+    fence = repository.claim_next(worker_epoch_id=platform["epoch_id"])
+    assert fence is not None
+    original = repository.attempt_config(fence)
+    original_secret = "hq-secret" if mode == "hq" else "fixture-secret"
+    client = create_api_app(ApiSettings(
+        data_root=platform["data_root"], engine=engine,
+        identity=RuntimeIdentity(epoch_id="test-resume", epoch_token="test-only", test_mode=True),
+    )).test_client()
+    endpoint = f"/api/v2/jobs/{job_id}/resume"
+    request = {"useCurrentTranslationChannel": True}
+    assert client.post(endpoint, json=request).status_code == 409
+
+    repository.request_pause(job_id)
+    paused = repository.get_job(job_id)
+    select_channel(missing_key)
+    invalid = client.post(endpoint, json=request)
+    assert invalid.status_code == 422
+    assert "API Key" in invalid.get_json()["error"]["message"]
+    rejected = repository.get_job(job_id)
+    assert rejected["status"] == "paused"
+    assert rejected["progress"] == paused["progress"]
+    assert rejected["items"] == paused["items"]
+    assert repository.job_secret_values(job_id) == (original_secret,)
+
+    select_channel(replacement)
+    assert client.post(endpoint).get_json() == {"jobId": job_id, "status": "queued"}
+    original_resume = repository.claim_next(worker_epoch_id=platform["epoch_id"])
+    assert original_resume is not None
+    assert repository.attempt_config(original_resume) == original
+    repository.request_pause(job_id)
+
+    assert client.post(endpoint, json=request).get_json() == {"jobId": job_id, "status": "queued"}
+    resumed = repository.claim_next(worker_epoch_id=platform["epoch_id"])
+    assert resumed is not None and resumed.job_id == fence.job_id
+    with pytest.raises(AttemptFenced):
+        repository.attempt_config(fence)
+    refreshed = repository.attempt_config(resumed)
+    old_channel = original.pop("translation")
+    new_channel = refreshed.pop("translation")
+    assert refreshed == original
+    assert new_channel["model_name"] == "new-channel"
+    assert new_channel["custom_base_url"] == "https://replacement.invalid/v1"
+    assert new_channel["openai_options"]["request"]["extra_body"] == {"seed": 42}
+    assert new_channel["credentialVersionId"] != old_channel["credentialVersionId"]
+    assert set(repository.job_secret_values(job_id)) == {original_secret, "new-channel-secret"}
+    if mode == "hq":
+        assert new_channel["batch_size"] == new_channel["batchSize"] == old_channel["batchSize"] == 2

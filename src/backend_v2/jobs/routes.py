@@ -17,6 +17,7 @@ from src.backend_v2.api.request_helpers import (
     integer_value as _integer_value,
     json_body as _json_body,
     require_idempotency_key as _require_idempotency_key,
+    required_boolean as _required_boolean,
     required_string as _required_string,
 )
 from src.backend_v2.jobs.events import JobEventBroadcaster
@@ -235,8 +236,11 @@ def create_jobs_blueprint(
 
     @blueprint.post("/jobs/<job_id>/resume")
     def resume_job(job_id: str) -> Response:
-        result = repository.resume(job_id)
-        log_job_command(result, "已恢复并重新排队")
+        key = "useCurrentTranslationChannel"
+        body = _json_body(allowed_keys={key}, optional=True)
+        use_current_channel = key in body and _required_boolean(body, key)
+        result = repository.resume(job_id, use_current_translation_channel=use_current_channel)
+        log_job_command(result, "已按新渠道恢复并重新排队" if use_current_channel else "已恢复并重新排队")
         return jsonify({"jobId": result["jobId"], "status": result["status"]})
 
     @blueprint.post("/jobs/<job_id>/continue")

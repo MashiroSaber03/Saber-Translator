@@ -28,6 +28,7 @@ from sqlalchemy import (
 
 from src.backend_v2.serialization import canonical_json as _json
 from src.backend_v2.timestamps import iso_utc as _iso, utcnow
+from sqlalchemy.dialects.sqlite import insert as sqlite_insert
 from sqlalchemy.exc import IntegrityError
 from sqlalchemy.engine import Connection
 
@@ -1670,8 +1671,13 @@ class JobQueueRepository:
             updated.update(values)
             return self._job_dto(updated)
 
-    def resume(self, job_id: str) -> dict[str, object]:
-        return self._command(job_id, JobEvent.RESUME)
+    def resume(
+        self, job_id: str, *, use_current_translation_channel: bool = False,
+    ) -> dict[str, object]:
+        return self._command(
+            job_id, JobEvent.RESUME,
+            use_current_translation_channel=use_current_translation_channel,
+        )
 
     def continue_interrupted(self, job_id: str) -> dict[str, object]:
         return self._command(job_id, JobEvent.CONTINUE)
@@ -2426,7 +2432,7 @@ class JobQueueRepository:
             }
 
     def attempt_config(self, fence: AttemptFence) -> dict[str, object]:
-        with self.engine.connect() as connection:
+        with read_transaction(self.engine) as connection:
             self._assert_attempt(
                 connection,
                 fence,
@@ -3846,7 +3852,9 @@ class JobQueueRepository:
                 now=now,
             )
 
-    def _command(self, job_id: str, event: JobEvent) -> dict[str, object]:
+    def _command(
+        self, job_id: str, event: JobEvent, *, use_current_translation_channel: bool = False,
+    ) -> dict[str, object]:
         if event not in {JobEvent.RESUME, JobEvent.CONTINUE}:
             raise ValueError("generic job command only supports resume and continue")
         now = utcnow()
@@ -3883,6 +3891,24 @@ class JobQueueRepository:
                 lock_waiting={},
                 job_status=new_status.value,
             )
+            if use_current_translation_channel:
+                from src.backend_v2.translation.commands import refresh_translation_channel
+
+                if row["kind"] != "translation":
+                    raise ValueError("只有暂停的文字翻译任务可以按新渠道继续")
+                config = refresh_translation_channel(
+                    connection, decode_job_config(row),
+                    waiting_steps=[pool["kind"] for pool in progress["pools"] if pool["waiting"]],
+                )
+                values["config_json"] = _json(config)
+                version = config["translation"].get("credentialVersionId")
+                if version and parse_credential_reference(version) is None:
+                    # Earlier attempts' keys must still be redacted from this job's logs.
+                    connection.execute(
+                        sqlite_insert(job_credential_snapshots).values(
+                            job_id=job_id, credential_version_id=version, role="translation",
+                        ).on_conflict_do_nothing()
+                    )
             values["latest_progress_json"] = _json(progress)
             connection.execute(
                 update(jobs).where(jobs.c.id == job_id).values(**values)
