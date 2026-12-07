@@ -1,10 +1,18 @@
 import { mount, flushPromises } from '@vue/test-utils'
-import { afterEach, describe, expect, it } from 'vitest'
+import { afterEach, beforeAll, describe, expect, it } from 'vitest'
 import RichTextInput from '@/components/edit/RichTextInput.vue'
 import { createBubbleState } from '@/utils/bubbleFactory'
 
 const wrappers: ReturnType<typeof mount>[] = []
 afterEach(() => { wrappers.splice(0).forEach(wrapper => wrapper.unmount()) })
+
+beforeAll(() => {
+  // jsdom does not implement the layout used by ProseMirror to scroll to the caret.
+  Object.defineProperties(Range.prototype, {
+    getClientRects: { value: () => [new DOMRect()] },
+    getBoundingClientRect: { value: () => new DOMRect() },
+  })
+})
 
 function editor(text = '中文😀') {
   const bubble = createBubbleState({ coords: [0, 0, 100, 200], fontFamily: '', translatedText: text })
@@ -14,7 +22,69 @@ function editor(text = '中文😀') {
   return { wrapper, vm, bubble }
 }
 
+function paste(target: Element, plain: string, html: string) {
+  const event = new Event('paste', { bubbles: true, cancelable: true })
+  Object.defineProperty(event, 'clipboardData', {
+    value: { getData: (type: string) => type === 'text/plain' ? plain : type === 'text/html' ? html : '' },
+  })
+  target.dispatchEvent(event)
+  expect(event.defaultPrevented).toBe(true)
+}
+
 describe('ordinary rich text input', () => {
+  it.each([
+    ['literal LF in HTML', '甲 乙 丙', '<p>甲\n乙\n丙</p>', false, '甲\n乙\n丙'],
+    ['blank lines in plain text', '甲\n\n乙\n丙', '<p>甲 乙 丙</p>', false, '甲\n\n乙\n丙'],
+    ['HTML br', '甲 乙 丙', '<p>甲<br><br>乙<br>丙</p>', false, '甲\n\n乙\n丙'],
+    ['HTML paragraphs', '甲 乙 丙', '<div>\n  <p>甲</p>\n  <p><br></p>\n  <p>乙</p>\n  <p>丙</p>\n</div>', false, '甲\n\n乙\n丙'],
+    ['literal blank line in HTML', '甲 乙 丙', '<p>甲\n\n乙\n丙</p>', false, '甲\n\n乙\n丙'],
+    ['plain text only', '甲\r\n\r\n乙\r丙', '', false, '甲\n\n乙\n丙'],
+    ['paste as plain text', '甲 乙 丙', '<p>甲<br>乙<br>丙</p>', true, '甲 乙 丙'],
+  ])('pastes %s in the current style as one undoable text edit', async (_caseName, plain, html, plainPaste, expected) => {
+    const { wrapper, vm } = editor('原文')
+    const style = { size_pt: 60, font_family: 'Fixture', underline: true }
+    vm.format(style)
+    const input = wrapper.get('[role=textbox]')
+    ;(input.element as HTMLElement).focus()
+    await input.trigger('keydown', { key: 'a', ctrlKey: true })
+    if (plainPaste) await input.trigger('keydown', { key: 'V', ctrlKey: true, shiftKey: true })
+    paste(input.element, plain, html)
+
+    const value = wrapper.emitted('update')!.at(-1)![0] as { translatedText: string; richText: { runs: { style: Record<string, unknown> }[] } }
+    expect(value.translatedText).toBe(expected)
+    expect(input.findAll('p').map(paragraph => paragraph.element.textContent)).toEqual(expected.split('\n'))
+    expect(value.richText.runs.every(run => run.style.size_pt === 60)).toBe(true)
+    expect(value.richText.runs[0]!.style).toMatchObject(style)
+    await input.trigger('keydown', { key: 'z', ctrlKey: true })
+    expect(wrapper.emitted('update')!.at(-1)![0]).toMatchObject({ translatedText: '原文' })
+  })
+
+  it('keeps the source paragraph and break styles when rich copy replaces the whole frame', async () => {
+    const source = editor('甲\n乙')
+    const richText = {
+      runs: [{ len: 4, style: { size_pt: 28, underline: true } }, { len: 3, style: { size_pt: 58, faux_bold: true } }],
+      paragraphs: [{ len: 4, style: { align: 'Center' } }, { len: 3, style: { align: 'Right' } }],
+    }
+    await source.wrapper.setProps({ bubble: { ...source.bubble, richText } })
+    const sourceInput = source.wrapper.get('[role=textbox]')
+    ;(sourceInput.element as HTMLElement).focus()
+    await sourceInput.trigger('keydown', { key: 'a', ctrlKey: true })
+    const clipboard = new Map<string, string>()
+    const copy = new Event('copy', { bubbles: true, cancelable: true })
+    Object.defineProperty(copy, 'clipboardData', {
+      value: { clearData: () => clipboard.clear(), setData: (type: string, value: string) => clipboard.set(type, value) },
+    })
+    sourceInput.element.dispatchEvent(copy)
+    expect(clipboard.get('text/plain')).toBe('甲\n乙')
+
+    const { wrapper } = editor('整框替换')
+    const input = wrapper.get('[role=textbox]')
+    ;(input.element as HTMLElement).focus()
+    await input.trigger('keydown', { key: 'a', ctrlKey: true })
+    paste(input.element, clipboard.get('text/plain')!, clipboard.get('text/html')!)
+    expect(wrapper.emitted('update')!.at(-1)![0]).toEqual({ translatedText: '甲\n乙', richText })
+  })
+
   it('previews a new character size immediately without changing its saved size or snapping on projection', async () => {
     const { wrapper, vm, bubble } = editor('AB')
     const preview = () => (wrapper.get('[data-saber-run]').element as HTMLElement).style.fontSize

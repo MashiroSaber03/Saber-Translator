@@ -1,12 +1,13 @@
 <script setup lang="ts">
 import { onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { Slice } from 'prosemirror-model'
 import { EditorState, TextSelection, type Selection } from 'prosemirror-state'
 import { Decoration, DecorationSet, EditorView } from 'prosemirror-view'
 import { baseKeymap, joinBackward, splitBlockKeepMarks } from 'prosemirror-commands'
 import { keymap } from 'prosemirror-keymap'
 import { history, undo, redo } from 'prosemirror-history'
 import type { BubbleState } from '@/types/bubble'
-import { defaultParagraph, defaultRun, fromTextDocument, patchRunStyle, restoreFontRuns, textSchema, toTextDocument, type EditorFont, type RunStyle } from './richTextDocument'
+import { defaultParagraph, defaultRun, externalClipboardText, fromTextDocument, patchRunStyle, restoreFontRuns, textSchema, toTextDocument, type EditorFont, type RunStyle } from './richTextDocument'
 
 type TextScope = { active: boolean; count: number; range?: [number, number]; styles: RunStyle[] }
 
@@ -51,6 +52,19 @@ function stylesInScope(): RunStyle[] {
     node => { if (node.isText) styles.push(node.marks[0]?.attrs.style ?? fallback()) })
   if (!styles.length) styles.push((view.state.storedMarks ?? $from.marks())[0]?.attrs.style ?? fallback())
   return styles
+}
+
+function insertionStyle(state: EditorState): RunStyle {
+  const { $from } = state.selection
+  return (state.storedMarks ?? $from.marks())[0]?.attrs.style
+    ?? $from.parent.attrs.breakStyle ?? stylesInScope()[0] ?? fallback()
+}
+
+function clipboardSlice(text: string, state: EditorState): Slice {
+  const doc = toTextDocument(
+    text.replace(/\r\n?/g, '\n'), undefined, insertionStyle(state), state.selection.$from.parent.attrs.style,
+  )
+  return Slice.maxOpen(doc.content)
 }
 
 function selection(): void {
@@ -177,11 +191,32 @@ onMounted(() => {
         style: 'background-color:var(--rich-text-input-selection-background, transparent)',
       }),
     ]),
+    clipboardTextSerializer: slice => slice.content.textBetween(0, slice.content.size, '\n'),
+    clipboardTextParser: (text, _context, _plain, editor) => clipboardSlice(text, editor.state),
+    handlePaste(editor, event, slice) {
+      const { state } = editor
+      let insertion = slice
+      if (slice.content.firstChild?.attrs.breakStyle) {
+        // Replacing the whole frame keeps source paragraph attributes, including break styles.
+        if (state.selection.from > 1 || state.selection.to < state.doc.content.size - 1) return false
+        insertion = new Slice(slice.content, 0, 0)
+      } else {
+        const clipboard = event.clipboardData
+        if (!clipboard) return false
+        const html = clipboard.getData('text/html')
+        if (!html) return false
+        const text = externalClipboardText(html, clipboard.getData('text/plain'))
+        if (text === null) return false
+        insertion = clipboardSlice(text, state)
+      }
+      editor.dispatch(state.tr.replaceSelection(insertion)
+        .setMeta('paste', true).setMeta('uiEvent', 'paste').scrollIntoView())
+      return true
+    },
     dispatchTransaction(transaction) {
       if (!view) return
       if (transaction.docChanged) {
-        const style = (view.state.storedMarks ?? view.state.selection.$from.marks())[0]?.attrs.style
-          ?? view.state.selection.$from.parent.attrs.breakStyle ?? stylesInScope()[0] ?? fallback()
+        const style = insertionStyle(view.state)
         // Plain input/paste into an empty paragraph has no run mark to inherit.
         transaction.doc.descendants((node, position) => {
           if (node.isText && !node.marks.length)
@@ -243,6 +278,7 @@ defineExpose({
 <style scoped>
 .rich-text-input {
   --rich-text-input-max-font-size: 24px;
+
   padding: 10px 12px;
   height: 160px;
   overflow-y: auto;

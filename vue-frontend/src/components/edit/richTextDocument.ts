@@ -1,4 +1,4 @@
-import { Schema, type Node as TextNode } from 'prosemirror-model'
+import { DOMParser, Schema, type Node as TextNode } from 'prosemirror-model'
 import type { BubbleState } from '@/types/bubble'
 import type { operations } from '@/api/generated/v2'
 
@@ -65,6 +65,46 @@ export const textSchema = new Schema({
     },
   },
 })
+
+const clipboardBlock = /^(P|DIV|H[1-6]|BLOCKQUOTE|PRE|LI|UL|OL|SECTION|ARTICLE|TABLE|TR|TD|TH)$/
+const externalClipboardParser = new DOMParser(textSchema, [
+  {
+    tag: 'div', skip: true,
+    getAttrs: element => Array.from(element.children).some(child => clipboardBlock.test(child.nodeName)) ? null : false,
+  },
+  ...DOMParser.fromSchema(textSchema).rules,
+])
+
+export function externalClipboardText(html: string, plain: string): string | null {
+  const template = document.createElement('template')
+  template.innerHTML = html
+  const fragment = template.content
+  if (fragment.querySelector('[data-saber-paragraph], [data-saber-run]')) return null
+  if (/[\r\n]/.test(plain)) return plain
+
+  // Ignore HTML indentation around block elements while keeping whitespace inside text.
+  const walker = document.createTreeWalker(fragment, NodeFilter.SHOW_TEXT)
+  const indentation: Text[] = []
+  for (let node = walker.nextNode() as Text | null; node; node = walker.nextNode() as Text | null) {
+    if (/^[ \t\r\n\f]+$/.test(node.data)
+      && [node.previousSibling, node.nextSibling].some(neighbor => clipboardBlock.test(neighbor?.nodeName ?? ''))) {
+      indentation.push(node)
+    }
+  }
+  indentation.forEach(node => node.remove())
+
+  const breaks = fragment.querySelectorAll('br')
+  // A lone <br> in an otherwise empty block is its editing placeholder.
+  for (const br of fragment.querySelectorAll('br:only-child')) {
+    const parent = br.parentElement
+    if (parent && clipboardBlock.test(parent.nodeName) && !parent.textContent?.trim()) parent.replaceChildren()
+  }
+  breaks.forEach(br => br.replaceWith('\n'))
+
+  const doc = externalClipboardParser.parse(fragment, { preserveWhitespace: 'full' })
+  const text = doc.textBetween(0, doc.content.size, '\n')
+  return text.includes('\n') ? text : null
+}
 
 export function defaultRun(bubble: BubbleState, font?: RunStyle): RunStyle {
   return { ...font, size_pt: bubble.fontSize, color: nativeColor(bubble.textColor) }
