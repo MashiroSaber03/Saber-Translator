@@ -32,7 +32,7 @@ describe('jobs v2 api contracts', () => {
     expect(getMock).toHaveBeenNthCalledWith(3, '/api/v2/jobs?scope=all&limit=200')
   })
 
-  it.each(['pause', 'resume', 'continue', 'cancel'] as const)(
+  it.each(['pause', 'continue', 'cancel'] as const)(
     'encodes the job identity for the %s command',
     async (command) => {
       postMock.mockResolvedValue({ jobId: 'job/id one' })
@@ -44,6 +44,18 @@ describe('jobs v2 api contracts', () => {
       )
     },
   )
+
+  it('only sends a translation channel override when explicitly requested', async () => {
+    const jobId = 'job/id one'
+    const endpoint = '/api/v2/jobs/job%2Fid%20one/resume'
+    postMock.mockResolvedValue({ jobId, status: 'queued' })
+
+    await jobsApi.resume(jobId)
+    await jobsApi.resume(jobId, { useCurrentTranslationChannel: true })
+
+    expect(postMock).toHaveBeenNthCalledWith(1, endpoint, undefined)
+    expect(postMock).toHaveBeenNthCalledWith(2, endpoint, { useCurrentTranslationChannel: true })
+  })
 
   it('keeps a replay key for retry commands that can create a new attempt', async () => {
     postMock.mockResolvedValue({ jobId: 'retry-1' })
