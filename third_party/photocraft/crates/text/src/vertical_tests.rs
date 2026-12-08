@@ -573,6 +573,94 @@ fn psd_linear_fallback_prefers_a_proportional_advance() {
 }
 
 #[test]
+fn psd_linear_fallback_uses_the_open_type_glyph_metrics() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../src/backend_v2/resources/fonts/[toolbox]丸书体-简体-Medium(v2.4).ttf");
+    let Ok(bytes) = std::fs::read(path) else { return };
+    let mut engine = TextEngine::new();
+    let families = engine.fonts.register_font_data(bytes);
+    // The fullwidth outline spans 889 units; the editable alias spans 526 without the
+    // substitution and 883 with it. Only a ligature introduced by the alias needs a separator.
+    for (marks, discretionary_ligatures, displayed, expected_scale) in [
+        ("～～", false, "~~", 889.0 / 526.0),
+        ("～～", true, "~\u{200c}~", 889.0 / 883.0),
+        ("～～～", true, "~\u{200c}~\u{200c}~", 889.0 / 883.0),
+        ("<E>田～～</E>", true, "田\u{200c}~\u{200c}~", 889.0 / 883.0),
+        ("~~", true, "~~", 1.0),
+    ] {
+        let original = format!("甲{marks}乙");
+        let mut layer = vertical(&original, &families[0], 43.0);
+        layer.shape = TextShape::Box { x: 0.0, y: 0.0, width: 240.0, height: 300.0 };
+        layer.runs[0].style.discretionary_ligatures = discretionary_ligatures;
+        let layout = engine.layout(&layer, 72.0);
+        let export = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
+        let parsed = crate::psd::text_layer_from_tysh(export.psd_raw.as_deref().unwrap(), 72.0).unwrap();
+        assert_eq!(parsed.text, format!("甲{displayed}乙"));
+        assert_eq!(layer.text, original);
+        assert!(parsed.runs.iter().all(|run| run.style.discretionary_ligatures == discretionary_ligatures));
+        let mut at = 0;
+        for run in &parsed.runs {
+            let end = at + run.len;
+            if parsed.text[at..end].contains('~') {
+                let scale = run.style.vertical_scale;
+                assert!((scale - expected_scale).abs() < 0.001, "{discretionary_ligatures}: {scale}");
+            }
+            at = end;
+        }
+        assert_eq!(at, parsed.text.len());
+    }
+}
+
+#[test]
+fn psd_linear_projection_preserves_mixed_script_spacing() {
+    use crate::engine_data::Value as E;
+    let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
+    for (font, source, display, boundary_space) in [
+        ("思源黑体SourceHanSansK-Bold.TTF", "甲～～乙", "甲~~乙", 250.0),
+        ("思源黑体SourceHanSansK-Bold.TTF", "甲~~乙", "甲~~乙", 0.0),
+        ("[toolbox]宋体-简繁-Medium(v2.4).ttf", "田――田", "田--田", 0.0),
+    ] {
+        let Ok(bytes) = std::fs::read(directory.join(font)) else { continue };
+        let mut engine = TextEngine::new();
+        let families = engine.fonts.register_font_data(bytes);
+        let mut layer = vertical(source, &families[0], 43.0);
+        layer.runs[0].style.horizontal_scale = 0.85;
+        layer.runs[0].style.vertical_scale = 1.1;
+        let mut measured = Vec::new();
+        for (language, preset) in [("zh-Hans", None), ("ja", Some(1))] {
+            layer.runs[0].style.language = Some(language.into());
+            let layout = engine.layout(&layer, 72.0);
+            let export = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
+            let tysh = export.psd_raw.as_deref().unwrap();
+            let data = crate::psd::engine_data(&crate::psd::parse_tysh(tysh).unwrap().text).unwrap();
+            let paragraphs = data.path(&["EngineDict", "ParagraphRun", "RunArray"]).and_then(E::as_array).unwrap();
+            assert_eq!(paragraphs[0].path(&["ParagraphSheet", "Properties", "MojiKumi"]).and_then(E::as_i64), preset);
+            let parsed = crate::psd::text_layer_from_tysh(tysh, 72.0).unwrap();
+            assert_eq!(parsed.text, display);
+            let tracking: Vec<_> = parsed.runs.iter().scan(0, |at, run| {
+                let value = run.style.tracking * run.style.horizontal_scale;
+                let range = *at..*at + run.len;
+                *at = range.end;
+                Some(parsed.text[range].chars().map(move |_| value))
+            }).flatten().collect();
+            measured.push(tracking);
+        }
+        let delta: Vec<_> = measured[0].iter().zip(&measured[1]).map(|(plain, japanese)| plain - japanese).collect();
+        for (observed, wanted) in delta.into_iter().zip([boundary_space * 1.1, 0.0, boundary_space * 1.1, 0.0]) {
+            assert!((observed - wanted).abs() <= 1.6, "{source}: {observed} vs {wanted}");
+        }
+        assert_eq!(layer.text, source);
+        if boundary_space > 0.0 {
+            let mut mixed = vertical("甲！！～～乙", &families[0], 43.0);
+            mixed.runs[0].style.language = Some("ja".into());
+            let layout = engine.layout(&mixed, 72.0);
+            let export = crate::psd::prepare_text_for_psd(&mixed, 72.0, &layout, &mut engine.fonts, true).unwrap();
+            assert_eq!(export.text, "甲!!\u{2060}~~乙");
+        }
+    }
+}
+
+#[test]
 fn psd_centres_projected_comic_strokes_on_the_columns_ink_axis() {
     let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../../src/backend_v2/resources/fonts/ChisugaShotai_Regular0.2.12.1.ttf");

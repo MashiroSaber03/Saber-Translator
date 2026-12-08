@@ -18,35 +18,18 @@ pub(crate) fn uses_japanese_spacing(language: Option<&str>, face: Option<&FontDa
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
-enum Class { EastAsian, Western, Open, Close, OpenQuote, CloseQuote, Middle, Space, Other }
+pub(crate) enum Class { EastAsian, Western, Open, Close, OpenQuote, CloseQuote, Middle, Space, Other }
 
 impl Class {
     fn opens(self) -> bool { matches!(self, Self::Open | Self::OpenQuote) }
     fn closes(self) -> bool { matches!(self, Self::Close | Self::CloseQuote) }
     fn punctuation(self) -> bool { self.opens() || self.closes() || self == Self::Middle }
-}
 
-/// The spacing already present on both sides of a shaped cluster, in line-space pixels.
-pub(crate) struct Cell {
-    class: Class,
-    em: f32,
-    east_asian: bool,
-    japanese: bool,
-    before: f32,
-    after: f32,
-}
-
-impl Cell {
-    pub(crate) fn ideographic(em: f32, japanese: bool) -> Self {
-        Self { class: Class::EastAsian, em, east_asian: true, japanese, before: 0.0, after: 0.0 }
-    }
-
-    pub(crate) fn new(ch: char, em: f32, advance: f32, japanese: bool) -> Self {
+    pub(crate) fn of(ch: char) -> (Self, bool) {
         use Class as C;
         use GeneralCategory as Category;
         use LineBreak as Break;
 
-        let em = if em.is_finite() { em.max(0.0) } else { 0.0 };
         let lb = CodePointMapData::<Break>::new().get(ch);
         let category = CodePointMapData::<Category>::new().get(ch);
         let width = CodePointMapData::<EastAsianWidth>::new().get(ch);
@@ -62,8 +45,8 @@ impl Cell {
         let directional_quote = lb == Break::Quotation && width == EastAsianWidth::Ambiguous
             && matches!(category, Category::InitialPunctuation | Category::FinalPunctuation);
         let apostrophe = directional_quote && CodePointMapData::<WordBreak>::new().get(ch) == WordBreak::MidNumLet;
-        // Roman punctuation in the Latin-1 repertoire participates in Western spacing.
-        // Other standalone marks keep their shaped advance unless they have a class below.
+        // Latin-1 punctuation participates in Western spacing. Dash punctuation uses its
+        // own spacing class even when it is encoded with a Roman-width glyph.
         let roman_symbol = ch <= '\u{ff}' && matches!(category,
             Category::OpenPunctuation | Category::ClosePunctuation | Category::InitialPunctuation
             | Category::FinalPunctuation | Category::OtherPunctuation | Category::MathSymbol);
@@ -83,6 +66,7 @@ impl Cell {
             C::EastAsian
         } else if matches!(width, EastAsianWidth::Narrow | EastAsianWidth::Neutral | EastAsianWidth::Ambiguous)
             && matches!(script, Script::Latin | Script::Greek | Script::Cyrillic | Script::Common)
+            && category != Category::DashPunctuation
             && !matches!(lb, Break::Inseparable | Break::BreakBoth)
             && (ch.is_alphanumeric() || ch.is_ascii_graphic() || roman_symbol || category == Category::CurrencySymbol)
         {
@@ -90,6 +74,38 @@ impl Cell {
         } else {
             C::Other
         };
+        (class, wide)
+    }
+
+    pub(crate) fn between_scripts(self, next: Self, em: f32, next_em: f32) -> Option<f32> {
+        use Class as C;
+        match (self, next) {
+            (C::EastAsian, C::Western) => Some(em * 0.25),
+            (C::Western, C::EastAsian) => Some(next_em * 0.25),
+            _ => None,
+        }
+    }
+}
+
+/// The spacing already present on both sides of a shaped cluster, in line-space pixels.
+pub(crate) struct Cell {
+    class: Class,
+    em: f32,
+    east_asian: bool,
+    japanese: bool,
+    before: f32,
+    after: f32,
+}
+
+impl Cell {
+    pub(crate) fn ideographic(em: f32, japanese: bool) -> Self {
+        Self { class: Class::EastAsian, em, east_asian: true, japanese, before: 0.0, after: 0.0 }
+    }
+
+    pub(crate) fn new(ch: char, em: f32, advance: f32, japanese: bool) -> Self {
+        use Class as C;
+        let (class, wide) = Class::of(ch);
+        let em = if em.is_finite() { em.max(0.0) } else { 0.0 };
         // Proportional Western widths are glyph advances. Only an ideographic cell or a
         // full-em rendition of an ambiguous character can carry a built-in Japanese margin.
         let embedded = if wide || advance >= em - 0.01 { (advance - em * 0.5).clamp(0.0, em * 0.5) } else { 0.0 };
@@ -109,9 +125,10 @@ impl Cell {
         if !(prev.east_asian && prev.japanese || self.east_asian && self.japanese) {
             return 0.0;
         }
+        if let Some(space) = prev.class.between_scripts(self.class, prev.em, self.em) {
+            return space;
+        }
         let width = match (prev.class, self.class) {
-            (C::EastAsian, C::Western) => prev.em * 0.25,
-            (C::Western, C::EastAsian) => self.em * 0.25,
             (left, right) if (left.opens() || left == C::Space) && right.opens()
                 || left.closes() && (right.closes() || right == C::Space) => 0.0,
             (C::Middle | C::OpenQuote | C::CloseQuote, _) => prev.em * 0.25,

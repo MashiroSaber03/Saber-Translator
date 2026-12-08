@@ -1303,6 +1303,19 @@ fn hard_kinsoku_resource() -> E {
     E::Array(vec![E::Dict(fields.map(|(key, value)| (key.into(), E::String(value.into()))).collect())])
 }
 
+fn japanese_style_ranges(runs: &[TextRun], japanese_styles: &[bool]) -> Vec<std::ops::Range<usize>> {
+    runs.iter().zip(japanese_styles).scan(0, |at, (run, &enabled)| {
+        let start = *at;
+        *at += run.len;
+        Some((enabled, start..*at))
+    }).filter_map(|(enabled, range)| enabled.then_some(range)).collect()
+}
+
+fn paragraph_uses_mojikumi(japanese: &[std::ops::Range<usize>], start: usize, end: usize) -> bool {
+    let run = japanese.partition_point(|range| range.end <= start);
+    japanese.get(run).is_some_and(|range| range.start < end)
+}
+
 fn engine_data_for_layout(layer: &TextLayer, template: Option<E>, dpi: f32, japanese_styles: &[bool], groups: &Groups) -> E {
     let k = 72.0 / if dpi > 0.0 { dpi } else { 72.0 };
     let fresh = || E::Dict(vec![("EngineDict".into(), E::dict()), ("ResourceDict".into(), E::dict())]);
@@ -1358,11 +1371,7 @@ fn engine_data_for_layout(layer: &TextLayer, template: Option<E>, dpi: f32, japa
         .all(|set| set.as_array().and_then(|rules| rules.first()).and_then(|rule| rule.get("Name")).and_then(E::as_str) == Some(HARD_KINSOKU));
     let mut uses_hard_kinsoku = false;
     let scripts = CodePointMapData::<Script>::new();
-    let japanese: Vec<_> = runs.iter().zip(japanese_styles).scan(0, |at, (run, &enabled)| {
-        let start = *at;
-        *at += run.len;
-        Some((enabled, start..*at))
-    }).filter_map(|(enabled, range)| enabled.then_some(range)).collect();
+    let japanese = japanese_style_ranges(&runs, japanese_styles);
     // Photoshop needs one record per hard paragraph, including the terminal
     // marker. Native style runs may span paragraphs; use the style at each start.
     for (index, paragraph) in ed_text.split_inclusive('\r').enumerate() {
@@ -1378,8 +1387,7 @@ fn engine_data_for_layout(layer: &TextLayer, template: Option<E>, dpi: f32, japa
                 properties.set(&key, value);
             }
         }
-        let run = japanese.partition_point(|r| r.end <= at);
-        let japanese_paragraph = japanese.get(run).is_some_and(|r| r.start < at + paragraph.len());
+        let japanese_paragraph = paragraph_uses_mojikumi(&japanese, at, at + paragraph.len());
         if japanese_paragraph && properties.get("MojiKumi").is_none() {
             properties.set("MojiKumi", E::Int(1));
         }

@@ -24,7 +24,7 @@ use parley::{
 };
 use photocraft_doc::TextLayer;
 use photocraft_doc::text::{Caps, CharStyle, Kerning, Orientation, TextAlign, TextDirection, TextShape};
-use skrifa::raw::types::Tag;
+use skrifa::{GlyphId, raw::types::Tag};
 
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -594,6 +594,42 @@ fn break_contextual_lines(layout: &mut Layout<RunBrush>, width: f32, first_inden
 impl Layouter {
     pub fn new() -> Self {
         Self { lcx: LayoutContext::new(), optical: crate::optical::Cache::default() }
+    }
+
+    fn shape_sideways(&mut self, fonts: &mut FontDb, style: &CharStyle, text: &str) -> Layout<RunBrush> {
+        let caps = small_caps_mode(style.caps, style.caps == Caps::SmallCaps && probe_smcp(fonts, style));
+        let mut builder = self.lcx.ranged_builder(&mut fonts.fcx, text, 1.0, false);
+        for property in style_props(style, 1.0, &[], 0, caps, true) {
+            builder.push_default(property);
+        }
+        let mut layout = builder.build(text);
+        layout.break_all_lines(None);
+        layout
+    }
+
+    /// Resolve a glyph on the horizontal shaping path used by rotated vertical runs.
+    pub(crate) fn sideways_glyph(&mut self, fonts: &mut FontDb, face: &FontData, style: &CharStyle, ch: char) -> Option<GlyphId> {
+        let mut buffer = [0; 4];
+        let layout = self.shape_sideways(fonts, style, ch.encode_utf8(&mut buffer));
+        let line = layout.lines().next()?;
+        let run = line.runs().next()?;
+        if run.font() != face { return None; }
+        let cluster = run.clusters().next()?;
+        let mut glyphs = cluster.glyphs();
+        let glyph = GlyphId::new(glyphs.next()?.id);
+        (glyph != GlyphId::NOTDEF && glyphs.next().is_none()).then_some(glyph)
+    }
+
+    pub(crate) fn sideways_ligature_continuations(&mut self, fonts: &mut FontDb, style: &CharStyle, text: &str) -> Vec<usize> {
+        let layout = self.shape_sideways(fonts, style, text);
+        let mut offsets = Vec::new();
+        for line in layout.lines() {
+            for run in line.runs() {
+                offsets.extend(run.clusters().filter(|cluster| cluster.is_ligature_continuation()).map(|cluster| cluster.text_range().start));
+            }
+        }
+        offsets.sort_unstable();
+        offsets
     }
 
     pub fn layout(&mut self, fonts: &mut FontDb, t: &TextLayer, dpi: f32) -> TextLayout {
