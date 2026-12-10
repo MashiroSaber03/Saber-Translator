@@ -56,6 +56,18 @@ pub struct FontVariation {
     pub value: f32,
 }
 
+/// Overrides the automatic orientation of letters and digits within vertical text.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum VerticalTextMode {
+    Combined,
+    Upright,
+}
+
+pub fn is_vertical_roman(ch: char) -> bool {
+    ch.is_ascii_alphanumeric() || matches!(ch, '０'..='９' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ')
+}
+
 /// Character style (Photoshop's Character panel).
 #[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
 #[serde(default)]
@@ -101,6 +113,9 @@ pub struct CharStyle {
     pub variations: Vec<FontVariation>,
     /// BCP-47 language tag (affects shaping and line breaking).
     pub language: Option<String>,
+    /// None uses the automatic orientation and comic grouping rules.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub vertical_orientation: Option<VerticalTextMode>,
     /// Applied character style (id in [`crate::TextStyles`]); `None` = "None". Attributes above
     /// stay fully resolved; differences from the style are local overrides.
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -135,6 +150,7 @@ impl Default for CharStyle {
             features: Vec::new(),
             variations: Vec::new(),
             language: None,
+            vertical_orientation: None,
             style_sheet: None,
         }
     }

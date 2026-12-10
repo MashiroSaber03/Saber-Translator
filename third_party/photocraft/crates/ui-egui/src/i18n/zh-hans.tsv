@@ -898,6 +898,9 @@
 	Bicubic	双三次
 	Bicubic (smooth gradients)	双三次（平滑渐变）
 	Automatic	自动
+	Character Orientation	字符朝向
+	Horizontal in Vertical Text	横着并排
+	Upright Characters	逐字直立
 	Bicubic Smoother (enlargement)	双三次（较平滑）（扩大）
 	Bicubic Sharper (reduction)	双三次（较锐利）（缩减）
 	Bilinear	双线性

@@ -1837,6 +1837,31 @@ pub(crate) fn styles_at(app: &PhotocraftApp) -> Option<(photocraft_doc::text::Ch
     Some((c, p))
 }
 
+fn vertical_orientation_at_selection(app: &PhotocraftApp) -> Option<&'static str> {
+    use photocraft_doc::text::{Orientation, VerticalTextMode, is_vertical_roman};
+    let (layer, Some([from, to])) = target(app)? else { return None };
+    let text = text_layer(&app.session.active()?.doc, LayerId(layer))?;
+    if text.orientation != Orientation::Vertical || from == to { return None; }
+    let from = byte_of(&text.text, from);
+    let to = byte_of(&text.text, to);
+    let mut end = 0;
+    let mut selected = None;
+    for run in text.char_runs() {
+        let start = end.max(from);
+        end += run.len;
+        let stop = end.min(to);
+        if start >= stop || !text.text[start..stop].chars().any(is_vertical_roman) { continue; }
+        let value = match run.style.vertical_orientation {
+            None => "auto",
+            Some(VerticalTextMode::Combined) => "combined",
+            Some(VerticalTextMode::Upright) => "upright",
+        };
+        if selected.is_some_and(|prior| prior != value) { return Some("mixed"); }
+        selected = Some(value);
+    }
+    selected
+}
+
 /// Kerning shown for the target: at a collapsed caret, the pair before it (Photoshop's
 /// Character panel); else the style at the selection.
 fn kerning_at(app: &PhotocraftApp) -> Option<(photocraft_doc::text::Kerning, f32)> {
@@ -2158,6 +2183,20 @@ fn type_sections(app: &mut PhotocraftApp, ui: &mut egui::Ui, character: bool, pa
             }
         });
         axis_sliders(app, ui, &c);
+        if let Some(mut orientation) = vertical_orientation_at_selection(app) {
+            let options = [
+                ("auto", "Automatic"),
+                ("combined", "Horizontal in Vertical Text"),
+                ("upright", "Upright Characters"),
+            ];
+            row(ui, &mut |ui| {
+                ui.label(crate::i18n::t("Character Orientation"));
+                let width = ui.available_width();
+                if crate::widgets::dropdown(ui, "props-vertical-orientation", &mut orientation, &options, width) {
+                    apply(app, ui.ctx(), json!({"verticalOrientation": orientation}));
+                }
+            });
+        }
         row(ui, &mut |ui| {
             let k = shown_scale(app);
             // Hover tips stay English until wired through `tl!` in a multi-locale change

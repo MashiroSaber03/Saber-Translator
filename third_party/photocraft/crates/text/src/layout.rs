@@ -679,7 +679,7 @@ impl Layouter {
         let para_style_at = |off: usize| &paras[para_starts.iter().rposition(|&s| s <= off).unwrap_or(0)].style;
 
         let text = &t.text;
-        let comic_groups = crate::comic::Groups::for_text(text, vertical);
+        let comic_groups = crate::comic::Groups::for_text(text, vertical, &runs);
         let (box_rect, is_box) = match t.shape {
             TextShape::Box { x, y, width, height } => ((x, y, width, height), true),
             // Path text is laid out as one point-text line, then bent onto the path.
@@ -792,7 +792,7 @@ impl Layouter {
             let display_range = |g: &crate::comic::Group| offsets.display(g.range.start - prange.start)..offsets.display(g.range.end - prange.start);
             let cells: Vec<_> = groups.iter().filter(|g| g.kind == GroupKind::Upright).map(display_range).collect();
             let linear: Vec<_> = groups.iter().filter(|g| g.kind == GroupKind::Linear).map(display_range).collect();
-            let unbroken: Vec<_> = groups.iter().map(display_range)
+            let unbroken: Vec<_> = groups.iter().filter(|g| g.kind != GroupKind::Stacked).map(display_range)
                 .filter(|r| ptext[r.clone()].chars().nth(1).is_some()).collect();
             let cell_steps: Vec<_> = cells.iter().map(|range| {
                 let members = &ptext[range.clone()];
@@ -814,9 +814,12 @@ impl Layouter {
                     let paired = crate::comic::range_at(&cells, start).is_some_and(|i| cell_steps[i].1 > 1.0);
                     // Shape the members of a linear group on the same horizontal baseline
                     // before rotating the line; independent vertical forms can break its stroke.
-                    let rotated = start >= prefix.len() && comic_groups.at(map(start)).is_some_and(|g| g.kind != GroupKind::Upright);
-                    let form = if paired || rotated { VerticalForm::Sideways } else {
-                        VerticalForm::of(ch, face.is_some_and(|face| face.japanese), font, out.styles[si].language.as_deref())
+                    let kind = if start >= prefix.len() { comic_groups.at(map(start)).map(|g| g.kind) } else { None };
+                    let form = match kind {
+                        Some(GroupKind::Stacked) => VerticalForm::Upright,
+                        Some(GroupKind::Linear | GroupKind::Sideways) => VerticalForm::Sideways,
+                        _ if paired => VerticalForm::Sideways,
+                        _ => VerticalForm::of(ch, face.is_some_and(|face| face.japanese), font, out.styles[si].language.as_deref()),
                     };
                     if let Some((range, _)) = forms.last_mut().filter(|(_, prior)| *prior == form) {
                         range.end = end;

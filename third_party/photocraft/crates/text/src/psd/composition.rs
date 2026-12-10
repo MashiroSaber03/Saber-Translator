@@ -5,7 +5,7 @@ use std::collections::BTreeMap;
 
 use photocraft_doc::TextLayer;
 
-use super::{D, E, HARD_KINSOKU, HARD_KINSOKU_RULES, MAX_TEXT_INDEX, TATE_CHU_YOKO, ed, engine_data, parse_tysh, real, txt2_style_runs, with_txt2_styles};
+use super::{D, E, HARD_KINSOKU, HARD_KINSOKU_RULES, MAX_TEXT_INDEX, ed, engine_data, parse_tysh, real, txt2_style_runs, with_txt2_styles};
 
 fn dict<const N: usize>(entries: [(&str, E); N]) -> E {
     E::Dict(entries.into_iter().map(|(key, value)| (key.into(), value)).collect())
@@ -146,7 +146,7 @@ fn style_runs(engine: &E, fonts: &mut Vec<String>, layer: &TextLayer, needs_mode
         .zip(runs.get("RunLengthArray")?.as_array()?)
         .map(|(row, length)| {
             let source = row.path(&["StyleSheet", "StyleSheetData"])?;
-            *needs_model |= source.get("BaselineDirection").and_then(E::as_i64) == Some(TATE_CHU_YOKO)
+            *needs_model |= source.get("BaselineDirection").is_some()
                 || source.get("NoBreak").and_then(E::as_bool) == Some(true);
             let local = usize::try_from(source.get("Font")?.as_i64()?).ok()?;
             let name = local_fonts.get(local)?.get("Name")?.as_str()?;

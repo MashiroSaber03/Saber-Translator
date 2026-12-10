@@ -24,7 +24,8 @@ mod presentation;
 pub use composition::build_composition_txt2;
 use crate::fonts::guess_from_postscript;
 
-// Photoshop's editable Tate-Chu-Yoko (cross-stream baseline).
+// Photoshop's editable vertical Roman alignment and Tate-Chu-Yoko.
+const UPRIGHT_ROMAN: i64 = 1;
 const TATE_CHU_YOKO: i64 = 3;
 
 /// Parsed `TySh` contents.
@@ -705,7 +706,8 @@ fn manual(s: &CharStyle) -> bool {
 struct EngineRunStyle {
     automatic_kerning: bool,
     kern: i64,
-    tate_chu_yoko: Option<usize>,
+    // Include the cell start to keep adjacent Tate-Chu-Yoko runs distinct.
+    baseline_direction: Option<(i64, usize)>,
     no_break: bool,
 }
 
@@ -732,9 +734,14 @@ fn pair_runs(ed_text: &str, runs: &[TextRun], groups: &Groups) -> Vec<(usize, En
             None => k != 0,
         };
         let group = groups.at(byte);
+        let baseline_direction = group.and_then(|g| {
+            if g.cross { Some((TATE_CHU_YOKO, g.range.start)) }
+            else if g.kind == GroupKind::Stacked { Some((UPRIGHT_ROMAN, 0)) }
+            else { None }
+        });
         let fields = EngineRunStyle { automatic_kerning: !off, kern: k,
-            tate_chu_yoko: group.filter(|g| g.cross).map(|g| g.range.start),
-            no_break: group.is_some_and(|g| g.kind != GroupKind::Upright) };
+            baseline_direction,
+            no_break: group.is_some_and(|g| matches!(g.kind, GroupKind::Linear | GroupKind::Sideways)) };
         match out.last_mut() {
             Some(last) if last.0 == ri && last.1 == fields => last.2 += n,
             _ => out.push((ri, fields, n)),
@@ -1285,7 +1292,7 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
 
 /// Updates (or creates) an EngineData tree for `layer`.
 pub fn build_engine_data(layer: &TextLayer, template: Option<E>, dpi: f32) -> E {
-    engine_data_for_layout(layer, template, dpi, &[], &Groups::for_text(&layer.text, layer.orientation == Orientation::Vertical))
+    engine_data_for_layout(layer, template, dpi, &[], &Groups::for_text(&layer.text, layer.orientation == Orientation::Vertical, &layer.char_runs()))
 }
 
 const HARD_KINSOKU: &str = "PhotoshopKinsokuHard";
@@ -1353,8 +1360,8 @@ fn engine_data_for_layout(layer: &TextLayer, template: Option<E>, dpi: f32, japa
         let mut data = style_sheet_data(&r.style, fi, k);
         data.set("AutoKerning", E::Bool(style.automatic_kerning));
         data.set("Kerning", E::Int(style.kern));
-        if style.tate_chu_yoko.is_some() {
-            data.set("BaselineDirection", E::Int(TATE_CHU_YOKO));
+        if let Some((direction, _)) = style.baseline_direction {
+            data.set("BaselineDirection", E::Int(direction));
         }
         if style.no_break { data.set("NoBreak", E::Bool(true)); }
         sruns.push(E::Dict(vec![("StyleSheet".into(), E::Dict(vec![("StyleSheetData".into(), data)]))]));
@@ -1541,7 +1548,7 @@ fn engine_antialias(n: f64) -> Option<AntiAlias> {
 /// Builds the `TySh` block for `layer`, patching its current `psd_raw` when present.
 /// `ink` is the layer's rendered bounds in text space (for `bounds`/`boundingBox`).
 pub fn build_tysh(layer: &TextLayer, dpi: f32, ink: Option<[f32; 4]>) -> Vec<u8> {
-    let groups = Groups::for_text(&layer.text, layer.orientation == Orientation::Vertical);
+    let groups = Groups::for_text(&layer.text, layer.orientation == Orientation::Vertical, &layer.char_runs());
     tysh_for_layout(layer, dpi, ink, &[], &groups)
 }
 

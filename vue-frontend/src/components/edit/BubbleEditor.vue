@@ -96,6 +96,21 @@
             <span>{{ copyLabel }}</span>
           </UiButton>
         </div>
+        <div v-if="canSetVerticalOrientation" class="bubble-editor__character-orientation" role="group" aria-label="字符朝向">
+          <span class="bubble-editor__text-scope">字符朝向</span>
+          <UiButton
+            v-for="option in verticalOrientationOptions"
+            :key="option.value"
+            variant="toolbar"
+            class="bubble-editor__text-action"
+            :aria-pressed="verticalOrientation === option.value"
+            :disabled="disabled"
+            @mousedown.prevent
+            @click="setVerticalOrientation(option.value)"
+          >
+            {{ option.label }}
+          </UiButton>
+        </div>
       </div>
     </div>
 
@@ -577,6 +592,7 @@ const {
   setCharacterMetric,
   openTypeOptions,
   setOpenType,
+  verticalOrientationOptions, canSetVerticalOrientation, verticalOrientation, setVerticalOrientation,
   handleRichSelection,
   handleRichChange,
   toggleTextStyle,
@@ -697,6 +713,8 @@ defineExpose({ focusText: () => translatedTextInput.value?.focus(), applyPickedC
 .bubble-editor__text-actions { display: flex; flex-wrap: wrap; align-items: center; justify-content: flex-end; gap: 6px; margin-top: 6px; }
 .bubble-editor__text-actions--format { justify-content: space-between; margin-top: 0; padding: 4px 0 12px; border-bottom: 1px solid var(--color-border-muted); }
 .bubble-editor__format-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; margin-left: auto; }
+.bubble-editor__character-orientation { display: flex; flex: 1 0 100%; flex-wrap: wrap; align-items: center; gap: 6px; }
+.bubble-editor__character-orientation button[aria-pressed="true"] { color: var(--color-action-brand); border-color: var(--color-action-brand); }
 .bubble-editor__emphasis-icon { font-size: 13px; text-emphasis: filled dot; }
 .bubble-editor__text-scope { color: var(--color-text-secondary); font-size: 11px; line-height: 24px; white-space: nowrap; }
 .bubble-editor__text-action { display: inline-flex; align-items: center; gap: 5px; padding: 5px 8px; font-size: 12px; }

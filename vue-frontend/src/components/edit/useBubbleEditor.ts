@@ -66,6 +66,13 @@ const RECIPE_OPTION_PREFIX = 'recipe:'
 const LAYER_STYLE_OPTION_PREFIX = 'fx:'
 const CLEAR_LAYER_STYLE_OPTION = 'fx:__clear__'
 
+const verticalOrientationOptions = [
+  { value: 'auto', label: '自动' },
+  { value: 'combined', label: '横着并排' },
+  { value: 'upright', label: '逐字直立' },
+] as const
+type VerticalOrientation = typeof verticalOrientationOptions[number]['value']
+
 export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit) {
   const { favorites, name: favoriteName, save: saveFavorite, remove: deleteFavorite } = useTextStyleFavorites()
   const layerStyleGroups = ref<Awaited<ReturnType<typeof listEditorLayerStyles>>>([])
@@ -112,6 +119,13 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     ? props.selectedBubbles!.flatMap(bubble => bubble.richText?.runs.map(run => run.style)
       ?? [defaultRun(bubble, editorFonts.value.find(font => font.id === bubble.fontFamily)?.style)])
     : textSelection.value.styles)
+  const canSetVerticalOrientation = computed(() => localTextDirection.value === 'vertical' && textSelection.value.active
+    && /[a-z0-9０-９Ａ-Ｚａ-ｚ]/i.test(translatedTextInput.value?.getSelectedText?.() ?? ''))
+  const verticalOrientation = computed(() => {
+    const styles = textSelection.value.styles
+    const mode = styles[0]?.vertical_orientation ?? 'auto'
+    return styles.every(style => (style.vertical_orientation ?? 'auto') === mode) ? mode : null
+  })
   function fontForStyle(style: RunStyle): EditorFont | undefined {
     return editorFonts.value.find(font => style.postscript_name
       ? font.style.postscript_name === style.postscript_name
@@ -264,6 +278,12 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
 
   function setOpenType(tag: OpenTypeTag, enabled: boolean): void {
     formatText(style => openTypePatch(style, tag, enabled))
+  }
+
+  function setVerticalOrientation(mode: VerticalOrientation): void {
+    if (canSetVerticalOrientation.value) {
+      translatedTextInput.value?.format?.({ vertical_orientation: mode === 'auto' ? null : mode })
+    }
   }
 
   const colorPopover = shallowRef<{ field: BubbleColorField; anchor: HTMLElement } | null>(null)
@@ -605,6 +625,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     setCharacterMetric,
     openTypeOptions,
     setOpenType,
+    verticalOrientationOptions, canSetVerticalOrientation, verticalOrientation, setVerticalOrientation,
     handleRichSelection,
     handleRichChange,
     toggleTextStyle,

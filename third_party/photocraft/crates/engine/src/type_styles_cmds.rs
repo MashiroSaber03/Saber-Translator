@@ -84,7 +84,7 @@ fn id_param(cmd: &str, p: &Value) -> Result<Option<u32>> {
 /// A character style with every field changed from the default, to see which fields a set of
 /// Character-panel keys touches.
 fn perturbed_char() -> CharStyle {
-    use photocraft_doc::text::{Caps, FontFeature, FontVariation, Kerning};
+    use photocraft_doc::text::{Caps, FontFeature, FontVariation, Kerning, VerticalTextMode};
     CharStyle {
         font_family: "\u{1}".into(),
         font_style: "\u{1}".into(),
@@ -111,6 +111,7 @@ fn perturbed_char() -> CharStyle {
         features: vec![FontFeature { tag: "\u{1}".into(), value: 9 }],
         variations: vec![FontVariation { axis: "\u{1}".into(), value: -1.0 }],
         language: Some("\u{1}".into()),
+        vertical_orientation: Some(VerticalTextMode::Upright),
         style_sheet: None,
     }
 }

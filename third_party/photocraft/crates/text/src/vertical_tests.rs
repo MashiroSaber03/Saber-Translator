@@ -4,7 +4,7 @@
 
 use photocraft_color::PixelFormat;
 use photocraft_doc::TextLayer;
-use photocraft_doc::text::{CharStyle, Orientation, TextRun, TextShape};
+use photocraft_doc::text::{CharStyle, Orientation, TextRun, TextShape, VerticalTextMode};
 use photocraft_geom::Affine;
 
 use crate::TextEngine;
@@ -504,7 +504,7 @@ fn legacy_comic_grouping_projects_from_source_once_for_layout_and_psd() {
     assert_eq!(layout.glyphs.iter().rev().take(4).filter(|g| g.orient == GlyphOrient::Rotated).count(), 4);
 
     let sample = "AB CD 9。09:30";
-    let codes = crate::comic::Groups::for_text(sample, true);
+    let codes = crate::comic::Groups::for_text(sample, true, &[]);
     let spans: Vec<_> = codes.spans.iter().map(|g| &sample[g.range.clone()]).collect();
     assert_eq!(spans, ["09", "30"]);
 
@@ -752,6 +752,43 @@ fn psd_tight_columns_preserve_spacing_with_native_baseline_shift() {
     let TextShape::Box { width, .. } = parsed.shape else { panic!("expected a paragraph frame") };
     assert!((width - 134.4).abs() < 0.001);
     assert_eq!(layer.runs[1].style.baseline_shift_pt, 2.0);
+}
+
+#[test]
+fn selected_roman_modes_preserve_spelling_and_write_editable_psd_baselines() {
+    let mut engine = TextEngine::new();
+    for (word, automatic_cell) in [("12", true), ("2026", false), ("OK", true), ("OpenAI", false)] {
+        let text = format!("甲{word}乙");
+        let edge = "甲".len();
+        let mut layer = vertical(&text, "Inter", 36.0);
+        let base = layer.runs[0].style.clone();
+        for mode in [None, Some(VerticalTextMode::Combined), Some(VerticalTextMode::Upright)] {
+            layer.runs = vec![
+                TextRun { len: edge, style: base.clone() },
+                TextRun { len: word.len(), style: CharStyle { vertical_orientation: mode, ..base.clone() } },
+                TextRun { len: edge, style: base.clone() },
+            ];
+            let layout = engine.layout(&layer, 72.0);
+            let combined = mode.map_or(automatic_cell, |mode| mode == VerticalTextMode::Combined);
+            let letters: Vec<_> = layout.clusters.iter().filter(|c| (edge..edge + word.len()).contains(&c.range.start)).collect();
+            assert_eq!(letters.len(), word.len(), "{word} {mode:?}");
+            assert!(letters.iter().all(|c| c.combined.is_some() == combined), "{word} {mode:?}");
+            if mode == Some(VerticalTextMode::Upright) {
+                assert!(layout.glyphs[1..=word.len()].iter().all(|g| g.orient == GlyphOrient::Upright));
+                assert!(layout.glyphs[1..=word.len()].windows(2).all(|pair| pair[1].y > pair[0].y));
+            }
+            let export = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
+            assert_eq!(export.text, text, "{word} {mode:?}");
+            let tysh = crate::psd::parse_tysh(export.psd_raw.as_ref().unwrap()).unwrap();
+            let data = crate::psd::engine_data(&tysh.text).unwrap();
+            let runs = data.path(&["EngineDict", "StyleRun", "RunArray"]).unwrap().as_array().unwrap();
+            let flags: Vec<_> = runs.iter().filter_map(|run| {
+                run.path(&["StyleSheet", "StyleSheetData", "BaselineDirection"])?.as_i64()
+            }).collect();
+            let expected = if combined { vec![3] } else if mode.is_some() { vec![1] } else { vec![] };
+            assert_eq!(flags, expected, "{word} {mode:?}");
+        }
+    }
 }
 
 #[test]

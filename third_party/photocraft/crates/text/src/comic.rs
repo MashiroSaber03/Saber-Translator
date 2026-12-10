@@ -4,6 +4,7 @@ use std::{collections::BTreeSet, iter::Peekable, ops::Range};
 
 use icu_properties::{CodePointMapData, props::EastAsianWidth};
 use parley::FontData;
+use photocraft_doc::text::{TextRun, VerticalTextMode, is_vertical_roman};
 use skrifa::{FontRef, MetadataProvider};
 
 use crate::layout::{GlyphOrient, TextLayout, glyph_scale};
@@ -50,6 +51,7 @@ pub(crate) fn linear_family(ch: char) -> Option<LinearFamily> {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum GroupKind {
     Upright,
+    Stacked,
     Linear,
     Sideways,
 }
@@ -71,7 +73,7 @@ pub(crate) struct Groups {
 }
 
 fn short_word_char(ch: char) -> bool {
-    ch.is_ascii_alphanumeric() || matches!(ch, '_' | '-' | '０'..='９' | 'Ａ'..='Ｚ' | 'ａ'..='ｚ')
+    is_vertical_roman(ch) || matches!(ch, '_' | '-')
 }
 
 pub(crate) fn takes_cross_baseline(text: &str) -> bool {
@@ -85,7 +87,7 @@ impl Groups {
         self.spans.is_empty() && self.tags.is_empty()
     }
 
-    pub(crate) fn for_text(text: &str, vertical: bool) -> Self {
+    pub(crate) fn for_text(text: &str, vertical: bool, runs: &[TextRun]) -> Self {
         let mut groups = Self::default();
         if !vertical { return groups; }
         let mut plain = 0;
@@ -109,7 +111,45 @@ impl Groups {
             }
         }
         groups.scan(&text[plain..], plain);
+        groups.apply_roman_modes(text, runs);
         groups
+    }
+
+    fn apply_roman_modes(&mut self, text: &str, runs: &[TextRun]) {
+        let mut overrides: Vec<Group> = Vec::new();
+        let mut start = 0;
+        for run in runs {
+            let end = start + run.len;
+            if let Some(mode) = run.style.vertical_orientation {
+                let kind = match mode {
+                    VerticalTextMode::Combined => GroupKind::Upright,
+                    VerticalTextMode::Upright => GroupKind::Stacked,
+                };
+                for (offset, ch) in text[start..end].char_indices() {
+                    let at = start + offset;
+                    if !is_vertical_roman(ch) || range_at(&self.tags, at).is_some() { continue; }
+                    let next = at + ch.len_utf8();
+                    if let Some(group) = overrides.last_mut().filter(|g| g.kind == kind && g.range.end == at) {
+                        group.range.end = next;
+                    } else {
+                        overrides.push(Group {
+                            range: at..next, source: at, kind, cross: kind == GroupKind::Upright,
+                            fold: false, narrow: false,
+                        });
+                    }
+                }
+            }
+            start = end;
+        }
+        if overrides.is_empty() { return; }
+        // A manual group replaces any automatic cell it touches. Scan first so the
+        // ends of an unselected long word do not become new automatic two-letter cells.
+        self.spans.retain(|group| {
+            let next = overrides.partition_point(|g| g.range.end <= group.range.start);
+            overrides.get(next).is_none_or(|g| g.range.start >= group.range.end)
+        });
+        self.spans.extend(overrides);
+        self.spans.sort_unstable_by_key(|group| group.range.start);
     }
 
     pub(crate) fn at(&self, at: usize) -> Option<&Group> {

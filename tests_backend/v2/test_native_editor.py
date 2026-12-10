@@ -766,6 +766,45 @@ def _native_edit(platform, page, result, fonts, tmp_path, params):
     return saved['document']
 
 
+def test_vertical_orientation_survives_ordinary_and_fine_edits(content_platform, tmp_path):
+    page, original, _, _ = _text_page(content_platform)
+    _, engine, repository, storage, *_ = content_platform
+    bubble = original['bubbles'][0]
+    before, selected, after = '甲12乙', '2026', '丙OK丁OpenAI戊'
+    text = before + selected + after
+    style = bubble['payload']['richText']['runs'][0]['style']
+    runs = [
+        {'len': len(chunk.encode()), 'style': dict(style, **properties)}
+        for chunk, properties in (
+            (before, {}), (selected, {'vertical_orientation': 'combined'}), (after, {}),
+        )
+    ]
+    repository.mutate_page_document(
+        page_id=page, base_revision=original['documentRevision'], idempotency_key='ordinary-orientation',
+        mutations=[dict(op='patch', clientMutationId='orientation', bubbleId=bubble['bubbleId'],
+            fields={'textDirection': 'vertical', 'translatedText': text, 'richText': {'runs': runs, 'paragraphs': []}})],
+    )
+    editor = NativeEditor(storage)
+    with engine.connect() as connection:
+        result = editor.prepare(connection, page)
+        fonts = editor.font_files(connection)
+    start = text.index('OpenAI')
+    saved = _native_edit(content_platform, page, result, fonts, tmp_path,
+                         {'range': [start, start + len('OpenAI')], 'verticalOrientation': 'upright'})
+    with engine.connect() as connection:
+        reopened = editor.prepare(connection, page).bubbles[0]['payload']
+    assert reopened['translatedText'] == text
+    assert reopened['richText'] == saved['bubbles'][0]['payload']['richText']
+    remaining = text.encode()
+    overrides = {}
+    for run in reopened['richText']['runs']:
+        chunk, remaining = remaining[:run['len']], remaining[run['len']:]
+        if mode := run['style'].get('vertical_orientation'):
+            overrides[chunk.decode()] = mode
+    assert not remaining
+    assert overrides == {'2026': 'combined', 'OpenAI': 'upright'}
+
+
 def test_size_only_edit_and_fit_keep_the_spacing_multiplier_from_native_text(content_platform, tmp_path):
     page, _, result, fonts = _text_page(content_platform)
     _, engine, repository, storage, *_ = content_platform
