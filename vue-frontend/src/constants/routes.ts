@@ -8,5 +8,6 @@ export const APP_ROUTE_PATHS = {
   translate: '/translate',
   reader: '/reader',
   insight: '/insight',
+  mangaContinuation: '/insight/continuation',
   characterStudio: '/insight/character-studio',
 } as const

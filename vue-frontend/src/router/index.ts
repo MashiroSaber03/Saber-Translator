@@ -70,6 +70,15 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '漫画分析', publicFeature: 'insight' }
   },
   {
+    path: APP_ROUTE_PATHS.mangaContinuation,
+    name: 'manga-continuation',
+    component: () => import('@/views/MangaContinuationView.vue'),
+    meta: { title: '漫画续写', publicFeature: 'insight' },
+    props: (route) => ({
+      bookId: typeof route.query.book === 'string' ? route.query.book : '',
+    }),
+  },
+  {
     path: APP_ROUTE_PATHS.characterStudio,
     name: 'character-studio',
     component: () => import('@/views/CharacterStudioView.vue'),

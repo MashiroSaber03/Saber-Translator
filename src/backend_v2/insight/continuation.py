@@ -5,19 +5,33 @@ from __future__ import annotations
 import asyncio
 from collections.abc import Mapping, Sequence
 from datetime import timedelta
+from hashlib import sha256
 from io import BytesIO
 import json
 from pathlib import Path
+import re
 import tempfile
 from typing import Any, Protocol
 import uuid
 import zipfile
 
-from sqlalchemy import Engine, delete, func, insert, select, update
+from sqlalchemy import Engine, delete, func, insert, literal, select, update
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.serialization import canonical_json as _json
+from src.backend_v2.insight.continuation_artwork import artwork_box, lettering_lines, paste_redraw, redraw_input
+from src.backend_v2.insight.continuation_delivery import continuation_export_images, open_typesetting_chapter
+from src.backend_v2.insight.continuation_production import describe_panels, dialogue_text, page_panels, scene_references
+from src.backend_v2.insight.continuation_references import (
+    crop_character_reference,
+    find_character_regions,
+    match_cast_names,
+    original_source_pages,
+    scene_source_numbers,
+    source_reference_pages,
+)
+from src.backend_v2.insight.continuation_review import MAX_REVIEW_REDRAWS, review_page
 from src.backend_v2.insight.derived import (
     AnalysisInputSnapshot,
     InsightDerivedRepository,
@@ -55,6 +69,7 @@ from src.backend_v2.storage.schema import (
     continuation_projects,
     continuation_scripts,
     chapters,
+    bubbles,
     jobs,
     job_artifacts,
     page_assets,
@@ -71,6 +86,13 @@ def _load(value: object) -> object:
     return json.loads(value)
 
 
+def latest_continuation(book_id: str):
+    return (
+        select(continuation_projects).where(continuation_projects.c.book_id == book_id)
+        .order_by(continuation_projects.c.episode.desc()).limit(1)
+    )
+
+
 class ContinuationRepository:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -78,11 +100,7 @@ class ContinuationRepository:
 
     def bootstrap(self, *, book_id: str) -> dict[str, Any]:
         with self.engine.connect() as connection:
-            project = connection.execute(
-                select(continuation_projects).where(
-                    continuation_projects.c.book_id == book_id
-                )
-            ).mappings().one_or_none()
+            project = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
             if project is None:
                 checked_snapshot = self._snapshot_or_none(book_id=book_id)
                 active_run_id = (
@@ -179,11 +197,7 @@ class ContinuationRepository:
                 )
             run_id = snapshot.source_run_id
             analysis_inputs = _snapshot_inputs(snapshot)
-            project = connection.execute(
-                select(continuation_projects).where(
-                    continuation_projects.c.book_id == book_id
-                )
-            ).mappings().one_or_none()
+            project = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
             if project is None:
                 project_id = str(uuid.uuid4())
                 connection.execute(
@@ -198,6 +212,7 @@ class ContinuationRepository:
                                 "pageCount": 15,
                                 "styleReferencePages": 3,
                                 "direction": "",
+                                "editableDialogue": True,
                                 "analysisInputs": analysis_inputs,
                                 "analysisInputFingerprint": snapshot.fingerprint,
                             }
@@ -318,9 +333,14 @@ class ContinuationRepository:
         project_id: str,
         base_revision: int,
         config: Mapping[str, Any],
+        script_alternatives: object = None,
     ) -> dict[str, Any]:
         base_revision = _positive_integer(base_revision, "baseRevision")
         normalized = _validated_project_config(config)
+        alternatives = (
+            _validated_script_alternatives(script_alternatives)
+            if script_alternatives is not None else None
+        )
         now = utcnow()
         with immediate_transaction(self.engine) as connection:
             scope = f"PATCH:updateContinuationProject:{project_id}"
@@ -331,6 +351,7 @@ class ContinuationRepository:
                 payload={
                     "baseRevision": base_revision,
                     "config": normalized,
+                    **({"scriptAlternatives": alternatives} if alternatives is not None else {}),
                 },
                 now=now,
             )
@@ -368,6 +389,13 @@ class ContinuationRepository:
                     "analysisInputFingerprint": analysis_fingerprint,
                 }
             )
+            for field in ("typesettingChapterId", "previousEpisode"):
+                if field in current_payload:
+                    normalized[field] = current_payload[field]
+            if alternatives is not None:
+                normalized["scriptAlternatives"] = alternatives
+            elif "scriptAlternatives" in current_payload:
+                normalized["scriptAlternatives"] = current_payload["scriptAlternatives"]
             changed = connection.execute(
                 update(continuation_projects)
                 .where(
@@ -414,6 +442,7 @@ class ContinuationRepository:
         project_id: str,
         base_revision: int,
         asset_ids: Sequence[str],
+        scene_refs: object = None,
     ) -> dict[str, Any]:
         base_revision = _positive_integer(base_revision, "baseRevision")
         normalized = list(asset_ids)
@@ -421,6 +450,8 @@ class ContinuationRepository:
             raise ValueError("reference assetIds must be non-empty strings")
         if len(set(normalized)) != len(normalized):
             raise ValueError("reference assetIds must be unique")
+        if scene_refs is not None:
+            scene_refs = scene_references(scene_refs)
         now = utcnow()
         with immediate_transaction(self.engine) as connection:
             scope = f"PUT:setContinuationReferences:{project_id}"
@@ -431,23 +462,30 @@ class ContinuationRepository:
                 payload={
                     "baseRevision": base_revision,
                     "assetIds": normalized,
+                    **({"sceneReferences": scene_refs} if scene_refs is not None else {}),
                 },
                 now=now,
             )
             if replay is not None:
                 return replay
             self._require_project(connection, project_id)
-            if normalized:
+            if scene_refs is None:
+                _, scene_refs = _project_reference_catalog(connection, project_id)
+            by_asset: dict[str, list[dict[str, str]]] = {}
+            for reference in scene_refs:
+                by_asset.setdefault(reference["assetId"], []).append(reference)
+            all_ids = list(dict.fromkeys([*normalized, *by_asset]))
+            if all_ids:
                 asset_rows = {
                     str(row["id"]): str(row["mime_type"])
                     for row in connection.execute(
                         select(assets.c.id, assets.c.mime_type).where(
-                            assets.c.id.in_(tuple(normalized)),
+                            assets.c.id.in_(all_ids),
                             assets.c.owner_user_id == effective_owner_id(),
                         )
                     ).mappings()
                 }
-                if set(asset_rows) != set(normalized):
+                if set(asset_rows) != set(all_ids):
                     raise InsightNotFound("reference asset not found")
                 if any(
                     not mime_type.startswith("image/")
@@ -475,7 +513,7 @@ class ContinuationRepository:
                     == project_id
                 )
             )
-            if normalized:
+            if all_ids:
                 connection.execute(
                     insert(continuation_project_reference_assets),
                     [
@@ -483,9 +521,11 @@ class ContinuationRepository:
                             "project_id": project_id,
                             "ordinal": ordinal,
                             "asset_id": asset_id,
+                            "is_style": asset_id in normalized,
+                            "scene_references_json": _json(by_asset[asset_id]) if asset_id in by_asset else None,
                         }
                         for ordinal, asset_id in enumerate(
-                            normalized,
+                            all_ids,
                             start=1,
                         )
                     ],
@@ -649,12 +689,19 @@ class ContinuationRepository:
             )
             if changed.rowcount != 1:
                 self._raise_page_cas(connection, page_id)
-            row = connection.execute(
-                select(continuation_pages).where(
-                    continuation_pages.c.id == page_id
-                )
-            ).mappings().one()
-            response = _page_dto(row)
+            project_id = connection.scalar(select(continuation_pages.c.project_id).where(
+                continuation_pages.c.id == page_id,
+            ))
+            row, _, scene_start, _ = next(
+                entry for entry in _scene_pages(_continuation_page_rows(connection, project_id))
+                if entry[0]["id"] == page_id
+            )
+            versions = connection.execute(select(continuation_image_versions).where(
+                continuation_image_versions.c.continuation_page_id == page_id,
+            ).order_by(continuation_image_versions.c.version.desc())).mappings().all()
+            characters, forms = _character_reference_catalog(connection, project_id)
+            response = _page_dto(row, characters=characters, forms=forms,
+                                 image_versions=versions, scene_start=scene_start)
             _record_idempotency(
                 connection,
                 scope=scope,
@@ -700,19 +747,19 @@ class ContinuationRepository:
             ).mappings().one_or_none()
             if target is None:
                 raise InsightNotFound("continuation image version not found")
-            connection.execute(
-                update(continuation_image_versions)
-                .where(
-                    continuation_image_versions.c.continuation_page_id
-                    == continuation_page_id
+            if not target["is_active"]:
+                connection.execute(
+                    update(continuation_image_versions)
+                    .where(continuation_image_versions.c.continuation_page_id == continuation_page_id,
+                           continuation_image_versions.c.is_active.is_(True))
+                    .values(is_active=False, updated_at=now)
                 )
-                .values(is_active=False, updated_at=now)
-            )
-            connection.execute(
-                update(continuation_image_versions)
-                .where(continuation_image_versions.c.id == target["id"])
-                .values(is_active=True, updated_at=now)
-            )
+                connection.execute(update(continuation_image_versions).where(
+                    continuation_image_versions.c.id == target["id"],
+                ).values(is_active=True, updated_at=now))
+                connection.execute(update(continuation_pages).where(
+                    continuation_pages.c.id == continuation_page_id,
+                ).values(revision=continuation_pages.c.revision + 1))
             response = {
                 "continuationPageId": continuation_page_id,
                 "version": version,
@@ -1390,11 +1437,8 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return
-            project_id = connection.execute(
-                select(continuation_projects.c.id).where(
-                    continuation_projects.c.book_id == book_id
-                )
-            ).scalar_one_or_none()
+            project = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
+            project_id = project["id"] if project else None
             if project_id is not None:
                 active_job = connection.execute(
                     select(jobs.c.id).where(
@@ -1406,11 +1450,16 @@ class ContinuationRepository:
                     raise InsightConflict(
                         "continuation project is referenced by active work"
                     )
-                connection.execute(
-                    delete(continuation_projects).where(
-                        continuation_projects.c.id == project_id
-                    )
-                )
+                if project["episode"] == 1:
+                    connection.execute(delete(continuation_projects).where(continuation_projects.c.id == project_id))
+                else:
+                    for table in (continuation_pages, continuation_scripts):
+                        connection.execute(delete(table).where(table.c.project_id == project_id))
+                    payload = _required_mapping_json(project["payload_json"], "continuation project")
+                    for key in ("scriptAlternatives", "typesettingChapterId"):
+                        payload.pop(key, None)
+                    connection.execute(update(continuation_projects).where(continuation_projects.c.id == project_id)
+                                       .values(payload_json=_json(payload), revision=project["revision"] + 1, updated_at=now))
             _record_idempotency(
                 connection,
                 scope=scope,
@@ -1425,14 +1474,85 @@ class ContinuationRepository:
 
     def project_by_book(self, book_id: str) -> Mapping[str, Any]:
         with self.engine.connect() as connection:
-            row = connection.execute(
-                select(continuation_projects).where(
-                    continuation_projects.c.book_id == book_id
-                )
-            ).mappings().one_or_none()
+            row = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
         if row is None:
             raise InsightNotFound("continuation project not found")
         return row
+
+    def start_next_episode(self, *, book_id: str, base_revision: int, idempotency_key: str) -> dict[str, Any]:
+        now = utcnow()
+        with immediate_transaction(self.engine) as connection:
+            scope = f"POST:nextContinuationEpisode:{book_id}"
+            request_hash, replay = _idempotency_replay(
+                connection, scope=scope, key=idempotency_key, payload={"baseRevision": base_revision}, now=now,
+            )
+            if replay is not None:
+                return replay
+            current = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
+            if current is None or current["revision"] != base_revision:
+                raise InsightConflict("续写草稿已更新，请刷新后再开始下一话")
+            if connection.scalar(select(jobs.c.id).where(
+                jobs.c.continuation_project_id == current["id"], jobs.c.status.in_(NONTERMINAL_JOB_STATUSES),
+            ).limit(1)) is not None:
+                raise InsightConflict("请先完成当前续写任务")
+            story = self._project_dto(connection, current)
+            chapter_pages = story["pages"]
+            if len(chapter_pages) != story["config"]["pageCount"] or any(
+                not any(version["active"] for version in page["imageVersions"]) for page in chapter_pages
+            ):
+                raise InsightConflict("请先为当前话的每页采用一张画面")
+            ending = chapter_pages[-3:]
+            project_id = str(uuid.uuid4())
+            payload = _required_mapping_json(current["payload_json"], "continuation project")
+            old_delivery = payload.pop("typesettingChapterId", None)
+            payload.pop("scriptAlternatives", None)
+            payload["direction"] = ""
+            payload.setdefault("editableDialogue", True)
+            saved_dialogue = {}
+            if old_delivery:
+                for path, bubble in connection.execute(select(
+                    pages.c.logical_source_path, bubbles.c.payload_json,
+                ).join(page_assets, (page_assets.c.page_id == pages.c.id)
+                       & (page_assets.c.role == "editor_document"))
+                    .outerjoin(bubbles, bubbles.c.page_id == pages.c.id).where(
+                    pages.c.chapter_id == old_delivery,
+                ).order_by(bubbles.c.ordinal)):
+                    lines = saved_dialogue.setdefault(path, [])
+                    line = _mapping(_load(bubble)).get("translatedText") if bubble else None
+                    if line:
+                        lines.append(line)
+            payload["previousEpisode"] = {
+                "episode": current["episode"],
+                "ending": [
+                    {
+                        **{key: page["payload"][key] for key in ("storyText", "continuityText", "characters")},
+                        "dialogueText": "\n".join(saved_dialogue.get(
+                            f"续写-{page['ordinal']:06d}.png", [page["payload"]["dialogueText"]],
+                        )),
+                    }
+                    for page in ending
+                ],
+                "script": (story["script"] or {}).get("content", ""),
+                "assetId": next(version["assetId"] for version in ending[-1]["imageVersions"] if version["active"]),
+            }
+            connection.execute(insert(continuation_projects).values(
+                id=project_id, book_id=book_id, owner_user_id=current["owner_user_id"],
+                source_run_id=current["source_run_id"], episode=current["episode"] + 1,
+                payload_json=_json(payload), created_at=now, updated_at=now,
+            ))
+            refs = continuation_project_reference_assets
+            connection.execute(insert(refs).from_select(
+                ("project_id", "ordinal", "asset_id", "is_style", "scene_references_json"),
+                select(literal(project_id), refs.c.ordinal, refs.c.asset_id, refs.c.is_style,
+                       refs.c.scene_references_json).where(refs.c.project_id == current["id"]),
+            ))
+            _inherit_character_forms(connection, current["id"], project_id, chapter_pages, now)
+            row = connection.execute(select(continuation_projects).where(continuation_projects.c.id == project_id)).mappings().one()
+            response = self._project_dto(connection, row)
+            _record_idempotency(connection, scope=scope, key=idempotency_key, request_hash=request_hash,
+                                response=response, http_status=201, resource_type="continuation_project",
+                                resource_id=project_id, now=now)
+            return response
 
     def _snapshot_or_none(
         self,
@@ -1674,27 +1794,8 @@ class ContinuationRepository:
                 .order_by(continuation_pages.c.ordinal)
             ).mappings()
         )
-        characters = list(
-            connection.execute(
-                select(continuation_characters)
-                .where(continuation_characters.c.project_id == row["id"])
-                .order_by(continuation_characters.c.name)
-            ).mappings()
-        )
-        references = list(
-            connection.execute(
-                select(
-                    continuation_project_reference_assets.c.asset_id
-                )
-                .where(
-                    continuation_project_reference_assets.c.project_id
-                    == row["id"]
-                )
-                .order_by(
-                    continuation_project_reference_assets.c.ordinal
-                )
-            ).scalars()
-        )
+        characters, forms = _character_reference_catalog(connection, row["id"])
+        references, fixed_references = _project_reference_catalog(connection, row["id"])
         versions_by_page: dict[str, list[Mapping[str, Any]]] = {}
         if pages_rows:
             for version in connection.execute(
@@ -1785,16 +1886,20 @@ class ContinuationRepository:
                 raise ValueError(
                     "analysisInputFingerprint must be SHA-256"
                 )
+            scene_starts = {item["id"]: start for item, _, start, _ in _scene_pages(pages_rows)}
             page_items = [
                 _page_dto(
                     page,
                     image_versions=versions_by_page.get(str(page["id"]), ()),
+                    characters=characters,
+                    forms=forms,
+                    scene_start=scene_starts[page["id"]],
                 )
                 for page in pages_rows
             ]
             character_items = [
                 _character_dto(character)
-                for character in characters
+                for character in characters.values()
             ]
         except (
             json.JSONDecodeError,
@@ -1808,9 +1913,11 @@ class ContinuationRepository:
         return {
             "projectId": str(row["id"]),
             "bookId": str(row["book_id"]),
+            "episode": int(row["episode"]),
             "sourceRunId": row["source_run_id"],
             "revision": int(row["revision"]),
             "config": public_config,
+            "scriptAlternatives": project_payload.get("scriptAlternatives", []),
             "script": (
                 {
                     "scriptId": str(script["id"]),
@@ -1833,6 +1940,7 @@ class ContinuationRepository:
                 for asset_id in references
             ],
             "characters": character_items,
+            **({"sceneReferences": fixed_references} if fixed_references else {}),
         }
 
     @staticmethod
@@ -1864,7 +1972,10 @@ class ContinuationRepository:
             )
             connection.execute(
                 update(continuation_pages)
-                .where(continuation_pages.c.project_id == project_id)
+                .where(
+                    continuation_pages.c.project_id == project_id,
+                    func.json_extract(continuation_pages.c.payload_json, "$.storyText") != "",
+                )
                 .values(
                     payload_json=func.json_set(
                         continuation_pages.c.payload_json,
@@ -2086,6 +2197,7 @@ class ContinuationCommandService:
                     ),
                     continuation_project_id=project_id,
                     config=config,
+                    target_display={"continuationAction": "script"},
                     items=(
                         JobItemSpec(
                             page_id=None,
@@ -2138,66 +2250,62 @@ class ContinuationCommandService:
             selected = list(range(1, page_count + 1))
         if selected[-1] > page_count:
             raise ValueError("continuation page ordinal is out of range")
+        return self._create_plan_job(book_id, project, selected, idempotency_key, idempotency_payload)
+
+    def create_chapter_job(self, *, book_id: str, idempotency_key: str) -> dict[str, object]:
+        payload = {"kind": "chapter"}
+        replay = self.jobs.idempotency_replay(
+            scope=f"POST:createContinuationJob:{book_id}", key=idempotency_key, payload=payload,
+        )
+        if replay is not None:
+            return replay
+        project = self.repository.project_by_book(book_id)
+        config = _public_project_config(_required_mapping_json(project["payload_json"], "continuation project"))
+        return self._create_plan_job(
+            book_id, project, list(range(1, config["pageCount"] + 1)), idempotency_key, payload,
+        )
+
+    def _create_plan_job(self, book_id, project, selected, idempotency_key, idempotency_payload):
         config = self._config(book_id, project)
         project_id = str(project["id"])
         project_revision = int(project["revision"])
+        chapter = idempotency_payload["kind"] == "chapter"
         with self.engine.connect() as connection:
             script = connection.execute(
-                select(continuation_scripts).where(
-                    continuation_scripts.c.project_id == project_id
-                )
+                select(continuation_scripts).where(continuation_scripts.c.project_id == project_id)
             ).mappings().one_or_none()
-            if script is None or not str(script["content"]).strip():
-                raise InsightConflict("generate or save a script first")
-            existing = {
-                int(row["ordinal"]): row
-                for row in connection.execute(
-                    select(continuation_pages).where(
-                        continuation_pages.c.project_id == project_id,
-                        continuation_pages.c.ordinal.in_(tuple(selected)),
-                    )
-                ).mappings()
-            }
-            targets = []
-            for ordinal in selected:
-                row = existing.get(ordinal)
-                if row is None:
-                    page_id = str(uuid.uuid4())
-                    targets.append(
-                        {
-                            "pageId": page_id,
-                            "ordinal": ordinal,
-                            "baseRevision": 1,
-                        }
-                    )
-                else:
-                    targets.append(
-                        {
-                            "pageId": str(row["id"]),
-                            "ordinal": ordinal,
-                            "baseRevision": int(row["revision"]),
-                        }
-                    )
-        script_id = str(script["id"])
-        script_revision = int(script["revision"])
-        existing_targets = [
-            target
-            for target in targets
-            if int(target["ordinal"]) in existing
-        ]
-        missing_targets = [
-            target
-            for target in targets
-            if int(target["ordinal"]) not in existing
-        ]
+            existing = {row["ordinal"]: row for row in _continuation_page_rows(connection, project_id)}
+        if not chapter and (script is None or not script["content"].strip()):
+            raise InsightConflict("generate or save a script first")
+        script_id = str(script["id"]) if script else None
+        script_revision = int(script["revision"]) if script else 0
+        existing_targets, missing_targets, targets = [], [], []
+        for ordinal in selected:
+            row = existing.get(ordinal)
+            target = {"pageId": str(row["id"]) if row else str(uuid.uuid4()),
+                      "ordinal": ordinal, "baseRevision": row["revision"] if row else 1}
+            targets.append(target)
+            (existing_targets if row else missing_targets).append(target)
         config.update(
             {
-                "continuationAction": "pages",
+                "continuationAction": idempotency_payload["kind"],
                 "projectId": project_id,
-                "script": str(script["content"]),
+                "script": str(script["content"]) if script else "",
                 "targets": targets,
             }
         )
+        if chapter:
+            units = [
+                ("continuation_generate_script", None),
+                *(("continuation_generate_page", ordinal) for ordinal in selected),
+                ("continuation_find_references", None),
+                *(("continuation_generate_image", ordinal) for ordinal in selected),
+            ]
+            config["chapterUnits"] = [ordinal for _, ordinal in units]
+            items = (JobItemSpec(page_id=None, step_kinds=tuple(kind for kind, _ in units)),)
+        else:
+            items = tuple(JobItemSpec(page_id=None, step_kinds=("continuation_generate_page",))
+                          for _ in targets)
 
         def initialize(connection: Connection, _batch_id: str) -> None:
             self._assert_project_snapshot(
@@ -2212,6 +2320,10 @@ class ContinuationCommandService:
                 script_id=script_id,
                 revision=script_revision,
             )
+            if chapter and connection.scalar(select(jobs.c.id).where(
+                jobs.c.continuation_project_id == project_id, jobs.c.status.in_(NONTERMINAL_JOB_STATUSES),
+            ).limit(1)) is not None:
+                raise InsightConflict("此草稿已有续写任务，请先完成或取消")
             self._assert_page_snapshots(
                 connection,
                 project_id=project_id,
@@ -2240,7 +2352,7 @@ class ContinuationCommandService:
             )
 
         return self.jobs.create_batch(
-            display_name="续写 · 页面剧情",
+            display_name="续写 · 生成整话" if chapter else "续写 · 页面剧情",
             specs=(
                 JobSpec(
                     kind="continuation",
@@ -2252,16 +2364,11 @@ class ContinuationCommandService:
                     ),
                     continuation_project_id=project_id,
                     config=config,
-                    items=tuple(
-                        JobItemSpec(
-                            page_id=None,
-                            step_kinds=("continuation_generate_page",),
-                        )
-                        for _target in targets
-                    ),
+                    target_display={"continuationAction": config["continuationAction"]},
+                    items=items,
                 ),
             ),
-            idempotency_scope=idempotency_scope,
+            idempotency_scope=f"POST:createContinuationJob:{book_id}",
             idempotency_key=idempotency_key,
             idempotency_payload=idempotency_payload,
             transaction_initializer=initialize,
@@ -2273,12 +2380,15 @@ class ContinuationCommandService:
         book_id: str,
         ordinals: Sequence[int] | None,
         idempotency_key: str,
+        redraw: Mapping[str, Any] | None = None,
+        review_fixes: bool = False,
     ) -> dict[str, object]:
         selected = _selected_ordinals(ordinals)
         idempotency_scope = f"POST:createContinuationJob:{book_id}"
         idempotency_payload = {
-            "kind": "images",
+            "kind": "repair" if review_fixes else "images",
             "ordinals": selected,
+            **({"redraw": dict(redraw)} if redraw else {}),
         }
         replay = self.jobs.idempotency_replay(
             scope=idempotency_scope,
@@ -2290,106 +2400,45 @@ class ContinuationCommandService:
         project = self.repository.project_by_book(book_id)
         project_id = str(project["id"])
         project_revision = int(project["revision"])
-        try:
-            project_config = _public_project_config(
-                _required_mapping_json(
-                    project["payload_json"],
-                    "continuation project",
-                )
-            )
-        except (json.JSONDecodeError, TypeError, ValueError) as exc:
-            raise InsightConflict(
-                "continuation project snapshot is invalid; clear the project"
-            ) from exc
-        with self.engine.connect() as connection:
-            rows = list(
-                connection.execute(
-                    select(continuation_pages)
-                    .where(
-                        continuation_pages.c.project_id == project_id
-                    )
-                    .order_by(continuation_pages.c.ordinal)
-                ).mappings()
-            )
-            initial_reference_ids = [
-                str(value)
-                for value in connection.execute(
-                    select(
-                        continuation_project_reference_assets.c.asset_id
-                    )
-                    .where(
-                        continuation_project_reference_assets.c.project_id
-                        == project_id
-                    )
-                    .order_by(
-                        continuation_project_reference_assets.c.ordinal
-                    )
-                ).scalars()
-            ]
-            reference_count = project_config["styleReferencePages"]
-            if len(initial_reference_ids) < reference_count:
-                fallback_ids = [
-                    str(value)
-                    for value in connection.execute(
-                        select(page_assets.c.asset_id)
-                        .join(pages, pages.c.id == page_assets.c.page_id)
-                        .join(chapters, chapters.c.id == pages.c.chapter_id)
-                        .where(
-                            chapters.c.book_id == book_id,
-                            page_assets.c.role == "source",
-                            page_assets.c.asset_id.not_in(
-                                tuple(initial_reference_ids)
-                            ),
-                        )
-                        .order_by(
-                            chapters.c.ordinal.desc(),
-                            pages.c.ordinal.desc(),
-                        )
-                        .limit(
-                            reference_count - len(initial_reference_ids)
-                        )
-                    ).scalars()
-                ]
-                initial_reference_ids.extend(fallback_ids)
-        selected_set = set(selected) if selected is not None else None
-        available_ordinals = {int(row["ordinal"]) for row in rows}
-        if selected_set is not None and not selected_set.issubset(available_ordinals):
-            raise ValueError("continuation page ordinal is out of range")
-        targets = [
-            {
-                "pageId": str(row["id"]),
-                "ordinal": int(row["ordinal"]),
-                "baseRevision": int(row["revision"]),
-                "payload": _validated_page_payload(
-                    _mapping(_load(row["payload_json"]))
-                ),
-            }
-            for row in rows
-            if selected_set is None or int(row["ordinal"]) in selected_set
-        ]
-        if not targets:
-            raise InsightConflict("continuation has no pages to illustrate")
-        if any(
-            not str(target["payload"].get("finalPrompt", "")).strip()
-            for target in targets
-        ):
-            raise InsightConflict(
-                "every selected continuation page requires finalPrompt"
-            )
         config = self._config(book_id, project)
-        config.update(
-            {
-                "continuationAction": "images",
-                "projectId": project_id,
-                "targets": targets,
-                "initialReferenceAssetIds": initial_reference_ids,
-            }
-        )
-        frozen_references = {
-            f"style_reference_{index}": asset_id
-            for index, asset_id in enumerate(initial_reference_ids, start=1)
-        }
-
+        with self.engine.connect() as connection:
+            repairs = _review_repairs(connection, project_id, selected) if review_fixes else {}
+            selected_for_job = list(repairs) if review_fixes else selected
+            targets = _image_targets(connection, project_id, config, selected_for_job, lettering_by_page={
+                ordinal: source["dialogue_layout_json"] is not None for ordinal, source in repairs.items()
+            })
+            initial_references = _style_reference_ids(connection, project_id, config)
+            for target in targets:
+                if review_fixes:
+                    _apply_review_repair(target, repairs[target["ordinal"]])
+            if redraw is not None:
+                if len(targets) != 1 or set(redraw) != {"box", "instruction", "version"}:
+                    raise ValueError("请选择一页和需要重绘的区域")
+                target = targets[0]
+                instruction = redraw["instruction"]
+                if not isinstance(instruction, str) or not instruction.strip():
+                    raise ValueError("请输入局部重绘说明")
+                base_version = _positive_integer(redraw["version"], "version")
+                source = connection.execute(select(
+                    continuation_image_versions.c.asset_id, continuation_image_versions.c.dialogue_layout_json,
+                    continuation_image_versions.c.generation_json,
+                ).where(
+                    continuation_image_versions.c.continuation_page_id == target["pageId"],
+                    continuation_image_versions.c.is_active.is_(True),
+                    continuation_image_versions.c.version == base_version,
+                )).one_or_none()
+                if source is None:
+                    raise InsightConflict("当前采用的画面已更新，请重新框选")
+                target["redraw"] = {"box": artwork_box(redraw["box"]), "instruction": instruction.strip(),
+                                    "sourceId": source.asset_id, "version": base_version}
+                if source.generation_json:
+                    target["sourceGeneration"] = _load(source.generation_json)
+                target.pop("lettering", None)
+                if source.dialogue_layout_json is not None:
+                    target["lettering"] = lettering_lines(_load(source.dialogue_layout_json))
+        config.update(continuationAction="images", projectId=project_id, targets=targets,
+                      initialReferenceAssetIds=initial_references)
+        action = "repair" if review_fixes else "images"
         def initialize(connection: Connection, _batch_id: str) -> None:
             self._assert_project_snapshot(
                 connection,
@@ -2401,11 +2450,17 @@ class ContinuationCommandService:
                 connection,
                 project_id=project_id,
                 targets=targets,
-                ordinals=(selected if selected is not None else None),
+                ordinals=selected_for_job,
             )
+            if review_fixes:
+                _assert_no_review_job(connection, project_id, "repair")
+                if _review_repairs(connection, project_id, selected_for_job) != repairs:
+                    raise InsightConflict("审片结果已更新，请刷新后重绘")
 
         return self.jobs.create_batch(
-            display_name="续写 · 批量生图",
+            display_name="续写 · 按审片重绘" if review_fixes else (
+                "续写 · 局部重绘" if redraw is not None else "续写 · 批量生图"
+            ),
             specs=(
                 JobSpec(
                     kind="continuation",
@@ -2416,18 +2471,14 @@ class ContinuationCommandService:
                         else None
                     ),
                     continuation_project_id=project_id,
-                    config=config,
+                    config=config, target_display={"continuationAction": action},
                     items=tuple(
                         JobItemSpec(
                             page_id=None,
                             step_kinds=("continuation_generate_image",),
-                            asset_inputs=(
-                                frozen_references
-                                if index == 0 and frozen_references
-                                else None
-                            ),
+                            asset_inputs=_target_image_inputs(target),
                         )
-                        for index, _target in enumerate(targets)
+                        for target in targets
                     ),
                 ),
             ),
@@ -2437,12 +2488,97 @@ class ContinuationCommandService:
             transaction_initializer=initialize,
         )
 
+    def create_review_job(
+        self, *, book_id: str, ordinals: Sequence[int] | None, version: int | None, idempotency_key: str,
+    ) -> dict[str, object]:
+        selected = _selected_ordinals(ordinals)
+        if version is not None and (selected is None or len(selected) != 1):
+            raise ValueError("请为指定的画面版本选择一页")
+        scope = f"POST:createContinuationJob:{book_id}"
+        command = {"kind": "review", "ordinals": selected, "version": version}
+        replay = self.jobs.idempotency_replay(scope=scope, key=idempotency_key, payload=command)
+        if replay is not None:
+            return replay
+        project = self.repository.project_by_book(book_id)
+        project_id = str(project["id"])
+        config = self._config(book_id, project)
+        with self.engine.connect() as connection:
+            targets = _review_targets(connection, project_id, config, selected, version)
+        config.update(continuationAction="review", projectId=project_id, targets=targets)
+
+        def initialize(connection: Connection, _batch_id: str) -> None:
+            self._assert_project_snapshot(
+                connection, project_id=project_id, book_id=book_id, revision=int(project["revision"]),
+            )
+            self._assert_page_snapshots(connection, project_id=project_id, targets=targets,
+                                        ordinals=[target["ordinal"] for target in targets])
+            _assert_no_review_job(connection, project_id, "review")
+
+        return self.jobs.create_batch(
+            display_name="续写 · 审片",
+            specs=(JobSpec(
+                kind="continuation", book_id=book_id, continuation_project_id=project_id,
+                config=config, target_display={"continuationAction": "review"},
+                items=tuple(JobItemSpec(page_id=None, step_kinds=("continuation_review_image",),
+                                        asset_inputs=target["reviewInputs"]) for target in targets),
+            ),),
+            idempotency_scope=scope, idempotency_key=idempotency_key, idempotency_payload=command,
+            transaction_initializer=initialize,
+        )
+
+    def create_reference_job(
+        self, *, book_id: str, idempotency_key: str
+    ) -> dict[str, object]:
+        scope = f"POST:createContinuationJob:{book_id}"
+        payload = {"kind": "references"}
+        replay = self.jobs.idempotency_replay(
+            scope=scope, key=idempotency_key, payload=payload
+        )
+        if replay is not None:
+            return replay
+        project = self.repository.project_by_book(book_id)
+        project_id = str(project["id"])
+        config = self._config(book_id, project)
+        with self.engine.connect() as connection:
+            scene_references, page_snapshots = _reference_scenes(connection, project_id, config)
+        if not scene_references:
+            raise InsightConflict("请先生成有出场角色的分镜，已有参考图的角色会直接复用")
+        config.update({
+            "continuationAction": "references",
+            "projectId": project_id,
+            "referenceScenes": scene_references,
+            "referencePlan": page_snapshots,
+        })
+        def initialize(connection: Connection, _batch_id: str) -> None:
+            self._assert_project_snapshot(
+                connection, project_id=project_id, book_id=book_id,
+                revision=int(project["revision"]),
+            )
+            self._assert_page_snapshots(
+                connection, project_id=project_id, targets=page_snapshots, ordinals=None,
+            )
+        return self.jobs.create_batch(
+            display_name="续写 · 从原作找角色参考",
+            specs=(JobSpec(
+                kind="continuation", book_id=book_id, continuation_project_id=project_id,
+                analysis_run_id=project["source_run_id"], config=config,
+                target_display={"continuationAction": "references"},
+                items=(JobItemSpec(
+                    page_id=None,
+                    step_kinds=("continuation_find_references",),
+                ),),
+            ),),
+            idempotency_scope=scope, idempotency_key=idempotency_key,
+            idempotency_payload=payload, transaction_initializer=initialize,
+        )
+
     def create_export_job(
         self,
         *,
         book_id: str,
         output_format: str,
         idempotency_key: str,
+        data_root: Path | None = None,
     ) -> dict[str, object]:
         if output_format not in {"zip", "pdf"}:
             raise ValueError("format must be zip or pdf")
@@ -2462,28 +2598,19 @@ class ContinuationCommandService:
         project_id = str(project["id"])
         project_revision = int(project["revision"])
         with self.engine.connect() as connection:
-            images = [
-                {
-                    "ordinal": int(ordinal),
-                    "assetId": str(asset_id),
-                }
-                for ordinal, asset_id in connection.execute(
-                    select(
-                        continuation_pages.c.ordinal,
-                        continuation_image_versions.c.asset_id,
-                    )
-                    .join(
-                        continuation_image_versions,
-                        continuation_image_versions.c.continuation_page_id
-                        == continuation_pages.c.id,
-                    )
-                    .where(
-                        continuation_pages.c.project_id == project_id,
-                        continuation_image_versions.c.is_active.is_(True),
-                    )
-                    .order_by(continuation_pages.c.ordinal)
-                )
-            ]
+            lettering = connection.scalar(select(continuation_image_versions.c.id).join(
+                continuation_pages, continuation_pages.c.id == continuation_image_versions.c.continuation_page_id,
+            ).where(
+                continuation_pages.c.project_id == project_id, continuation_image_versions.c.is_active.is_(True),
+                continuation_image_versions.c.dialogue_layout_json.is_not(None),
+            ).limit(1))
+        if data_root is not None and (lettering or _mapping(_load(project["payload_json"])).get("typesettingChapterId")):
+            open_typesetting_chapter(self.engine, data_root, book_id, episode=project["episode"])
+        with self.engine.connect() as connection:
+            project = connection.execute(select(continuation_projects).where(
+                continuation_projects.c.id == project_id,
+            )).mappings().one()
+            images = continuation_export_images(connection, project)
         if not images:
             raise InsightConflict(
                 "continuation has no active images to export"
@@ -2505,28 +2632,10 @@ class ContinuationCommandService:
                 book_id=book_id,
                 revision=project_revision,
             )
-            current_images = [
-                {
-                    "ordinal": int(ordinal),
-                    "assetId": str(asset_id),
-                }
-                for ordinal, asset_id in connection.execute(
-                    select(
-                        continuation_pages.c.ordinal,
-                        continuation_image_versions.c.asset_id,
-                    )
-                    .join(
-                        continuation_image_versions,
-                        continuation_image_versions.c.continuation_page_id
-                        == continuation_pages.c.id,
-                    )
-                    .where(
-                        continuation_pages.c.project_id == project_id,
-                        continuation_image_versions.c.is_active.is_(True),
-                    )
-                    .order_by(continuation_pages.c.ordinal)
-                )
-            ]
+            current = connection.execute(select(continuation_projects).where(
+                continuation_projects.c.id == project_id,
+            )).mappings().one()
+            current_images = continuation_export_images(connection, current)
             if current_images != images:
                 raise InsightConflict(
                     "continuation images changed while the job was being created"
@@ -2545,6 +2654,7 @@ class ContinuationCommandService:
                     ),
                     continuation_project_id=project_id,
                     config=config,
+                    target_display={"continuationAction": "export"},
                     items=(
                         JobItemSpec(
                             page_id=None,
@@ -2614,6 +2724,8 @@ class ContinuationCommandService:
         if row is None:
             raise InsightNotFound("continuation character form not found")
         project = self.repository.project_by_book(book_id)
+        if row["project_id"] != project["id"]:
+            raise InsightConflict("请选择当前话的角色造型")
         project_id = str(project["id"])
         project_revision = int(project["revision"])
         character_id = str(row["character_id"])
@@ -2698,6 +2810,7 @@ class ContinuationCommandService:
                     ),
                     continuation_project_id=project_id,
                     config=config,
+                    target_display={"continuationAction": "character_sheet"},
                     items=(
                         JobItemSpec(
                             page_id=None,
@@ -2744,6 +2857,8 @@ class ContinuationCommandService:
             raise InsightConflict(
                 "continuation project analysis snapshot is invalid; clear the project"
             )
+        with self.engine.connect() as connection:
+            _, fixed_references = _project_reference_catalog(connection, project["id"])
         config.update(
             {
                 "bookId": book_id,
@@ -2752,6 +2867,8 @@ class ContinuationCommandService:
                 "projectConfig": project_config,
                 "analysisInputs": analysis_inputs,
                 "analysisInputFingerprint": analysis_fingerprint,
+                "sceneReferences": fixed_references,
+                **({"previousEpisode": project_payload["previousEpisode"]} if "previousEpisode" in project_payload else {}),
             }
         )
         return config
@@ -2780,6 +2897,7 @@ class ContinuationAlgorithms(Protocol):
         prompt: str,
         reference_paths: Sequence[Path],
         config: Mapping[str, Any],
+        size: str | None = None,
     ) -> bytes: ...
 
 
@@ -2794,7 +2912,11 @@ class DefaultContinuationAlgorithms:
 
         prompt = (
             "根据已发布漫画分析继续创作一话漫画脚本。"
-            "严格遵守指定页数和方向，输出 JSON："
+            "严格遵守指定页数和方向。方向为空时，根据已知剧情自然构思。"
+            "若给出了上一话已采用的结尾，接上该结尾的人物、事件和造型，不要重写已经发生的情节。"
+            "先写全话共用的情节和画面要求，每页另起一段并用「第 N 页」作为段首。"
+            "用角色名描述行动和对白，原作角色的发型、发饰与服装由参考图提供。"
+            "剧情需要换装时说明换装发生在哪一页，不猜测原作人物的外观。输出 JSON："
             '{"script":"可供逐页拆解的完整脚本"}。\n\n'
             + _json(context)
         )
@@ -2823,22 +2945,41 @@ class DefaultContinuationAlgorithms:
     ) -> Mapping[str, Any]:
         from src.backend_v2.insight.derived import ProviderDerivedAlgorithms
 
+        previous_context = {key: previous[key] for key in ("storyText", "continuityText", "dialogueText", "scene", "outfitChanges")
+                            if previous and key in previous}
+        scene_names = list(dict.fromkeys(reference["scene"] for reference in config.get("sceneReferences", [])
+                                         if reference["scene"]))
         prompt = (
             f"把续写脚本拆成第 {ordinal} 页。输出 JSON："
             '{"storyText":"...","continuityText":"...",'
-            '"dialogueText":"...","characters":["角色名称"],'
-            '"finalPrompt":"..."}。'
-            "storyText、continuityText、dialogueText、finalPrompt 都必须是字符串；"
-            "characters 只填写本页出场角色的名称字符串，不要返回角色对象，"
-            "无人出场时填写空数组。finalPrompt 是绘制本页漫画的完整图像提示词，"
-            "不是续写下一页的指令。\n\n"
-            f"上一页：{_json(previous or {})}\n\n脚本：{script}"
+            '"characters":["角色名称"],"scene":"场景名",'
+            '"outfitChanges":{"角色名":"在本场明确换上的造型描述"},'
+            '"readingOrder":"rtl","panels":[{"action":"本格镜头、人物动作、服装、道具",'
+            '"dialogue":[{"speaker":"角色名","text":"原句","direction":"vertical",'
+            '"box":[左,上,右,下]}]}]}。'
+            "panels 是唯一的画格与对白安排，按阅读顺序逐格写镜头、动作和出场人物。"
+            "同一格内按对白的先后排列，只在说话的那一格写一次原句。旁白和音效的 speaker 可留空。"
+            "中文台词沿用脚本的简繁；横排写 horizontal，竖排写 vertical；"
+            "对白框坐标相对整页为 0 至 1000。避开脸和格线。无对白的格用空数组。"
+            "并列画格与同排气泡默认从右向左，左向右时用 readingOrder=ltr。对白框坐标也按这个顺序安排。"
+            "storyText 只概括本页剧情，continuityText 只写剧情承接，均为字符串。"
+            "characters 只填写本页出场角色的名称字符串，无人出场时填空数组。"
+            "同一场景的连续页复用上一页的 scene 名，确有换装才填写 outfitChanges，否则填空对象。"
+            "角色发型、发饰、服装和用色留给本页参考图确定，避免在各字段复述或猜测。\n\n"
+            + (f"返回已有场景时沿用对应名称：{_json(scene_names)}。\n" if scene_names else "")
+            + f"上一页：{_json(previous_context)}\n\n脚本：{_script_for_page(script, ordinal)}"
         )
+        def validate(result: object) -> dict[str, Any]:
+            payload = _validated_generated_page(result)
+            if not payload.get("panels") or "lettering" not in payload:
+                raise ValueError("continuation page response requires ordered panels and dialogue boxes")
+            return payload
+
         return ProviderDerivedAlgorithms._chat_json(
             prompt,
             config=config,
             prompt_type="group_summary",
-            validator=_validated_generated_page,
+            validator=validate,
         )
 
     def generate_image(
@@ -2847,11 +2988,16 @@ class DefaultContinuationAlgorithms:
         prompt: str,
         reference_paths: Sequence[Path],
         config: Mapping[str, Any],
+        size: str | None = None,
     ) -> bytes:
         from src.shared.ai_image_transport import ImageGenClient
 
         section = "imageEdit" if reference_paths else "imageGen"
         provider_config = frozen_image_gen_config(config, section)
+        image_options = {}
+        if (size and provider_config.provider == "openai"
+                and provider_config.model.startswith(("gpt-image-", "chatgpt-image-"))):
+            image_options["size"] = size
 
         async def execute() -> bytes:
             async with ImageGenClient(
@@ -2862,10 +3008,11 @@ class DefaultContinuationAlgorithms:
                 timeout_seconds=provider_config.timeout_seconds,
                 transport_retries=provider_config.transport_retries,
                 business_retries=provider_config.business_retries,
+                stream=True,
             ) as client:
                 if reference_paths:
-                    return await client.edit(prompt, reference_paths)
-                return await client.generate(prompt)
+                    return await client.edit(prompt, reference_paths, **image_options)
+                return await client.generate(prompt, **image_options)
 
         return asyncio.run(execute())
 
@@ -2886,6 +3033,50 @@ class ContinuationWorkerService:
         self.credentials = SettingsRepository(engine)
         self.algorithms = algorithms or DefaultContinuationAlgorithms()
 
+    def _chapter_stage(self, config, step, action):
+        """Feed saved outputs of an earlier step to the same single-stage handlers."""
+        project_id = config["projectId"]
+        ordinal = config["chapterUnits"][int(step["stepOrdinal"]) - 1]
+        with self.engine.connect() as connection:
+            ContinuationCommandService._assert_project_snapshot(
+                connection, project_id=project_id, book_id=config["bookId"], revision=config["projectRevision"],
+            )
+            if action in {"script", "pages"}:
+                script = connection.execute(select(continuation_scripts).where(
+                    continuation_scripts.c.project_id == project_id,
+                )).mappings().one_or_none()
+                if action == "script":
+                    if script and script["content"].strip():
+                        return None
+                    return {**config, "baseScriptRevision": script["revision"] if script else 0}
+                target = next(target for target in config["targets"] if target["ordinal"] == ordinal)
+                current = connection.execute(select(continuation_pages).where(
+                    continuation_pages.c.id == target["pageId"],
+                )).mappings().one()
+                payload = _validated_page_payload(_mapping(_load(current["payload_json"])))
+                if payload.get("status") == "ready" and payload["storyText"] and not payload.get("staleReason"):
+                    return None
+                if script is None or not script["content"].strip():
+                    raise JobConflict("整话任务缺少已保存的脚本")
+                return {**config, "script": script["content"], "targets": [target]}
+            if action == "references":
+                groups, snapshots = _reference_scenes(connection, project_id, config)
+                if not groups:
+                    return None
+                return {**config, "referenceScenes": groups, "referencePlan": snapshots}
+            active = connection.scalar(select(continuation_image_versions.c.id).join(
+                continuation_pages, continuation_pages.c.id == continuation_image_versions.c.continuation_page_id,
+            ).where(
+                continuation_pages.c.project_id == project_id, continuation_pages.c.ordinal == ordinal,
+                continuation_image_versions.c.is_active.is_(True),
+            ))
+            if active:
+                return None
+            targets = _image_targets(connection, project_id, config, [ordinal])
+            if targets[0]["payload"].get("staleReason"):
+                raise JobConflict("分镜在整话任务运行期间已更新，请重新继续")
+            return {**config, "targets": targets}
+
     def handle(
         self,
         fence: AttemptFence,
@@ -2897,6 +3088,8 @@ class ContinuationWorkerService:
         kind = str(step["stepKind"])
         if kind in {"continuation_generate_script", "continuation_generate_page"}:
             credential_sections = ("chat",)
+        elif kind in {"continuation_find_references", "continuation_review_image"}:
+            credential_sections = ("vlm",)
         elif kind in {
             "continuation_generate_character_sheet",
             "continuation_generate_image",
@@ -2911,9 +3104,18 @@ class ContinuationWorkerService:
             "continuation_generate_page": "pages",
             "continuation_generate_character_sheet": "character_sheet",
             "continuation_generate_image": "images",
+            "continuation_find_references": "references",
+            "continuation_review_image": "review",
             "continuation_export": "export",
         }[kind]
-        if raw_config.get("continuationAction") != expected_action:
+        if raw_config.get("continuationAction") == "chapter":
+            prepared_config = self._chapter_stage(raw_config, step, expected_action)
+            if prepared_config is None:
+                checkpoint = {"reused": True}
+                self.jobs.complete_step(fence, step_id=str(step["stepId"]), checkpoint=checkpoint)
+                return {"__already_published__": True, **checkpoint}
+            raw_config = {**prepared_config, "continuationAction": expected_action}
+        elif raw_config.get("continuationAction") != expected_action:
             raise JobConflict("continuation job action does not match its step")
         project_id = raw_config.get("projectId")
         if not isinstance(project_id, str) or not project_id:
@@ -3024,6 +3226,8 @@ class ContinuationWorkerService:
                         config=config,
                     )
                 )
+                if existing and existing.get("characterFormIds"):
+                    payload["characterFormIds"] = existing["characterFormIds"]
                 skipped = False
                 skip_reason = None
             checkpoint = {}
@@ -3216,52 +3420,113 @@ class ContinuationWorkerService:
                 ).scalar_one_or_none()
             image_skipped = current_revision != target_revision
             checkpoint = {}
+            generation = None
             if image_skipped:
                 asset = None
                 thumbnail_asset = None
             else:
-                initial_reference_ids = config.get("initialReferenceAssetIds")
+                reference_asset_ids = target.get("referenceAssetIds")
+                if reference_asset_ids is None:
+                    reference_asset_ids = self._reference_window_asset_ids(
+                        project_id=project_id,
+                        before_ordinal=target_ordinal,
+                        count=project_config["styleReferencePages"],
+                        initial_asset_ids=config.get("initialReferenceAssetIds", []),
+                    )
                 if (
-                    not isinstance(initial_reference_ids, list)
+                    not isinstance(reference_asset_ids, list)
                     or any(
                         not isinstance(value, str) or not value
-                        for value in initial_reference_ids
+                        for value in reference_asset_ids
                     )
                 ):
                     raise JobConflict(
-                        "continuation initial reference snapshot is invalid"
+                        "continuation image reference snapshot is invalid"
                     )
-                reference_asset_ids = self._reference_window_asset_ids(
-                    project_id=project_id,
-                    before_ordinal=target_ordinal,
-                    count=project_config["styleReferencePages"],
-                    initial_asset_ids=initial_reference_ids,
-                )
+                image_inputs = _target_image_inputs({**target, "referenceAssetIds": reference_asset_ids})
                 frozen_references = self.jobs.bind_explicit_item_inputs(
                     fence,
                     item_id=str(step["itemId"]),
-                    assets_by_role={
-                        (
-                            f"continuation_reference_{target_ordinal:06d}_"
-                            f"{index:03d}"
-                        ): asset_id
-                        for index, asset_id in enumerate(
-                            reference_asset_ids,
-                            start=1,
-                        )
-                    },
+                    assets_by_role=image_inputs,
+                    role_prefix=(f"continuation_reference_{target_ordinal:06d}_"
+                                 if raw_config.get("chapterUnits") else None),
                 )
                 reference_paths = [
                     self.storage.resolve_relative_path(
                         str(frozen_references[role]["relative_path"])
                     )
-                    for role in sorted(frozen_references)
+                    for role in sorted(frozen_references) if role.startswith("continuation_reference_")
                 ]
-                image_bytes = self.algorithms.generate_image(
-                    prompt=target_payload["finalPrompt"],
-                    reference_paths=reference_paths,
-                    config=self._with_credentials(config, section_names=("imageEdit" if reference_paths else "imageGen",)),
-                )
+                redraw = target.get("redraw")
+                if redraw:
+                    source = self.storage.resolve_relative_path(
+                        str(frozen_references[f"continuation_redraw_{target_ordinal:06d}"]["relative_path"]),
+                    )
+                    with tempfile.TemporaryDirectory(prefix="saber-continuation-") as temporary:
+                        crop = Path(temporary) / "selection.png"
+                        context = redraw_input(source, redraw["box"], crop)
+                        edited = self.algorithms.generate_image(
+                            prompt=("局部修整第 1 张图。保留输入裁片的朝向、比例、绘画笔触和现有分格，不改其余内容。"
+                                    "输出同构图的完整裁片。修改说明：" + redraw["instruction"]),
+                            reference_paths=[crop, *reference_paths],
+                            config=self._with_credentials(config, section_names=("imageEdit",)),
+                        )
+                    image_bytes = paste_redraw(source, redraw["box"], context, edited)
+                    if previous := target.get("sourceGeneration"):
+                        generation = {key: value for key, value in previous.items() if key != "repairOf"}
+                else:
+                    prompt = target.get("prompt", target_payload["finalPrompt"])
+                    if scene_page_id := target.get("sceneAnchorPageId"):
+                        with self.engine.connect() as connection:
+                            anchor_id = connection.scalar(select(continuation_image_versions.c.asset_id).where(
+                                continuation_image_versions.c.continuation_page_id == scene_page_id,
+                                continuation_image_versions.c.is_active.is_(True),
+                            ))
+                        role = f"continuation_scene_{target_ordinal:06d}"
+                        scene_input = {role: anchor_id} if anchor_id and anchor_id not in reference_asset_ids else {}
+                        anchor = self.jobs.bind_explicit_item_inputs(
+                            fence, item_id=str(step["itemId"]), assets_by_role=scene_input, role_prefix=role,
+                        )
+                        if role in anchor:
+                            reference_asset_ids = [*reference_asset_ids, anchor[role]["id"]]
+                            reference_paths.append(self.storage.resolve_relative_path(str(anchor[role]["relative_path"])))
+                            prompt += (
+                                "\n\n最后一张是同一场景已采用的画面。保持场景布置、道具以及同一配角的脸和服装，"
+                                "按本页分镜推进动作与构图。主要角色的造型继续以本页选定的造型参考为准。"
+                            )
+                    base_prompt = prompt
+                    if "repairOf" in target:
+                        if "plannedPanelCount" not in target:
+                            raise JobConflict("旧审片使用画面编号，请重新审片后重绘")
+                        repair_role = f"continuation_repair_{target_ordinal:06d}"
+                        if repair_role in frozen_references:
+                            reference_paths.append(self.storage.resolve_relative_path(
+                                str(frozen_references[repair_role]["relative_path"]),
+                            ))
+                            prompt += "\n\n最后一张是待修画面。保留未涉及的构图、人物、造型、色彩及已有的正确对白。"
+                        prompt += "\n\n只修正下列问题，以前面的分镜作为交付要求。"
+                        if "lettering" not in target:
+                            prompt += "需要改字的气泡，先去掉错误文字，再逐字写入分镜中的原句。"
+                        for issue in target["repairIssues"]:
+                            instructions = []
+                            if location := issue.get("observedLocation"):
+                                instructions.append(f"待修图位置：{location}")
+                            if "panel" in issue:
+                                instructions.append(f"目标为分镜第 {issue['panel']} 格")
+                            instructions.append(issue["fix"])
+                            prompt += "\n" + "。".join(instructions)
+                    image_bytes = self.algorithms.generate_image(
+                        prompt=prompt,
+                        reference_paths=reference_paths,
+                        config=self._with_credentials(config, section_names=("imageEdit" if reference_paths else "imageGen",)),
+                        size=target.get("imageSize"),
+                    )
+                    generation = {"prompt": prompt, "referenceAssetIds": reference_asset_ids,
+                                  "imageSize": target.get("imageSize")}
+                    if "plannedPanelCount" in target:
+                        generation["plannedPanelCount"] = target["plannedPanelCount"]
+                    if "repairOf" in target:
+                        generation.update(repairOf=target["repairOf"], basePrompt=base_prompt)
                 asset, thumbnail_asset = self._publish_generated_image(
                     image_bytes
                 )
@@ -3310,15 +3575,13 @@ class ContinuationWorkerService:
                         )
                     ).scalar_one()
                 )
-                connection.execute(
-                    update(continuation_image_versions)
-                    .where(
+                already_adopted = connection.execute(
+                    select(continuation_image_versions.c.id).where(
                         continuation_image_versions.c.continuation_page_id
                         == page_id,
                         continuation_image_versions.c.is_active.is_(True),
                     )
-                    .values(is_active=False, updated_at=utcnow())
-                )
+                ).scalar_one_or_none()
                 connection.execute(
                     insert(continuation_image_versions).values(
                         id=str(uuid.uuid4()),
@@ -3326,7 +3589,9 @@ class ContinuationWorkerService:
                         asset_id=asset.id,
                         thumbnail_asset_id=thumbnail_asset.id,
                         version=version,
-                        is_active=True,
+                        is_active=already_adopted is None,
+                        dialogue_layout_json=_json(target["lettering"]) if "lettering" in target else None,
+                        generation_json=_json(generation) if generation is not None else None,
                         created_at=utcnow(),
                         updated_at=utcnow(),
                     )
@@ -3340,6 +3605,111 @@ class ContinuationWorkerService:
                     }
                 )
                 return True
+        elif kind == "continuation_review_image":
+            target = _continuation_job_target(config, step)
+            target_ordinal = target["ordinal"]
+            inputs = self.jobs.bind_explicit_item_inputs(
+                fence, item_id=str(step["itemId"]), assets_by_role=target["reviewInputs"],
+            )
+            images = [self.storage.resolve_relative_path(str(inputs[role]["relative_path"])).read_bytes()
+                      for role in sorted(inputs)]
+            recipe = target.get("reviewRecipe")
+            issues = review_page(
+                images, image_roles=target["reviewRoles"],
+                production_prompt=recipe["prompt"] if recipe else target["reviewPrompt"],
+                planned_panel_count=recipe["plannedPanelCount"] if recipe else 0,
+                editable_dialogue=target["reviewEditable"], config=config,
+            )
+            checkpoint = {"ordinal": target_ordinal, "version": target["reviewVersion"], "issues": issues}
+            review = {"issues": issues}
+            if recipe:
+                review.update(plannedPanelCount=recipe["plannedPanelCount"], basis=_review_basis(recipe))
+
+            def publish(connection: Connection) -> bool:
+                changed = connection.execute(update(continuation_image_versions).where(
+                    continuation_image_versions.c.id == target["reviewVersionId"],
+                ).values(review_json=_json(review), updated_at=utcnow()))
+                return changed.rowcount == 1
+        elif kind == "continuation_find_references":
+            groups = config.get("referenceScenes")
+            legacy_inputs = groups is None
+            if groups is None:
+                groups = [{"start": 1, "cast": config["referenceCast"], "sources": config["referenceSources"],
+                           "scene": config["referenceScene"]}]
+            prepared = []
+            recognized = set()
+            for group in groups:
+                changing = group["scene"].get("outfits", {})
+                names_to_find = [name for name in group["cast"] if name not in recognized or name in changing]
+                if not names_to_find:
+                    continue
+                self.jobs.assert_attempt_active(fence)
+                prefix = "source_" if legacy_inputs else f"source_{group['start']}_"
+                names = {entry["pageNumber"]: f"{prefix}{entry['pageNumber']}"
+                         for entry in group["sources"]}
+                inputs = self.jobs.bind_explicit_item_inputs(
+                    fence, item_id=str(step["itemId"]),
+                    assets_by_role={names[entry["pageNumber"]]: entry["assetId"] for entry in group["sources"]},
+                    role_prefix=prefix,
+                )
+                images = {number: self.storage.resolve_relative_path(str(inputs[role]["relative_path"])).read_bytes()
+                          for number, role in names.items()}
+                regions = find_character_regions(
+                    images=list(images.values()), page_numbers=list(images),
+                    characters=names_to_find, scene=group["scene"], config=config,
+                )
+                recognized.update(region["name"] for region in regions)
+                prepared.extend(
+                    (group, region, *self._publish_generated_image(crop_character_reference(
+                        images[region["pageNumber"]], region["box"],
+                    )))
+                    for region in regions
+                )
+            checkpoint = {}
+
+            def publish(connection: Connection) -> None:
+                ContinuationCommandService._assert_project_snapshot(
+                    connection, project_id=project_id, book_id=config["bookId"],
+                    revision=config["projectRevision"],
+                )
+                ContinuationCommandService._assert_page_snapshots(
+                    connection, project_id=project_id, targets=config["referencePlan"], ordinals=None,
+                )
+                characters, current = _character_reference_catalog(connection, project_id)
+                added = []
+                for group, region, asset, thumbnail in prepared:
+                    name = region["name"]
+                    character = group["cast"][name]
+                    current_character = characters.get(name)
+                    if not current_character or not current_character["enabled"] or current_character["id"] != character:
+                        continue
+                    form_name = f"原作第 {region['pageNumber']} 页"
+                    if group["start"] > 1:
+                        form_name += f" · 第 {group['start']} 页场景"
+                    outfit = group["scene"].get("outfits", {}).get(name)
+                    if outfit:
+                        form_name += f" · {outfit[:20]}"
+                    form_id = connection.execute(
+                        select(continuation_character_forms.c.id).where(
+                            continuation_character_forms.c.character_id == character,
+                            continuation_character_forms.c.name == form_name,
+                        )
+                    ).scalar_one_or_none()
+                    if form_id:
+                        continue
+                    connection.execute(insert(continuation_character_forms).values(
+                        id=str(uuid.uuid4()), character_id=character, name=form_name,
+                        reference_asset_id=asset.id, reference_thumbnail_asset_id=thumbnail.id,
+                        payload_json=_json({
+                            "description": region["appearance"],
+                            "sourcePage": region["pageNumber"], "sourceBox": region["box"],
+                            "sceneStart": group["start"],
+                            **({"sceneOutfit": outfit} if outfit else {}),
+                        }),
+                        created_at=utcnow(), updated_at=utcnow(),
+                    ))
+                    added.append({"name": name, "sourcePage": region["pageNumber"]})
+                checkpoint["references"] = added
         elif kind == "continuation_export":
             output_format = config.get("format")
             raw_images = config.get("images")
@@ -3451,6 +3821,10 @@ class ContinuationWorkerService:
                     f"第 {target_ordinal} 页续写图片生成完成",
                     (f"版本：{checkpoint.get('version')}",),
                 )
+        elif kind == "continuation_find_references":
+            log_result("原作角色参考", json_details(checkpoint))
+        elif kind == "continuation_review_image":
+            log_result(f"第 {target_ordinal} 页审片完成", (f"发现 {len(issues)} 项待核对内容",))
         elif kind == "continuation_export":
             log_result(
                 "续写作品导出完成",
@@ -3643,11 +4017,31 @@ class ContinuationWorkerService:
                     .order_by(analysis_artifacts.c.revision)
                 )
             }
+        source_page = project_config.get("sourcePage")
+        analyzed = snapshot.pages
+        if source_page is not None:
+            with self.engine.connect() as connection:
+                originals = original_source_pages(connection, book_id)
+            if source_page > len(originals):
+                raise InsightConflict("找不到选定的原作承接页")
+            page_id = originals[source_page - 1]["pageId"]
+            end = next((index for index, page in enumerate(analyzed) if page["pageId"] == page_id), None)
+            if end is None:
+                raise InsightConflict("选定的原作承接页尚未完成分析")
+            if end + 1 < len(analyzed):
+                analyzed = analyzed[:end + 1]
+                artifacts = {}
         return {
             "direction": project_config["direction"],
             "pageCount": project_config["pageCount"],
-            "pages": [page["analysis"] for page in snapshot.pages[-10:]],
+            "pages": [page["analysis"] for page in analyzed[-10:]],
             "artifacts": artifacts,
+            **({"sourcePage": source_page} if source_page is not None else {}),
+            **({"previousEpisode": config["previousEpisode"]} if "previousEpisode" in config else {}),
+            **({"场景和道具": [
+                {key: reference[key] for key in ("kind", "scene", "name")}
+                for reference in config["sceneReferences"]
+            ]} if config.get("sceneReferences") else {}),
         }
 
     def _with_credentials(
@@ -3665,6 +4059,17 @@ class ContinuationWorkerService:
             raise JobConflict(
                 "continuation credential version is missing"
             ) from exc
+
+
+def _script_for_page(script: str, ordinal: int) -> str:
+    headings = list(re.finditer(r"(?m)^[ \t]*(?:#{1,6}[ \t]*)?第[ \t]*(\d+)[ \t]*页(?=[ \t:：｜|—-]|$)", script))
+    numbers = [int(heading[1]) for heading in headings]
+    if len(numbers) < 2 or numbers != sorted(set(numbers)) or ordinal not in numbers:
+        return script
+    index = numbers.index(ordinal)
+    end = headings[index + 1].start() if index + 1 < len(headings) else len(script)
+    return "\n\n".join(part for part in (script[:headings[0].start()].strip(),
+                                         script[headings[index].start():end].strip()) if part)
 
 
 def _missing_prerequisites(
@@ -3689,6 +4094,392 @@ def _mapping(value: object) -> dict[str, Any]:
     if not isinstance(value, Mapping):
         raise ValueError("continuation JSON value must be an object")
     return dict(value)
+
+
+def _continuation_image_prompt(
+    payload: Mapping[str, Any], references: Mapping[str, Sequence[str]],
+    *, editable: bool = False, outfits: Mapping[str, str] | None = None,
+) -> str:
+    panels = payload.get("panels")
+    dialogue = payload["dialogueText"].strip()
+    characters = "、".join(payload["characters"])
+    lines = ["绘制一页漫画。以当前分镜、角色和对白为准，沿用参考图的画风。"]
+    if panels:
+        first_side, next_side = ("左", "右") if payload.get("readingOrder") == "ltr" else ("右", "左")
+        lines.append(f"全页恰好 {len(panels)} 格。按下列格号从上到下画，并列画格从{first_side}向{next_side}阅读。")
+        if dialogue and not editable:
+            lines.append(
+                "同一格的气泡按分镜中对白出现的先后顺序排，从上排读到下排。"
+                "按气泡位置安排说话人站位，构图服从本页的阅读方向。"
+            )
+        sections = [
+            ("场景", payload.get("scene", "")),
+            ("逐格分镜", describe_panels(panels, editable=editable, first_side=first_side, next_side=next_side)),
+            ("出场角色", characters),
+        ]
+    else:
+        story = payload["storyText"].strip()
+        notes = payload.get("drawingNotes", "" if story else payload["finalPrompt"]).strip()
+        if not story and not notes:
+            return ""
+        sections = [
+            ("本页分镜", story), ("本页对白", dialogue if not editable else ""),
+            ("出场角色", characters), ("绘制说明", notes),
+        ]
+    if references:
+        purpose = "；".join(
+            f"第{index}张：{'、'.join(labels)}"
+            for index, labels in enumerate(references.values(), 1)
+        )
+        lines.append(
+            f"参考图用途（按输入顺序）：{purpose}。"
+            "用对应造型图辨认角色的发型、发饰、服装和用色。"
+            "画风参考用于笔触、色调与场景，避免照抄对白、分格和人物。"
+        )
+    if outfits:
+        lines.append(
+            "服装以上述角色对应的以下设定为准，参考裁片未覆盖的服装细节也按设定绘制。"
+            "角色身份、脸、发型及发饰继续以该角色的参考为准。服装设定：" + _json(outfits)
+        )
+    if editable:
+        lines.append(
+            "整页不生成对白文字。按下列坐标留干净空白气泡，文字由排版编辑器添加。"
+            "坐标是相对整页左上到右下 0–1000 的气泡内部，画面无需显示坐标。"
+            "有说话人的气泡尾巴指向该角色。"
+        )
+        if not panels:
+            lines.append(_json([line["box"] for line in payload["lettering"]]))
+    elif dialogue:
+        lines.append(
+            "直接在画面中排入给定的对白。每句只在指定画格和人物的气泡中出现一次，气泡尾巴指向说话人。"
+            "气泡内只印指定原句。逐字照写，保留简体、繁体和标点，不翻译或转换字形。"
+            "不要印人物名、格号、对白序号或参考图里的文字，不增删、重复或留下空泡。"
+            "背景标牌用图案表现，只有分镜明确给出文字时才写。"
+        )
+    lines.extend(f"{label}：{value}" for label, value in sections if value)
+    return "\n\n".join(lines)
+
+
+def _continuation_page_rows(connection: Connection, project_id: str) -> list[Mapping[str, Any]]:
+    return connection.execute(select(continuation_pages).where(
+        continuation_pages.c.project_id == project_id,
+    ).order_by(continuation_pages.c.ordinal)).mappings().all()
+
+
+def _scene_pages(rows):
+    """Yield page, payload and the start of its current scene or costume change."""
+    scene, start, changes = "", 1, {}
+    for row in rows:
+        payload = _validated_page_payload(_mapping(_load(row["payload_json"])))
+        label = payload.get("scene", scene)
+        if label != scene or payload.get("outfitChanges"):
+            scene, start = label, int(row["ordinal"])
+        changes = {**changes, **payload.get("outfitChanges", {})}
+        yield row, payload, start, changes
+
+
+def _project_reference_catalog(connection, project_id):
+    refs = continuation_project_reference_assets
+    rows = connection.execute(select(refs.c.asset_id, refs.c.is_style, refs.c.scene_references_json).where(
+        refs.c.project_id == project_id,
+    ).order_by(refs.c.ordinal))
+    styles, scoped = [], []
+    for asset_id, is_style, stored in rows:
+        if is_style:
+            styles.append(asset_id)
+        if stored:
+            scoped.extend(_load(stored))
+    return styles, scoped
+
+
+def _style_reference_ids(connection, project_id, config) -> list[str]:
+    project_config = config["projectConfig"]
+    count = project_config["styleReferencePages"]
+    selected = connection.execute(select(continuation_project_reference_assets.c.asset_id).where(
+        continuation_project_reference_assets.c.project_id == project_id,
+        continuation_project_reference_assets.c.is_style.is_(True),
+    ).order_by(continuation_project_reference_assets.c.ordinal).limit(count)).scalars().all()
+    if len(selected) == count:
+        return list(selected)
+    originals = original_source_pages(connection, config["bookId"])
+    through = project_config.get("sourcePage")
+    if through is not None:
+        originals = originals[:through]
+    return list(dict.fromkeys([*selected, *(page["assetId"] for page in reversed(originals))]))[:count]
+
+
+def _reference_scenes(connection, project_id, config):
+    rows = _continuation_page_rows(connection, project_id)
+    snapshots = [
+        {"pageId": str(row["id"]), "ordinal": row["ordinal"], "baseRevision": row["revision"]}
+        for row in rows
+    ]
+    characters, forms = _character_reference_catalog(connection, project_id)
+    aliases = {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]}
+    scenes = {}
+    for _, payload, start, _ in _scene_pages(rows):
+        group = scenes.setdefault(start, {"cast": {}, "stories": [], "outfits": {}})
+        if payload["storyText"] and len(group["stories"]) < 3:
+            group["stories"].append(payload["storyText"])
+        changes = match_cast_names(list(payload.get("outfitChanges", {})), aliases)
+        for name, description in payload.get("outfitChanges", {}).items():
+            if canonical := changes.get(name.casefold()):
+                group["outfits"][canonical] = description
+        for role in _page_cast(payload, characters, forms, scene_start=start):
+            name = role["name"]
+            outfit = group["outfits"].get(name)
+            already_matched = any(form.get("sceneStart") == start and form.get("sceneOutfit") == outfit
+                                  for form in forms.get(name.casefold(), ()))
+            if role["characterId"] and (
+                outfit and not already_matched or
+                not role["activeFormId"]
+            ):
+                group["cast"][name] = role["characterId"]
+    groups = []
+    through = config["projectConfig"].get("sourcePage")
+    style = _style_reference_ids(connection, project_id, config)
+    analyses = None
+    for start, group in scenes.items():
+        if not group["cast"]:
+            continue
+        if group["outfits"] or start > 1:
+            if analyses is None:
+                analyses = InsightDerivedRepository._snapshot(
+                    connection, book_id=config["bookId"], frozen_inputs=config["analysisInputs"],
+                ).pages
+            alternate_sources = [
+                form["sourcePage"]
+                for name in group["outfits"] if name in group["cast"]
+                for form in forms.get(name.casefold(), ())
+                if "sourcePage" in form and not form.get("preferred")
+            ]
+            numbers = scene_source_numbers(
+                analyses, list(group["outfits"].values()) or group["stories"], through,
+                known_outfit_pages=alternate_sources,
+            )
+        else:
+            numbers = []
+        sources = source_reference_pages(
+            connection, config["bookId"], style, through_page=through, scene_pages=numbers,
+        )
+        if sources:
+            groups.append({
+                "start": start, "cast": group["cast"], "sources": sources,
+                "scene": {"direction": config["projectConfig"]["direction"],
+                          "story": group["stories"], "outfits": group["outfits"]},
+            })
+    return groups, snapshots
+
+
+def _image_targets(connection, project_id, config, selected=None, *, lettering_by_page=None):
+    wanted = set(selected) if selected is not None else None
+    rows = _continuation_page_rows(connection, project_id)
+    page_ids = {row["ordinal"]: str(row["id"]) for row in rows}
+    if wanted is not None and wanted.difference(page_ids):
+        raise ValueError("continuation page ordinal is out of range")
+    style = _style_reference_ids(connection, project_id, config)
+    image_size = None
+    if style:
+        width, height = connection.execute(
+            select(assets.c.width, assets.c.height).where(assets.c.id == style[0])
+        ).one()
+        if width and height:
+            if width > height:
+                image_size = "1536x1024"
+            elif width < height:
+                image_size = "1024x1536"
+            else:
+                image_size = "1024x1024"
+    characters, forms = _character_reference_catalog(connection, project_id)
+    aliases = {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]}
+    continuation_asset = config.get("previousEpisode", {}).get("assetId")
+    targets = []
+    for row, payload, scene_start, outfits in _scene_pages(rows):
+        ordinal = int(row["ordinal"])
+        if wanted is not None and ordinal not in wanted:
+            continue
+        references = {asset: ["画风参考，只取笔触、线条和色调"] for asset in style}
+        if continuation_asset and ordinal == 1:
+            references.setdefault(continuation_asset, []).append("上一话已采用的末页，仅用来延续画面和场景")
+        scene = payload.get("scene", "").casefold()
+        fixed_location = False
+        for ref in config.get("sceneReferences", []):
+            if ref["scene"] and ref["scene"].casefold() != scene:
+                continue
+            if ref["kind"] == "location":
+                purpose = f"固定地点「{ref['name']}」，仅在分镜发生于该地点时参考地标和空间布置"
+                fixed_location = fixed_location or bool(ref["scene"])
+            else:
+                purpose = f"固定道具「{ref['name']}」，只在本页分镜要求出现时使用"
+            references.setdefault(ref["assetId"], []).append(purpose)
+        cast = _page_cast(payload, characters, forms, scene_start=scene_start)
+        page_outfits = {}
+        for role in cast:
+            chosen = next((form for form in forms.get(role["name"].casefold(), ())
+                           if form["formId"] == role["activeFormId"]), None)
+            if chosen:
+                references.setdefault(chosen["assetId"], []).append(f"{role['name']}的造型「{chosen['name']}」")
+                if known_outfit := chosen.get("sceneOutfit"):
+                    page_outfits[role["name"]] = known_outfit
+        editable = (lettering_by_page or {}).get(ordinal, config["projectConfig"].get("editableDialogue", False))
+        editable = editable and "lettering" in payload
+        outfit_names = match_cast_names(list(outfits), aliases)
+        present = {role["name"] for role in cast}
+        page_outfits.update({
+            outfit_names.get(name.casefold(), name): outfit for name, outfit in outfits.items()
+            if outfit_names.get(name.casefold(), name) in present
+        })
+        prompt = _continuation_image_prompt(
+            payload, references, editable=editable, outfits=page_outfits,
+        )
+        if not prompt:
+            raise InsightConflict(f"第 {ordinal} 页需要分镜或绘制说明")
+        scene_anchor_page_id = page_ids.get(scene_start) if scene and scene_start < ordinal and not fixed_location else None
+        targets.append({
+            "pageId": str(row["id"]), "ordinal": ordinal, "baseRevision": int(row["revision"]),
+            "payload": payload, "prompt": prompt, "referenceAssetIds": list(references),
+            "plannedPanelCount": len(payload.get("panels", ())),
+            **({"imageSize": image_size} if image_size else {}),
+            **({"sceneAnchorPageId": scene_anchor_page_id} if scene_anchor_page_id else {}),
+            **({"lettering": payload["lettering"]} if editable else {}),
+        })
+    if not targets:
+        raise InsightConflict("continuation has no pages to illustrate")
+    return targets
+
+
+def _project_page_versions(connection, project_id):
+    versions = continuation_image_versions
+    return connection.execute(select(versions, continuation_pages.c.ordinal.label("page_ordinal")).join(
+        continuation_pages, continuation_pages.c.id == versions.c.continuation_page_id,
+    ).where(continuation_pages.c.project_id == project_id).order_by(continuation_pages.c.ordinal)).mappings().all()
+
+
+def _generation(row):
+    return _mapping(_load(row["generation_json"])) if row["generation_json"] else {}
+
+
+def _drawing_recipe(target, version):
+    generation = _generation(version)
+    if "plannedPanelCount" in generation:
+        return {
+            "prompt": generation.get("basePrompt", generation["prompt"]),
+            "plannedPanelCount": generation["plannedPanelCount"],
+            "referenceAssetIds": generation["referenceAssetIds"],
+            "imageSize": generation.get("imageSize"),
+        }
+    # Older recipes can contain layout instructions from two different storyboards.
+    return {
+        "prompt": target["prompt"],
+        "plannedPanelCount": target["plannedPanelCount"],
+        "referenceAssetIds": target["referenceAssetIds"],
+        "imageSize": generation.get("imageSize") or target.get("imageSize"),
+    }
+
+
+def _review_basis(recipe: Mapping[str, Any]) -> str:
+    return sha256(_json(recipe).encode()).hexdigest()
+
+
+def _review_result(row) -> dict[str, Any]:
+    return _mapping(_load(row["review_json"])) if row["review_json"] else {}
+
+
+def _public_review(row) -> dict[str, Any]:
+    result = _review_result(row)
+    return {key: result[key] for key in ("issues", "plannedPanelCount") if key in result}
+
+
+def _reviewed_blockers(row):
+    result = _review_result(row)
+    if "basis" not in result:
+        return []
+    return [issue for issue in result["issues"] if issue["severity"] == "blocking"]
+
+
+def _review_repairs(connection, project_id, selected):
+    versions = _project_page_versions(connection, project_id)
+    counts: dict[int, int] = {}
+    for row in versions:
+        if "repairOf" in _generation(row):
+            ordinal = row["page_ordinal"]
+            counts[ordinal] = counts.get(ordinal, 0) + 1
+    repairs = {row["page_ordinal"]: dict(row) for row in versions
+               if row["is_active"] and (selected is None or row["page_ordinal"] in selected)
+               and _reviewed_blockers(row) and counts.get(row["page_ordinal"], 0) < MAX_REVIEW_REDRAWS}
+    if not repairs or selected is not None and set(repairs) != set(selected):
+        raise InsightConflict("没有可按审片意见重绘的页面，请检查最新审片意见和本页重绘次数")
+    return repairs
+
+
+def _apply_review_repair(target, source):
+    recipe = _drawing_recipe(target, source)
+    if _review_result(source).get("basis") != _review_basis(recipe):
+        raise InsightConflict(f"第 {target['ordinal']} 页的审片依据已变化，请重新审片")
+    target.update(recipe)
+    target.pop("sceneAnchorPageId", None)
+    target.pop("lettering", None)
+    if source["dialogue_layout_json"] is not None:
+        target["lettering"] = lettering_lines(_load(source["dialogue_layout_json"]))
+    target["repairOf"] = int(source["version"])
+    target["repairSource"] = source["asset_id"]
+    target["repairIssues"] = _reviewed_blockers(source)
+
+
+def _assert_no_review_job(connection, project_id, action):
+    if connection.scalar(select(jobs.c.id).where(
+        jobs.c.continuation_project_id == project_id,
+        jobs.c.status.in_(NONTERMINAL_JOB_STATUSES),
+        func.json_extract(jobs.c.target_display_json, "$.continuationAction") == action,
+    ).limit(1)) is not None:
+        raise InsightConflict("该续写任务正在运行，请在任务中心查看")
+
+
+def _review_targets(connection, project_id, config, selected, version):
+    versions = _project_page_versions(connection, project_id)
+    active = {row["page_ordinal"]: row for row in versions if row["is_active"]}
+    chosen = active if version is None else {row["page_ordinal"]: row for row in versions
+                                             if row["page_ordinal"] in selected and row["version"] == version}
+    ordinals = sorted(chosen) if selected is None else selected
+    if not ordinals or set(ordinals) - set(chosen):
+        raise InsightConflict("请先生成需要审片的画面")
+    targets = _image_targets(connection, project_id, config, ordinals, lettering_by_page={
+        ordinal: chosen[ordinal]["dialogue_layout_json"] is not None for ordinal in ordinals
+    })
+    for target in targets:
+        ordinal = target["ordinal"]
+        row = chosen[ordinal]
+        recipe = _drawing_recipe(target, row)
+        photos = {row["asset_id"]: f"待检查画面，第 {ordinal} 页"}
+        for adjacent in (ordinal - 1, ordinal + 1):
+            if adjacent in active:
+                photos.setdefault(active[adjacent]["asset_id"], f"相邻的已采用画面，第 {adjacent} 页")
+        for index, asset_id in enumerate(recipe["referenceAssetIds"], 1):
+            photos.setdefault(asset_id, f"分镜提示词的第 {index} 张参考图")
+        target.update(
+            reviewVersionId=row["id"], reviewVersion=row["version"],
+            reviewInputs={f"continuation_review_{ordinal:06d}_{index:03d}": asset_id
+                          for index, asset_id in enumerate(photos, 1)},
+            reviewRoles=list(photos.values()), reviewRecipe=recipe,
+            reviewEditable=row["dialogue_layout_json"] is not None,
+        )
+    return targets
+
+
+def _target_image_inputs(target: Mapping[str, Any]) -> dict[str, str]:
+    inputs = _image_reference_roles(target["ordinal"], target["referenceAssetIds"])
+    if "redraw" in target:
+        inputs[f"continuation_redraw_{target['ordinal']:06d}"] = target["redraw"]["sourceId"]
+    if "repairSource" in target:
+        inputs[f"continuation_repair_{target['ordinal']:06d}"] = target["repairSource"]
+    return inputs
+
+
+def _image_reference_roles(ordinal: int, asset_ids: Sequence[str]) -> dict[str, str]:
+    return {
+        f"continuation_reference_{ordinal:06d}_{index:03d}": asset_id
+        for index, asset_id in enumerate(asset_ids, start=1)
+    }
 
 
 def _continuation_job_target(
@@ -3783,7 +4574,8 @@ def _validated_analysis_inputs(value: object) -> list[dict[str, Any]]:
 
 def _validated_project_config(config: Mapping[str, Any]) -> dict[str, Any]:
     required = {"pageCount", "styleReferencePages", "direction"}
-    if set(config) != required:
+    optional = {"sourcePage", "editableDialogue"}
+    if not required <= set(config) or set(config) - required - optional:
         raise ValueError(
             "continuation config requires exactly pageCount, "
             "styleReferencePages, and direction"
@@ -3791,6 +4583,10 @@ def _validated_project_config(config: Mapping[str, Any]) -> dict[str, Any]:
     direction = config["direction"]
     if not isinstance(direction, str):
         raise ValueError("direction must be a string")
+    source_page = config.get("sourcePage")
+    editable_dialogue = config.get("editableDialogue", False)
+    if not isinstance(editable_dialogue, bool):
+        raise ValueError("editableDialogue must be a boolean")
     return {
         "pageCount": _positive_integer(config["pageCount"], "pageCount"),
         "styleReferencePages": _positive_integer(
@@ -3798,6 +4594,8 @@ def _validated_project_config(config: Mapping[str, Any]) -> dict[str, Any]:
             "styleReferencePages",
         ),
         "direction": direction,
+        **({"sourcePage": _positive_integer(source_page, "sourcePage")} if source_page is not None else {}),
+        **({"editableDialogue": editable_dialogue} if "editableDialogue" in config else {}),
     }
 
 
@@ -3805,10 +4603,29 @@ def _public_project_config(payload: Mapping[str, Any]) -> dict[str, Any]:
     return _validated_project_config(
         {
             key: payload[key]
-            for key in ("pageCount", "styleReferencePages", "direction")
+            for key in ("pageCount", "styleReferencePages", "direction", "sourcePage", "editableDialogue")
             if key in payload
         }
     )
+
+
+def _validated_script_alternatives(value: object) -> list[dict[str, str]]:
+    if not isinstance(value, list):
+        raise ValueError("scriptAlternatives must be an array")
+    names: set[str] = set()
+    alternatives = []
+    for entry in value:
+        if not isinstance(entry, Mapping) or set(entry) != {"name", "content"}:
+            raise ValueError("备选脚本需要名称和正文")
+        name, content = entry["name"], entry["content"]
+        if not isinstance(name, str) or not name.strip() or not isinstance(content, str) or not content.strip():
+            raise ValueError("备选脚本需要名称和正文")
+        name = name.strip()
+        if name in names:
+            raise ValueError("备选脚本的名称需唯一")
+        names.add(name)
+        alternatives.append({"name": name, "content": content})
+    return alternatives
 
 
 def _selected_ordinals(
@@ -3852,7 +4669,9 @@ def _validated_page_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         "finalPrompt",
         "status",
     }
-    unknown = set(payload) - required - {"staleReason"}
+    optional = {"staleReason", "characterFormIds", "drawingNotes", "scene", "outfitChanges",
+                "lettering", "panels", "readingOrder"}
+    unknown = set(payload) - required - optional
     missing = required - set(payload)
     if unknown or missing:
         raise ValueError("continuation page payload has invalid fields")
@@ -3864,6 +4683,22 @@ def _validated_page_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
     )
     if any(not isinstance(payload[key], str) for key in text_fields):
         raise ValueError("continuation page payload has invalid text fields")
+    if "drawingNotes" in payload and not isinstance(payload["drawingNotes"], str):
+        raise ValueError("drawingNotes must be a string")
+    scene = payload.get("scene", "")
+    outfits = payload.get("outfitChanges", {})
+    if not isinstance(scene, str) or not isinstance(outfits, Mapping) or any(
+        not isinstance(name, str) or not name.strip() or not isinstance(outfit, str) or not outfit.strip()
+        for name, outfit in outfits.items()
+    ):
+        raise ValueError("场景及换装说明格式无效")
+    forms = payload.get("characterFormIds", {})
+    if not isinstance(forms, Mapping) or any(
+        not isinstance(character_id, str) or not character_id
+        or not isinstance(form_id, str) or not form_id
+        for character_id, form_id in forms.items()
+    ):
+        raise ValueError("characterFormIds must map character IDs to form IDs")
     characters = payload["characters"]
     if not isinstance(characters, list) or any(
         not isinstance(value, str) for value in characters
@@ -3883,26 +4718,40 @@ def _validated_page_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         not isinstance(stale_reason, str) or not stale_reason
     ):
         raise ValueError("continuation page payload has invalid staleReason")
-    return {
+    result = {
         **{key: payload[key] for key in text_fields},
         "characters": list(characters),
         "status": status,
+        **({"drawingNotes": payload["drawingNotes"]} if "drawingNotes" in payload else {}),
+        **({"characterFormIds": dict(forms)} if forms else {}),
         **({"staleReason": stale_reason} if stale_reason is not None else {}),
+        **({"scene": scene.strip()} if scene.strip() else {}),
+        **({"outfitChanges": dict(outfits)} if outfits else {}),
     }
+    if "panels" in payload:
+        order = payload.get("readingOrder", "rtl")
+        if order not in ("rtl", "ltr"):
+            raise ValueError("画格阅读顺序无效")
+        panels = page_panels(payload["panels"], reading_order=order)
+        lines = [line for panel in panels for line in panel["dialogue"]]
+        result.update(panels=panels, readingOrder=order, dialogueText=dialogue_text(lines))
+        if all("box" in line for line in lines):
+            result["lettering"] = lettering_lines(lines)
+    elif "lettering" in payload:
+        result["lettering"] = lettering_lines(payload["lettering"])
+    return result
 
 
 def _validated_generated_page(result: object) -> dict[str, Any]:
     if not isinstance(result, Mapping):
         raise ValueError("continuation page response is not JSON")
-    text_fields = (
-        "storyText",
-        "continuityText",
-        "dialogueText",
-        "finalPrompt",
-    )
+    structured = "panels" in result
+    text_fields = ("storyText", "continuityText")
+    if not structured:
+        text_fields += ("dialogueText", "finalPrompt")
     if any(not isinstance(result.get(key), str) for key in text_fields):
         raise ValueError("continuation page response has invalid text fields")
-    if not result["storyText"].strip() or not result["finalPrompt"].strip():
+    if not result["storyText"].strip() or (not structured and not result["finalPrompt"].strip()):
         raise ValueError(
             "continuation page response requires storyText and finalPrompt"
         )
@@ -3912,9 +4761,13 @@ def _validated_generated_page(result: object) -> dict[str, Any]:
     ):
         raise ValueError("continuation page response has invalid characters")
     return _validated_page_payload({
+        "dialogueText": "",
+        "finalPrompt": "",
         **{key: result[key] for key in text_fields},
+        **({"drawingNotes": result["finalPrompt"]} if not structured else {}),
         "characters": list(characters),
         "status": "ready",
+        **{key: result[key] for key in ("scene", "outfitChanges", "lettering", "panels", "readingOrder") if key in result},
     })
 
 
@@ -3933,7 +4786,10 @@ def _snapshot_inputs(snapshot: AnalysisInputSnapshot) -> list[dict[str, Any]]:
 def _page_dto(
     row: Mapping[str, Any],
     *,
+    characters: Mapping[str, Mapping[str, Any]],
+    forms: Mapping[str, Sequence[dict[str, Any]]],
     image_versions: Sequence[Mapping[str, Any]] = (),
+    scene_start: int | None = None,
 ) -> dict[str, Any]:
     try:
         payload = _validated_page_payload(
@@ -3946,11 +4802,14 @@ def _page_dto(
         raise InsightConflict(
             "continuation page data is invalid; clear the project"
         ) from exc
+    remaining = MAX_REVIEW_REDRAWS - sum("repairOf" in _generation(version) for version in image_versions)
     return {
         "continuationPageId": str(row["id"]),
         "ordinal": int(row["ordinal"]),
         "revision": int(row["revision"]),
         "payload": payload,
+        "castReferences": _page_cast(payload, characters, forms, scene_start=scene_start),
+        "reviewRedrawsRemaining": max(0, remaining),
         "imageVersions": [
             {
                 "version": int(version["version"]),
@@ -3960,10 +4819,144 @@ def _page_dto(
                     f"/api/v2/assets/{version['thumbnail_asset_id']}"
                 ),
                 "active": bool(version["is_active"]),
+                **({"editableDialogue": True} if version["dialogue_layout_json"] is not None else {}),
+                **({"review": _public_review(version)} if version["review_json"] else {}),
             }
             for version in image_versions
         ],
     }
+
+
+def _character_reference_catalog(
+    connection: Connection, project_id: str,
+) -> tuple[dict[str, Mapping[str, Any]], dict[str, list[dict[str, Any]]]]:
+    characters = {
+        row["name"]: row
+        for row in connection.execute(
+            select(continuation_characters)
+            .where(continuation_characters.c.project_id == project_id)
+            .order_by(continuation_characters.c.name)
+        ).mappings()
+    }
+    reference = func.coalesce(
+        continuation_character_forms.c.adopted_asset_id,
+        continuation_character_forms.c.reference_asset_id,
+    )
+    rows = connection.execute(
+        select(
+            continuation_characters.c.name.label("character_name"),
+            continuation_character_forms.c.id,
+            continuation_character_forms.c.name,
+            continuation_character_forms.c.payload_json,
+            reference.label("asset_id"),
+        )
+        .join(
+            continuation_characters,
+            continuation_characters.c.id == continuation_character_forms.c.character_id,
+        )
+        .where(
+            continuation_characters.c.project_id == project_id,
+            continuation_characters.c.enabled.is_(True),
+            reference.is_not(None),
+        )
+        .order_by(
+            continuation_character_forms.c.adopted_asset_id.is_not(None).desc(),
+            continuation_character_forms.c.created_at,
+            continuation_character_forms.c.id,
+        )
+    ).mappings()
+    forms: dict[str, list[dict[str, Any]]] = {}
+    for row in rows:
+        payload = _mapping(_load(row["payload_json"]))
+        if payload.get("enabled") is not False:
+            forms.setdefault(row["character_name"].casefold(), []).append({
+                "formId": row["id"],
+                "name": row["name"],
+                "assetId": row["asset_id"],
+                "assetUrl": f"/api/v2/assets/{row['asset_id']}",
+                **({"sceneStart": payload["sceneStart"]} if type(payload.get("sceneStart")) is int else {}),
+                **({"sceneOutfit": payload["sceneOutfit"]} if isinstance(payload.get("sceneOutfit"), str) else {}),
+                **({"sourcePage": payload["sourcePage"]} if type(payload.get("sourcePage")) is int else {}),
+                **({"preferred": True} if payload.get("preferred") is True else {}),
+            })
+    return characters, forms
+
+
+def _page_cast(
+    payload: Mapping[str, Any],
+    characters: Mapping[str, Mapping[str, Any]],
+    forms: Mapping[str, Sequence[dict[str, Any]]],
+    *, scene_start: int | None = None,
+) -> list[dict[str, Any]]:
+    cast = match_cast_names(
+        payload["characters"],
+        {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]},
+        with_reference=forms,
+    )
+    changes = payload.get("outfitChanges", {})
+    outfit_names = match_cast_names(list(changes), {
+        name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]
+    })
+    outfits = {outfit_names.get(name.casefold(), name): value for name, value in changes.items()}
+    selected = payload.get("characterFormIds", {})
+    roles = {}
+    for requested in payload["characters"]:
+        canonical = cast.get(requested.casefold())
+        character_id = characters[canonical]["id"] if canonical else None
+        name = canonical or requested
+        choices = list(forms.get(name.casefold(), ())) if canonical else []
+        eligible = [form for form in choices
+                    if "sceneStart" not in form or scene_start is not None and form["sceneStart"] <= scene_start]
+        default = max(eligible, key=lambda form: (form.get("sceneStart", 0), form.get("preferred", False)), default=None)
+        active = next(
+            (form for form in choices if form["formId"] == selected.get(character_id)),
+            default,
+        )
+        needs_outfit = name in outfits and not any(
+            form.get("sceneStart") == scene_start and form.get("sceneOutfit") == outfits[name] for form in choices
+        )
+        roles.setdefault(character_id or requested.casefold(), {
+            "characterId": character_id,
+            "name": name,
+            "activeFormId": active["formId"] if active else None,
+            **({"needsReference": True} if character_id and (not active or needs_outfit) else {}),
+            "forms": [
+                {key: value for key, value in form.items()
+                 if key not in ("preferred", "sceneStart", "sceneOutfit", "sourcePage")}
+                for form in choices
+            ],
+        })
+    return list(roles.values())
+
+
+def _inherit_character_forms(connection, previous_id, new_id, adopted_pages, now) -> None:
+    chosen = {
+        role["characterId"]: role["activeFormId"]
+        for page in adopted_pages for role in page["castReferences"]
+        if role["characterId"] and role["activeFormId"]
+    }
+    people = connection.execute(
+        select(continuation_characters).where(continuation_characters.c.project_id == previous_id)
+    ).mappings().all()
+    for person in people:
+        person_id = str(uuid.uuid4())
+        connection.execute(insert(continuation_characters).values(
+            id=person_id, project_id=new_id, name=person["name"], aliases_json=person["aliases_json"],
+            enabled=person["enabled"], payload_json=person["payload_json"], created_at=now, updated_at=now,
+        ))
+        forms = connection.execute(select(continuation_character_forms).where(
+            continuation_character_forms.c.character_id == person["id"],
+        ).order_by(continuation_character_forms.c.created_at, continuation_character_forms.c.id)).mappings().all()
+        for form in forms:
+            payload = _mapping(_load(form["payload_json"]))
+            payload.pop("sceneStart", None)
+            if person["id"] in chosen:
+                payload["preferred"] = chosen[person["id"]] == form["id"]
+            connection.execute(insert(continuation_character_forms).values(
+                id=str(uuid.uuid4()), character_id=person_id, name=form["name"],
+                reference_asset_id=form["reference_asset_id"], reference_thumbnail_asset_id=form["reference_thumbnail_asset_id"],
+                adopted_asset_id=form["adopted_asset_id"], payload_json=_json(payload), created_at=now, updated_at=now,
+            ))
 
 
 def _character_dto(row: Mapping[str, Any]) -> dict[str, Any]:

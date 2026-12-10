@@ -389,16 +389,15 @@ describe('ProductWorkspacePanel', () => {
     expect(wrapper.emitted('select')?.[0]).toEqual([0])
   })
 
-  it('keeps continuation wizard steps on the product primitive instead of parent-owned step skins', () => {
+  it('uses the full three-pane workspace for continuation', () => {
     const source = readFileSync(
       resolve(process.cwd(), 'src/components/insight/ContinuationPanel.vue'),
       'utf8',
     )
 
-    expect(source).toContain('<ProductWizardSteps')
-    expect(source).not.toContain('class="step-indicator"')
-    expect(source).not.toContain('class="step"')
-    expect(source).not.toContain('.step {')
+    expect(source).toContain('<ProductThreePaneWorkspace')
+    expect(source).toContain('<ContinuationCanvas')
+    expect(source).not.toContain('<ProductWorkspacePanel')
   })
 
   it('owns three-pane sizing and independent pane scroll classes', () => {

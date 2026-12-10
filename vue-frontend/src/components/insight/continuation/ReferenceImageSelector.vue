@@ -1,6 +1,7 @@
 <template>
   <BaseModal
     :model-value="visible"
+    :title="sourceOnly ? '选择原作承接页' : '选择参考图'"
     :show-header="false"
     custom-class="reference-image-selector-modal"
     frame-variant="outlined"
@@ -15,17 +16,19 @@
   >
     <div class="reference-image-selector">
       <div class="reference-image-selector__header">
-        <h3 class="reference-image-selector__title">选择参考图 ({{ selectedCount }}/{{ maxCount }})</h3>
+        <h3 class="reference-image-selector__title">
+          {{ sourceOnly ? '选择原作承接页' : `选择参考图 (${selectedCount}/${maxCount})` }}
+        </h3>
         <ProductActionRow
           class="reference-image-selector__batch-actions"
           aria-label="参考图批量操作"
           justify="start"
         >
-          <UiButton variant="secondary" size="sm" @click="autoSelectLast">
+          <UiButton v-if="!sourceOnly && !singleAsset" variant="secondary" size="sm" @click="autoSelectLast">
             自动选择最后{{ maxCount }}张
           </UiButton>
           <UiButton variant="secondary" size="sm" @click="clearSelection">
-            清空
+            {{ sourceOnly ? '使用原作末页' : '清空' }}
           </UiButton>
         </ProductActionRow>
         <ProductActionRow
@@ -51,12 +54,12 @@
       </div>
 
       <div
-        v-if="mode === 'image' && (characterForms.length > 0 || hasMoreCharacterForms)"
+        v-if="characterForms.length > 0 || hasMoreCharacterForms"
         class="reference-image-selector__character-section"
       >
         <div class="reference-image-selector__section-label">
           <span>角色档案</span>
-          <span class="reference-image-selector__section-hint">（自动添加，不计入选择数量）</span>
+          <span class="reference-image-selector__section-hint">（按本页出场角色自动选用）</span>
         </div>
         <ProductThumbnailGrid
           v-if="characterForms.length > 0"
@@ -119,7 +122,8 @@ import type { MangaImageInfo, CharacterFormInfo } from '@/api/continuation'
 
 const props = defineProps<{
   visible: boolean
-  mode: 'script' | 'image'
+  sourceOnly?: boolean
+  singleAsset?: boolean
   maxCount: number
   originalImages: MangaImageInfo[]
   continuationImages: MangaImageInfo[]
@@ -159,26 +163,16 @@ const characterThumbnailItems = computed<ProductThumbnailGridItem[]>(() => {
 const selectableThumbnailItems = computed<ProductThumbnailGridItem[]>(() => {
   return [
     ...props.originalImages.map(img => createOriginalThumbnailItem(img)),
-    ...(props.mode === 'image' ? props.continuationImages.map(img => createContinuationThumbnailItem(img)) : []),
+    ...props.continuationImages.map(img => createContinuationThumbnailItem(img)),
   ]
 })
 
 watch(() => props.visible, (newVisible) => {
   if (newVisible) {
-    const availableTokens = new Set(
-      [
-        ...props.originalImages,
-        ...(props.mode === 'image' ? props.continuationImages : []),
-      ]
-        .map(img => img.token)
-        .filter(Boolean)
-    )
-
-    if (props.initialSelection && props.initialSelection.length > 0) {
-      selectedTokens.value = props.initialSelection.filter(token => availableTokens.has(token))
-      if (selectedTokens.value.length === 0) {
-        autoSelectLast()
-      }
+    if (props.initialSelection.length > 0) {
+      selectedTokens.value = [...props.initialSelection]
+    } else if (props.sourceOnly || props.singleAsset) {
+      selectedTokens.value = []
     } else {
       autoSelectLast()
     }
@@ -190,7 +184,7 @@ watch(() => props.visible, (newVisible) => {
 }, { immediate: true })
 
 function getImageIdentifier(img: MangaImageInfo): string {
-  return img.token || ''
+  return props.sourceOnly ? String(img.page_number) : img.token || ''
 }
 
 function isSelected(img: MangaImageInfo): boolean {
@@ -205,7 +199,7 @@ function getSelectionIndex(img: MangaImageInfo): number {
 }
 
 function isThumbnailDisabled(img: MangaImageInfo): boolean {
-  return !isSelected(img) && selectedCount.value >= props.maxCount
+  return !props.sourceOnly && !props.singleAsset && !isSelected(img) && selectedCount.value >= props.maxCount
 }
 
 function getThumbnailActionLabel(img: MangaImageInfo, source: string): string {
@@ -220,6 +214,8 @@ function toggleSelectionByToken(identifierValue: string | number): void {
   const index = selectedTokens.value.indexOf(identifier)
   if (index >= 0) {
     selectedTokens.value.splice(index, 1)
+  } else if (props.sourceOnly || props.singleAsset) {
+    selectedTokens.value = [identifier]
   } else {
     if (selectedTokens.value.length < props.maxCount) {
       selectedTokens.value.push(identifier)
@@ -275,10 +271,7 @@ function createThumbnailItem(
 function autoSelectLast(): void {
   selectedTokens.value = []
 
-  const validImages = [
-    ...props.originalImages,
-    ...(props.mode === 'image' ? props.continuationImages : []),
-  ]
+  const validImages = props.originalImages
     .filter(img => img.token && img.has_image && img.path)
     .sort((left, right) => left.page_number - right.page_number)
 

@@ -1,57 +1,37 @@
 <template>
-  <div class="continuation-export-panel">
-    <ProductSectionHeader title="导出成品" icon-name="download" />
-
-    <div class="continuation-export-panel__options">
-      <div class="continuation-export-panel__summary">
-        <p class="continuation-export-panel__summary-text">
-          共生成
-          <strong class="continuation-export-panel__summary-count">{{ generatedCount }}</strong>
-          页图片，可导出为以下格式：
-        </p>
-      </div>
-
-      <ProductChoiceCardGrid
-        class="continuation-export-panel__format-grid"
-        accessibility-label="导出格式"
+  <section class="continuation-export-panel" aria-label="下载已采用画面">
+    <ProductSectionHeader title="下载画面" :heading-level="3" size="sm" />
+    <p class="continuation-export-panel__summary">已采用 {{ generatedCount }} 页</p>
+    <div class="continuation-export-panel__controls">
+      <UiSelect
+        class="continuation-export-panel__format"
         :model-value="selectedFormat"
-        :items="exportFormatItems"
-        @select="handleFormatSelect"
+        :options="exportFormatOptions"
+        aria-label="画面导出格式"
+        :disabled="isExporting || generatedCount <= 0"
+        size="sm"
+        @update:model-value="handleFormatSelect"
       />
-
       <UiButton
         variant="primary"
-        class="continuation-export-panel__download-action"
-        block
+        size="sm"
         :disabled="isExporting || generatedCount <= 0"
-        size="lg"
         @click="handleExport"
       >
-        <UiIcon v-if="!isExporting" name="download" size="18" />
-        <span>{{ isExporting ? '导出中...' : '下载' }}</span>
+        <UiIcon v-if="!isExporting" name="download" :size="15" />
+        {{ isExporting ? '导出中…' : '下载' }}
       </UiButton>
-
-      <ProductActionRow aria-label="导出操作" justify="center">
-        <UiButton variant="secondary" :disabled="isClearing" @click="clearAndRestart">
-          <UiIcon name="trash" size="15" />
-          <span>清空并重新开始</span>
-        </UiButton>
-      </ProductActionRow>
     </div>
-  </div>
+  </section>
 </template>
 
 <script setup lang="ts">
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
-import ProductActionRow from '@/components/product/ProductActionRow.vue'
-import ProductChoiceCardGrid, {
-  type ProductChoiceCardItem,
-} from '@/components/product/ProductChoiceCardGrid.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import ProductSectionHeader from '@/components/product/ProductSectionHeader.vue'
 import { onBeforeUnmount, ref, watch } from 'vue'
 import type { ContinuationState } from '@/composables/continuation/useContinuationState'
-import { confirmProductAction } from '@/composables/useProductConfirm'
 import * as continuationApi from '@/api/continuation'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
 import { triggerBlobDownload } from '@/utils/browserDownload'
@@ -60,29 +40,24 @@ const props = defineProps<{
   bookId: string
   generatedCount: number
   state: ContinuationState
-  isClearing?: boolean
-}>()
-
-const emit = defineEmits<{
-  'clear-and-restart': [bookId: string]
 }>()
 
 const state = props.state
 const taskCenterStore = useTaskCenterStore()
-type ExportFormat = 'images' | 'pdf'
+type ExportFormat = 'zip' | 'pdf'
 
-const exportFormatItems: ProductChoiceCardItem[] = [
-  { id: 'images', label: '图片 ZIP', description: '所有页面打包下载', iconName: 'image' },
-  { id: 'pdf', label: 'PDF 文档', description: '方便阅读和分享', iconName: 'file-text' },
+const exportFormatOptions = [
+  { value: 'zip', label: '图片 ZIP' },
+  { value: 'pdf', label: 'PDF 文档' },
 ]
 
-const selectedFormat = ref<ExportFormat>('images')
+const selectedFormat = ref<ExportFormat>('zip')
 const isExporting = ref(false)
 let exportRequestId = 0
 let isMounted = true
 
-function handleFormatSelect(formatId: string): void {
-  if (formatId !== 'images' && formatId !== 'pdf') return
+function handleFormatSelect(formatId: string | number): void {
+  if (formatId !== 'zip' && formatId !== 'pdf') return
   selectedFormat.value = formatId
 }
 
@@ -99,7 +74,7 @@ async function handleExport() {
   isExporting.value = true
 
   try {
-    const format = selectedFormat.value === 'images' ? 'zip' : 'pdf'
+    const format = selectedFormat.value
     const jobId = await continuationApi.createContinuationExportJob(bookId, format)
     if (!isCurrent()) return
     taskCenterStore.trackJob(jobId)
@@ -124,21 +99,6 @@ async function handleExport() {
   }
 }
 
-async function clearAndRestart() {
-  const bookId = props.bookId
-  if (!bookId || props.isClearing) return
-  const confirmed = await confirmProductAction({
-    title: '清空续写数据',
-    message: '确定要清空所有续写数据并重新开始吗？此操作不可恢复。',
-    confirmText: '清空',
-    cancelText: '取消',
-    tone: 'danger',
-  })
-  if (!confirmed || props.bookId !== bookId) return
-
-  emit('clear-and-restart', bookId)
-}
-
 watch(() => props.bookId, () => {
   exportRequestId += 1
   isExporting.value = false
@@ -152,34 +112,29 @@ onBeforeUnmount(() => {
 
 <style scoped>
 .continuation-export-panel {
+  display: grid;
+  gap: 9px;
   min-width: 0;
-}
-
-.continuation-export-panel__options {
-  width: 100%;
+  padding: 13px;
+  border: 1px solid var(--color-border-muted);
+  border-radius: 9px;
+  background: var(--color-surface-quiet);
 }
 
 .continuation-export-panel__summary {
-  margin-bottom: 24px;
-  text-align: center;
-}
-
-.continuation-export-panel__summary-text {
   margin: 0;
-  font-size: 16px;
-  color: var(--color-text-supporting);
+  color: var(--color-text-secondary);
+  font-size: .82rem;
 }
 
-.continuation-export-panel__summary-count {
-  color: var(--color-text-brand);
-  font-size: 20px;
+.continuation-export-panel__controls {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: center;
+  gap: 6px;
 }
 
-.continuation-export-panel__format-grid {
-  margin-bottom: 24px;
-}
-
-.continuation-export-panel__download-action {
-  margin-bottom: 16px;
+.continuation-export-panel__format {
+  min-width: 0;
 }
 </style>

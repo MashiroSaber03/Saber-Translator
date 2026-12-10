@@ -13,7 +13,7 @@ from typing import Any, Mapping
 import uuid
 import zipfile
 
-from PIL import Image
+from PIL import Image, ImageChops
 import pytest
 from flask import Flask, request
 from sqlalchemy import delete, event, insert, select, update
@@ -21,6 +21,7 @@ from werkzeug.serving import make_server
 
 from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.content.repository import ContentRepository
+from src.core.config_models import BubbleState
 from src.backend_v2.insight.commands import InsightAnalysisCommandService
 from src.backend_v2.insight.continuation import (
     ContinuationCommandService,
@@ -294,6 +295,7 @@ class FakeContinuationAlgorithms:
     def __init__(self) -> None:
         self.script_contexts: list[Mapping[str, Any]] = []
         self.image_reference_paths: list[tuple[Path, ...]] = []
+        self.image_prompts: list[str] = []
 
     def generate_script(self, *, context, config):
         self.script_contexts.append(context)
@@ -311,7 +313,8 @@ class FakeContinuationAlgorithms:
             "status": "ready",
         }
 
-    def generate_image(self, *, prompt, reference_paths, config):
+    def generate_image(self, *, prompt, reference_paths, config, size=None):
+        self.image_prompts.append(prompt)
         self.image_reference_paths.append(tuple(reference_paths))
         payload = BytesIO()
         with Image.new("RGB", (48, 64), (120, 80, 160)) as image:
@@ -4120,6 +4123,22 @@ def test_continuation_page_generation_rejects_malformed_provider_results(
         )
 
 
+def test_continuation_model_writes_only_one_storyboard(monkeypatch):
+    def complete(prompt, *, config, prompt_type, validator):
+        assert '"finalPrompt"' not in prompt
+        return validator({
+            "storyText": "二人看告示牌", "continuityText": "", "characters": ["甲"], "readingOrder": "rtl",
+            "panels": [{"action": "甲抬手指向牌面", "dialogue": [
+                {"speaker": "甲", "text": "还有两处。", "direction": "vertical", "box": [50, 90, 120, 590]},
+            ]}],
+        })
+
+    monkeypatch.setattr(ProviderDerivedAlgorithms, "_chat_json", staticmethod(complete))
+    page = DefaultContinuationAlgorithms().generate_page(ordinal=1, script="剧本", previous=None, config={})
+    assert page["dialogueText"] == "甲：还有两处。"
+    assert page["finalPrompt"] == "" and "drawingNotes" not in page
+
+
 def test_continuation_dtos_keep_every_generated_image_version(
     insight_platform,
 ) -> None:
@@ -4475,7 +4494,7 @@ def test_continuation_script_and_page_loops_are_worker_owned(
         "base_revision": int(editable_page["revision"]),
         "payload": {
             **editable_page["payload"],
-            "finalPrompt": editable_page["payload"]["finalPrompt"] + "，近景",
+            "drawingNotes": editable_page["payload"]["finalPrompt"] + "，近景",
         },
     }
     updated_page = repository.update_page(**page_update_input)
@@ -4530,23 +4549,12 @@ def test_continuation_script_and_page_loops_are_worker_owned(
     second_image_step = queue.next_step(fence)
     assert second_image_step is not None
     assert second_image_step["itemOrdinal"] == 2
+    first_target = first_image_step["config"]["targets"][0]
     second_target = second_image_step["config"]["targets"][1]
-    candidate_ids = worker._reference_window_asset_ids(
-        project_id=str(second_image_step["config"]["projectId"]),
-        before_ordinal=int(second_target["ordinal"]),
-        count=int(
-            second_image_step["config"]["projectConfig"][
-                "styleReferencePages"
-            ]
-        ),
-        initial_asset_ids=[
-            str(value)
-            for value in second_image_step["config"][
-                "initialReferenceAssetIds"
-            ]
-        ],
-    )
+    candidate_ids = second_target["referenceAssetIds"]
     assert len(candidate_ids) == 2
+    assert candidate_ids == first_target["referenceAssetIds"]
+    assert candidate_ids == second_image_step["config"]["initialReferenceAssetIds"]
     reference_roles = {
         f"continuation_reference_{int(second_target['ordinal']):06d}_{index:03d}": asset_id
         for index, asset_id in enumerate(candidate_ids, start=1)
@@ -4570,6 +4578,9 @@ def test_continuation_script_and_page_loops_are_worker_owned(
         role: value["id"] for role, value in frozen.items()
     }
     assert worker.handle(fence, second_image_step)["__already_published__"]
+    assert algorithms.image_reference_paths[-2] == algorithms.image_reference_paths[-1]
+    assert "本页分镜：第 1 页剧情" in algorithms.image_prompts[-2]
+    assert "绘制说明：page 1，近景" in algorithms.image_prompts[-2]
     assert queue.next_step(fence) is None
     assert queue.finish_if_complete(fence) == "completed"
     assert commands.create_images_job(
@@ -4580,13 +4591,23 @@ def test_continuation_script_and_page_loops_are_worker_owned(
     generated_page = repository.bootstrap(
         book_id=str(platform["book"]["id"])
     )["project"]["pages"][0]
+    drawn_again = repository.bootstrap(
+        book_id=str(platform["book"]["id"])
+    )["project"]["pages"][1]
+    assert [(version["version"], version["active"]) for version in drawn_again["imageVersions"]] == [
+        (2, False), (1, True)
+    ]
     activation_input = {
         "idempotency_key": "continuation-image-activate",
-        "continuation_page_id": str(generated_page["continuationPageId"]),
-        "version": 1,
+        "continuation_page_id": str(drawn_again["continuationPageId"]),
+        "version": 2,
     }
+    assert generated_page["imageVersions"][0]["active"] is True
     activated = repository.switch_image_version(**activation_input)
     assert repository.switch_image_version(**activation_input) == activated
+    assert repository.bootstrap(book_id=str(platform["book"]["id"]))["project"]["pages"][1][
+        "imageVersions"
+    ][0]["active"] is True
 
     exported = commands.create_export_job(
         book_id=str(platform["book"]["id"]),
@@ -4630,6 +4651,132 @@ def test_continuation_script_and_page_loops_are_worker_owned(
     assert [page["revision"] for page in after_manual_edit["pages"]] == [
         int(page["revision"]) + 1 for page in before_manual_edit["pages"]
     ]
+
+
+def test_continuation_typesetting_updates_adopted_art_and_preserves_native_text(
+    insight_platform,
+) -> None:
+    platform = insight_platform
+    engine = platform["engine"]
+    book_id = str(platform["book"]["id"])
+    app = Flask("continuation-typesetting-test")
+    app.register_blueprint(
+        create_insight_blueprint(engine=engine, data_root=platform["data_root"], profile=LOCAL_PROFILE)
+    )
+    client = app.test_client()
+    url = f"/api/v2/insight/books/{book_id}/continuation/typesetting"
+    assert client.post(url, json={"page": 2}).status_code == 404
+
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book_id, "scope": "full"},
+        idempotency_key="typesetting-analysis",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    repository = ContinuationRepository(engine)
+    project = repository.sync_latest(book_id=book_id, idempotency_key="typesetting-sync")
+    assert client.post(url, json={}).status_code == 409
+
+    def adopt_art(ordinal: int, *, dialogue: list[dict] | None = None) -> str:
+        page_id = str(uuid.uuid4())
+        with engine.begin() as connection:
+            source = connection.execute(
+                select(page_assets.c.asset_id).where(
+                    page_assets.c.page_id == platform["page_ids"][ordinal - 1],
+                    page_assets.c.role == "source",
+                )
+            ).scalar_one()
+            connection.execute(
+                insert(continuation_pages).values(
+                    id=page_id, project_id=project["projectId"], ordinal=ordinal,
+                    payload_json=json.dumps({
+                        "storyText": "分镜", "continuityText": "", "dialogueText": "",
+                        "characters": [], "finalPrompt": "绘制漫画", "status": "ready",
+                    }),
+                    revision=1,
+                )
+            )
+            connection.execute(
+                insert(continuation_image_versions).values(
+                    id=str(uuid.uuid4()), continuation_page_id=page_id,
+                    asset_id=source, thumbnail_asset_id=source, version=1, is_active=True,
+                    dialogue_layout_json=json.dumps(dialogue) if dialogue is not None else None,
+                )
+            )
+        return page_id
+
+    continuation_page_id = adopt_art(2)
+    response = client.post(url, json={"page": 2})
+    assert response.status_code == 200
+    chapter = response.get_json()
+    assert chapter["pagesAdded"] == 1
+    assert chapter["bookId"] != book_id
+    content = ContentRepository(engine)
+    imported = content.list_pages(chapter_id=chapter["chapterId"])["items"]
+    page_id = imported[0]["id"]
+    assert chapter["pageId"] == page_id
+    fields = BubbleState().to_dict()
+    fields.pop("fontFamily")
+    fields.pop("autoTextDirection")
+    fields.update(coords=[8, 8, 52, 52], translatedText="Keep this", fontSize=17)
+    document, _ = content.mutate_page_document(
+        page_id=page_id, base_revision=1,
+        mutations=[{"op": "create", "clientMutationId": "typesetting-text", "fields": fields}],
+        idempotency_key="continuation-typesetting-style",
+        page_style_defaults_patch={"fontSize": 31},
+    )
+    assert document["document"]["pageStyleDefaults"]["fontSize"] == 31
+
+    repository.update_project(
+        idempotency_key="typesetting-save-draft",
+        project_id=project["projectId"],
+        base_revision=project["revision"],
+        config={**project["config"], "direction": "修改草稿"},
+    )
+    adopt_art(1, dialogue=[
+        {"text": "新的一列从上面开始。", "box": [100, 100, 500, 900], "direction": "vertical"},
+        {"text": "横排对白", "box": [530, 100, 950, 600], "direction": "horizontal"},
+    ])
+    assert client.post(url, json={"page": 2}).get_json() == chapter
+    imported = content.list_pages(chapter_id=chapter["chapterId"])["items"]
+    assert [item["logicalSourcePath"] for item in imported] == ["续写-000001.png", "续写-000002.png"]
+    assert imported[1]["id"] == page_id
+    assert content.get_page_document(page_id)["pageStyleDefaults"]["fontSize"] == 31
+    new_dialogue = content.get_page_document(imported[0]["id"])["bubbles"]
+    vertical, horizontal = (bubble["payload"] for bubble in new_dialogue)
+    assert (vertical["textDirection"], vertical["inlineAlign"]) == ("vertical", "start")
+    assert (horizontal["textDirection"], horizontal["inlineAlign"]) == ("horizontal", "center")
+    assert vertical["blockAlign"] == horizontal["blockAlign"] == "center"
+    storage = AssetStorageService(platform["data_root"], engine)
+    image_bytes = BytesIO()
+    with Image.new("RGB", (64, 64), "purple") as image:
+        image.save(image_bytes, format="PNG")
+    replacement = storage.publish_bytes(
+        image_bytes.getvalue(), extension="png", mime_type="image/png", width=64, height=64,
+    )
+    with engine.begin() as connection:
+        connection.execute(insert(continuation_image_versions).values(
+            id=str(uuid.uuid4()), continuation_page_id=continuation_page_id,
+            asset_id=replacement.id, thumbnail_asset_id=replacement.id, version=2, is_active=False,
+        ))
+    repository.switch_image_version(
+        idempotency_key="adopt-replacement", continuation_page_id=continuation_page_id, version=2,
+    )
+    refreshed = client.post(url, json={"page": 2})
+    assert refreshed.status_code == 200, refreshed.get_json()
+    assert refreshed.get_json() == {**chapter, "pagesAdded": 0, "pagesUpdated": 1}
+    summary = content.get_page_summary(page_id)
+    assert summary["sourceUrl"] == f"/api/v2/assets/{replacement.id}"
+    assert summary["sourceRevision"] == 2
+    assert summary["documentRevision"] == summary["renderedRevision"]
+    assert content.get_page_document(page_id)["bubbles"] == [
+        {**bubble, "updatedRevision": summary["documentRevision"]}
+        for bubble in document["document"]["bubbles"]
+    ]
+    rendered = storage.get_record(summary["translatedUrl"].rsplit("/", 1)[-1])
+    with Image.open(storage.resolve_relative_path(rendered.relative_path)) as image:
+        assert image.getpixel((0, 0))[:3] == (128, 0, 128)
+    assert client.post(url, json={"page": 2}).get_json() == {**chapter, "pagesAdded": 0}
+    assert len(content.list_chapters(book_id)["chapters"]) == 1
 
 
 def test_continuation_freezes_a_composed_page_analysis_snapshot(
@@ -4687,6 +4834,7 @@ def test_continuation_freezes_a_composed_page_analysis_snapshot(
         "pageCount": 15,
         "styleReferencePages": 3,
         "direction": "",
+        "editableDialogue": True,
     }
     with platform["engine"].connect() as connection:
         stored_payload = json.loads(
@@ -4775,7 +4923,7 @@ def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> 
         repository = ContinuationRepository(engine)
         project = repository.sync_latest(book_id=book_id, idempotency_key="image-card-project")
         character = repository.create_character(
-            project_id=project["projectId"], name="主角", aliases=[], enabled=True, payload={},
+            project_id=project["projectId"], name="主角", aliases=["saber"], enabled=True, payload={},
             idempotency_key="image-card-character",
         )
         forms = [
@@ -4868,7 +5016,10 @@ def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> 
         assert len(calls) == 5
         operation, key, model, page_references = calls[-1]
         assert (operation, key, model) == ("edits", "Bearer fixture-edit", "same-image-model")
-        assert len(page_references) == len(platform["page_ids"])
+        assert len(page_references) == len(platform["page_ids"]) + 1
+        with Image.open(BytesIO(page_references[-1])) as image:
+            assert image.size == (32, 24)
+            assert image.getpixel((0, 0))[:3] == (0, 128, 0)
         page_version, = repository.bootstrap(book_id=book_id)["project"]["pages"][0]["imageVersions"]
         record = storage.get_record(page_version["assetId"])
         with Image.open(storage.resolve_relative_path(record.relative_path)) as image:
@@ -4877,6 +5028,110 @@ def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> 
         server.shutdown()
         server_thread.join()
         server.server_close()
+
+
+def test_continuation_finds_and_freezes_character_references(insight_platform, monkeypatch):
+    from src.backend_v2.insight.continuation_references import match_cast_names
+
+    assert not match_cast_names(["花子"], {"山田花子": [], "岩井花子": []})
+    platform = insight_platform
+    engine = platform["engine"]
+    book_id = str(platform["book"]["id"])
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book_id, "scope": "full"}, idempotency_key="reference-analysis",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    repository = ContinuationRepository(engine)
+    project = repository.sync_latest(book_id=book_id, idempotency_key="reference-project")
+    character = repository.create_character(
+        project_id=project["projectId"], name="中野三玖", aliases=[], enabled=True,
+        payload={}, idempotency_key="reference-character",
+    )
+    class ShortNamedCast(FakeContinuationAlgorithms):
+        def generate_page(self, **kwargs):
+            return {**super().generate_page(**kwargs), "characters": ["三玖"]}
+
+    commands = ContinuationCommandService(engine)
+    queue = JobQueueRepository(engine)
+    algorithms = ShortNamedCast()
+    worker = ContinuationWorkerService(
+        data_root=platform["data_root"], engine=engine, jobs=queue, algorithms=algorithms,
+    )
+
+    def finish():
+        fence = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+        assert fence is not None
+        result = {}
+        while (step := queue.next_step(fence)) is not None:
+            result = worker.handle(fence, step)
+        assert queue.finish_if_complete(fence) == "completed"
+        return result
+
+    commands.create_script_job(book_id=book_id, idempotency_key="reference-script")
+    finish()
+    commands.create_pages_job(book_id=book_id, ordinals=[1, 2], idempotency_key="reference-plan")
+    finish()
+
+    def pick(*, images, page_numbers, characters, scene, config):
+        assert len(images) == len(platform["page_ids"])
+        assert characters == ["中野三玖"]
+        assert scene["story"] == ["第 1 页剧情", "第 2 页剧情"]
+        return [{
+            "name": "中野三玖", "pageNumber": page_numbers[0], "box": [0, 0, 500, 500],
+            "appearance": "蓝色外套",
+        }]
+
+    monkeypatch.setattr("src.backend_v2.insight.continuation.find_character_regions", pick)
+    commands.create_reference_job(book_id=book_id, idempotency_key="find-references")
+    assert finish()["references"] == [{"name": "中野三玖", "sourcePage": 1}]
+    form, = repository.list_forms(project_id=project["projectId"])["items"]
+    assert form["payload"]["description"] == "蓝色外套"
+    storage = AssetStorageService(platform["data_root"], engine)
+    reference = storage.get_record(form["referenceAssetId"])
+    next_form = repository.create_form(
+        idempotency_key="reference-next-form", character_id=character["characterId"],
+        name="雨衣", payload={},
+    )
+    content_bytes = BytesIO()
+    with Image.new("RGB", (64, 64), "green") as image:
+        image.save(content_bytes, format="PNG")
+    second_image = storage.publish_bytes(
+        content_bytes.getvalue(), extension="png", mime_type="image/png", width=64, height=64,
+    )
+    next_form = repository.bind_form_reference(
+        idempotency_key="reference-next-form-image", form_id=next_form["formId"],
+        base_revision=next_form["revision"], asset_id=second_image.id,
+        thumbnail_asset_id=second_image.id, content_checksum=second_image.checksum,
+    )
+    page, _second_page = repository.bootstrap(book_id=book_id)["project"]["pages"]
+    updated = repository.update_page(
+        idempotency_key="reference-page-selection", page_id=page["continuationPageId"],
+        base_revision=page["revision"],
+        payload={
+            **page["payload"],
+            "characterFormIds": {character["characterId"]: next_form["formId"]},
+            "continuityText": "三玖的错认发型",
+            "finalPrompt": "三玖的过时服装",
+            "drawingNotes": "把雨伞放在前景。",
+        },
+    )
+    assert updated["castReferences"][0]["activeFormId"] == next_form["formId"]
+    commands.create_images_job(book_id=book_id, ordinals=[1, 2], idempotency_key="reference-image")
+    repository.update_form(
+        idempotency_key="reference-disable-after-queue", form_id=next_form["formId"],
+        base_revision=next_form["revision"], name=next_form["name"], payload={"enabled": False},
+    )
+    finish()
+    assert algorithms.image_reference_paths[0][-1] == storage.resolve_relative_path(second_image.relative_path)
+    assert algorithms.image_reference_paths[1][-1] == storage.resolve_relative_path(reference.relative_path)
+    assert "中野三玖的造型「雨衣」" in algorithms.image_prompts[0]
+    assert "把雨伞放在前景" in algorithms.image_prompts[0]
+    assert "错认发型" not in algorithms.image_prompts[0]
+    assert "过时服装" not in algorithms.image_prompts[0]
+    page = repository.bootstrap(book_id=book_id)["project"]["pages"][0]
+    assert page["castReferences"][0]["activeFormId"] == form["formId"]
+    with pytest.raises(InsightConflict, match="已有参考图"):
+        commands.create_reference_job(book_id=book_id, idempotency_key="preserve-bound-reference")
 
 
 def test_continuation_character_forms_and_sheet_are_versioned(
@@ -5897,3 +6152,499 @@ def test_qa_http_response_streams_without_creating_job_history(
     assert "event: error" in empty_payload
     assert "QA provider returned an empty answer" in empty_payload
     assert "event: done" not in empty_payload
+def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_platform, monkeypatch):
+    from src.backend_v2.insight.continuation_delivery import (
+        continuation_export_images,
+        open_typesetting_chapter,
+    )
+    from src.backend_v2.insight.continuation_artwork import pixel_box
+
+    platform = insight_platform
+    engine = platform["engine"]
+    book_id = str(platform["book"]["id"])
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book_id, "scope": "full"}, idempotency_key="episode-analysis",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    repository = ContinuationRepository(engine)
+    project = repository.sync_latest(book_id=book_id, idempotency_key="episode-sync")
+    project = repository.update_project(
+        project_id=project["projectId"], base_revision=project["revision"],
+        config={"pageCount": 6, "styleReferencePages": 1, "direction": "",
+                "sourcePage": 1, "editableDialogue": True},
+        idempotency_key="episode-config",
+    )
+    repository.create_character(
+        project_id=project["projectId"], name="中野三玖", aliases=["三玖"], enabled=True,
+        payload={}, idempotency_key="episode-cast",
+    )
+
+    class SceneAlgorithms(FakeContinuationAlgorithms):
+        def generate_page(self, **kwargs):
+            ordinal = kwargs["ordinal"]
+            return {
+                **super().generate_page(**kwargs),
+                "scene": "车站" if ordinal == 1 else "雨中",
+                "outfitChanges": {"三玖": "黄色雨衣"} if ordinal == 2 else {},
+                "characters": ["三玖"] if ordinal <= 3 else [],
+                "lettering": [{"box": [400, 100, 800, 500], "text": "你好", "direction": "vertical"}],
+            }
+
+        def generate_image(self, *, prompt, reference_paths, config, size=None):
+            if not prompt.startswith("局部修整"):
+                assert size == "1024x1024"
+                return super().generate_image(prompt=prompt, reference_paths=reference_paths, config=config, size=size)
+            assert size is None
+            with Image.new("RGB", (48, 64), "orange") as image, BytesIO() as output:
+                image.save(output, "PNG")
+                return output.getvalue()
+
+    requests = []
+
+    def choose(*, images, page_numbers, characters, scene, config):
+        assert page_numbers == [1]
+        requests.append(scene)
+        changed = bool(scene["outfits"])
+        return [{"name": "中野三玖", "pageNumber": 1,
+                 "box": [30, 30, 520, 520] if changed else [300, 300, 950, 950],
+                 "appearance": "黄色雨衣" if changed else "开场服装"}]
+
+    monkeypatch.setattr("src.backend_v2.insight.continuation.find_character_regions", choose)
+    jobs = JobQueueRepository(engine)
+    algorithms = SceneAlgorithms()
+    worker = ContinuationWorkerService(data_root=platform["data_root"], engine=engine, jobs=jobs, algorithms=algorithms)
+    commands = ContinuationCommandService(engine)
+
+    def finish():
+        fence = jobs.claim_next(worker_epoch_id=platform["epoch_id"])
+        assert fence is not None
+        checkpoints = []
+        while (step := jobs.next_step(fence)) is not None:
+            checkpoints.append(worker.handle(fence, step))
+        assert jobs.finish_if_complete(fence) == "completed"
+        return checkpoints
+
+    accepted = commands.create_chapter_job(book_id=book_id, idempotency_key="episode-first")
+    assert len(finish()) == 14
+    assert jobs.get_job(accepted["jobIds"][0])["target"]["continuationAction"] == "chapter"
+    assert algorithms.script_contexts[0]["sourcePage"] == 1
+    assert algorithms.script_contexts[0]["direction"] == ""
+    assert len(algorithms.script_contexts[0]["pages"]) == 1
+    assert len(requests) == 2 and requests[1]["outfits"] == {"中野三玖": "黄色雨衣"}
+    current = repository.bootstrap(book_id=book_id)["project"]
+    first, second, third, *_, last = current["pages"]
+    assert first["castReferences"][0]["activeFormId"] != second["castReferences"][0]["activeFormId"]
+    assert second["castReferences"][0]["activeFormId"] == third["castReferences"][0]["activeFormId"]
+    assert "黄色雨衣" in algorithms.image_prompts[2]
+    assert "最后一张是同一场景已采用的画面" in algorithms.image_prompts[2]
+    storage = AssetStorageService(platform["data_root"], engine)
+    scene_anchor = storage.get_record(second["imageVersions"][0]["assetId"])
+    assert algorithms.image_reference_paths[2][-1] == storage.resolve_relative_path(scene_anchor.relative_path)
+    assert all("整页不生成对白文字" in prompt for prompt in algorithms.image_prompts)
+    outfit = next(form for form in third["castReferences"][0]["forms"]
+                  if form["formId"] == third["castReferences"][0]["activeFormId"])
+    assert all(not page["castReferences"] for page in current["pages"][3:])
+    adopted = last["imageVersions"][0]
+    assert adopted["editableDialogue"]
+    commands.create_chapter_job(book_id=book_id, idempotency_key="episode-complete-replay")
+    assert all(result["reused"] for result in finish())
+    assert len(algorithms.image_prompts) == 6
+
+    selected_box = [260, 200, 720, 600]
+    commands.create_images_job(book_id=book_id, ordinals=[6], idempotency_key="episode-redraw",
+                               redraw={"box": selected_box, "instruction": "加雨丝", "version": adopted["version"]})
+    finish()
+    versions = repository.bootstrap(book_id=book_id)["project"]["pages"][-1]["imageVersions"]
+    candidate = versions[0]
+    assert not candidate["active"] and versions[1]["assetId"] == adopted["assetId"]
+    with Image.open(storage.resolve_relative_path(storage.get_record(adopted["assetId"]).relative_path)) as previous, \
+            Image.open(storage.resolve_relative_path(storage.get_record(candidate["assetId"]).relative_path)) as redraw:
+        diff = ImageChops.difference(previous.convert("RGB"), redraw.convert("RGB"))
+        left, top, right, bottom = pixel_box(selected_box, previous.size)
+        changed = diff.getbbox()
+        assert changed and left <= changed[0] < changed[2] <= right and top <= changed[1] < changed[3] <= bottom
+    repository.switch_image_version(idempotency_key="episode-adopt", continuation_page_id=last["continuationPageId"],
+                                    version=candidate["version"])
+
+    delivery = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=6)
+    content = ContentRepository(engine)
+    document = content.get_page_document(delivery["pageId"])
+    assert document["bubbles"][0]["payload"]["translatedText"] == "你好"
+    with engine.connect() as connection:
+        assert continuation_export_images(connection, repository.project_by_book(book_id))[-1]["assetId"] != candidate["assetId"]
+    next_episode = repository.start_next_episode(
+        book_id=book_id, base_revision=current["revision"], idempotency_key="episode-next",
+    )
+    commands.create_script_job(book_id=book_id, idempotency_key="episode-next-script")
+    finish()
+    assert next_episode["episode"] == 2 and next_episode["projectId"] != current["projectId"]
+    assert next_episode["config"]["direction"] == ""
+    assert algorithms.script_contexts[-1]["previousEpisode"]["assetId"] == candidate["assetId"]
+    assert algorithms.script_contexts[-1]["previousEpisode"]["ending"][-1]["dialogueText"] == "你好"
+    assert open_typesetting_chapter(engine, platform["data_root"], book_id, episode=1)["chapterId"] == delivery["chapterId"]
+    commands.create_pages_job(book_id=book_id, ordinals=[1], idempotency_key="episode-next-page")
+    finish()
+    returning_character = repository.bootstrap(book_id=book_id)["project"]["pages"][0]["castReferences"][0]
+    carried_form = next(form for form in returning_character["forms"]
+                        if form["formId"] == returning_character["activeFormId"])
+    assert carried_form["assetId"] == outfit["assetId"]
+    commands.create_images_job(book_id=book_id, ordinals=[1], idempotency_key="episode-next-image")
+    finish()
+    assert '"中野三玖":"黄色雨衣"' in algorithms.image_prompts[-1]
+
+
+def test_continuation_outfit_search_keeps_known_source_ahead_of_text_matches():
+    from src.backend_v2.insight.continuation_references import scene_source_numbers
+
+    analyses = [{"pageNumber": number, "analysis": "巴士和浅蓝色车窗"} for number in range(1, 9)]
+    assert scene_source_numbers(
+        analyses, ["巴士上的浅蓝色长袖上衣"], 10, known_outfit_pages=[10, 10, 11],
+    ) == [10, 8, 7, 6, 5, 4]
+
+
+def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(insight_platform, monkeypatch):
+    from src.backend_v2.insight.continuation import original_source_pages
+    from src.backend_v2.insight.continuation_delivery import continuation_export_images, open_typesetting_chapter
+
+    platform = insight_platform
+    engine = platform["engine"]
+    book_id = str(platform["book"]["id"])
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book_id, "scope": "full"}, idempotency_key="production-analysis",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    repository = ContinuationRepository(engine)
+    project = repository.sync_latest(book_id=book_id, idempotency_key="production-sync")
+    project_id = project["projectId"]
+    project = repository.update_project(
+        project_id=project_id, base_revision=project["revision"], idempotency_key="production-settings",
+        config={"pageCount": 3, "styleReferencePages": 1, "direction": "", "editableDialogue": True},
+    )
+    with engine.connect() as connection:
+        original, second = [item["assetId"] for item in original_source_pages(connection, book_id)]
+    references = [
+        {"kind": "location", "name": "盖章台", "scene": "市集", "assetId": second},
+        {"kind": "prop", "name": "集章册", "scene": "", "assetId": original},
+    ]
+    project = repository.set_project_references(
+        project_id=project_id, base_revision=project["revision"], idempotency_key="production-refs",
+        asset_ids=[original], scene_refs=references,
+    )
+    project = repository.set_project_references(
+        project_id=project_id, base_revision=project["revision"], idempotency_key="production-style-only",
+        asset_ids=[original],
+    )
+    assert {item["name"] for item in project["sceneReferences"]} == {"盖章台", "集章册"}
+
+    class OrderedAlgorithms(FakeContinuationAlgorithms):
+        def generate_page(self, *, ordinal, **kwargs):
+            return {
+                **super().generate_page(ordinal=ordinal, **kwargs),
+                "scene": "市集" if ordinal <= 2 else "车站",
+                "readingOrder": "ltr" if ordinal <= 2 else "rtl",
+                "panels": [
+                    {"action": "人物拿起手册", "dialogue": [
+                        {"speaker": "甲", "text": f"第{ordinal}页先盖章", "direction": "vertical",
+                         "box": [105, 100, 260, 350]},
+                        {"speaker": "乙", "text": "走吧", "direction": "horizontal",
+                         "box": [550, 100, 825, 350]},
+                    ]},
+                    {"action": "人物指向门外", "dialogue": []},
+                ],
+            }
+
+        def generate_image(self, *, prompt, reference_paths, config, size=None):
+            self.image_prompts.append(prompt)
+            self.image_reference_paths.append(tuple(reference_paths))
+            data = BytesIO()
+            with Image.new("RGB", (64, 96), (30 * len(self.image_prompts), 100, 160)) as image:
+                image.save(data, "PNG")
+            return data.getvalue()
+
+    jobs = JobQueueRepository(engine)
+    algorithms = OrderedAlgorithms()
+    worker = ContinuationWorkerService(data_root=platform["data_root"], engine=engine, jobs=jobs, algorithms=algorithms)
+    commands = ContinuationCommandService(engine)
+
+    def finish():
+        fence = jobs.claim_next(worker_epoch_id=platform["epoch_id"])
+        assert fence is not None
+        checkpoints = []
+        while (step := jobs.next_step(fence)) is not None:
+            checkpoints.append(worker.handle(fence, step))
+        assert jobs.finish_if_complete(fence) == "completed"
+        return checkpoints
+
+    commands.create_script_job(book_id=book_id, idempotency_key="production-script")
+    finish()
+    commands.create_pages_job(book_id=book_id, ordinals=None, idempotency_key="production-plan")
+    finish()
+    project = repository.bootstrap(book_id=book_id)["project"]
+    assert project["pages"][0]["payload"]["dialogueText"] == "甲：第1页先盖章\n乙：走吧"
+    assert [line["text"] for line in project["pages"][0]["payload"]["lettering"]] == ["第1页先盖章", "走吧"]
+    assert [line["box"][0] for line in project["pages"][2]["payload"]["lettering"]] == [550, 105]
+    for page in project["pages"][:2]:
+        repository.update_page(
+            page_id=page["continuationPageId"], base_revision=page["revision"],
+            idempotency_key=f"existing-layout-notes-{page['ordinal']}",
+            payload={**page["payload"], "storyText": "另起四格再说一次", "drawingNotes": "把乙挪到第四格"},
+        )
+
+    commands.create_images_job(book_id=book_id, ordinals=[1], idempotency_key="production-editable")
+    finish()
+    assert "整页不生成对白文字" in algorithms.image_prompts[0]
+    assert "第1页先盖章" not in algorithms.image_prompts[0]
+    assert "给「甲」在 [105, 100, 260, 350] 留一个竖排的空白气泡" in algorithms.image_prompts[0]
+    assert algorithms.image_prompts[0].count("[105, 100, 260, 350]") == 1
+    repository.update_project(
+        project_id=project_id, base_revision=project["revision"], idempotency_key="production-direct",
+        config={**project["config"], "editableDialogue": False},
+    )
+    commands.create_images_job(book_id=book_id, ordinals=[2, 3], idempotency_key="production-direct-images")
+    finish()
+    page2_prompt, page3_prompt = algorithms.image_prompts[1:]
+    assert "画格从左向右" in page2_prompt
+    assert "第 1 个气泡（先读，靠画格左上方）" in page2_prompt
+    assert "第 2 个气泡（接在上句后，同排时放在上一气泡右边）" in page2_prompt
+    assert "第 1 个气泡（先读，靠画格右上方）" in page3_prompt
+    assert "第 2 个气泡（接在上句后，同排时放在上一气泡左边）" in page3_prompt
+    assert "第 1 个气泡（先读" not in algorithms.image_prompts[0]
+    assert "全页恰好 2 格" in page2_prompt
+    assert "把乙挪到第四格" not in page2_prompt and "另起四格再说一次" not in page2_prompt
+    assert "把乙挪到第四格" not in algorithms.image_prompts[0]
+    assert page2_prompt.index("第2页先盖章") < page2_prompt.index("走吧")
+    assert page2_prompt.count("第2页先盖章") == 1
+    assert "盖章台" in page2_prompt and "盖章台" not in page3_prompt
+    assert "集章册" in page2_prompt and "集章册" in page3_prompt
+    assert "最后一张是同一场景" not in page2_prompt
+    project = repository.bootstrap(book_id=book_id)["project"]
+    page1, page2, page3 = project["pages"]
+    page2_id = page2["continuationPageId"]
+    current_page2 = page2["imageVersions"][0]
+    assert page1["imageVersions"][0]["editableDialogue"] and not current_page2.get("editableDialogue", False)
+
+    draft = deepcopy(page2["payload"])
+    draft["panels"][0]["dialogue"][0]["text"] = "这句话属于新分镜"
+    repository.update_page(page_id=page2_id, base_revision=page2["revision"], idempotency_key="production-change", payload=draft)
+    verdicts = []
+    blocker = {"severity": "blocking", "panel": 1, "observedLocation": "画面右下",
+               "message": "缺了一句对白", "fix": "补上正确的第一句"}
+
+    def review(images, *, image_roles, production_prompt, planned_panel_count, editable_dialogue, config):
+        assert len(images) == len(image_roles) and image_roles[0].startswith("待检查画面")
+        assert "这句话属于新分镜" not in production_prompt
+        assert "把乙挪到第四格" not in production_prompt and planned_panel_count == 2
+        verdicts.append((production_prompt, editable_dialogue))
+        return [blocker] if "第2页先盖章" in production_prompt else []
+
+    monkeypatch.setattr("src.backend_v2.insight.continuation.review_page", review)
+    commands.create_review_job(book_id=book_id, ordinals=None, version=None, idempotency_key="production-review")
+    with pytest.raises(InsightConflict, match="正在运行"):
+        commands.create_review_job(book_id=book_id, ordinals=None, version=None, idempotency_key="production-review-duplicate")
+    assert len(finish()) == 3
+    assert [editable for _, editable in verdicts] == [True, False, False]
+    with pytest.raises(InsightConflict, match="没有可按审片意见重绘"):
+        commands.create_images_job(book_id=book_id, ordinals=[3], idempotency_key="production-no-repair", review_fixes=True)
+
+    for run in range(2):
+        commands.create_images_job(book_id=book_id, ordinals=None, idempotency_key=f"production-repair-{run}", review_fixes=True)
+        assert len(finish()) == 1
+    repaired = repository.bootstrap(book_id=book_id)["project"]["pages"][1]
+    assert repaired["reviewRedrawsRemaining"] == 0
+    assert next(version for version in repaired["imageVersions"] if version["active"])["assetId"] == current_page2["assetId"]
+    assert algorithms.image_prompts[-1].count(blocker["fix"]) == 1
+    assert "最后一张是待修画面" in algorithms.image_prompts[-1]
+    assert "待修图位置：画面右下。目标为分镜第 1 格" in algorithms.image_prompts[-1]
+    storage = AssetStorageService(platform["data_root"], engine)
+    repair_source = storage.get_record(current_page2["assetId"])
+    assert algorithms.image_reference_paths[-1][-1] == storage.resolve_relative_path(repair_source.relative_path)
+    with pytest.raises(InsightConflict, match="没有可按审片意见重绘"):
+        commands.create_images_job(book_id=book_id, ordinals=None, idempotency_key="production-over-cap", review_fixes=True)
+
+    candidate = repaired["imageVersions"][0]["version"]
+    commands.create_review_job(book_id=book_id, ordinals=[2], version=candidate, idempotency_key="production-review-candidate")
+    assert finish()[0]["version"] == candidate
+    repository.switch_image_version(continuation_page_id=page2_id, version=candidate, idempotency_key="production-adopt")
+    finished = repository.bootstrap(book_id=book_id)["project"]
+    unaffected = finished["pages"][2]["imageVersions"][0]
+    assert unaffected["review"] == {"issues": [], "plannedPanelCount": 2}
+    assert unaffected["assetId"] == page3["imageVersions"][0]["assetId"]
+
+    delivery = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
+    content = ContentRepository(engine)
+    saved_dialogue = content.get_page_document(delivery["pageId"])
+    commands.create_images_job(book_id=book_id, ordinals=[1], idempotency_key="production-first-baked")
+    baked = finish()[0]
+    repository.switch_image_version(continuation_page_id=page1["continuationPageId"], version=baked["version"],
+                                    idempotency_key="production-adopt-baked")
+    open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=2)
+    with engine.connect() as connection:
+        assert continuation_export_images(connection, repository.project_by_book(book_id))[0]["assetId"] == baked["assetId"]
+    with pytest.raises(InsightConflict, match="采用含字画面"):
+        open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
+    repository.switch_image_version(continuation_page_id=page1["continuationPageId"], version=1,
+                                    idempotency_key="production-restore-editable")
+    reopened = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
+    assert content.get_page_document(reopened["pageId"]) == saved_dialogue
+    finished = repository.bootstrap(book_id=book_id)["project"]
+    next_episode = repository.start_next_episode(book_id=book_id, base_revision=finished["revision"], idempotency_key="production-next")
+    assert next_episode["sceneReferences"] == finished["sceneReferences"]
+
+
+@pytest.mark.parametrize(("order", "left_edges"), [("rtl", [620, 80, 690, 50]), ("ltr", [80, 620, 690, 50])])
+def test_continuation_lettering_follows_rows_within_each_panel(order, left_edges):
+    from src.backend_v2.insight.continuation_production import page_panels
+
+    boxes = [[80, 80, 200, 150], [690, 210, 840, 280], [620, 60, 800, 145]]
+    panels = [
+        {"action": "在站台", "dialogue": [
+            {"speaker": "甲", "text": line, "direction": "vertical", "box": box}
+            for line, box in zip(("先说", "再说", "第三句"), boxes, strict=True)
+        ]},
+        {"action": "车内", "dialogue": [
+            {"speaker": "乙", "text": "下一格", "direction": "horizontal", "box": [50, 310, 240, 380]},
+        ]},
+    ]
+    lines = [line for panel in page_panels(panels, reading_order=order) for line in panel["dialogue"]]
+    assert [line["text"] for line in lines] == ["先说", "再说", "第三句", "下一格"]
+    assert [line["box"][0] for line in lines] == left_edges
+
+
+def test_continuation_review_rejects_unusable_model_responses():
+    from src.backend_v2.insight.continuation_review import _validate_review
+
+    assert _validate_review({"pages": [{"page_number": 1, "issues": []}]}, 3) == {"issues": []}
+    with pytest.raises(ValueError, match="第 1 张图"):
+        _validate_review({"pages": [{"page_number": 2, "issues": []}]}, 3)
+    with pytest.raises(ValueError, match="等级、证据或处理意见"):
+        _validate_review({"pages": [{"page_number": 1, "issues": [{"severity": "blocking", "fix": ""}]}]}, 3)
+    expected = {"severity": "blocking", "message": "四叶回答错格", "fix": "把答话移到目标分镜",
+                "observedLocation": "下格", "panel": 2}
+    assert _validate_review({"pages": [{"page_number": 1, "issues": [expected]}]}, 3) == {"issues": [expected]}
+    for panel in (0, 4, True, "2"):
+        with pytest.raises(ValueError, match="分镜格号"):
+            _validate_review({"pages": [{"page_number": 1, "issues": [{**expected, "panel": panel}]}]}, 3)
+    with pytest.raises(ValueError, match="分镜格号"):
+        _validate_review({"pages": [{"page_number": 1, "issues": [expected]}]}, 0)
+
+
+def test_continuation_reaudits_legacy_images_on_the_canonical_plan():
+    from src.backend_v2.insight.continuation import (
+        _apply_review_repair, _continuation_image_prompt, _drawing_recipe, _review_basis, _reviewed_blockers,
+    )
+
+    legacy_notes = {
+        "storyText": "旧画面原有说明", "dialogueText": "一花：准备出发。", "drawingNotes": "用原来的两格",
+        "characters": ["一花"], "finalPrompt": "",
+    }
+    legacy_prompt = _continuation_image_prompt(legacy_notes, {})
+    assert "旧画面原有说明" in legacy_prompt and "用原来的两格" in legacy_prompt
+    target = {
+        "ordinal": 8, "prompt": "固定为三格。四叶在分镜第 2 格回答。",
+        "plannedPanelCount": 3, "referenceAssetIds": ["current-style"], "sceneAnchorPageId": "another-page",
+    }
+    issue = {"severity": "blocking", "panel": 2, "observedLocation": "画面下格",
+             "message": "对白错格", "fix": "移到四叶所在的分镜"}
+    source = {"version": 1, "asset_id": "legacy-artwork", "dialogue_layout_json": None,
+              "generation_json": json.dumps({"prompt": "旧请求仍包含两套格号", "referenceAssetIds": ["old-style"],
+                                             "imageSize": "1024x1536"}),
+              "review_json": json.dumps({"issues": [{**issue, "panel": 4}]})}
+    assert not _reviewed_blockers(source)
+    recipe = _drawing_recipe(target, source)
+    assert recipe["prompt"] == target["prompt"]
+    assert recipe["referenceAssetIds"] == ["current-style"]
+    assert recipe["imageSize"] == "1024x1536"
+    source["review_json"] = json.dumps({"issues": [issue], "plannedPanelCount": 3, "basis": _review_basis(recipe)})
+    with pytest.raises(InsightConflict, match="审片依据已变化"):
+        _apply_review_repair({**target, "prompt": "后来改成两格。"}, source)
+    _apply_review_repair(target, source)
+    assert target["repairSource"] == "legacy-artwork" and target["repairIssues"] == [issue]
+    assert "sceneAnchorPageId" not in target
+
+
+def test_continuation_page_prompt_keeps_the_shared_direction_and_its_own_scene():
+    from src.backend_v2.insight.continuation import _script_for_page
+
+    script = "三人保持原有的配饰。\n\n第1页｜在站台等车。\n\n## 第 2 页：上车。\n\n第 3 页：下车。"
+    assert _script_for_page(script, 2) == "三人保持原有的配饰。\n\n## 第 2 页：上车。"
+    unstructured = "首日等车，次日回家。"
+    assert _script_for_page(unstructured, 2) == unstructured
+
+
+def test_continuation_dialogue_aligns_to_drawn_balloons_without_crossing_rows(tmp_path):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "balloons.png"
+    with Image.new("RGB", (240, 240), "steelblue") as art:
+        draw = ImageDraw.Draw(art)
+        draw.ellipse((153, 20, 218, 77), fill="white")
+        draw.ellipse((25, 158, 90, 216), fill="white")
+        draw.rectangle((0, 85, 239, 92), fill="white")
+        art.save(source)
+    upper, lower = fit_lettering_to_artwork(source, [
+        {"box": [280, 120, 530, 300]}, {"box": [120, 680, 400, 880]},
+    ])
+    assert 153 < upper[0] < upper[2] < 218 and 20 < upper[1] < upper[3] < 77
+    assert 25 < lower[0] < lower[2] < 90 and 158 < lower[1] < lower[3] < 216
+
+
+def test_continuation_dialogue_follows_balloons_shifted_within_panels(tmp_path):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "shifted-balloons.png"
+    balloons = [(left, top, left + 180, top + 110) for top in (30, 330, 630) for left in (35, 390)]
+    with Image.new("RGB", (600, 900), "steelblue") as art:
+        draw = ImageDraw.Draw(art)
+        for box in balloons:
+            draw.ellipse(box, fill="white")
+        for separator in (300, 600):
+            draw.rectangle((0, separator - 3, 599, separator + 3), fill="white")
+        art.save(source)
+    lines = [
+        {"box": [left, top, left + 260, top + 90]}
+        for top in (220, 550, 880) for left in (80, 665)
+    ]
+    for actual, balloon in zip(fit_lettering_to_artwork(source, lines), balloons, strict=True):
+        x, y, right, bottom = balloon
+        assert x < actual[0] < actual[2] < right and y < actual[1] < actual[3] < bottom
+
+
+def test_continuation_dialogue_gives_each_balloon_at_most_one_line(tmp_path):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "crowded-balloons.png"
+    balloons = [(60, 54, 380, 500), (408, 80, 650, 434), (670, 111, 900, 478)]
+    with Image.new("RGB", (1000, 900), "steelblue") as art:
+        draw = ImageDraw.Draw(art)
+        for box in balloons:
+            draw.ellipse(box, fill="white")
+        art.save(source)
+    lines = [
+        {"box": [70, 105, 196, 501]},
+        {"box": [230, 102, 355, 400]},
+        {"box": [392, 102, 518, 412]},
+    ]
+    for actual, balloon in zip(fit_lettering_to_artwork(source, lines), balloons, strict=True):
+        x, y, right, bottom = balloon
+        assert x < actual[0] < actual[2] < right and y < actual[1] < actual[3] < bottom
+
+
+def test_continuation_dialogue_fits_balloon_body_with_a_long_tail(tmp_path):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "long-tail-balloon.png"
+    with Image.new("RGB", (640, 480), "steelblue") as art:
+        draw = ImageDraw.Draw(art)
+        draw.ellipse((380, 40, 590, 205), fill="white")
+        draw.polygon([(410, 127), (435, 173), (90, 218)], fill="white")
+        art.save(source)
+    [box] = fit_lettering_to_artwork(source, [{"box": [570, 160, 930, 510]}])
+    assert 380 < box[0] < box[2] < 590 and 40 < box[1] < box[3] < 205

@@ -105,7 +105,8 @@ export function useCharacterManagement(bookId: Ref<string | undefined>, state: C
             }),
             onFailure: () => {
                 char.enabled = previousEnabled
-            }
+            },
+            afterSuccess: () => state.initializeData()
         })
     }
 
@@ -199,7 +200,8 @@ export function useCharacterManagement(bookId: Ref<string | undefined>, state: C
             run: () => continuationApi.toggleFormEnabled(activeBookId, charName, formId, enabled),
             onFailure: () => {
                 form.enabled = previousEnabled
-            }
+            },
+            afterSuccess: () => state.initializeData()
         })
     }
 

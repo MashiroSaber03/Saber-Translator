@@ -504,6 +504,7 @@ pages = Table(
     Column("warnings_json", Text, nullable=False, server_default="[]"),
     *_timestamps(),
     Column("is_manually_annotated", Boolean, nullable=False, server_default="0"),
+    Column("reading_order_json", Text),
     UniqueConstraint(
         "chapter_id",
         "ordinal",
@@ -1700,7 +1701,6 @@ continuation_projects = Table(
         String(UUID_LENGTH),
         ForeignKey("books.id", ondelete="CASCADE"),
         nullable=False,
-        unique=True,
     ),
     Column(
         "source_run_id",
@@ -1709,7 +1709,10 @@ continuation_projects = Table(
     ),
     Column("revision", Integer, nullable=False, server_default="1"),
     Column("payload_json", Text, nullable=False, server_default="{}"),
+    Column("episode", Integer, nullable=False, server_default="1"),
     *_timestamps(),
+    UniqueConstraint("book_id", "episode"),
+    CheckConstraint("episode >= 1", name="episode_positive"),
     CheckConstraint("revision >= 1", name="revision_positive"),
 )
 
@@ -1772,6 +1775,9 @@ continuation_image_versions = Table(
     Column("version", Integer, nullable=False),
     Column("is_active", Boolean, nullable=False, server_default="0"),
     *_timestamps(),
+    Column("dialogue_layout_json", Text),
+    Column("generation_json", Text),
+    Column("review_json", Text),
     UniqueConstraint("continuation_page_id", "version"),
     CheckConstraint("version >= 1", name="version_positive"),
 )
@@ -1798,6 +1804,8 @@ continuation_project_reference_assets = Table(
         ForeignKey("assets.id", ondelete="RESTRICT"),
         nullable=False,
     ),
+    Column("is_style", Boolean, nullable=False, server_default="1"),
+    Column("scene_references_json", Text),
     UniqueConstraint("project_id", "asset_id"),
     CheckConstraint("ordinal >= 1", name="ordinal_positive"),
 )

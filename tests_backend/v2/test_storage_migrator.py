@@ -25,8 +25,10 @@ def baseline(tmp_path_factory):
     # The migration protocol fixtures need existing files, not real font payloads.
     with closing(sqlite3.connect(root / "saber.sqlite3")) as db, db:
         db.execute("ALTER TABLE pages DROP COLUMN is_manually_annotated")
+        db.execute("ALTER TABLE pages DROP COLUMN reading_order_json")
         # Use the actual historical contract, not today's schema with an old label.
-        for table in ("page_assets", "jobs"):
+        for table in ("page_assets", "jobs", "continuation_projects", "continuation_image_versions",
+                      "continuation_project_reference_assets"):
             original_ddl = next(statement for statement in contract_sql("3.5.1").split(";")
                                 if statement.lstrip().startswith(f"CREATE TABLE {table} ("))
             indexes = [row[0] for row in db.execute(
@@ -71,8 +73,8 @@ def manager(root, **kwargs):
 
 
 def test_version_numeric_and_registry():
-    assert STORAGE_VERSION == "3.5.10"
-    assert parse_version("3.5.10") > parse_version("3.5.9")
+    assert STORAGE_VERSION == "3.5.13"
+    assert parse_version("3.5.13") > parse_version("3.5.12")
     for value in ("3.5", "3.05.0", "3.6.0-rc1", "v3.5.1"):
         with pytest.raises(ValueError):
             parse_version(value)
@@ -93,6 +95,12 @@ def test_current_check_and_readonly_cli(root):
     add_font_matching(root)
     from src.storage_migrator.v3_5_9 import convert as add_upscale_assets
     add_upscale_assets(root)
+    from src.storage_migrator.v3_5_11 import convert as add_reading_order
+    add_reading_order(root)
+    from src.storage_migrator.v3_5_12 import convert as add_continuation_episodes
+    add_continuation_episodes(root)
+    from src.storage_migrator.v3_5_13 import convert as add_continuation_production
+    add_continuation_production(root)
     with closing(sqlite3.connect(root / "saber.sqlite3")) as db, db:
         db.execute("UPDATE schema_metadata SET storage_version=?", (STORAGE_VERSION,))
     assert StorageManager(root, "local").check()["status"] == "current"
@@ -123,9 +131,111 @@ def test_manual_marker_upgrade_preserves_existing_pages_and_artwork(root):
         assert migration.check()["status"] == "current"
     with closing(sqlite3.connect(root / "saber.sqlite3")) as db:
         after = db.execute("SELECT * FROM pages WHERE id=?", (page_id,)).fetchone()
-        assert after == (*before, 0)
+        assert after == (*before, 0, None)
         validate_schema(db, contract_sql(STORAGE_VERSION))
     assert (root / "objects" / "saved.txt").read_bytes() == artwork
+
+
+def test_continuation_upgrade_preserves_legacy_draft_and_adopted_artwork(root):
+    from io import BytesIO
+    from uuid import uuid4
+
+    from PIL import Image
+    from sqlalchemy import select
+
+    from src.backend_v2.insight.continuation import ContinuationRepository
+    from src.backend_v2.insight.continuation_delivery import continuation_export_images
+    from src.backend_v2.storage.assets import AssetStorageService
+    from src.backend_v2.storage.database import create_sqlite_engine
+    from src.backend_v2.storage.schema import continuation_projects
+
+    with StorageManager(root, "local", target="3.5.10") as migration:
+        migration.prepare(initialize_database)
+        migration.before_start()
+        migration.confirm_ready()
+
+    database = root / "saber.sqlite3"
+    engine = create_sqlite_engine(database)
+    storage = AssetStorageService(root, engine)
+    artwork = []
+    try:
+        for color in ("black", "white"):
+            data = BytesIO()
+            with Image.new("RGB", (12, 18), color) as image:
+                image.save(data, format="PNG")
+            artwork.append(storage.publish_bytes(data.getvalue(), extension="png", mime_type="image/png"))
+    finally:
+        engine.dispose()
+    book_id, project_id, page_id, script_id, run_id = [str(uuid4()) for _ in range(5)]
+    draft_payload = {
+        "storyText": "旧分镜", "continuityText": "", "dialogueText": "出发吧。",
+        "finalPrompt": "原绘制说明", "characters": [], "status": "ready",
+    }
+    draft = json.dumps(draft_payload, ensure_ascii=False)
+    original_config = json.dumps({
+        "pageCount": 1, "styleReferencePages": 1, "direction": "",
+        "analysisInputFingerprint": "0" * 64,
+        "analysisInputs": [
+            {"resultId": str(uuid4()), "pageId": str(uuid4()), "pageNumber": 1,
+             "currentSourceChecksum": artwork[0].checksum},
+        ],
+    })
+    with closing(sqlite3.connect(database)) as db, db:
+        db.execute("INSERT INTO books(id,title) VALUES(?,?)", (book_id, "旧漫画"))
+        db.execute("INSERT INTO analysis_runs(id,book_id,scope,status,config_json) VALUES(?,?,'full','completed','{}')",
+                   (run_id, book_id))
+        db.execute("INSERT INTO continuation_projects(id,book_id,source_run_id,revision,payload_json) VALUES(?,?,?,5,?)",
+                   (project_id, book_id, run_id, original_config))
+        db.execute("INSERT INTO continuation_scripts(id,project_id,revision,content) VALUES(?,?,3,'旧剧本')",
+                   (script_id, project_id))
+        db.execute("INSERT INTO continuation_pages(id,project_id,ordinal,revision,payload_json) VALUES(?,?,1,7,?)",
+                   (page_id, project_id, draft))
+        for version, asset in enumerate(artwork, 1):
+            db.execute("""INSERT INTO continuation_image_versions(
+                id,continuation_page_id,asset_id,thumbnail_asset_id,version,is_active) VALUES(?,?,?,?,?,?)""",
+                       (str(uuid4()), page_id, asset.id, asset.id, version, version == 2))
+        db.execute("INSERT INTO continuation_project_reference_assets(project_id,ordinal,asset_id) VALUES(?,1,?)",
+                   (project_id, artwork[0].id))
+    with StorageManager(root, "local") as migration:
+        assert migration.prepare(initialize_database)["status"] == "awaiting_health"
+        migration.before_start()
+        migration.confirm_ready()
+        assert migration.check()["status"] == "current"
+
+    with closing(sqlite3.connect(database)) as db:
+        validate_schema(db, contract_sql(STORAGE_VERSION))
+        assert db.execute("SELECT episode, source_run_id, revision FROM continuation_projects WHERE id=?",
+                          (project_id,)).fetchone() == (1, run_id, 5)
+        assert db.execute("SELECT revision, content FROM continuation_scripts WHERE id=?",
+                          (script_id,)).fetchone() == (3, "旧剧本")
+        assert db.execute("SELECT revision, payload_json FROM continuation_pages WHERE id=?",
+                          (page_id,)).fetchone() == (7, draft)
+        assert db.execute("""SELECT version, is_active, asset_id, dialogue_layout_json, generation_json, review_json
+            FROM continuation_image_versions WHERE continuation_page_id=? ORDER BY version""", (page_id,)).fetchall() == [
+            (1, 0, artwork[0].id, None, None, None), (2, 1, artwork[1].id, None, None, None),
+        ]
+        assert db.execute("""SELECT asset_id, is_style, scene_references_json
+            FROM continuation_project_reference_assets WHERE project_id=?""", (project_id,)).fetchone() == (
+            artwork[0].id, 1, None,
+        )
+    for asset in artwork:
+        assert file_hash(root / asset.relative_path) == asset.checksum
+
+    engine = create_sqlite_engine(database)
+    try:
+        reopened = ContinuationRepository(engine).bootstrap(book_id=book_id)["project"]
+        assert reopened["script"]["content"] == "旧剧本"
+        assert reopened["pages"][0]["payload"] == draft_payload
+        assert [(image["assetId"], image["active"]) for image in reopened["pages"][0]["imageVersions"]] == [
+            (artwork[1].id, True), (artwork[0].id, False),
+        ]
+        with engine.connect() as connection:
+            project = connection.execute(select(continuation_projects).where(
+                continuation_projects.c.id == project_id,
+            )).mappings().one()
+            assert continuation_export_images(connection, project) == [{"ordinal": 1, "assetId": artwork[1].id}]
+    finally:
+        engine.dispose()
 
 
 def test_online_model_upgrade_reuses_connection_and_preserves_feature_overrides(root):
@@ -1009,6 +1119,12 @@ def test_real_launcher_confirms_candidate_and_cleans_backup(root):
         add_font_matching(work)
         from src.storage_migrator.v3_5_9 import convert as add_upscale_assets
         add_upscale_assets(work)
+        from src.storage_migrator.v3_5_11 import convert as add_reading_order
+        add_reading_order(work)
+        from src.storage_migrator.v3_5_12 import convert as add_continuation_episodes
+        add_continuation_episodes(work)
+        from src.storage_migrator.v3_5_13 import convert as add_continuation_production
+        add_continuation_production(work)
     ready = threading.Event()
     errors = []
     with socket.socket() as listener:

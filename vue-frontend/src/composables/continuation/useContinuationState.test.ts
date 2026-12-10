@@ -67,10 +67,10 @@ describe('useContinuationState', () => {
     expect(state.messageType.value).toBe('error')
   })
 
-  it('clears a recovered character error after automatic analysis synchronization', async () => {
+  it('clears a recovered character error after synchronizing analysis', async () => {
     prepareContinuationMock.mockResolvedValue({
-      ready: false,
-      message: '分析尚未完成',
+      ready: true,
+      message: '续写数据已就绪',
       saved_data: { script: null, pages: [], config: null, has_data: false },
     })
     getCharactersMock.mockRejectedValue(new Error('续写前置数据未就绪'))
@@ -80,14 +80,14 @@ describe('useContinuationState', () => {
 
     syncContinuationAnalysisMock.mockResolvedValue({ ready: true, message: '分析数据已就绪' })
     getCharactersMock.mockResolvedValue({ items: [], nextCursor: null })
-    await state.syncAnalysisData('auto')
+    await state.syncAnalysisData()
 
     expect(state.isDataReady.value).toBe(true)
     expect(state.errorMessage.value).toBe('')
-    expect(state.messageType.value).toBe('')
+    expect(state.messageType.value).toBe('success')
 
     getCharactersMock.mockRejectedValue(new Error('角色接口仍不可用'))
-    await state.syncAnalysisData('auto')
+    await state.syncAnalysisData()
     expect(state.errorMessage.value).toBe('加载角色失败：角色接口仍不可用')
     expect(state.messageType.value).toBe('error')
   })
@@ -136,7 +136,7 @@ describe('useContinuationState', () => {
         characters: ['旧角色'],
         final_prompt: '已有最终提示词',
         image_url: '/tmp/previous.png',
-        previous_url: '',
+        image_versions: [],
         status: 'generated',
       },
     ]
@@ -151,6 +151,39 @@ describe('useContinuationState', () => {
     expect(state.chapterScript.value).toBeNull()
     expect(state.pages.value).toEqual([])
     expect(state.characters.value.map(character => character.name)).toEqual(['主角'])
+  })
+
+  it('keeps the saved page count and references while refreshing the same book', async () => {
+    const savedDraft = {
+      ready: true,
+      saved_data: {
+        script: null,
+        pages: [{
+          page_number: 14, continuity_text: '承接', story_text: '分镜', dialogue_text: '对白',
+          characters: [], final_prompt: '提示词', image_url: '', image_versions: [], status: 'pending',
+        }],
+        config: { page_count: 15, style_reference_pages: 4, continuation_direction: '续写方向' },
+        reference_tokens: ['saved-original'],
+        has_data: true,
+      },
+    }
+    prepareContinuationMock.mockResolvedValueOnce(savedDraft)
+    getCharactersMock.mockResolvedValue({ items: [], nextCursor: null })
+    const state = useContinuationState(ref('book-1'))
+    await state.initializeData()
+    const response = deferred<typeof savedDraft>()
+    prepareContinuationMock.mockReturnValueOnce(response.promise)
+    const refresh = state.initializeData()
+
+    expect(state.isLoading.value).toBe(true)
+    expect(state.pageCount.value).toBe(15)
+    expect(state.styleRefPages.value).toBe(4)
+    expect(state.initialReferenceTokens.value).toEqual(['saved-original'])
+    expect(state.pages.value[0]?.page_number).toBe(14)
+    response.resolve(savedDraft)
+    await refresh
+    expect(state.isLoading.value).toBe(false)
+    expect(state.pageCount.value).toBe(15)
   })
 
   it('ignores stale initialization responses after the selected book changes', async () => {
@@ -299,7 +332,7 @@ describe('useContinuationState', () => {
             characters: ['主角'],
             final_prompt: '已有提示词',
             image_url: '/tmp/previous.png',
-            previous_url: '',
+            image_versions: [],
             status: 'generated',
           },
         ],
@@ -337,7 +370,7 @@ describe('useContinuationState', () => {
 
     const state = useContinuationState(ref('book-1'))
     await state.initializeData()
-    await state.syncAnalysisData('manual')
+    await state.syncAnalysisData()
 
     expect(syncContinuationAnalysisMock).toHaveBeenCalledWith('book-1')
     expect(state.chapterScript.value?.script_text).toBe('原有内容')
@@ -346,7 +379,6 @@ describe('useContinuationState', () => {
     expect(state.styleRefPages.value).toBe(4)
     expect(state.continuationDirection.value).toBe('保留当前续写')
     expect(state.isDataReady.value).toBe(true)
-    expect(state.lastAnalysisSyncAt.value).toBe('')
   })
 
   it('shows info messages without letting a previous timer clear a newer message', () => {
@@ -416,7 +448,7 @@ describe('useContinuationState', () => {
     syncContinuationAnalysisMock.mockRejectedValueOnce(new Error('database busy'))
     const state = useContinuationState(ref('book-1'))
 
-    await expect(state.syncAnalysisData('manual')).resolves.toBeUndefined()
+    await expect(state.syncAnalysisData()).resolves.toBeUndefined()
 
     expect(state.errorMessage.value).toBe('同步分析数据失败：database busy')
     expect(state.messageType.value).toBe('error')
@@ -434,8 +466,8 @@ describe('useContinuationState', () => {
     getCharactersMock.mockResolvedValue({ items: [], nextCursor: null })
     const state = useContinuationState(ref('book-1'))
 
-    const first = state.syncAnalysisData('manual')
-    const second = state.syncAnalysisData('manual')
+    const first = state.syncAnalysisData()
+    const second = state.syncAnalysisData()
 
     expect(syncContinuationAnalysisMock).toHaveBeenCalledTimes(1)
     await expect(second).resolves.toBeUndefined()

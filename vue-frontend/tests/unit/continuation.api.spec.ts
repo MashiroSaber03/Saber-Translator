@@ -419,6 +419,9 @@ describe('continuation v2 api facade', () => {
       config: { ...project.config, direction: 'north' },
       revision: 6,
     }
+    getMock
+      .mockResolvedValueOnce({ ready: true, project })
+      .mockResolvedValueOnce({ ready: true, project: updatedProject })
     patchMock.mockResolvedValueOnce(updatedProject)
     putMock.mockResolvedValueOnce({ ...updatedProject, revision: 7 })
     postMock
@@ -431,10 +434,13 @@ describe('continuation v2 api facade', () => {
       blob: vi.fn().mockResolvedValue(blob),
     })
     vi.stubGlobal('fetch', fetchMock)
-    const { createContinuationExportJob, downloadContinuationExport, generateScriptWithRefs } =
+    const { createContinuationExportJob, downloadContinuationExport, generateContinuationScript, saveConfig, setContinuationReferenceTokens } =
       await import('@/api/continuation')
 
-    const script = await generateScriptWithRefs('book/id one', 'north', 3, ['reference-1'], 5)
+    const bookId = 'book/id one'
+    await saveConfig(bookId, { continuation_direction: 'north', page_count: 3, style_reference_pages: 5 })
+    await setContinuationReferenceTokens(bookId, ['reference-2'])
+    const script = await generateContinuationScript(bookId)
     const exportJobId = await createContinuationExportJob('book/id one', 'zip')
     await expect(downloadContinuationExport('export-asset', 'book/id one', 'zip')).resolves.toBe(
       blob
@@ -456,7 +462,7 @@ describe('continuation v2 api facade', () => {
     )
     expect(putMock).toHaveBeenCalledWith(
       '/api/v2/insight/continuation/projects/project-1/references',
-      { baseRevision: 6, assetIds: ['reference-1'] },
+      { baseRevision: 6, assetIds: ['reference-2'] },
       { headers: { 'Idempotency-Key': expect.any(String) } }
     )
     expect(postMock).toHaveBeenNthCalledWith(

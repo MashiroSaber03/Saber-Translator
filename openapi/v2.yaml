@@ -3706,6 +3706,27 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /insight/books/{book_id}/continuation/next:
+    post:
+      tags: [insight]
+      operationId: startNextContinuationEpisode
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/RevisionCommand"}
+      responses:
+        "201":
+          description: Next draft initialized from the previous episode's adopted ending.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContinuationProject"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /insight/continuation/projects/{project_id}:
     patch:
       tags: [insight]
@@ -3937,6 +3958,32 @@ paths:
               schema: {$ref: "#/components/schemas/ContinuationFormAdoption"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /insight/books/{book_id}/continuation/typesetting:
+    post:
+      tags: [insight]
+      operationId: openContinuationTypesetting
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                page: {type: integer, minimum: 1}
+                episode: {type: integer, minimum: 1}
+      responses:
+        "200":
+          description: The editable continuation chapter synchronized to the adopted artwork.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContinuationTypesettingChapter"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "423": {$ref: "#/components/responses/Locked"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /insight/books/{book_id}/continuation/jobs:
     post:
       tags: [insight, jobs]
@@ -10185,6 +10232,46 @@ components:
         thumbnailUrl: {type: string}
         active: {type: boolean}
         adopted: {type: boolean}
+        editableDialogue: {type: boolean}
+        review:
+          type: object
+          additionalProperties: false
+          required: [issues]
+          properties:
+            plannedPanelCount:
+              type: integer
+              minimum: 0
+              description: The number of planned panels at review time, or zero for a whole-page plan. Older reviews omit this field.
+            issues:
+              type: array
+              items: {$ref: "#/components/schemas/ContinuationReviewIssue"}
+    ContinuationReviewIssue:
+      type: object
+      additionalProperties: false
+      required: [severity, message, fix]
+      properties:
+        severity: {type: string, enum: [blocking, review, minor]}
+        message: {type: string, minLength: 1}
+        fix: {type: string, minLength: 1}
+        panel:
+          type: integer
+          minimum: 1
+          description: The intended storyboard panel in current reviews. Older reviews used artwork panel numbers.
+        observedLocation: {type: string, minLength: 1, description: The visible location of the issue in the reviewed artwork.}
+    ContinuationArtworkBox:
+      type: array
+      minItems: 4
+      maxItems: 4
+      description: Left, top, right and bottom, normalized to 0–1000 against the full artwork.
+      items: {type: integer, minimum: 0, maximum: 1000}
+    ContinuationLettering:
+      type: object
+      additionalProperties: false
+      required: [text, box, direction]
+      properties:
+        text: {type: string, minLength: 1}
+        direction: {type: string, enum: [horizontal, vertical]}
+        box: {$ref: "#/components/schemas/ContinuationArtworkBox"}
     ContinuationPagePayload:
       type: object
       additionalProperties: false
@@ -10203,10 +10290,43 @@ components:
           type: array
           items: {type: string}
         finalPrompt: {type: string}
+        drawingNotes: {type: string}
+        scene: {type: string}
+        readingOrder: {type: string, enum: [rtl, ltr]}
+        panels:
+          type: array
+          minItems: 1
+          items: {$ref: "#/components/schemas/ContinuationPanel"}
+        outfitChanges:
+          type: object
+          additionalProperties: {type: string}
+        lettering:
+          type: array
+          items: {$ref: "#/components/schemas/ContinuationLettering"}
+        characterFormIds:
+          type: object
+          additionalProperties: {$ref: "#/components/schemas/Uuid"}
         status:
           type: string
           enum: [pending, generating, ready, stale, failed]
         staleReason: {type: string, minLength: 1}
+    ContinuationPanel:
+      type: object
+      additionalProperties: false
+      required: [action, dialogue]
+      properties:
+        action: {type: string, minLength: 1}
+        dialogue:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [speaker, text, direction]
+            properties:
+              speaker: {type: string}
+              text: {type: string, minLength: 1}
+              direction: {type: string, enum: [horizontal, vertical]}
+              box: {$ref: "#/components/schemas/ContinuationArtworkBox"}
     ContinuationPage:
       type: object
       additionalProperties: false
@@ -10220,6 +10340,30 @@ components:
         imageVersions:
           type: array
           items: {$ref: "#/components/schemas/ContinuationImageVersion"}
+        castReferences:
+          type: array
+          items: {$ref: "#/components/schemas/ContinuationCastReference"}
+        reviewRedrawsRemaining: {type: integer, minimum: 0}
+    ContinuationCastReference:
+      type: object
+      additionalProperties: false
+      required: [characterId, name, activeFormId, forms]
+      properties:
+        characterId: {type: [string, "null"], format: uuid}
+        name: {type: string}
+        activeFormId: {type: [string, "null"], format: uuid}
+        needsReference: {type: boolean}
+        forms:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [formId, name, assetId, assetUrl]
+            properties:
+              formId: {$ref: "#/components/schemas/Uuid"}
+              name: {type: string}
+              assetId: {$ref: "#/components/schemas/Uuid"}
+              assetUrl: {type: string}
     ContinuationCharacter:
       type: object
       additionalProperties: false
@@ -10293,6 +10437,8 @@ components:
         pageCount: {type: integer, minimum: 1}
         styleReferencePages: {type: integer, minimum: 1}
         direction: {type: string}
+        sourcePage: {type: integer, minimum: 1}
+        editableDialogue: {type: boolean}
     ContinuationProject:
       type: object
       additionalProperties: false
@@ -10301,6 +10447,7 @@ components:
         - bookId
         - sourceRunId
         - revision
+        - episode
         - config
         - script
         - pages
@@ -10314,17 +10461,24 @@ components:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
         revision: {type: integer, minimum: 1}
+        episode: {type: integer, minimum: 1}
         config: {$ref: "#/components/schemas/ContinuationProjectConfig"}
         script:
           oneOf:
             - $ref: "#/components/schemas/ContinuationScript"
             - type: "null"
+        scriptAlternatives:
+          type: array
+          items: {$ref: "#/components/schemas/ContinuationScriptAlternative"}
         pages:
           type: array
           items: {$ref: "#/components/schemas/ContinuationPage"}
         referenceAssets:
           type: array
           items: {$ref: "#/components/schemas/ContinuationReferenceAsset"}
+        sceneReferences:
+          type: array
+          items: {$ref: "#/components/schemas/ContinuationSceneReference"}
         characters:
           type: array
           items: {$ref: "#/components/schemas/ContinuationCharacter"}
@@ -10364,6 +10518,16 @@ components:
       properties:
         baseRevision: {type: integer, minimum: 1}
         config: {$ref: "#/components/schemas/ContinuationProjectConfig"}
+        scriptAlternatives:
+          type: array
+          items: {$ref: "#/components/schemas/ContinuationScriptAlternative"}
+    ContinuationScriptAlternative:
+      type: object
+      additionalProperties: false
+      required: [name, content]
+      properties:
+        name: {type: string, minLength: 1}
+        content: {type: string, minLength: 1}
     ContinuationReferencesCommand:
       type: object
       additionalProperties: false
@@ -10374,6 +10538,18 @@ components:
           type: array
           uniqueItems: true
           items: {$ref: "#/components/schemas/Uuid"}
+        sceneReferences:
+          type: array
+          items: {$ref: "#/components/schemas/ContinuationSceneReference"}
+    ContinuationSceneReference:
+      type: object
+      additionalProperties: false
+      required: [assetId, kind, name, scene]
+      properties:
+        assetId: {$ref: "#/components/schemas/Uuid"}
+        kind: {type: string, enum: [location, prop]}
+        name: {type: string, minLength: 1}
+        scene: {type: string, description: Exact scene name or an empty string for the chapter.}
     ContinuationCharacterCreateCommand:
       type: object
       additionalProperties: false
@@ -10424,6 +10600,19 @@ components:
         version: {type: integer, minimum: 1}
         assetId: {$ref: "#/components/schemas/Uuid"}
         revision: {type: integer, minimum: 1}
+    ContinuationTypesettingChapter:
+      type: object
+      additionalProperties: false
+      required: [bookId, chapterId, pagesAdded, pagesUpdated, pageId]
+      properties:
+        bookId: {$ref: "#/components/schemas/Uuid"}
+        chapterId: {$ref: "#/components/schemas/Uuid"}
+        pagesAdded: {type: integer, minimum: 0}
+        pagesUpdated: {type: integer, minimum: 0}
+        pageId:
+          anyOf:
+            - $ref: "#/components/schemas/Uuid"
+            - type: "null"
     ContinuationJobCommand:
       oneOf:
         - type: object
@@ -10435,7 +10624,17 @@ components:
           additionalProperties: false
           required: [kind]
           properties:
-            kind: {type: string, enum: [pages, images]}
+            kind: {type: string, const: references}
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: {type: string, const: chapter}
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: {type: string, const: pages}
             ordinals:
               type: array
               minItems: 1
@@ -10443,10 +10642,49 @@ components:
               items: {type: integer, minimum: 1}
         - type: object
           additionalProperties: false
+          required: [kind]
+          properties:
+            kind: {type: string, const: images}
+            ordinals:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: {type: integer, minimum: 1}
+            redraw:
+              type: object
+              additionalProperties: false
+              required: [box, instruction, version]
+              properties:
+                box: {$ref: "#/components/schemas/ContinuationArtworkBox"}
+                instruction: {type: string, minLength: 1}
+                version: {type: integer, minimum: 1}
+        - type: object
+          additionalProperties: false
           required: [kind, format]
           properties:
             kind: {type: string, const: export}
             format: {type: string, enum: [zip, pdf]}
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: {type: string, const: review}
+            ordinals:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: {type: integer, minimum: 1}
+            version: {type: integer, minimum: 1, description: Candidate version when a single ordinal is supplied.}
+        - type: object
+          additionalProperties: false
+          required: [kind]
+          properties:
+            kind: {type: string, const: repair}
+            ordinals:
+              type: array
+              minItems: 1
+              uniqueItems: true
+              items: {type: integer, minimum: 1}
         - type: object
           additionalProperties: false
           required: [kind, formId]

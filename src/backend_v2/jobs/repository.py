@@ -2337,8 +2337,9 @@ class JobQueueRepository:
         *,
         item_id: str,
         assets_by_role: Mapping[str, str],
+        role_prefix: str | None = None,
     ) -> dict[str, dict[str, object]]:
-        """Freeze caller-selected assets the first time an item starts.
+        """Use submitted item inputs, or freeze caller-selected assets at first start.
 
         A resumed item always receives the assets bound by its first attempt,
         even when the caller's current selection has since changed.
@@ -2346,7 +2347,8 @@ class JobQueueRepository:
 
         normalized: dict[str, str] = {}
         for role, asset_id in assets_by_role.items():
-            if not isinstance(role, str) or not role or len(role) > 64:
+            if (not isinstance(role, str) or not role or len(role) > 64
+                    or role_prefix is not None and not role.startswith(role_prefix)):
                 raise ValueError("job asset input role is invalid")
             if not isinstance(asset_id, str) or not asset_id:
                 raise ValueError("job asset input ID is invalid")
@@ -2365,6 +2367,8 @@ class JobQueueRepository:
             ).scalar_one_or_none()
             if owns_item is None:
                 raise JobConflict("job item does not belong to the running job")
+            role_filter = (job_asset_inputs.c.role.startswith(role_prefix, autoescape=True)
+                           if role_prefix is not None else True)
             existing_rows = list(
                 connection.execute(
                     select(
@@ -2383,7 +2387,7 @@ class JobQueueRepository:
                     .where(
                         job_asset_inputs.c.job_id == fence.job_id,
                         job_asset_inputs.c.job_item_id == item_id,
-                        job_asset_inputs.c.binding_phase == "item_start",
+                        role_filter,
                     )
                 ).mappings()
             )

@@ -33,7 +33,6 @@ describe('ReferenceImageSelector', () => {
       attachTo: document.body,
       props: {
         visible: true,
-        mode: 'script',
         maxCount: 1,
         originalImages: [
           {
@@ -54,12 +53,11 @@ describe('ReferenceImageSelector', () => {
     expect(wrapper.emitted('confirm')?.[0]).toEqual([['original:1']])
   })
 
-  it('prefers the latest real images instead of placeholder continuation pages', async () => {
+  it('automatically selects original pages even when newer continuation images are available', async () => {
     const wrapper = mount(ReferenceImageSelector, {
       attachTo: document.body,
       props: {
         visible: true,
-        mode: 'image',
         maxCount: 2,
         originalImages: [
           {
@@ -78,10 +76,9 @@ describe('ReferenceImageSelector', () => {
         continuationImages: [
           {
             page_number: 187,
-            path: '',
-            has_image: false,
+            path: '/tmp/previous-draft.png',
+            has_image: true,
             token: 'continuation:1',
-            is_placeholder: true,
           },
           {
             page_number: 188,
@@ -101,12 +98,26 @@ describe('ReferenceImageSelector', () => {
     expect(wrapper.emitted('confirm')?.[0]).toEqual([['original:185', 'original:186']])
   })
 
+  it('keeps a saved reference on an older page that is not loaded yet', async () => {
+    const wrapper = mount(ReferenceImageSelector, {
+      attachTo: document.body,
+      props: {
+        visible: true, maxCount: 1,
+        originalImages: [{ page_number: 100, path: '/recent.png', has_image: true, token: 'recent' }],
+        continuationImages: [], characterForms: [], initialSelection: ['older'],
+        hasOlderOriginalImages: true,
+      },
+    })
+
+    await clickConfirmButton(wrapper)
+    expect(wrapper.emitted('confirm')).toEqual([[['older']]])
+  })
+
   it('uses the product thumbnail grid for selectable manga thumbnails', async () => {
     const wrapper = mount(ReferenceImageSelector, {
       attachTo: document.body,
       props: {
         visible: true,
-        mode: 'script',
         maxCount: 2,
         originalImages: [
           {
@@ -171,7 +182,6 @@ describe('ReferenceImageSelector', () => {
       attachTo: document.body,
       props: {
         visible: true,
-        mode: 'image',
         maxCount: 2,
         originalImages: [],
         continuationImages: [],
@@ -210,7 +220,6 @@ describe('ReferenceImageSelector', () => {
       attachTo: document.body,
       props: {
         visible: true,
-        mode: 'script',
         maxCount: 1,
         originalImages: [],
         continuationImages: [],
@@ -234,7 +243,6 @@ describe('ReferenceImageSelector', () => {
       attachTo: document.body,
       props: {
         visible: true,
-        mode: 'script',
         maxCount: 1,
         originalImages: [],
         continuationImages: [],

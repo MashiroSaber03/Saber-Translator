@@ -17,13 +17,11 @@ const {
   generateAllPageImagesMock,
   regeneratePageImageMock,
   savePagesMock,
-  setContinuationReferenceTokensMock,
   waitForJobMock,
 } = vi.hoisted(() => ({
   generateAllPageImagesMock: vi.fn(),
   regeneratePageImageMock: vi.fn(),
   savePagesMock: vi.fn(),
-  setContinuationReferenceTokensMock: vi.fn(),
   waitForJobMock: vi.fn(),
 }))
 
@@ -31,7 +29,6 @@ vi.mock('@/api/continuation', () => ({
   generateAllPageImages: generateAllPageImagesMock,
   regeneratePageImage: regeneratePageImageMock,
   savePages: savePagesMock,
-  setContinuationReferenceTokens: setContinuationReferenceTokensMock,
 }))
 
 vi.mock('@/stores/taskCenterStore', () => ({
@@ -47,7 +44,7 @@ function page(pageNumber: number, finalPrompt = `prompt-${pageNumber}`): PageCon
     characters: [],
     final_prompt: finalPrompt,
     image_url: '',
-    previous_url: '',
+    image_versions: [],
     status: 'pending',
   }
 }
@@ -57,11 +54,9 @@ function createState(pages: Ref<PageContent[]>): ContinuationState {
     isLoading: ref(false),
     isDataReady: ref(true),
     isSyncingAnalysis: ref(false),
-    currentStep: ref(0),
     messageType: ref(''),
     errorMessage: ref(''),
     successMessage: ref(''),
-    lastAnalysisSyncAt: ref(''),
     pageCount: ref(10),
     styleRefPages: ref(2),
     continuationDirection: ref(''),
@@ -103,7 +98,6 @@ describe('useImageGeneration backend job ownership', () => {
     generateAllPageImagesMock.mockReset().mockResolvedValue('job-1')
     regeneratePageImageMock.mockReset()
     savePagesMock.mockReset().mockResolvedValue(undefined)
-    setContinuationReferenceTokensMock.mockReset().mockResolvedValue(undefined)
     waitForJobMock.mockReset().mockResolvedValue(completedJob())
   })
 
@@ -125,13 +119,9 @@ describe('useImageGeneration backend job ownership', () => {
     const state = createState(pages)
     const composable = useImageGeneration(ref('book-1'), state)
 
-    await composable.batchGenerateImages(pages.value, ['asset-9', 'asset-10'])
+    await composable.batchGenerateImages(pages.value)
 
     expect(savePagesMock).toHaveBeenCalledOnce()
-    expect(setContinuationReferenceTokensMock).toHaveBeenCalledWith('book-1', [
-      'asset-9',
-      'asset-10',
-    ])
     expect(generateAllPageImagesMock).toHaveBeenCalledOnce()
     expect(generateAllPageImagesMock).toHaveBeenCalledWith('book-1', [1, 2])
     expect(waitForJobMock).toHaveBeenCalledWith('job-1', {
@@ -181,15 +171,6 @@ describe('useImageGeneration backend job ownership', () => {
     await useImageGeneration(ref('book-1'), state).batchGenerateImages(pages.value)
 
     expect(generateAllPageImagesMock).toHaveBeenCalledWith('book-1', [1])
-  })
-
-  it('persists an empty selection so automatic references replace old explicit ones', async () => {
-    const pages = ref([page(1)])
-    const state = createState(pages)
-
-    await useImageGeneration(ref('book-1'), state).batchGenerateImages(pages.value, [])
-
-    expect(setContinuationReferenceTokensMock).toHaveBeenCalledWith('book-1', [])
   })
 
   it('keeps small non-zero progress visible for large image jobs', async () => {

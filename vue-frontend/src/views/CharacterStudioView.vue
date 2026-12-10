@@ -281,7 +281,7 @@ function goBack() {
     void router.push({ name: 'insight' })
     return
   }
-  void router.push({ name: 'insight', query: { book: props.bookId } })
+  void router.push({ name: 'insight', query: { book: props.bookId, tab: 'experimental' } })
 }
 
 async function openDocument(docId: string) {

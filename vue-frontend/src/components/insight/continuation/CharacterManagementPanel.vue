@@ -3,6 +3,7 @@
     <ProductSectionHeader title="角色档案" description="点击角色查看和管理形态" icon-name="users">
       <template #icon>🎭</template>
       <template #actions>
+        <slot name="actions" />
         <UiButton variant="primary" @click="openAddCharacterDialog" size="sm">
           <span aria-hidden="true">➕</span>
           <span>新增角色</span>

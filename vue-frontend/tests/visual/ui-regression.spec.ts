@@ -3015,8 +3015,9 @@ test('insight QA save-note modal keeps nested form styling contract', async ({ p
 
 test('insight continuation add-character dialog keeps field layout contract', async ({ page }) => {
   await page.goto('/insight?book=demo-book')
-  await page.getByRole('tab', { name: /续写/ }).click()
-  await expect(page.getByText('续写设置')).toBeVisible()
+  await page.getByRole('tab', { name: /实验性功能/ }).click()
+  await page.getByRole('button', { name: '打开漫画续写' }).click()
+  await page.getByRole('button', { name: '角色档案', exact: true }).click()
   await page.getByRole('button', { name: /新增角色/ }).click()
 
   const addCharacterDialog = page
@@ -3291,37 +3292,37 @@ test('mobile insight selected book keeps responsive layout contract', async ({ p
   })
 })
 
-test('narrow insight continuation wizard keeps controls inside the scroll owner', async ({
+test('narrow continuation workspace fits the viewport and opens each side pane on demand', async ({
   page,
 }) => {
   await page.setViewportSize({ width: 820, height: 844 })
-  await page.goto('/insight?book=demo-book')
-  await page.getByRole('tab', { name: /续写/ }).click()
-  await expect(page.getByText('续写设置')).toBeVisible()
+  await page.goto('/insight/continuation?book=demo-book')
+  await expect(page.getByRole('heading', { name: '章节脚本', exact: true })).toBeVisible()
+  const workspace = page.getByRole('main', { name: '漫画续写工作台' })
+  const rail = page.getByRole('navigation', { name: '续写页面' })
+  await expect(rail).toBeHidden()
+  await page.getByRole('button', { name: '页面', exact: true }).click()
+  await expect(rail).toBeVisible()
+  await page.getByRole('button', { name: '关闭页面列表' }).click()
+  await expect(rail).toBeHidden()
 
-  const layout = await page.locator('.continuation-panel').evaluate(element => {
-    const panel = element as HTMLElement
-    const scrollOwner = panel.closest('.product-workspace-panel__scroll') as HTMLElement | null
-    const stepRows = new Set(
-      Array.from(panel.querySelectorAll<HTMLElement>('.product-wizard-steps__step')).map(step =>
-        Math.round(step.getBoundingClientRect().top)
-      )
-    )
+  await page.getByRole('button', { name: '详情', exact: true }).click()
+  await expect(page.getByRole('heading', { name: '章节设置' })).toBeVisible()
+  await page.getByRole('button', { name: '关闭详情' }).click()
+  await expect(page.getByRole('heading', { name: '章节设置' })).toBeHidden()
 
-    return {
-      panelClientWidth: panel.clientWidth,
-      panelScrollWidth: panel.scrollWidth,
-      scrollOwnerClientWidth: scrollOwner?.clientWidth ?? 0,
-      scrollOwnerScrollWidth: scrollOwner?.scrollWidth ?? 0,
-      stepCount: panel.querySelectorAll('.product-wizard-steps__step').length,
-      stepRowCount: stepRows.size,
-    }
-  })
-
-  expect(layout.panelScrollWidth).toBeLessThanOrEqual(layout.panelClientWidth + 1)
-  expect(layout.scrollOwnerScrollWidth).toBeLessThanOrEqual(layout.scrollOwnerClientWidth + 1)
-  expect(layout.stepCount).toBe(4)
-  expect(layout.stepRowCount).toBe(1)
+  const layout = await workspace.evaluate(element => ({
+    left: element.getBoundingClientRect().left,
+    bottom: element.getBoundingClientRect().bottom,
+    width: element.clientWidth,
+    viewportWidth: window.innerWidth,
+    viewportHeight: window.innerHeight,
+    documentWidth: document.documentElement.scrollWidth,
+  }))
+  expect(layout.left).toBe(0)
+  expect(layout.width).toBe(layout.viewportWidth)
+  expect(Math.abs(layout.bottom - layout.viewportHeight)).toBeLessThanOrEqual(1)
+  expect(layout.documentWidth).toBeLessThanOrEqual(layout.viewportWidth + 1)
 })
 
 test('character studio empty workspace keeps its layout contract', async ({ page }) => {

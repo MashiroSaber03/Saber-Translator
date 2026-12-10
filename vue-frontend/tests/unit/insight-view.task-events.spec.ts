@@ -105,8 +105,7 @@ function insightViewStubs(
     PagesTree: true,
     InsightSettingsModal: true,
     ChapterSelectModal: true,
-    ContinuationPanel: true,
-    CharacterStudioEntryPanel: true,
+    ExperimentalFeaturesPanel: true,
     'router-link': { template: '<a><slot /></a>' },
     ...overrides,
   }
@@ -637,7 +636,7 @@ describe('InsightView task event projection', () => {
   it('uses the shared product tabbed workspace shell for selected-book panels', async () => {
     const pinia = createPinia()
     setActivePinia(pinia)
-    setRouteQuery({ book: 'book-1' })
+    setRouteQuery({ book: 'book-1', tab: 'experimental' })
 
     const wrapper = mount(InsightView, {
       global: {
@@ -652,15 +651,20 @@ describe('InsightView task event projection', () => {
     const tabLabels = wrapper
       .findAll('.product-tabbed-workspace__tab-label')
       .map(tab => tab.text())
-    expect(tabLabels).toEqual(['概览', '智能问答', '时间线', '续写', '角色工坊'])
+    expect(tabLabels).toEqual(['概览', '智能问答', '时间线', '实验性功能'])
     for (const tab of wrapper.findAll('[role="tab"]')) {
       const panelId = tab.attributes('aria-controls')
       expect(panelId).toBeTruthy()
       expect(wrapper.get(`#${panelId}`).attributes('aria-labelledby')).toBe(tab.attributes('id'))
     }
-    expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(5)
+    expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(4)
+    expect(wrapper.get('#product-workspace-tab-experimental').attributes('aria-selected')).toBe('true')
+    expect(routerReplaceMock).not.toHaveBeenCalled()
     await wrapper.findAll('[role="tab"]')[1]!.trigger('click')
-    expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(5)
+    expect(routerReplaceMock).toHaveBeenCalledWith({ query: { book: 'book-1', tab: 'qa' } })
+    setRouteQuery({ book: 'book-1', tab: 'qa' })
+    await nextTick()
+    expect(wrapper.findAll('[role="tabpanel"]')).toHaveLength(4)
     expect(wrapper.get('#product-workspace-panel-overview').attributes('style')).toContain('display: none')
     expect(wrapper.get('#product-workspace-panel-qa').attributes('style') ?? '').not.toContain('display: none')
   })

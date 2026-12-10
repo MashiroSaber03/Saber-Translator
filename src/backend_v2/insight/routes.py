@@ -27,11 +27,12 @@ from src.backend_v2.api.request_helpers import (
 from src.backend_v2.redaction import redact_sensitive_text
 from src.backend_v2.insight.commands import InsightAnalysisCommandService
 from src.backend_v2.content.image_import import ImageImportService
-from src.backend_v2.content.repository import ContentRepository
+from src.backend_v2.content.repository import ContentConflict, ContentLocked, ContentRepository
 from src.backend_v2.insight.continuation import (
     ContinuationCommandService,
     ContinuationRepository,
 )
+from src.backend_v2.insight.continuation_delivery import open_typesetting_chapter
 from src.backend_v2.insight.derived import (
     InsightDerivedCommandService,
     InsightDerivedRepository,
@@ -106,11 +107,13 @@ def create_insight_blueprint(
         return _error("not_found", str(error), 404)
 
     @blueprint.errorhandler(InsightLocked)
-    def locked(error: InsightLocked):
+    @blueprint.errorhandler(ContentLocked)
+    def locked(error: InsightLocked | ContentLocked):
         return _error("resource_locked", str(error), 423)
 
     @blueprint.errorhandler(InsightConflict)
     @blueprint.errorhandler(JobConflict)
+    @blueprint.errorhandler(ContentConflict)
     def conflict(error: Exception):
         return _error("revision_conflict", str(error), 409)
 
@@ -690,6 +693,15 @@ def create_insight_blueprint(
     def continuation_state(book_id: str) -> Response:
         return jsonify(continuation.bootstrap(book_id=book_id))
 
+    @blueprint.post("/books/<book_id>/continuation/next")
+    def start_next_continuation_episode(book_id: str):
+        body = _json_body(allowed_keys={"baseRevision"})
+        return jsonify(continuation.start_next_episode(
+            book_id=book_id,
+            base_revision=_required_integer(body, "baseRevision", minimum=1),
+            idempotency_key=_require_idempotency_key(),
+        )), 201
+
     @blueprint.post("/books/<book_id>/continuation/sync-analysis")
     def sync_continuation_analysis(book_id: str) -> Response:
         idempotency_key = _require_idempotency_key()
@@ -704,10 +716,12 @@ def create_insight_blueprint(
     @blueprint.patch("/continuation/projects/<project_id>")
     def update_continuation_project(project_id: str) -> Response:
         idempotency_key = _require_idempotency_key()
-        body = _json_body(allowed_keys={"baseRevision", "config"})
+        body = _json_body(allowed_keys={"baseRevision", "config", "scriptAlternatives"})
         config = body.get("config")
         if not isinstance(config, dict):
             raise ValueError("config must be an object")
+        if "scriptAlternatives" in body and not isinstance(body["scriptAlternatives"], list):
+            raise ValueError("scriptAlternatives must be an array")
         return jsonify(
             continuation.update_project(
                 idempotency_key=idempotency_key,
@@ -718,14 +732,17 @@ def create_insight_blueprint(
                     minimum=1,
                 ),
                 config=config,
+                script_alternatives=body.get("scriptAlternatives"),
             )
         )
 
     @blueprint.put("/continuation/projects/<project_id>/references")
     def set_continuation_references(project_id: str) -> Response:
         idempotency_key = _require_idempotency_key()
-        body = _json_body(allowed_keys={"baseRevision", "assetIds"})
+        body = _json_body(allowed_keys={"baseRevision", "assetIds", "sceneReferences"})
         asset_ids = _string_list(body, "assetIds", required=True)
+        if "sceneReferences" in body and not isinstance(body["sceneReferences"], list):
+            raise ValueError("sceneReferences must be an array")
         return jsonify(
             continuation.set_project_references(
                 idempotency_key=idempotency_key,
@@ -736,6 +753,7 @@ def create_insight_blueprint(
                     minimum=1,
                 ),
                 asset_ids=asset_ids,
+                scene_refs=body.get("sceneReferences"),
             )
         )
 
@@ -943,10 +961,19 @@ def create_insight_blueprint(
             )
         )
 
+    @blueprint.post("/books/<book_id>/continuation/typesetting")
+    def open_continuation_typesetting(book_id: str) -> Response:
+        body = _json_body(allowed_keys={"page", "episode"})
+        public_access.require_feature("editMode")
+        public_access.require_feature("translation")
+        page = _required_integer(body, "page", minimum=1) if "page" in body else None
+        episode = _required_integer(body, "episode", minimum=1) if "episode" in body else None
+        return jsonify(open_typesetting_chapter(engine, data_root, book_id, page_ordinal=page, episode=episode))
+
     @blueprint.post("/books/<book_id>/continuation/jobs")
     def create_continuation_job(book_id: str):
         body = _json_body(
-            allowed_keys={"kind", "ordinals", "format", "formId"}
+            allowed_keys={"kind", "ordinals", "format", "formId", "redraw", "version"}
         )
         kind = _required_string(body, "kind")
         idempotency_key = _require_idempotency_key()
@@ -957,6 +984,9 @@ def create_insight_blueprint(
                 book_id=book_id,
                 idempotency_key=idempotency_key,
             )
+        elif kind == "chapter":
+            _require_exact_keys(body, {"kind"})
+            result = continuation_commands.create_chapter_job(book_id=book_id, idempotency_key=idempotency_key)
         elif kind == "pages":
             _require_exact_keys(body, {"kind", "ordinals"})
             result = continuation_commands.create_pages_job(
@@ -965,11 +995,31 @@ def create_insight_blueprint(
                 idempotency_key=idempotency_key,
             )
         elif kind == "images":
-            _require_exact_keys(body, {"kind", "ordinals"})
+            _require_exact_keys(body, {"kind", "ordinals", "redraw"})
+            if "redraw" in body and not isinstance(body["redraw"], Mapping):
+                raise ValueError("redraw must contain the selected region, instruction and version")
             result = continuation_commands.create_images_job(
                 book_id=book_id,
                 ordinals=ordinals,
+                redraw=body.get("redraw"),
                 idempotency_key=idempotency_key,
+            )
+        elif kind == "references":
+            _require_exact_keys(body, {"kind"})
+            result = continuation_commands.create_reference_job(
+                book_id=book_id, idempotency_key=idempotency_key,
+            )
+        elif kind == "review":
+            _require_exact_keys(body, {"kind", "ordinals", "version"})
+            result = continuation_commands.create_review_job(
+                book_id=book_id, ordinals=ordinals,
+                version=_required_integer(body, "version", minimum=1) if "version" in body else None,
+                idempotency_key=idempotency_key,
+            )
+        elif kind == "repair":
+            _require_exact_keys(body, {"kind", "ordinals"})
+            result = continuation_commands.create_images_job(
+                book_id=book_id, ordinals=ordinals, idempotency_key=idempotency_key, review_fixes=True,
             )
         elif kind == "export":
             _require_exact_keys(body, {"kind", "format"})
@@ -977,6 +1027,7 @@ def create_insight_blueprint(
                 book_id=book_id,
                 output_format=_required_string(body, "format"),
                 idempotency_key=idempotency_key,
+                data_root=data_root,
             )
         elif kind == "character_sheet":
             _require_exact_keys(body, {"kind", "formId"})

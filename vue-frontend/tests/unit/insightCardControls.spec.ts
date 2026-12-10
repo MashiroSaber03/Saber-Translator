@@ -55,7 +55,6 @@ vi.mock('@/composables/useProductTextInput', () => ({
 
 import ExportPanel from '@/components/insight/continuation/ExportPanel.vue'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
-import ProductChoiceCardGrid from '@/components/product/ProductChoiceCardGrid.vue'
 import ProductChipList from '@/components/product/ProductChipList.vue'
 import ProductRecordCard from '@/components/product/ProductRecordCard.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
@@ -89,7 +88,7 @@ function createContinuationPage(overrides: Partial<PageContent> = {}): PageConte
     characters: [],
     final_prompt: '',
     image_url: '',
-    previous_url: '',
+    image_versions: [],
     status: 'generated',
     ...overrides,
   }
@@ -100,11 +99,9 @@ function createContinuationState(overrides: Partial<ContinuationState> = {}): Co
     isLoading: ref(false),
     isDataReady: ref(true),
     isSyncingAnalysis: ref(false),
-    currentStep: ref(0),
     messageType: ref(''),
     errorMessage: ref(''),
     successMessage: ref(''),
-    lastAnalysisSyncAt: ref(''),
     pageCount: ref(1),
     styleRefPages: ref(0),
     continuationDirection: ref(''),
@@ -524,7 +521,7 @@ describe('Insight card-like controls', () => {
     expect(revokeObjectURLSpy).toHaveBeenCalledWith('blob:attachment-preview')
   })
 
-  it('uses product choice cards for export format selection', async () => {
+  it('offers ZIP and PDF in the compact output format selector', async () => {
     const state = createContinuationState()
 
     const wrapper = mount(ExportPanel, {
@@ -535,18 +532,17 @@ describe('Insight card-like controls', () => {
       },
     })
 
-    const formatGrid = wrapper.getComponent(ProductChoiceCardGrid)
-    expect(formatGrid.props('accessibilityLabel')).toBe('导出格式')
-    expect(formatGrid.props('modelValue')).toBe('images')
-    expect(formatGrid.props('items')).toEqual([
-      { id: 'images', label: '图片 ZIP', description: '所有页面打包下载', iconName: 'image' },
-      { id: 'pdf', label: 'PDF 文档', description: '方便阅读和分享', iconName: 'file-text' },
+    const format = wrapper.getComponent(UiSelect)
+    expect(format.props('modelValue')).toBe('zip')
+    expect(format.props('options')).toEqual([
+      { value: 'zip', label: '图片 ZIP' },
+      { value: 'pdf', label: 'PDF 文档' },
     ])
 
-    formatGrid.vm.$emit('select', 'pdf')
+    format.vm.$emit('update:modelValue', 'pdf')
     await wrapper.vm.$nextTick()
 
-    expect(formatGrid.props('modelValue')).toBe('pdf')
+    expect(format.props('modelValue')).toBe('pdf')
   })
 
   it('disables continuation export until at least one image exists', () => {
@@ -558,59 +554,8 @@ describe('Insight card-like controls', () => {
       },
     })
 
-    expect(
-      wrapper
-        .get('.continuation-export-panel__download-action')
-        .attributes('disabled'),
-    ).toBeDefined()
+    const download = wrapper.findAll('button').find(button => button.text().trim() === '下载')
+    expect(download?.attributes('disabled')).toBeDefined()
   })
 
-  it('uses product action-row alignment for export controls', () => {
-    const state = createContinuationState()
-
-    const wrapper = mount(ExportPanel, {
-      props: {
-        bookId: 'book-1',
-        generatedCount: 1,
-        state,
-      },
-    })
-
-    const actionRow = wrapper.getComponent(ProductActionRow)
-    expect(actionRow.props('ariaLabel')).toBe('导出操作')
-    expect(actionRow.props('justify')).toBe('center')
-    expect(actionRow.classes()).not.toContain('export-actions')
-  })
-
-  it('uses product confirmation before clearing continuation data', async () => {
-    const state = createContinuationState()
-    const confirmSpy = vi.spyOn(window, 'confirm').mockReturnValue(true)
-
-    const wrapper = mount(ExportPanel, {
-      props: {
-        bookId: 'book-1',
-        generatedCount: 1,
-        state,
-      },
-    })
-
-    const actionRow = wrapper.getComponent(ProductActionRow)
-    expect(actionRow.props('ariaLabel')).toBe('导出操作')
-
-    await wrapper
-      .findAll('button')
-      .find(button => button.text().includes('清空并重新开始'))!
-      .trigger('click')
-    await flushPromises()
-
-    expect(confirmProductActionMock).toHaveBeenCalledWith({
-      title: '清空续写数据',
-      message: '确定要清空所有续写数据并重新开始吗？此操作不可恢复。',
-      confirmText: '清空',
-      cancelText: '取消',
-      tone: 'danger',
-    })
-    expect(confirmSpy).not.toHaveBeenCalled()
-    expect(wrapper.emitted('clear-and-restart')).toHaveLength(1)
-  })
 })

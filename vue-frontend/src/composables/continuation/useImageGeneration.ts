@@ -1,5 +1,6 @@
 import { getCurrentInstance, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import type { PageContent } from '@/api/continuation'
+import type { V2Job } from '@/api/v2/jobs'
 import * as continuationApi from '@/api/continuation'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
 import type { ContinuationState } from './useContinuationState'
@@ -7,26 +8,19 @@ import {
   assertContinuationJobCompleted,
   continuationJobOutcome,
 } from './continuationActionRunner'
-import {
-  hasUsableStoryContent,
-  isUsableImagePrompt,
-  normalizeImagePrompt,
-} from './promptValidation'
+import { canDrawContinuationPage } from './promptValidation'
 
 interface ImageGenerationComposable {
   isGenerating: Ref<boolean>
   generationProgress: Ref<number>
-  batchGenerateImages: (
-    pages: PageContent[],
-    initialStyleReferenceTokens?: string[]
-  ) => Promise<void>
+  batchGenerateImages: (pages: PageContent[]) => Promise<void>
   regeneratePageImage: (pageNumber: number) => Promise<void>
 }
 
-function progressPercent(progress: Record<string, unknown>): number {
-  const completed = Number(progress.completedItems ?? 0)
-  const total = Number(progress.totalItems ?? 0)
-  return total > 0 ? Math.min(100, completed / total * 100) : 5
+export function imageProgressPercent(progress: V2Job['progress']): number {
+  return progress.totalItems > 0
+    ? Math.min(100, progress.completedItems / progress.totalItems * 100)
+    : 5
 }
 
 export function useImageGeneration(
@@ -43,10 +37,7 @@ export function useImageGeneration(
     return isMounted && requestId === id && bookId.value === activeBookId
   }
 
-  async function batchGenerateImages(
-    pages: PageContent[],
-    initialStyleReferenceTokens?: string[]
-  ): Promise<void> {
+  async function batchGenerateImages(pages: PageContent[]): Promise<void> {
     const activeBookId = bookId.value
     if (!activeBookId || pages.length === 0 || isGenerating.value) return
     const id = ++requestId
@@ -56,8 +47,7 @@ export function useImageGeneration(
       return
     }
     for (const page of pending) {
-      page.final_prompt = normalizeImagePrompt(page.final_prompt)
-      if (!hasUsableStoryContent(page) && !isUsableImagePrompt(page.final_prompt)) {
+      if (!canDrawContinuationPage(page)) {
         state.showMessage(
           `第 ${page.page_number} 页剧情或最终提示词无效，请先完善后再生成`,
           'error'
@@ -70,12 +60,6 @@ export function useImageGeneration(
     generationProgress.value = 5
     try {
       await continuationApi.savePages(activeBookId, pages)
-      if (initialStyleReferenceTokens !== undefined) {
-        await continuationApi.setContinuationReferenceTokens(
-          activeBookId,
-          initialStyleReferenceTokens
-        )
-      }
       const jobId = await continuationApi.generateAllPageImages(
         activeBookId,
         pending.map(page => page.page_number)
@@ -84,7 +68,7 @@ export function useImageGeneration(
       const job = await taskCenterStore.waitForJob(jobId, {
         onProgress: progress => {
           if (isCurrent(id, activeBookId)) {
-            generationProgress.value = progressPercent(progress as Record<string, unknown>)
+            generationProgress.value = imageProgressPercent(progress)
           }
         },
       })
@@ -126,8 +110,7 @@ export function useImageGeneration(
     const page = state.pages.value.find(item => item.page_number === pageNumber)
     if (!activeBookId || !page || isGenerating.value) return
     const id = ++requestId
-    page.final_prompt = normalizeImagePrompt(page.final_prompt)
-    if (!hasUsableStoryContent(page) && !isUsableImagePrompt(page.final_prompt)) {
+    if (!canDrawContinuationPage(page)) {
       state.showMessage(`第 ${pageNumber} 页剧情或最终提示词无效`, 'error')
       return
     }
@@ -135,11 +118,11 @@ export function useImageGeneration(
     generationProgress.value = 5
     try {
       const jobId = await continuationApi.regeneratePageImage(activeBookId, pageNumber, page)
-      state.showMessage('重新生图任务已进入任务中心', 'info')
+      state.showMessage('生图任务已进入任务中心', 'info')
       const job = await taskCenterStore.waitForJob(jobId, {
         onProgress: progress => {
           if (isCurrent(id, activeBookId)) {
-            generationProgress.value = progressPercent(progress as Record<string, unknown>)
+            generationProgress.value = imageProgressPercent(progress)
           }
         },
       })
@@ -147,7 +130,10 @@ export function useImageGeneration(
       await state.initializeData()
       if (!isCurrent(id, activeBookId)) return
       assertContinuationJobCompleted(job, `第 ${pageNumber} 页图片生成`)
-      state.showMessage(`第 ${pageNumber} 页图片已重新生成`, 'success')
+      state.showMessage(
+        page.image_url ? `第 ${pageNumber} 页候选画面已生成，可以对照后采用` : `第 ${pageNumber} 页画面已生成`,
+        'success'
+      )
     } catch (error) {
       if (isCurrent(id, activeBookId)) {
         state.showMessage(

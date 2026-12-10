@@ -282,7 +282,10 @@ export function useTranslateInit() {
       const lastVisitedIndex = bootstrap.navigation.lastVisitedPageId
         ? imageStore.images.findIndex(image => image.id === bootstrap.navigation.lastVisitedPageId)
         : -1
-      const initialIndex = lastVisitedIndex >= 0 ? lastVisitedIndex : 0
+      const requestedIndex = routeContext.kind === 'library' && typeof route.query.initialPageId === 'string'
+        ? imageStore.images.findIndex(image => image.id === route.query.initialPageId)
+        : -1
+      const initialIndex = requestedIndex >= 0 ? requestedIndex : Math.max(0, lastVisitedIndex)
       if (imageStore.imageCount > 0) {
         const switched = await switchImage(initialIndex, false)
         if (!isOwnerAlive || requestId !== bookContextRequestId) return false

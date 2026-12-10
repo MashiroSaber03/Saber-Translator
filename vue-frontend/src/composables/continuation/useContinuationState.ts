@@ -1,26 +1,31 @@
 import { getCurrentInstance, onBeforeUnmount, ref, readonly, type Ref } from 'vue'
 import type { CharacterProfile, ChapterScript, PageContent } from '@/api/continuation'
 import * as continuationApi from '@/api/continuation'
+import type { V2ContinuationSceneReference, V2ContinuationScriptAlternative } from '@/api/v2/continuation'
 
 export interface ContinuationState {
     isLoading: Readonly<Ref<boolean>>
     isDataReady: Readonly<Ref<boolean>>
+    missingAnalysis: Readonly<Ref<readonly string[]>>
     isSyncingAnalysis: Readonly<Ref<boolean>>
-    currentStep: Ref<number>
     messageType: Ref<'success' | 'error' | 'info' | ''>
     errorMessage: Ref<string>
     successMessage: Ref<string>
-    lastAnalysisSyncAt: Ref<string>
 
     pageCount: Ref<number>
     styleRefPages: Ref<number>
     continuationDirection: Ref<string>
+    episode: Ref<number>
+    sourcePage: Ref<number | undefined>
+    editableDialogue: Ref<boolean>
     initialReferenceTokens: Ref<string[]>
+    sceneReferences: Ref<V2ContinuationSceneReference[]>
 
     characters: Ref<CharacterProfile[]>
     hasMoreCharacterForms: Readonly<Ref<boolean>>
     isLoadingMoreCharacterForms: Readonly<Ref<boolean>>
     chapterScript: Ref<ChapterScript | null>
+    scriptAlternatives: Ref<V2ContinuationScriptAlternative[]>
     pages: Ref<PageContent[]>
     imageRefreshKey: Ref<number>
 
@@ -28,7 +33,7 @@ export interface ContinuationState {
 
     initializeData: () => Promise<void>
     loadMoreCharacterForms: () => Promise<void>
-    syncAnalysisData: (source?: 'auto' | 'manual') => Promise<void>
+    syncAnalysisData: () => Promise<void>
     resetState: () => void
     showMessage: (message: string, type: 'success' | 'error' | 'info') => void
 
@@ -38,26 +43,31 @@ export interface ContinuationState {
 export function useContinuationState(bookId: Ref<string | undefined>): ContinuationState {
     const isLoading = ref(false)
     const isDataReady = ref(false)
+    const missingAnalysis = ref<string[]>([])
     const isSyncingAnalysis = ref(false)
-    const currentStep = ref(0)
     const messageType = ref<'success' | 'error' | 'info' | ''>('')
     const errorMessage = ref('')
     const successMessage = ref('')
-    const lastAnalysisSyncAt = ref('')
     let messageTimer: ReturnType<typeof setTimeout> | null = null
 
     const pageCount = ref(10)
     const styleRefPages = ref(3)
     const continuationDirection = ref('')
+    const episode = ref(1)
+    const sourcePage = ref<number>()
+    const editableDialogue = ref(false)
     const initialReferenceTokens = ref<string[]>([])
+    const sceneReferences = ref<V2ContinuationSceneReference[]>([])
 
     const characters = ref<CharacterProfile[]>([])
     const hasMoreCharacterForms = ref(false)
     const isLoadingMoreCharacterForms = ref(false)
     const chapterScript = ref<ChapterScript | null>(null)
+    const scriptAlternatives = ref<V2ContinuationScriptAlternative[]>([])
     const pages = ref<PageContent[]>([])
     const isGeneratingPages = ref(false)
     const imageRefreshKey = ref(Date.now())
+    let loadedBookId: string | undefined
     let initializeRequestId = 0
     let syncRequestId = 0
     let formPageRequestId = 0
@@ -66,6 +76,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
 
     function resetLoadedContinuationData(): void {
         isDataReady.value = false
+        missingAnalysis.value = []
         isSyncingAnalysis.value = false
         characters.value = []
         characterFormCursor = null
@@ -73,12 +84,16 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         isLoadingMoreCharacterForms.value = false
         formPageRequestId += 1
         chapterScript.value = null
+        scriptAlternatives.value = []
         pages.value = []
         pageCount.value = 10
         styleRefPages.value = 3
         continuationDirection.value = ''
+        episode.value = 1
+        sourcePage.value = undefined
+        editableDialogue.value = false
         initialReferenceTokens.value = []
-        lastAnalysisSyncAt.value = ''
+        sceneReferences.value = []
         isGeneratingPages.value = false
         imageRefreshKey.value = Date.now()
     }
@@ -195,37 +210,43 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
     }
 
     function applySavedContinuationData(data: {
+        episode?: number
         script: ChapterScript | null
+        script_alternatives?: V2ContinuationScriptAlternative[]
         pages: PageContent[]
         config: {
             page_count?: number
             style_reference_pages?: number
             continuation_direction?: string
+            source_page?: number
+            editable_dialogue?: boolean
         } | null
         reference_tokens?: string[]
+        scene_references?: V2ContinuationSceneReference[]
     }): void {
         chapterScript.value = data.script
+        scriptAlternatives.value = data.script_alternatives ?? []
         pages.value = data.pages || []
         initialReferenceTokens.value = [...(data.reference_tokens ?? [])]
+        sceneReferences.value = data.scene_references ?? []
 
-        if (data.config) {
-            pageCount.value = data.config.page_count ?? 10
-            styleRefPages.value = data.config.style_reference_pages ?? 3
-            continuationDirection.value = data.config.continuation_direction ?? ''
-        }
+        pageCount.value = data.config?.page_count ?? 10
+        styleRefPages.value = data.config?.style_reference_pages ?? 3
+        continuationDirection.value = data.config?.continuation_direction ?? ''
+        episode.value = data.episode ?? 1
+        sourcePage.value = data.config?.source_page
+        editableDialogue.value = data.config?.editable_dialogue ?? false
     }
 
     function applyPreparationResult(result: {
         ready?: boolean
         message?: string
-        synced_at?: string
+        missing?: string[]
     }, persistentMessage: boolean = true): void {
         isDataReady.value = Boolean(result.ready)
-        if (result.synced_at) {
-            lastAnalysisSyncAt.value = result.synced_at
-        }
+        missingAnalysis.value = result.missing ?? []
 
-        if (!result.ready && result.message) {
+        if (!result.ready && result.message && !missingAnalysis.value.length) {
             setMessageState(result.message, 'error', persistentMessage)
             return
         }
@@ -249,7 +270,10 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         messageType.value = ''
         errorMessage.value = ''
         successMessage.value = ''
-        resetLoadedContinuationData()
+        if (loadedBookId !== activeBookId) {
+            resetLoadedContinuationData()
+            loadedBookId = activeBookId
+        }
 
         try {
             const result = await continuationApi.prepareContinuation(activeBookId)
@@ -259,7 +283,9 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
 
             applySavedContinuationData(result.saved_data)
             applyPreparationResult(result)
-            await loadCharactersForBook(activeBookId, true, isCurrentRequest)
+            if (result.ready || result.saved_data.has_data) {
+                await loadCharactersForBook(activeBookId, true, isCurrentRequest)
+            }
         } catch (error) {
             if (isCurrentRequest()) {
                 const message = error instanceof Error ? error.message : '网络错误'
@@ -272,7 +298,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         }
     }
 
-    async function syncAnalysisData(source: 'auto' | 'manual' = 'manual') {
+    async function syncAnalysisData() {
         const activeBookId = bookId.value
         if (!activeBookId || isSyncingAnalysis.value) return
         const requestId = ++syncRequestId
@@ -294,7 +320,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
                 return
             }
 
-            if (source === 'manual' && charactersLoaded) {
+            if (charactersLoaded) {
                 const successText = hasContinuationPayload
                     ? '已同步到最新分析数据，现有续写内容已保留'
                     : (result.message || '分析数据同步完成')
@@ -313,12 +339,12 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
     }
 
     function resetState() {
+        loadedBookId = undefined
         initializeRequestId += 1
         syncRequestId += 1
         formPageRequestId += 1
         clearMessageTimer()
         isLoading.value = false
-        currentStep.value = 0
         messageType.value = ''
         errorMessage.value = ''
         successMessage.value = ''
@@ -346,22 +372,26 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
     return {
         isLoading: readonly(isLoading),
         isDataReady: readonly(isDataReady),
+        missingAnalysis: readonly(missingAnalysis),
         isSyncingAnalysis: readonly(isSyncingAnalysis),
-        currentStep,
         messageType,
         errorMessage,
         successMessage,
-        lastAnalysisSyncAt,
 
         pageCount,
         styleRefPages,
         continuationDirection,
+        episode,
+        sourcePage,
+        editableDialogue,
         initialReferenceTokens,
+        sceneReferences,
 
         characters,
         hasMoreCharacterForms: readonly(hasMoreCharacterForms),
         isLoadingMoreCharacterForms: readonly(isLoadingMoreCharacterForms),
         chapterScript,
+        scriptAlternatives,
         pages,
         imageRefreshKey,
 

@@ -2601,6 +2601,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insight/books/{book_id}/continuation/next": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["startNextContinuationEpisode"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/insight/continuation/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -2745,6 +2761,22 @@ export interface paths {
         get?: never;
         put?: never;
         post: operations["adoptContinuationFormImageVersion"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insight/books/{book_id}/continuation/typesetting": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["openContinuationTypesetting"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6167,6 +6199,30 @@ export interface components {
             thumbnailUrl: string;
             active?: boolean;
             adopted?: boolean;
+            editableDialogue?: boolean;
+            review?: {
+                /** @description The number of planned panels at review time, or zero for a whole-page plan. Older reviews omit this field. */
+                plannedPanelCount?: number;
+                issues: components["schemas"]["ContinuationReviewIssue"][];
+            };
+        };
+        ContinuationReviewIssue: {
+            /** @enum {string} */
+            severity: "blocking" | "review" | "minor";
+            message: string;
+            fix: string;
+            /** @description The intended storyboard panel in current reviews. Older reviews used artwork panel numbers. */
+            panel?: number;
+            /** @description The visible location of the issue in the reviewed artwork. */
+            observedLocation?: string;
+        };
+        /** @description Left, top, right and bottom, normalized to 0–1000 against the full artwork. */
+        ContinuationArtworkBox: number[];
+        ContinuationLettering: {
+            text: string;
+            /** @enum {string} */
+            direction: "horizontal" | "vertical";
+            box: components["schemas"]["ContinuationArtworkBox"];
         };
         ContinuationPagePayload: {
             storyText: string;
@@ -6174,9 +6230,31 @@ export interface components {
             dialogueText: string;
             characters: string[];
             finalPrompt: string;
+            drawingNotes?: string;
+            scene?: string;
+            /** @enum {string} */
+            readingOrder?: "rtl" | "ltr";
+            panels?: components["schemas"]["ContinuationPanel"][];
+            outfitChanges?: {
+                [key: string]: string;
+            };
+            lettering?: components["schemas"]["ContinuationLettering"][];
+            characterFormIds?: {
+                [key: string]: components["schemas"]["Uuid"];
+            };
             /** @enum {string} */
             status: "pending" | "generating" | "ready" | "stale" | "failed";
             staleReason?: string;
+        };
+        ContinuationPanel: {
+            action: string;
+            dialogue: {
+                speaker: string;
+                text: string;
+                /** @enum {string} */
+                direction: "horizontal" | "vertical";
+                box?: components["schemas"]["ContinuationArtworkBox"];
+            }[];
         };
         ContinuationPage: {
             continuationPageId: components["schemas"]["Uuid"];
@@ -6184,6 +6262,22 @@ export interface components {
             revision: number;
             payload: components["schemas"]["ContinuationPagePayload"];
             imageVersions: components["schemas"]["ContinuationImageVersion"][];
+            castReferences?: components["schemas"]["ContinuationCastReference"][];
+            reviewRedrawsRemaining?: number;
+        };
+        ContinuationCastReference: {
+            /** Format: uuid */
+            characterId: string | null;
+            name: string;
+            /** Format: uuid */
+            activeFormId: string | null;
+            needsReference?: boolean;
+            forms: {
+                formId: components["schemas"]["Uuid"];
+                name: string;
+                assetId: components["schemas"]["Uuid"];
+                assetUrl: string;
+            }[];
         };
         ContinuationCharacter: {
             characterId: components["schemas"]["Uuid"];
@@ -6225,16 +6319,21 @@ export interface components {
             pageCount: number;
             styleReferencePages: number;
             direction: string;
+            sourcePage?: number;
+            editableDialogue?: boolean;
         };
         ContinuationProject: {
             projectId: components["schemas"]["Uuid"];
             bookId: components["schemas"]["Uuid"];
             sourceRunId: components["schemas"]["Uuid"] | null;
             revision: number;
+            episode: number;
             config: components["schemas"]["ContinuationProjectConfig"];
             script: components["schemas"]["ContinuationScript"] | null;
+            scriptAlternatives?: components["schemas"]["ContinuationScriptAlternative"][];
             pages: components["schemas"]["ContinuationPage"][];
             referenceAssets: components["schemas"]["ContinuationReferenceAsset"][];
+            sceneReferences?: components["schemas"]["ContinuationSceneReference"][];
             characters: components["schemas"]["ContinuationCharacter"][];
         };
         ContinuationState: {
@@ -6251,10 +6350,24 @@ export interface components {
         ContinuationProjectUpdateCommand: {
             baseRevision: number;
             config: components["schemas"]["ContinuationProjectConfig"];
+            scriptAlternatives?: components["schemas"]["ContinuationScriptAlternative"][];
+        };
+        ContinuationScriptAlternative: {
+            name: string;
+            content: string;
         };
         ContinuationReferencesCommand: {
             baseRevision: number;
             assetIds: components["schemas"]["Uuid"][];
+            sceneReferences?: components["schemas"]["ContinuationSceneReference"][];
+        };
+        ContinuationSceneReference: {
+            assetId: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            kind: "location" | "prop";
+            name: string;
+            /** @description Exact scene name or an empty string for the chapter. */
+            scene: string;
         };
         ContinuationCharacterCreateCommand: {
             name: string;
@@ -6291,18 +6404,50 @@ export interface components {
             assetId: components["schemas"]["Uuid"];
             revision: number;
         };
+        ContinuationTypesettingChapter: {
+            bookId: components["schemas"]["Uuid"];
+            chapterId: components["schemas"]["Uuid"];
+            pagesAdded: number;
+            pagesUpdated: number;
+            pageId: components["schemas"]["Uuid"] | null;
+        };
         ContinuationJobCommand: {
             /** @constant */
             kind: "script";
         } | {
-            /** @enum {string} */
-            kind: "pages" | "images";
+            /** @constant */
+            kind: "references";
+        } | {
+            /** @constant */
+            kind: "chapter";
+        } | {
+            /** @constant */
+            kind: "pages";
             ordinals?: number[];
+        } | {
+            /** @constant */
+            kind: "images";
+            ordinals?: number[];
+            redraw?: {
+                box: components["schemas"]["ContinuationArtworkBox"];
+                instruction: string;
+                version: number;
+            };
         } | {
             /** @constant */
             kind: "export";
             /** @enum {string} */
             format: "zip" | "pdf";
+        } | {
+            /** @constant */
+            kind: "review";
+            ordinals?: number[];
+            /** @description Candidate version when a single ordinal is supplied. */
+            version?: number;
+        } | {
+            /** @constant */
+            kind: "repair";
+            ordinals?: number[];
         } | {
             /** @constant */
             kind: "character_sheet";
@@ -11999,6 +12144,38 @@ export interface operations {
             422: components["responses"]["ValidationError"];
         };
     };
+    startNextContinuationEpisode: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RevisionCommand"];
+            };
+        };
+        responses: {
+            /** @description Next draft initialized from the previous episode's adopted ending. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinuationProject"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     updateContinuationProject: {
         parameters: {
             query?: never;
@@ -12366,6 +12543,39 @@ export interface operations {
             };
             404: components["responses"]["NotFound"];
             409: components["responses"]["Conflict"];
+        };
+    };
+    openContinuationTypesetting: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    page?: number;
+                    episode?: number;
+                };
+            };
+        };
+        responses: {
+            /** @description The editable continuation chapter synchronized to the adopted artwork. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinuationTypesettingChapter"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+            423: components["responses"]["Locked"];
         };
     };
     createContinuationRunJob: {

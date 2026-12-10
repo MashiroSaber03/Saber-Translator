@@ -11,7 +11,12 @@ export type V2ContinuationFormAdoption = components['schemas']['ContinuationForm
 export type V2ContinuationImageActivation = components['schemas']['ContinuationImageActivation']
 export type V2ContinuationPage = components['schemas']['ContinuationPage']
 export type V2ContinuationProject = components['schemas']['ContinuationProject']
+export type V2ContinuationSceneReference = components['schemas']['ContinuationSceneReference']
+export type V2ContinuationPanel = components['schemas']['ContinuationPanel']
+export type V2ContinuationScriptAlternative = components['schemas']['ContinuationScriptAlternative']
 export type V2ContinuationState = components['schemas']['ContinuationState']
+export type V2ContinuationArtworkBox = components['schemas']['ContinuationArtworkBox']
+export type V2ContinuationTypesettingChapter = components['schemas']['ContinuationTypesettingChapter']
 
 type V2ContinuationFormList = components['schemas']['ContinuationFormList']
 
@@ -31,10 +36,12 @@ export function updateV2ContinuationProject(
   projectId: string,
   baseRevision: number,
   config: V2ContinuationProject['config'],
+  scriptAlternatives?: V2ContinuationScriptAlternative[],
 ): Promise<V2ContinuationProject> {
   return apiClient.patch(`${ROOT}/continuation/projects/${encodeURIComponent(projectId)}`, {
     baseRevision,
     config,
+    scriptAlternatives,
   }, { headers: { 'Idempotency-Key': newIdempotencyKey() } })
 }
 
@@ -42,10 +49,11 @@ export function setV2ContinuationReferences(
   projectId: string,
   baseRevision: number,
   assetIds: string[],
+  sceneReferences?: V2ContinuationSceneReference[],
 ): Promise<V2ContinuationProject> {
   return apiClient.put(
     `${ROOT}/continuation/projects/${encodeURIComponent(projectId)}/references`,
-    { baseRevision, assetIds },
+    { baseRevision, assetIds, sceneReferences },
     { headers: { 'Idempotency-Key': newIdempotencyKey() } },
   )
 }
@@ -216,14 +224,20 @@ export function activateV2ContinuationImage(
   )
 }
 
+export function openV2ContinuationTypesetting(
+  bookId: string, page?: number, episode?: number,
+): Promise<V2ContinuationTypesettingChapter> {
+  return apiClient.post(`${ROOT}/books/${encodeURIComponent(bookId)}/continuation/typesetting`, { page, episode })
+}
+
+export function startV2ContinuationEpisode(bookId: string, baseRevision: number): Promise<V2ContinuationProject> {
+  return apiClient.post(`${ROOT}/books/${encodeURIComponent(bookId)}/continuation/next`, { baseRevision },
+    { headers: { 'Idempotency-Key': newIdempotencyKey() } })
+}
+
 export function createV2ContinuationJob(
   bookId: string,
-  command: {
-    formId?: string
-    format?: 'pdf' | 'zip'
-    kind: 'character_sheet' | 'export' | 'images' | 'pages' | 'script'
-    ordinals?: number[]
-  },
+  command: components['schemas']['ContinuationJobCommand'],
 ): Promise<V2ContinuationAccepted> {
   return apiClient.post(
     `${ROOT}/books/${encodeURIComponent(bookId)}/continuation/jobs`,

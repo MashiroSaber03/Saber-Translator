@@ -1,257 +1,351 @@
-<template>
-  <div class="page-details-panel">
-    <ProductSectionHeader title="页面剧情管理" icon-name="file-text" />
-
-    <ProductEmptyState
-      v-if="pages.length === 0"
-      class="page-details-panel__empty"
-      icon-name="file-text"
-      title="尚未生成页面剧情"
-      description="生成后可逐页编辑剧情承接、对白和角色信息。"
-    >
-      <template #actions>
-        <UiButton
-          variant="primary"
-          :disabled="isGenerating"
-          @click="$emit('generate-details')"
-        >
-          <UiIcon v-if="!isGenerating" name="target" size="15" />
-          <span>{{ isGenerating ? '生成中...' : '生成页面剧情' }}</span>
-        </UiButton>
-      </template>
-    </ProductEmptyState>
-
-    <div v-else class="page-details-panel__list">
-      <ProductRecordCard v-for="page in pages" :key="page.page_number" class="page-details-panel__page-card">
-        <div class="page-details-panel__page-header">
-          <h4 class="page-details-panel__page-title">页面 {{ page.page_number }}</h4>
-          <ProductChipList
-            class="page-details-panel__status-chips"
-            :aria-label="`页面 ${page.page_number} 状态`"
-            :items="getStatusChipItems(page.status)"
-          />
-        </div>
-
-        <div class="page-details-panel__fields">
-          <UiField
-            class="page-details-panel__field"
-            variant="settings"
-            label="上一页剧情承接"
-            :control-id="`continuation-page-${page.page_number}-continuity`"
-          >
-            <UiTextarea
-              :id="`continuation-page-${page.page_number}-continuity`"
-              :model-value="page.continuity_text"
-              rows="3"
-              size="sm"
-              variant="panel"
-              class="page-details-panel__field-input"
-              @update:model-value="handleStoryInput(page.page_number, 'continuity_text', $event)"
-            />
-          </UiField>
-
-          <UiField
-            class="page-details-panel__field"
-            variant="settings"
-            label="本页剧情"
-            :control-id="`continuation-page-${page.page_number}-story`"
-          >
-            <UiTextarea
-              :id="`continuation-page-${page.page_number}-story`"
-              :model-value="page.story_text"
-              rows="4"
-              size="sm"
-              variant="panel"
-              class="page-details-panel__field-input"
-              @update:model-value="handleStoryInput(page.page_number, 'story_text', $event)"
-            />
-          </UiField>
-
-          <UiField
-            class="page-details-panel__field"
-            variant="settings"
-            label="关键对白"
-            :control-id="`continuation-page-${page.page_number}-dialogue`"
-          >
-            <UiTextarea
-              :id="`continuation-page-${page.page_number}-dialogue`"
-              :model-value="page.dialogue_text"
-              rows="3"
-              size="sm"
-              variant="panel"
-              class="page-details-panel__field-input"
-              @update:model-value="handleStoryInput(page.page_number, 'dialogue_text', $event)"
-            />
-          </UiField>
-
-          <UiField
-            class="page-details-panel__field"
-            variant="settings"
-            label="角色（逗号分隔）"
-            :control-id="`continuation-page-${page.page_number}-characters`"
-          >
-            <UiInput
-              :id="`continuation-page-${page.page_number}-characters`"
-              :model-value="page.characters.join(', ')"
-              type="text"
-              size="sm"
-              class="page-details-panel__field-input"
-              @update:model-value="handleCharactersInput(page.page_number, $event)"
-            />
-          </UiField>
-        </div>
-      </ProductRecordCard>
-
-      <ProductActionRow class="page-details-panel__actions" aria-label="页面剧情操作">
-        <UiButton
-          v-if="pages.some(page => page.status !== 'generated')"
-          variant="primary"
-          :disabled="isGenerating || isSaving"
-          @click="$emit('generate-details')"
-        >
-          {{ isGenerating ? '生成中...' : '重新生成页面剧情' }}
-        </UiButton>
-        <UiButton variant="secondary" :disabled="isSaving" @click="$emit('save-changes')">
-          <UiIcon v-if="!isSaving" name="save" size="15" />
-          <span>{{ isSaving ? '保存中...' : '保存修改' }}</span>
-        </UiButton>
-      </ProductActionRow>
-    </div>
-  </div>
-</template>
-
 <script setup lang="ts">
-import UiTextarea from '@/components/ui/UiTextarea.vue'
-import UiInput from '@/components/ui/UiInput.vue'
-import UiButton from '@/components/ui/UiButton.vue'
-import UiIcon from '@/components/ui/UiIcon.vue'
+import { computed, ref, watch } from 'vue'
 import UiField from '@/components/ui/UiField.vue'
-import ProductActionRow from '@/components/product/ProductActionRow.vue'
-import ProductChipList from '@/components/product/ProductChipList.vue'
-import type { ProductChipItem } from '@/components/product/ProductChipList.vue'
-import ProductEmptyState from '@/components/product/ProductEmptyState.vue'
-import ProductRecordCard from '@/components/product/ProductRecordCard.vue'
-import ProductSectionHeader from '@/components/product/ProductSectionHeader.vue'
-import type { PageContent } from '@/api/continuation'
+import UiInput from '@/components/ui/UiInput.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
+import UiButton from '@/components/ui/UiButton.vue'
+import UiTextarea from '@/components/ui/UiTextarea.vue'
+import type { PageContent, V2ContinuationPanel } from '@/api/continuation'
 import type { PageStoryField, PageStoryValue } from './pageStoryTypes'
 
-defineProps<{
-  pages: PageContent[]
-  isGenerating: boolean
-  isSaving?: boolean
-}>()
-
+const props = defineProps<{ page: PageContent; disabled?: boolean; canEditDialogue?: boolean }>()
 const emit = defineEmits<{
-  'generate-details': []
-  'save-changes': []
-  'story-change': [pageNumber: number, field: PageStoryField, value: PageStoryValue]
+  'story-change': [page: number, field: PageStoryField, value: PageStoryValue]
+  'prompt-change': [page: number, value: string]
+  'form-change': [page: number, characterId: string, formId: string]
+  'lettering-change': [page: number, line: number, text: string]
+  'panels-change': [page: number, panels: V2ContinuationPanel[], order: 'rtl' | 'ltr']
+  'outfit-change': [page: number, character: string, outfit: string]
+  'edit-dialogue': []
+  'open-characters': []
 }>()
 
-function parseCharacters(value: string): string[] {
-  return value.split(',').map(s => s.trim()).filter(Boolean)
+const fields = computed(() => [
+  { key: 'story_text', id: 'story', label: props.page.panels ? '本页剧情' : '本页分镜', rows: 5 },
+  ...(!props.page.panels && !props.page.lettering?.length
+    ? [{ key: 'dialogue_text', id: 'dialogue', label: '对白', rows: 3 } as const]
+    : []),
+] as const)
+
+const castText = ref('')
+const parseCast = (value: string) => value.split(/[、，,]/).map(name => name.trim()).filter(Boolean)
+
+watch(() => props.page.characters, names => {
+  if (parseCast(castText.value).join('、') !== names.join('、')) castText.value = names.join('、')
+}, { immediate: true })
+
+function changeCast(value: string | number) {
+  castText.value = String(value)
+  emit('story-change', props.page.page_number, 'characters', parseCast(castText.value))
 }
 
-function handleStoryInput(pageNumber: number, field: Exclude<PageStoryField, 'characters'>, value: string) {
-  emit('story-change', pageNumber, field, value)
+type CastReference = NonNullable<PageContent['cast_references']>[number]
+
+function selectedFormId(role: CastReference): string {
+  const chosen = role.characterId ? props.page.character_form_ids?.[role.characterId] : undefined
+  return chosen && role.forms.some(form => form.formId === chosen) ? chosen : ''
 }
 
-function handleCharactersInput(pageNumber: number, value: string | number | boolean) {
-  emit('story-change', pageNumber, 'characters', parseCharacters(String(value)))
+function displayedForm(role: CastReference) {
+  return role.forms.find(form => form.formId === (selectedFormId(role) || role.activeFormId))
 }
 
-function getStatusText(status: string): string {
-  const map: Record<string, string> = {
-    'pending': '待处理',
-    'generating': '生成中',
-    'generated': '已生成',
-    'stale': '需重新生成',
-    'failed': '失败'
-  }
-  return map[status] || status
+const outfitFor = (name: string) => props.page.outfit_changes?.[name] ?? ''
+const adoptedLettering = computed(() => props.page.image_versions.some(version => version.active && version.editableDialogue))
+const readingOrders = [{ label: '从右向左', value: 'rtl' }, { label: '从左向右', value: 'ltr' }]
+const letteringDirections = [{ label: '竖排', value: 'vertical' }, { label: '横排', value: 'horizontal' }]
+
+function changePanel(index: number, changes: Partial<V2ContinuationPanel>) {
+  const panels = props.page.panels
+  if (!panels) return
+  emit('panels-change', props.page.page_number, panels.map((panel, i) => i === index ? { ...panel, ...changes } : panel),
+    props.page.reading_order ?? 'rtl')
 }
 
-function getStatusTone(status: string): ProductChipItem['tone'] {
-  const map: Record<string, ProductChipItem['tone']> = {
-    pending: 'warning',
-    generating: 'primary',
-    generated: 'success',
-    stale: 'warning',
-    failed: 'danger',
-  }
-  return map[status] || 'neutral'
-}
-
-function getStatusChipItems(status: string): ProductChipItem[] {
-  return [
-    {
-      id: status,
-      label: getStatusText(status),
-      tone: getStatusTone(status),
-    },
-  ]
+function changeLine(index: number, lineIndex: number, changes: Partial<V2ContinuationPanel['dialogue'][number]>) {
+  const panel = props.page.panels?.[index]
+  if (panel) changePanel(index, { dialogue: panel.dialogue.map((line, i) => i === lineIndex ? { ...line, ...changes } : line) })
 }
 </script>
 
+<template>
+  <section class="continuation-page-fields" aria-label="本页分镜">
+    <UiField
+      v-for="field in fields"
+      :key="field.key"
+      class="continuation-page-fields__field"
+      variant="settings"
+      :label="field.label"
+      :control-id="`continuation-page-${page.page_number}-${field.id}`"
+    >
+      <UiTextarea
+        :id="`continuation-page-${page.page_number}-${field.id}`"
+        :model-value="page[field.key]"
+        :rows="field.rows"
+        :disabled="disabled"
+        size="sm"
+        variant="panel"
+        @update:model-value="emit('story-change', page.page_number, field.key, $event)"
+      />
+    </UiField>
+    <UiButton
+      v-if="adoptedLettering && canEditDialogue"
+      variant="secondary"
+      size="sm"
+      :disabled="disabled"
+      @click="emit('edit-dialogue')"
+    >
+      编辑已采用对白
+    </UiButton>
+    <details v-else-if="!page.panels && page.lettering?.length && !adoptedLettering" class="continuation-page-fields__prompt">
+      <summary>对白（{{ page.lettering.length }}）</summary>
+      <UiTextarea
+        v-for="(line, index) in page.lettering"
+        :key="index"
+        :aria-label="`第 ${index + 1} 条对白`"
+        :model-value="line.text"
+        :disabled="disabled"
+        :rows="2"
+        size="sm"
+        variant="panel"
+        @update:model-value="emit('lettering-change', page.page_number, index, $event)"
+      />
+    </details>
+    <template v-if="page.panels">
+      <UiField variant="settings" label="画格阅读顺序" control-id="continuation-panel-reading-order">
+        <UiSelect
+          id="continuation-panel-reading-order"
+          :model-value="page.reading_order ?? 'rtl'"
+          :options="readingOrders"
+          size="sm"
+          :disabled="disabled"
+          @update:model-value="emit('panels-change', page.page_number, page.panels, $event === 'ltr' ? 'ltr' : 'rtl')"
+        />
+      </UiField>
+      <details v-for="(panel, index) in page.panels" :key="index" class="continuation-page-fields__prompt">
+        <summary>第 {{ index + 1 }} 格<span v-if="panel.dialogue.length"> · {{ panel.dialogue.length }} 句对白</span></summary>
+        <UiTextarea
+          :aria-label="`第 ${index + 1} 格画面`"
+          :model-value="panel.action"
+          :disabled="disabled"
+          :rows="3"
+          size="sm"
+          variant="panel"
+          @update:model-value="changePanel(index, { action: $event })"
+        />
+        <div v-for="(line, lineIndex) in panel.dialogue" :key="lineIndex" class="continuation-page-fields__dialogue">
+          <div class="continuation-page-fields__line-settings">
+            <UiInput
+              :aria-label="`第 ${index + 1} 格第 ${lineIndex + 1} 句说话人`"
+              :model-value="line.speaker"
+              :disabled="disabled"
+              size="sm"
+              placeholder="旁白或音效"
+              @update:model-value="changeLine(index, lineIndex, { speaker: String($event) })"
+            />
+            <UiSelect
+              :aria-label="`第 ${index + 1} 格第 ${lineIndex + 1} 句方向`"
+              :model-value="line.direction"
+              :options="letteringDirections"
+              :disabled="disabled"
+              size="sm"
+              @update:model-value="changeLine(index, lineIndex, { direction: $event === 'horizontal' ? 'horizontal' : 'vertical' })"
+            />
+          </div>
+          <UiTextarea
+            :aria-label="`第 ${index + 1} 格第 ${lineIndex + 1} 句对白`"
+            :model-value="line.text"
+            :disabled="disabled"
+            :rows="2"
+            size="sm"
+            variant="panel"
+            @update:model-value="changeLine(index, lineIndex, { text: $event })"
+          />
+        </div>
+      </details>
+    </template>
+    <UiField class="continuation-page-fields__field" variant="settings" label="场景" control-id="continuation-page-scene">
+      <UiInput
+        id="continuation-page-scene"
+        :model-value="page.scene ?? ''"
+        size="sm"
+        :disabled="disabled"
+        placeholder="同一场景沿用同名"
+        @update:model-value="emit('story-change', page.page_number, 'scene', String($event))"
+      />
+    </UiField>
+    <UiField
+      class="continuation-page-fields__field"
+      variant="settings"
+      label="出场角色"
+      control-id="continuation-page-characters"
+    >
+      <UiInput
+        id="continuation-page-characters"
+        :model-value="castText"
+        :disabled="disabled"
+        size="sm"
+        placeholder="用顿号分隔角色名称"
+        @update:model-value="changeCast"
+      />
+    </UiField>
+    <div v-if="page.cast_references?.length" class="continuation-page-fields__cast" aria-label="本页角色造型">
+      <div v-for="role in page.cast_references" :key="role.characterId ?? role.name" class="continuation-page-fields__role">
+        <img
+          v-if="displayedForm(role)"
+          :src="displayedForm(role)?.assetUrl"
+          :alt="`${role.name} ${displayedForm(role)?.name}`"
+        >
+        <div>
+          <strong>{{ role.name }}</strong>
+          <UiSelect
+            v-if="role.characterId && role.forms.length > 1"
+            :aria-label="`${role.name}的本页造型`"
+            :model-value="selectedFormId(role)"
+            :options="[
+              { label: `自动 · ${role.forms.find(form => form.formId === role.activeFormId)?.name ?? '按场景选择'}`, value: '' },
+              ...role.forms.map(form => ({ label: form.name, value: form.formId })),
+            ]"
+            :disabled="disabled"
+            size="xs"
+            @update:model-value="emit('form-change', page.page_number, role.characterId, String($event ?? ''))"
+          />
+          <small v-else>{{ displayedForm(role)?.name ?? '缺少造型参考' }}</small>
+        </div>
+      </div>
+      <UiButton variant="link" size="sm" :disabled="disabled" @click="emit('open-characters')">管理角色造型</UiButton>
+    </div>
+    <details v-if="page.characters.length" class="continuation-page-fields__prompt">
+      <summary>本页换装</summary>
+      <UiField v-for="character in [...new Set(page.characters)]" :key="character" variant="settings" :label="character">
+        <UiInput
+          :aria-label="`${character}的换装说明`"
+          :model-value="outfitFor(character)"
+          :disabled="disabled"
+          size="sm"
+          placeholder="留空沿用当前造型"
+          @update:model-value="emit('outfit-change', page.page_number, character, String($event))"
+        />
+      </UiField>
+    </details>
+    <details class="continuation-page-fields__prompt">
+      <summary>上页承接</summary>
+      <UiTextarea
+        :id="`continuation-page-${page.page_number}-continuity`"
+        aria-label="上页承接"
+        :model-value="page.continuity_text"
+        :disabled="disabled"
+        :rows="3"
+        size="sm"
+        variant="panel"
+        @update:model-value="emit('story-change', page.page_number, 'continuity_text', $event)"
+      />
+    </details>
+    <details v-if="!page.panels" class="continuation-page-fields__prompt">
+      <summary>绘制说明</summary>
+      <UiField
+        class="continuation-page-fields__field"
+        variant="settings"
+        label="本页绘制说明"
+        control-id="continuation-page-prompt"
+        label-visually-hidden
+      >
+        <UiTextarea
+          id="continuation-page-prompt"
+          :model-value="page.drawing_notes ?? (page.story_text.trim() ? '' : page.final_prompt)"
+          :disabled="disabled"
+          rows="6"
+          size="sm"
+          variant="panel"
+          @update:model-value="emit('prompt-change', page.page_number, $event)"
+        />
+        <details v-if="page.drawing_notes === undefined && page.story_text.trim() && page.final_prompt">
+          <summary>查看原提示词</summary>
+          <UiTextarea :model-value="page.final_prompt" aria-label="原提示词" readonly :rows="5" size="sm" />
+          <UiButton variant="link" size="sm" :disabled="disabled" @click="emit('prompt-change', page.page_number, page.final_prompt)">
+            带入绘制说明
+          </UiButton>
+        </details>
+      </UiField>
+    </details>
+    <details v-else-if="page.drawing_notes || page.final_prompt" class="continuation-page-fields__prompt">
+      <summary>旧绘制说明</summary>
+      <UiTextarea :model-value="page.drawing_notes || page.final_prompt" aria-label="旧绘制说明" readonly :rows="5" size="sm" />
+    </details>
+  </section>
+</template>
+
 <style scoped>
-.page-details-panel {
-  min-width: 0;
-}
-
-.page-details-panel__empty {
-  --product-empty-state-min-height: 260px;
-
-  padding-block: 40px;
-}
-
-.page-details-panel__list {
+.continuation-page-fields__dialogue {
   display: grid;
-  gap: 16px;
+  gap: 5px;
+  margin-top: 9px;
 }
 
-.page-details-panel__page-card {
-  --product-record-card-background: var(--color-surface-subtle);
-  --product-record-card-border: var(--color-border-muted);
-  --product-record-card-radius: 12px;
-  --product-record-card-padding: 16px;
-  --product-record-card-gap: 12px;
-  --product-record-card-shadow-hover: none;
-}
-
-.page-details-panel__page-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px 12px;
-  min-width: 0;
-  margin-bottom: 16px;
-}
-
-.page-details-panel__page-title {
-  margin: 0;
-  font-size: 16px;
-}
-
-.page-details-panel__status-chips {
-  flex: 0 0 auto;
-}
-
-.page-details-panel__fields {
+.continuation-page-fields__line-settings {
   display: grid;
-  gap: 12px;
+  grid-template-columns: minmax(0, 1fr) 5.2rem;
+  gap: 6px;
 }
 
-.page-details-panel__field {
+.continuation-page-fields {
+  --ui-field-label-font-size: .82rem;
+  --ui-textarea-panel-padding: 9px 10px;
+
+  display: grid;
+  gap: 13px;
+}
+
+.continuation-page-fields__field {
   margin-bottom: 0;
 }
 
-.page-details-panel__field-input {
-  width: 100%;
+.continuation-page-fields__cast {
+  display: grid;
+  gap: 8px;
 }
 
-.page-details-panel__actions {
-  margin-top: 16px;
-  justify-content: center;
+.continuation-page-fields__role {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  align-items: center;
+  gap: 9px;
 }
 
+.continuation-page-fields__role img {
+  width: 38px;
+  height: 44px;
+  border-radius: 5px;
+  background: var(--color-surface-quiet);
+  object-fit: contain;
+}
+
+.continuation-page-fields__role > div {
+  grid-column: 2;
+  display: grid;
+  gap: 3px;
+  font-size: .82rem;
+}
+
+.continuation-page-fields__role small {
+  color: var(--color-text-muted);
+}
+
+.continuation-page-fields__prompt {
+  padding: 8px 10px;
+  border: 1px solid var(--color-border-muted);
+  border-radius: 7px;
+  background: var(--color-surface-quiet);
+  color: var(--color-text-default);
+}
+
+.continuation-page-fields__prompt summary {
+  cursor: pointer;
+  font-size: .82rem;
+  font-weight: 600;
+}
+
+.continuation-page-fields__prompt[open] summary {
+  margin-bottom: 8px;
+}
 </style>

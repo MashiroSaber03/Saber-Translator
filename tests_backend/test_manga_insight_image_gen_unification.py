@@ -1,4 +1,5 @@
 import base64
+import json
 from dataclasses import replace
 from io import BytesIO
 import unittest
@@ -53,6 +54,35 @@ class SharedProviderRegistryImageGenTests(unittest.TestCase):
 
 
 class MangaInsightImageGenClientTests(unittest.IsolatedAsyncioTestCase):
+    async def test_native_openai_stream_waits_for_completed_image(self) -> None:
+        async with ImageGenClient(
+            provider="openai", api_key="test-key", model="gpt-image-2.6-sunburst",
+            stream=True, transport_retries=0,
+        ) as client:
+            events = [
+                {"type": "image_edit.partial_image", "b64_json": base64.b64encode(b"partial").decode()},
+                {"type": "image_edit.completed", "b64_json": base64.b64encode(b"full image").decode()},
+            ]
+            def respond(request):
+                self.assertEqual(request.url.path, "/v1/images/edits")
+                self.assertIn(b'name="stream"\r\n\r\ntrue', request.content)
+                self.assertIn(b'name="partial_images"\r\n\r\n1', request.content)
+                self.assertIn(b'name="size"\r\n\r\n1024x1536', request.content)
+                return httpx.Response(
+                    200, headers={"content-type": "text/event-stream"},
+                    text="".join("data: " + json.dumps(event) + "\n\n" for event in events),
+                )
+            await client.client.aclose()
+            client.client = httpx.AsyncClient(transport=httpx.MockTransport(respond))
+            with tempfile.TemporaryDirectory() as directory:
+                path = Path(directory) / "page.png"
+                with Image.new("RGB", (32, 48)) as page:
+                    page.save(path)
+                self.assertEqual(await client.edit("画一页漫画", [path], size="1024x1536"), b"full image")
+                events.pop()
+                with self.assertRaisesRegex(httpx.RemoteProtocolError, "完整图像前结束"):
+                    await client.edit("画一页漫画", [path], size="1024x1536")
+
     async def test_gif_upload_uses_a_single_png_frame_with_transparency(self) -> None:
         async with ImageGenClient(provider="openai", api_key="test-key", model="gpt-image-2") as client:
             with tempfile.TemporaryDirectory() as directory:

@@ -97,6 +97,11 @@ const isWorkspaceReady = translateInit.isContextReady
 const currentChapterId = computed(() => translateInit.currentChapterId.value || undefined)
 const currentBookTitle = computed(() => translateInit.currentBookTitle.value)
 const currentChapterTitle = computed(() => translateInit.currentChapterTitle.value)
+const continuationLocation = computed(() => {
+  const book = route.query.continuation
+  if (typeof book !== 'string' || !book || !route.query.chapter) return undefined
+  return { name: 'manga-continuation', query: { book, stage: 'delivery', page: route.query.page } }
+})
 const pageTitle = computed(() => {
   if (isBookshelfMode.value && currentChapterTitle.value && currentBookTitle.value) {
     return `${currentChapterTitle.value} - ${currentBookTitle.value}`
@@ -110,7 +115,9 @@ onMounted(async () => {
   imageStore.clearImages()
   bubbleStore.clearBubbles()
 
-  await translateInit.initializeBookChapterContext()
+  if (await translateInit.initializeBookChapterContext() && continuationLocation.value) {
+    await toggleEditMode()
+  }
 })
 
 onUnmounted(() => {
@@ -342,6 +349,13 @@ async function handleQuickWorkspacePromoted() {
           <template #icon>📚</template>
         </ProductHeaderAction>
         <ProductHeaderAction
+          v-if="continuationLocation"
+          as="router-link"
+          :to="continuationLocation"
+          label="返回续写"
+          icon-name="chevron-left"
+        />
+        <ProductHeaderAction
           v-if="!isBookshelfMode && hasImages"
           label="新建快速翻译"
           icon-name="plus"
@@ -472,7 +486,7 @@ async function handleQuickWorkspacePromoted() {
     />
 
 
-    <FirstTimeGuide @open-settings="openSettings" />
+    <FirstTimeGuide v-if="!continuationLocation" @open-settings="openSettings" />
 
     <SettingsModal
       v-model="showSettingsModal"

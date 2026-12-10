@@ -37,6 +37,7 @@ UNKEYED_STATE_COMMANDS = frozenset(
         "deleteChapter",
         "deletePage",
         "deleteTag",
+        "openContinuationTypesetting",
         "pauseRunningJob",
         "pauseJobQueue",
         "prioritizeQueuedJobBatchMembers",

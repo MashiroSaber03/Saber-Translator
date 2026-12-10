@@ -1,923 +1,383 @@
-import { flushPromises, mount } from '@vue/test-utils'
-import { readFileSync } from 'node:fs'
-import { resolve } from 'node:path'
-import { nextTick, reactive, ref, type Ref } from 'vue'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
-
-import UiButton from '@/components/ui/UiButton.vue'
-import UiField from '@/components/ui/UiField.vue'
-import UiFormGrid from '@/components/ui/UiFormGrid.vue'
-import UiIcon from '@/components/ui/UiIcon.vue'
-import UiNumberField from '@/components/ui/UiNumberField.vue'
-import UiTextarea from '@/components/ui/UiTextarea.vue'
-import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
-import ProductActionRow from '@/components/product/ProductActionRow.vue'
-import ProductWizardSteps from '@/components/product/ProductWizardSteps.vue'
+import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
+import { reactive, ref } from 'vue'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import type { ChapterScript, PageContent } from '@/api/continuation'
 import ContinuationPanel from './ContinuationPanel.vue'
 
-type ContinuationInsightStoreStub = {
-  currentBookId: string
-  dataRefreshKey: number
-}
-
-type ContinuationStateStub = ReturnType<typeof createStateStub>
-
-type ContinuationCharacterManagementStub = Record<string, never>
-
-type ContinuationImageGenerationStub = {
-  isGenerating: Ref<boolean>
-  generationProgress: Ref<number>
-  batchGenerateImages: ReturnType<typeof vi.fn>
-  regeneratePageImage: ReturnType<typeof vi.fn>
-}
-
-const mocks = vi.hoisted(() => ({
-  insightStore: null as unknown as ContinuationInsightStoreStub,
-  state: null as unknown as ContinuationStateStub,
-  characterManagement: null as unknown as ContinuationCharacterManagementStub,
-  imageGeneration: null as unknown as ContinuationImageGenerationStub,
-  confirmProductAction: vi.fn(),
-  clearContinuationData: vi.fn(),
-  generateScriptWithRefs: vi.fn(),
-  waitForJob: vi.fn(),
+const api = vi.hoisted(() => ({
   saveConfig: vi.fn(),
-  saveScript: vi.fn(),
   savePages: vi.fn(),
+  saveScript: vi.fn(),
+  getOriginalReferenceImages: vi.fn(),
+  generateContinuationScript: vi.fn(),
+  clearContinuationData: vi.fn(),
+  activatePageImageVersion: vi.fn(),
+  setContinuationReferenceTokens: vi.fn(),
+  openContinuationTypesetting: vi.fn(),
+  continuationPrerequisiteLabels: { analysis: '漫画分析', timeline: '时间线' },
 }))
+const waitForJob = vi.fn()
+const confirm = vi.hoisted(() => vi.fn())
+const imageGeneration = {
+  isGenerating: ref(false),
+  generationProgress: ref(0),
+  batchGenerateImages: vi.fn(),
+  regeneratePageImage: vi.fn(),
+}
+const queue = reactive<Array<{
+  bookId: string
+  kind: string
+  jobId: string
+  target: { continuationAction: string }
+}>>([])
 
-vi.mock('@/stores/insightStore', () => ({
-  useInsightStore: () => mocks.insightStore,
-}))
-
-vi.mock('@/composables/continuation/useContinuationState', () => ({
-  useContinuationState: () => mocks.state,
-}))
-
-vi.mock('@/composables/continuation/useCharacterManagement', () => ({
-  useCharacterManagement: () => mocks.characterManagement,
-}))
-
-vi.mock('@/composables/continuation/useImageGeneration', () => ({
-  useImageGeneration: () => mocks.imageGeneration,
-}))
-
-vi.mock('@/api/continuation', () => ({
-  clearContinuationData: mocks.clearContinuationData,
-  generateScriptWithRefs: mocks.generateScriptWithRefs,
-  saveConfig: mocks.saveConfig,
-  saveScript: mocks.saveScript,
-  savePages: mocks.savePages,
-}))
-
+let draft: ReturnType<typeof makeDraft>
+vi.mock('@/api/continuation', () => api)
 vi.mock('@/stores/taskCenterStore', () => ({
-  useTaskCenterStore: () => ({ waitForJob: mocks.waitForJob }),
+  useTaskCenterStore: () => ({ queue, waitForJob }),
 }))
-
-vi.mock('@/composables/useProductConfirm', () => ({
-  confirmProductAction: mocks.confirmProductAction,
+vi.mock('@/composables/continuation/useContinuationState', () => ({
+  useContinuationState: () => draft,
 }))
+vi.mock('@/composables/continuation/useCharacterManagement', () => ({
+  useCharacterManagement: () => ({}),
+}))
+vi.mock('@/composables/continuation/useImageGeneration', () => ({
+  useImageGeneration: () => imageGeneration,
+  imageProgressPercent: vi.fn(),
+}))
+vi.mock('@/composables/useProductConfirm', () => ({ confirmProductAction: confirm }))
 
-function createStateStub(currentStep = 0) {
+const script: ChapterScript = {
+  chapter_title: '续写章节',
+  page_count: 10,
+  script_text: '角色决定一起出发。',
+  generated_at: '',
+}
+
+function makePage(pageNumber = 1, imageUrl = ''): PageContent {
   return {
-    isLoading: ref(false),
-    isDataReady: ref(true),
-    currentStep: ref(currentStep),
-    messageType: ref<'success' | 'error' | 'info' | ''>(''),
-    errorMessage: ref(''),
-    successMessage: ref(''),
-    pageCount: ref(10),
-    styleRefPages: ref(3),
-    continuationDirection: ref(''),
-    initialReferenceTokens: ref([]),
-    characters: ref([
-      {
-        name: '主角',
-        aliases: [],
-        description: 'desc',
-        forms: [],
-        reference_image: '',
-        enabled: true,
-      },
-    ]),
-    hasMoreCharacterForms: ref(false),
-    isLoadingMoreCharacterForms: ref(false),
-    chapterScript: ref(null),
-    pages: ref([]),
-    imageRefreshKey: ref(Date.now()),
-    isGeneratingPages: ref(false),
-    isSyncingAnalysis: ref(false),
-    lastAnalysisSyncAt: ref(''),
-    initializeData: vi.fn().mockResolvedValue(undefined),
-    loadMoreCharacterForms: vi.fn().mockResolvedValue(undefined),
-    syncAnalysisData: vi.fn().mockResolvedValue(undefined),
-    resetState: vi.fn().mockResolvedValue(undefined),
-    showMessage: vi.fn(),
-    getCharacterImageUrl: vi.fn().mockReturnValue(''),
+    page_number: pageNumber,
+    continuity_text: '接上前文',
+    story_text: '人物进入房间',
+    dialogue_text: '我们出发吧',
+    characters: ['主角'],
+    final_prompt: 'A comic scene in a room',
+    image_url: imageUrl,
+    image_versions: [],
+    status: imageUrl ? 'generated' : 'pending',
   }
 }
 
-const scriptPanelStub = {
-  components: { UiButton },
-  emits: ['generate', 'update-script', 'save-script', 'reset-script'],
-  template:
-    '<UiButton class="trigger-script-generate" @click="$emit(\'generate\', { referenceTokens: null, referenceImageCount: 5 })">generate</UiButton>',
+const completed = {
+  status: 'completed',
+  counts: { total: 1, completed: 1, failed: 0, skipped: 0, cancelled: 0 },
+  failedItems: [],
 }
 
-const pageDetailsPanelStub = {
-  emits: ['story-change'],
-  template:
-    "<button class=\"trigger-story-change\" @click=\"$emit('story-change', 1, 'story_text', '新剧情')\">story</button>",
+function makeDraft() {
+  return {
+    isLoading: ref(false),
+    isDataReady: ref(true),
+    missingAnalysis: ref<string[]>([]),
+    isSyncingAnalysis: ref(false),
+    isGeneratingPages: ref(false),
+    pageCount: ref(10),
+    styleRefPages: ref(3),
+    continuationDirection: ref('让他们一起出发'),
+    sourcePage: ref<number>(),
+    editableDialogue: ref(false),
+    episode: ref(1),
+    characters: ref([{ name: '主角' }]),
+    chapterScript: ref<ChapterScript | null>(null),
+    scriptAlternatives: ref([]),
+    pages: ref<PageContent[]>([]),
+    initialReferenceTokens: ref<string[]>([]),
+    sceneReferences: ref([]),
+    successMessage: ref(''),
+    errorMessage: ref(''),
+    messageType: ref(''),
+    initializeData: vi.fn().mockResolvedValue(undefined),
+    syncAnalysisData: vi.fn().mockResolvedValue(undefined),
+    resetState: vi.fn(),
+    showMessage: vi.fn(),
+  }
 }
 
-const imagePanelPromptStub = {
-  props: ['pages', 'isGenerating', 'progress', 'bookId', 'state'],
-  emits: ['prompt-change', 'batch-generate', 'regenerate', 'usePrevious'],
-  template:
-    '<button class="trigger-prompt-change" @click="$emit(\'prompt-change\', 1, \'新提示词\')">prompt</button>' +
-    '<button class="trigger-batch-generate" @click="$emit(\'batch-generate\', null)">generate</button>',
-}
+const wrappers: VueWrapper[] = []
 
-function getButtonByText(wrapper: ReturnType<typeof mount>, text: string) {
-  const button = wrapper.findAll('button').find(node => node.text().includes(text))
-  expect(button).toBeTruthy()
-  return button!
-}
-
-function deferred<T>() {
-  let resolve!: (value: T) => void
-  const promise = new Promise<T>(nextResolve => {
-    resolve = nextResolve
+async function openDraft(stage?: string, draftStorageKey?: string) {
+  const wrapper = mount(ContinuationPanel, {
+    props: { bookId: 'book-1', stage, draftStorageKey },
+    global: {
+      stubs: {
+        CharacterManagementPanel: true,
+        ExportPanel: true,
+      },
+    },
   })
-  return { promise, resolve }
+  wrappers.push(wrapper)
+  await flushPromises()
+  return wrapper
 }
 
-describe('ContinuationPanel', () => {
-  it('keeps its test doubles typed without any escape hatches', () => {
-    const source = readFileSync(
-      resolve(process.cwd(), 'src/components/insight/ContinuationPanel.test.ts'),
-      'utf8'
-    )
+function button(wrapper: VueWrapper, label: string) {
+  const control = wrapper.findAll('button').find(element => element.text().includes(label))
+  expect(control, label).toBeDefined()
+  return control!
+}
 
-    expect(source).not.toContain('as ' + 'any')
-  })
-
+describe('continuation workbench draft', () => {
   beforeEach(() => {
-    mocks.insightStore = reactive({
-      currentBookId: 'book-1',
-      dataRefreshKey: 0,
-    })
-    mocks.state = createStateStub()
-    mocks.characterManagement = {}
-    mocks.imageGeneration = {
-      isGenerating: ref(false),
-      generationProgress: ref(0),
-      batchGenerateImages: vi.fn().mockResolvedValue(undefined),
-      regeneratePageImage: vi.fn().mockResolvedValue(undefined),
-    }
-    mocks.confirmProductAction.mockReset().mockResolvedValue(true)
-    mocks.clearContinuationData.mockReset().mockResolvedValue(undefined)
-    mocks.generateScriptWithRefs.mockReset().mockResolvedValue('job-1')
-    mocks.waitForJob.mockReset().mockResolvedValue({
-      status: 'completed',
-      counts: {
-        total: 1,
-        pending: 0,
-        running: 0,
-        completed: 1,
-        failed: 0,
-        skipped: 0,
-        cancelled: 0,
-      },
-      failedItems: [],
-    })
-    mocks.saveConfig.mockReset().mockResolvedValue(undefined)
-    mocks.saveScript.mockReset().mockImplementation(async (_bookId, script) => script)
-    mocks.savePages.mockReset().mockResolvedValue(undefined)
+    vi.clearAllMocks()
+    draft = makeDraft()
+    queue.splice(0)
+    api.getOriginalReferenceImages.mockResolvedValue({ original_images: [] })
+    api.saveConfig.mockResolvedValue(undefined)
+    api.savePages.mockResolvedValue([])
+    api.saveScript.mockImplementation(async (_bookId, next) => next)
+    api.generateContinuationScript.mockResolvedValue('script-job')
+    api.clearContinuationData.mockResolvedValue(undefined)
+    waitForJob.mockResolvedValue(completed)
+    confirm.mockResolvedValue(true)
   })
 
-  it('preserves the backend prerequisite details in workflow feedback', () => {
-    mocks.state.isDataReady.value = false
-    mocks.state.messageType.value = 'error'
-    mocks.state.errorMessage.value = '续写前置数据未就绪：story_summary、compressed_context'
-
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    const expectedMessage = '续写前置数据未就绪：story_summary、compressed_context'
-    expect(wrapper.getComponent(ProductStatusBanner).text()).toContain(expectedMessage)
-    expect(wrapper.get('.continuation-panel__sync-status').text()).toBe(expectedMessage)
-    expect(wrapper.text()).not.toContain('时间线数据不存在或为空')
+  afterEach(() => {
+    wrappers.splice(0).forEach(wrapper => wrapper.unmount())
+    vi.useRealTimers()
   })
 
-  it('re-initializes continuation data after clearing the workflow', async () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    expect(mocks.state.initializeData).toHaveBeenCalledTimes(1)
-
-    await getButtonByText(wrapper, '清除数据重新开始').trigger('click')
-    await nextTick()
-
-    expect(mocks.clearContinuationData).toHaveBeenCalledWith('book-1')
-    expect(mocks.state.resetState).toHaveBeenCalledTimes(1)
-    expect(mocks.state.initializeData).toHaveBeenCalledTimes(2)
-    expect(mocks.state.currentStep.value).toBe(0)
+  it('opens a fresh story and shows the actual analysis prerequisite', async () => {
+    draft.isDataReady.value = false
+    draft.errorMessage.value = '缺少：角色时间线'
+    const wrapper = await openDraft()
+    expect(wrapper.text()).toContain('缺少：角色时间线')
+    expect(button(wrapper, '生成续写方案').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, '分镜与出图').attributes('disabled')).toBeDefined()
+    expect(button(wrapper, '排字与导出').attributes('disabled')).toBeDefined()
   })
 
-  it('confirms before clearing continuation data from the settings step', async () => {
-    mocks.confirmProductAction.mockResolvedValueOnce(false)
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    await getButtonByText(wrapper, '清除数据重新开始').trigger('click')
-    await nextTick()
-
-    expect(mocks.confirmProductAction).toHaveBeenCalledWith({
-      title: '清空续写数据',
-      message: '确定要清空所有续写数据并重新开始吗？此操作不可恢复。',
-      confirmText: '清空',
-      cancelText: '取消',
-      tone: 'danger',
-    })
-    expect(mocks.clearContinuationData).not.toHaveBeenCalled()
+  it('keeps an idea locally and lets an unanalyzed book return to analysis', async () => {
+    const key = 'test-preliminary-continuation'
+    draft.isDataReady.value = false
+    draft.missingAnalysis.value = ['analysis', 'timeline']
+    const wrapper = await openDraft('story', key)
+    await wrapper.get('#continuationDirection').setValue('旅行途中先去看海')
+    expect(wrapper.text()).toContain('漫画分析、时间线')
+    await button(wrapper, '去漫画分析').trigger('click')
+    expect(wrapper.emitted('prepare-analysis')).toEqual([['overview']])
+    expect(await (wrapper.vm as unknown as { persistDraft: () => Promise<boolean> }).persistDraft()).toBe(true)
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    draft = makeDraft()
+    const reopened = await openDraft('story', key)
+    expect((reopened.get('#continuationDirection').element as HTMLTextAreaElement).value).toBe('旅行途中先去看海')
+    localStorage.removeItem(key)
   })
 
-  it('persists continuation config when leaving the settings step', async () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
+  it('restores saved progress and supports explicitly reopening the story stage', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.pages.value = [makePage(1, '/assets/page.png')]
+    const wrapper = await openDraft('delivery')
+    expect(wrapper.get('#continuation-delivery-dialogue').element).toHaveProperty('value', '我们出发吧')
+    await button(wrapper, '分镜与出图').trigger('click')
+    await flushPromises()
+    expect(wrapper.emitted('stage-change')).toEqual([['storyboard', undefined]])
+    expect(wrapper.find('#continuation-delivery-dialogue').exists()).toBe(false)
+    await wrapper.setProps({ stage: 'story' })
+    expect(wrapper.get('#continuationDirection').element).toHaveProperty('value', '让他们一起出发')
+    expect(api.saveConfig).not.toHaveBeenCalled()
+  })
 
-    await getButtonByText(wrapper, '下一步：生成脚本').trigger('click')
-    await nextTick()
-
-    expect(mocks.saveConfig).toHaveBeenCalledWith('book-1', {
+  it('saves story settings before moving the draft to another stage', async () => {
+    draft.chapterScript.value = { ...script }
+    const wrapper = await openDraft('story')
+    await wrapper.get('#continuationDirection').setValue('换一条路')
+    await button(wrapper, '分镜与出图').trigger('click')
+    await flushPromises()
+    expect(api.saveConfig).toHaveBeenCalledWith('book-1', {
       page_count: 10,
       style_reference_pages: 3,
-      continuation_direction: '',
+      continuation_direction: '换一条路',
+      editable_dialogue: false,
+      source_page: undefined,
     })
-    expect(mocks.state.currentStep.value).toBe(1)
+    expect(wrapper.emitted('stage-change')).toEqual([['storyboard', undefined]])
   })
 
-  it('uses a four-step workflow without a standalone prompt step', async () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    const wizard = wrapper.getComponent(ProductWizardSteps)
-    const stepNames = wizard.props('steps').map(step => step.label)
-    expect(stepNames).toEqual(['角色设置', '生成脚本', '页面剧情', '图片生成/导出'])
-    expect(wrapper.text()).not.toContain('提示词生成')
-  })
-
-  it('renders wizard steps as native buttons with current and disabled states', () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    const wizard = wrapper.getComponent(ProductWizardSteps)
-    expect(wizard.props('activeIndex')).toBe(0)
-    expect(wizard.props('steps').map(step => step.disabled)).toEqual([false, false, true, true])
-
-    const stepButtons = wrapper.findAll('.product-wizard-steps__step')
-    expect(stepButtons.map(step => step.text())).toEqual([
-      '1角色设置',
-      '2生成脚本',
-      '3页面剧情',
-      '4图片生成/导出',
-    ])
-    expect(stepButtons[0]?.attributes('aria-current')).toBe('step')
-    expect(stepButtons[1]?.attributes('disabled')).toBeUndefined()
-    expect(stepButtons[2]?.attributes('disabled')).toBeDefined()
-    expect(stepButtons[3]?.attributes('disabled')).toBeDefined()
-  })
-
-  it('renders only the active workflow panel and its shared navigation icons', async () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    for (const step of [0, 1, 2, 3]) {
-      mocks.state.currentStep.value = step
-      await nextTick()
-      const nextButtons = wrapper
-        .findAll('button')
-        .filter(button => button.text().includes('下一步'))
-      const previousButtons = wrapper
-        .findAll('button')
-        .filter(button => button.text().includes('上一步'))
-
-      expect(nextButtons).toHaveLength(step < 3 ? 1 : 0)
-      expect(previousButtons).toHaveLength(step > 0 ? 1 : 0)
-      if (nextButtons[0]) {
-        expect(nextButtons[0].text()).not.toContain('→')
-        expect(nextButtons[0].findComponent(UiIcon).props('name')).toBe('chevron-right')
-      }
-      if (previousButtons[0]) {
-        expect(previousButtons[0].text()).not.toContain('←')
-        expect(previousButtons[0].findComponent(UiIcon).props('name')).toBe('chevron-left')
-      }
-    }
-  })
-
-  it('keeps the settings step active when config persistence fails', async () => {
-    mocks.saveConfig.mockRejectedValueOnce(new Error('database busy'))
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    await getButtonByText(wrapper, '下一步：生成脚本').trigger('click')
+  it('keeps the draft editable when a save before navigation fails', async () => {
+    draft.chapterScript.value = { ...script }
+    api.saveConfig.mockRejectedValueOnce(new Error('版本冲突'))
+    const wrapper = await openDraft('story')
+    await wrapper.get('#continuationDirection').setValue('换一条路')
+    await button(wrapper, '分镜与出图').trigger('click')
     await flushPromises()
-
-    expect(mocks.state.currentStep.value).toBe(0)
-    expect(mocks.state.showMessage).toHaveBeenCalledWith('续写配置保存失败：database busy', 'error')
+    expect(wrapper.emitted('stage-change')).toBeUndefined()
+    expect(wrapper.get('#continuationDirection').element).toHaveProperty('value', '换一条路')
+    expect(draft.showMessage).toHaveBeenCalledWith('续写草稿保存失败：版本冲突', 'error')
+    expect(await wrapper.vm.persistDraft()).toBe(true)
   })
 
-  it('renders settings controls through the shared field and form grid primitives', () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    expect(wrapper.findComponent(UiFormGrid).exists()).toBe(true)
-    const fields = wrapper.findAllComponents(UiField)
-    expect(fields.map(field => field.props('label'))).toEqual([
-      '续写页数',
-      '画风参考页数',
-      '续写方向（可选）',
-    ])
-    expect(fields.map(field => field.props('variant'))).toEqual([
-      'settings',
-      'settings',
-      'settings',
-    ])
-
-    const numberFields = wrapper.findAllComponents(UiNumberField)
-    expect(numberFields).toHaveLength(2)
-    expect(numberFields[0]?.props()).toMatchObject({
-      inputId: 'continuationPageCount',
-      min: 1,
-      max: undefined,
-      modelValue: 10,
-    })
-    expect(numberFields[1]?.props()).toMatchObject({
-      inputId: 'continuationStyleRefPages',
-      min: 1,
-      max: undefined,
-      modelValue: 3,
-    })
-    expect(wrapper.getComponent(UiTextarea).props('variant')).toBe('panel')
-
-    expect(wrapper.get('label[for="continuationPageCount"]').text()).toContain('续写页数')
-    expect(wrapper.get('label[for="continuationDirection"]').text()).toContain('续写方向')
-    expect(wrapper.find('.continuation-panel__field').exists()).toBe(false)
+  it('checks with the user before shrinking a draft past saved pages', async () => {
+    draft.pages.value = [makePage(10)]
+    const wrapper = await openDraft('story')
+    draft.pageCount.value = 9
+    confirm.mockResolvedValueOnce(false)
+    expect(await wrapper.vm.persistDraft()).toBe(false)
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    expect(draft.pages.value).toHaveLength(1)
   })
 
-  it('renders only the active step actions through the shared product action row', async () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    let actionRows = wrapper.findAllComponents(ProductActionRow)
-    expect(actionRows).toHaveLength(1)
-    expect(actionRows[0]?.props('justify')).toBe('between')
-    expect(actionRows[0]?.props('divider')).toBe(true)
-
-    mocks.state.currentStep.value = 3
-    await nextTick()
-    actionRows = wrapper.findAllComponents(ProductActionRow)
-    expect(actionRows).toHaveLength(1)
-    expect(actionRows[0]?.props('justify')).toBe('start')
-    expect(wrapper.find('.actions').exists()).toBe(false)
-  })
-
-  it('uses the shared product workspace scroll owner', () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    const workspace = wrapper.find('.product-workspace-panel--wizard')
-    expect(workspace.exists()).toBe(true)
-    expect(workspace.attributes('aria-label')).toBe('续写工作区')
-    expect(wrapper.find('.product-workspace-panel__scroll > .continuation-panel').exists()).toBe(
-      true
-    )
-  })
-
-  it('keeps the wizard controls responsive inside the product scroll owner', () => {
-    const source = readFileSync(
-      resolve(process.cwd(), 'src/components/insight/ContinuationPanel.vue'),
-      'utf8'
-    )
-    const wizardSource = readFileSync(
-      resolve(process.cwd(), 'src/components/product/ProductWizardSteps.vue'),
-      'utf8'
-    )
-
-    expect(source).toMatch(/\.continuation-panel__sync-bar\s*\{[\s\S]*flex-wrap:\s*wrap/)
-    expect(source).toContain('class="continuation-panel__step-content"')
-    expect(source).toContain('class="continuation-panel__step-panel"')
-    expect(source).not.toMatch(
-      /\.(?:analysis-sync-bar|analysis-sync-meta|analysis-sync-title|analysis-sync-status|analysis-sync-button|step-content|step-panel)\b/
-    )
-    expect(source).toContain('<ProductWizardSteps')
-    expect(source).not.toContain('class="step-indicator"')
-    expect(source).not.toContain('class="step"')
-    expect(wizardSource).toMatch(/\.product-wizard-steps\s*\{[\s\S]*flex-wrap:\s*wrap/)
-    expect(wizardSource).toMatch(/\.product-wizard-steps__step\s*\{[\s\S]*min-width:\s*0/)
-    expect(wizardSource).toMatch(/\.product-wizard-steps__step\s*\{[\s\S]*flex:\s*1 1/)
-    expect(wizardSource).toMatch(
-      /\.product-wizard-steps__label\s*\{[\s\S]*overflow-wrap:\s*anywhere/
-    )
-    expect(source).toContain('@media (--breakpoint-sm-down)')
-  })
-
-  it('renders workflow messages through the shared product status banner', () => {
-    mocks.state.successMessage.value = '脚本已保存'
-    mocks.state.messageType.value = 'success'
-
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    const banner = wrapper.getComponent(ProductStatusBanner)
-    expect(banner.props('tone')).toBe('success')
-    expect(banner.props('ariaLive')).toBe('polite')
-    expect(banner.text()).toContain('脚本已保存')
-    expect(wrapper.find('.message').exists()).toBe(false)
-  })
-
-  it('surfaces durable script job failures after enqueue', async () => {
-    mocks.state = createStateStub(1)
-    mocks.generateScriptWithRefs.mockResolvedValue('job-1')
-    mocks.waitForJob.mockRejectedValue(new Error('后端脚本任务失败'))
-
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    await wrapper.find('.trigger-script-generate').trigger('click')
-    await nextTick()
-
-    expect(mocks.generateScriptWithRefs).toHaveBeenCalledWith('book-1', '', 10, undefined, 5)
-    expect(mocks.state.showMessage).toHaveBeenCalledWith(
-      expect.stringContaining('后端脚本任务失败'),
-      'error'
-    )
-  })
-
-  it('does not submit duplicate script jobs while the first command is pending', async () => {
-    mocks.state = createStateStub(1)
-    const command = deferred<string>()
-    mocks.generateScriptWithRefs.mockReturnValueOnce(command.promise)
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    await wrapper.find('.trigger-script-generate').trigger('click')
-    await wrapper.find('.trigger-script-generate').trigger('click')
-
-    expect(mocks.generateScriptWithRefs).toHaveBeenCalledTimes(1)
-    command.resolve('job-1')
+  it('submits the story through the durable task and reports the real failure', async () => {
+    let finish!: (job: typeof completed) => void
+    waitForJob.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = await openDraft('story')
+    await button(wrapper, '生成续写方案').trigger('click')
     await flushPromises()
+    expect(button(wrapper, '生成中').attributes('disabled')).toBeDefined()
+    expect(api.generateContinuationScript).toHaveBeenCalledWith('book-1')
+    expect(waitForJob).toHaveBeenCalledWith('script-job')
+    finish({ ...completed, status: 'failed', counts: { ...completed.counts, completed: 0, failed: 1 } })
+    await flushPromises()
+    expect(draft.showMessage).toHaveBeenLastCalledWith(expect.stringContaining('脚本生成未完整完成'), 'error')
+    expect(wrapper.emitted('stage-change')).toBeUndefined()
   })
 
-  it('does not project an old-book script completion into the newly selected book', async () => {
-    mocks.state = createStateStub(1)
-    const job = deferred<{ status: string }>()
-    mocks.waitForJob.mockReturnValueOnce(job.promise)
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
+  it('refreshes the same book when a task that was already running completes', async () => {
+    queue.push({ bookId: 'book-2', kind: 'continuation', jobId: 'other-job', target: { continuationAction: 'script' } })
+    queue.push({ bookId: 'book-1', kind: 'continuation', jobId: 'resume-job', target: { continuationAction: 'images' } })
+    await openDraft()
+    expect(waitForJob).toHaveBeenCalledWith('resume-job', { signal: expect.any(AbortSignal) })
+    expect(waitForJob).toHaveBeenCalledTimes(1)
+    expect(draft.initializeData).toHaveBeenCalledTimes(2)
+  })
 
-    await wrapper.find('.trigger-script-generate').trigger('click')
-    await vi.waitFor(() => expect(mocks.waitForJob).toHaveBeenCalled())
-    mocks.insightStore.currentBookId = 'book-2'
-    await nextTick()
-    job.resolve({ status: 'completed' })
+  it('keeps a task completion from an unmounted draft from updating the next book', async () => {
+    let finish!: (job: typeof completed) => void
+    waitForJob.mockImplementationOnce(() => new Promise(resolve => { finish = resolve }))
+    const wrapper = await openDraft()
+    await button(wrapper, '生成续写方案').trigger('click')
     await flushPromises()
+    wrapper.unmount()
+    wrappers.pop()
+    finish(completed)
+    await flushPromises()
+    expect(draft.initializeData).toHaveBeenCalledTimes(1)
+  })
 
-    expect(mocks.state.showMessage).not.toHaveBeenCalledWith(
-      expect.stringContaining('脚本生成成功'),
-      'success'
+  it('writes only the edited page and retries a failed autosave before leaving', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.pages.value = [makePage(), makePage(2)]
+    const wrapper = await openDraft('storyboard')
+    vi.useFakeTimers()
+    api.savePages.mockRejectedValueOnce(new Error('网络中断'))
+    await wrapper.get('#continuation-page-1-story').setValue('新分镜')
+    expect(wrapper.get('.continuation-workbench__save-state').text()).toContain('待保存')
+    await vi.advanceTimersByTimeAsync(650)
+    expect(api.savePages).toHaveBeenCalledTimes(1)
+    expect(await wrapper.vm.persistDraft()).toBe(true)
+    await wrapper.vm.$nextTick()
+    expect(wrapper.get('.continuation-workbench__save-state').text()).toContain('已保存')
+    expect(api.savePages).toHaveBeenCalledTimes(2)
+    expect(api.savePages).toHaveBeenLastCalledWith('book-1', [expect.objectContaining({
+      page_number: 1,
+      story_text: '新分镜',
+    })])
+  })
+
+  it('flushes an edited prompt before starting an image batch', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.pages.value = [makePage()]
+    draft.pageCount.value = 1
+    const wrapper = await openDraft('storyboard')
+    await wrapper.get('#continuation-page-prompt').setValue('新的提示词')
+    draft.initialReferenceTokens.value = ['original-1']
+    await button(wrapper, '生成剩余 1 页').trigger('click')
+    await flushPromises()
+    expect(api.savePages).toHaveBeenCalledWith('book-1', [expect.objectContaining({
+      drawing_notes: '新的提示词',
+    })])
+    expect(api.savePages.mock.invocationCallOrder[0]).toBeLessThan(
+      imageGeneration.batchGenerateImages.mock.invocationCallOrder[0]!,
+    )
+    expect(api.setContinuationReferenceTokens).toHaveBeenCalledWith('book-1', ['original-1'], [])
+    expect(api.setContinuationReferenceTokens.mock.invocationCallOrder[0]).toBeLessThan(
+      imageGeneration.batchGenerateImages.mock.invocationCallOrder[0]!,
     )
   })
 
-  it('provides a manual sync button and triggers manual sync without resetting continuation data', async () => {
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
+  it('adopts the selected version number and opens the saved typesetting chapter', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.pages.value = [{
+      ...makePage(1, '/assets/page.png'),
+      image_versions: [
+        { version: 2, assetId: 'v2', assetUrl: '/candidate.png', thumbnailUrl: '/candidate.png', active: false },
+        { version: 1, assetId: 'v1', assetUrl: '/assets/page.png', thumbnailUrl: '/assets/page.png', active: true },
+      ],
+    }]
+    api.openContinuationTypesetting.mockResolvedValue({
+      bookId: 'draft-book', chapterId: 'draft-chapter', pagesAdded: 1, pagesUpdated: 0, pageId: 'target-page',
     })
-
-    const syncButton = wrapper.find('.continuation-panel__sync-button')
-    expect(syncButton.exists()).toBe(true)
-
-    await syncButton.trigger('click')
-    await nextTick()
-
-    expect(mocks.state.syncAnalysisData).toHaveBeenCalledWith('manual')
-    expect(mocks.state.resetState).not.toHaveBeenCalled()
-  })
-
-  it('auto-syncs continuation analysis data when the global insight refresh key changes', async () => {
-    mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: true,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    expect(mocks.state.syncAnalysisData).not.toHaveBeenCalled()
-
-    mocks.insightStore.dataRefreshKey = Date.now()
-    await nextTick()
-
-    expect(mocks.state.syncAnalysisData).toHaveBeenCalledWith('auto')
-  })
-
-  it('flushes pending story autosave when the panel unmounts', async () => {
-    vi.useFakeTimers()
-    mocks.state = createStateStub(2)
-    mocks.state.pages.value = [
-      {
-        page_number: 1,
-        continuity_text: '承接',
-        story_text: '剧情',
-        dialogue_text: '对白',
-        characters: ['主角'],
-        final_prompt: '',
-        image_url: '',
-        previous_url: '',
-        status: 'pending',
-      },
-    ]
-
-    try {
-      const wrapper = mount(ContinuationPanel, {
-        global: {
-          stubs: {
-            CharacterManagementPanel: true,
-            ScriptGenerationPanel: scriptPanelStub,
-            PageDetailsPanel: pageDetailsPanelStub,
-            ImageGenerationPanel: true,
-            ExportPanel: true,
-          },
-        },
-      })
-
-      await wrapper.find('.trigger-story-change').trigger('click')
-      wrapper.unmount()
-      await Promise.resolve()
-
-      expect(mocks.savePages).toHaveBeenCalledWith('book-1', [
-        expect.objectContaining({ story_text: '新剧情' }),
-      ])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('cancels pending story autosave before clearing the workflow', async () => {
-    vi.useFakeTimers()
-    mocks.state = createStateStub(2)
-    const page = {
-      page_number: 1,
-      continuity_text: '承接',
-      story_text: '旧剧情',
-      dialogue_text: '对白',
-      characters: ['主角'],
-      final_prompt: '',
-      image_url: '',
-      previous_url: '',
-      status: 'pending',
-    }
-    mocks.state.pages.value = [page]
-    const clearRequest = deferred<void>()
-    mocks.clearContinuationData.mockReturnValueOnce(clearRequest.promise)
-
-    try {
-      const wrapper = mount(ContinuationPanel, {
-        global: {
-          stubs: {
-            CharacterManagementPanel: true,
-            ScriptGenerationPanel: scriptPanelStub,
-            PageDetailsPanel: pageDetailsPanelStub,
-            ImageGenerationPanel: true,
-            ExportPanel: true,
-          },
-        },
-      })
-
-      await wrapper.find('.trigger-story-change').trigger('click')
-      mocks.state.currentStep.value = 0
-      await nextTick()
-      await getButtonByText(wrapper, '清除数据重新开始').trigger('click')
-      await vi.advanceTimersByTimeAsync(600)
-
-      expect(mocks.savePages).not.toHaveBeenCalled()
-
-      clearRequest.resolve()
-      await nextTick()
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('owns page-detail story edits and debounces persistence', async () => {
-    vi.useFakeTimers()
-    mocks.state = createStateStub(2)
-    const page = {
-      page_number: 1,
-      continuity_text: '承接',
-      story_text: '旧剧情',
-      dialogue_text: '对白',
-      characters: ['主角'],
-      final_prompt: '',
-      image_url: '',
-      previous_url: '',
-      status: 'pending',
-    }
-    mocks.state.pages.value = [page]
-
-    try {
-      const wrapper = mount(ContinuationPanel, {
-        global: {
-          stubs: {
-            CharacterManagementPanel: true,
-            ScriptGenerationPanel: scriptPanelStub,
-            PageDetailsPanel: pageDetailsPanelStub,
-            ImageGenerationPanel: true,
-            ExportPanel: true,
-          },
-        },
-      })
-
-      await wrapper.find('.trigger-story-change').trigger('click')
-
-      expect(page.story_text).toBe('新剧情')
-      expect(mocks.savePages).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(600)
-
-      expect(mocks.savePages).toHaveBeenCalledWith('book-1', [page])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('owns prompt edits emitted from the image generation panel and debounces persistence', async () => {
-    vi.useFakeTimers()
-    mocks.state = createStateStub(3)
-    const page = {
-      page_number: 1,
-      continuity_text: '承接',
-      story_text: '剧情',
-      dialogue_text: '对白',
-      characters: ['主角'],
-      final_prompt: '旧提示词',
-      image_url: '',
-      previous_url: '',
-      status: 'pending',
-    }
-    mocks.state.pages.value = [page]
-
-    try {
-      const wrapper = mount(ContinuationPanel, {
-        global: {
-          stubs: {
-            CharacterManagementPanel: true,
-            ScriptGenerationPanel: scriptPanelStub,
-            PageDetailsPanel: true,
-            ImageGenerationPanel: imagePanelPromptStub,
-            ExportPanel: true,
-          },
-        },
-      })
-
-      await wrapper.find('.trigger-prompt-change').trigger('click')
-
-      expect(page.final_prompt).toBe('新提示词')
-      expect(mocks.savePages).not.toHaveBeenCalled()
-
-      await vi.advanceTimersByTimeAsync(600)
-
-      expect(mocks.savePages).toHaveBeenCalledWith('book-1', [page])
-    } finally {
-      vi.useRealTimers()
-    }
-  })
-
-  it('flushes edited prompts before submitting an image generation job', async () => {
-    mocks.state = createStateStub(3)
-    const page = {
-      page_number: 1,
-      continuity_text: '承接',
-      story_text: '剧情',
-      dialogue_text: '对白',
-      characters: ['主角'],
-      final_prompt: '旧提示词',
-      image_url: '',
-      previous_url: '',
-      status: 'pending' as const,
-    }
-    mocks.state.pages.value = [page]
-    const wrapper = mount(ContinuationPanel, {
-      global: {
-        stubs: {
-          CharacterManagementPanel: true,
-          ScriptGenerationPanel: scriptPanelStub,
-          PageDetailsPanel: true,
-          ImageGenerationPanel: imagePanelPromptStub,
-          ExportPanel: true,
-        },
-      },
-    })
-
-    await wrapper.find('.trigger-prompt-change').trigger('click')
-    await wrapper.find('.trigger-batch-generate').trigger('click')
+    const wrapper = await openDraft('storyboard')
+    await button(wrapper, '画面版本（2）').trigger('click')
+    await button(wrapper, '第 2 版').trigger('click')
+    expect(wrapper.get('img[alt="第 2 版画面"]').attributes('src')).toBe('/candidate.png')
+    expect(api.activatePageImageVersion).not.toHaveBeenCalled()
+    await button(wrapper, '采用第 2 版').trigger('click')
     await flushPromises()
+    expect(api.activatePageImageVersion).toHaveBeenCalledWith('book-1', 1, 2)
 
-    expect(mocks.savePages).toHaveBeenCalledWith('book-1', [
-      expect.objectContaining({ final_prompt: '新提示词' }),
+    await wrapper.setProps({ stage: 'delivery', canTypeset: true })
+    await button(wrapper, '打开排字编辑').trigger('click')
+    await flushPromises()
+    expect(api.openContinuationTypesetting).toHaveBeenCalledWith('book-1', 1, undefined)
+    expect(wrapper.emitted('open-typesetting')).toEqual([[
+      { bookId: 'draft-book', chapterId: 'draft-chapter', pagesAdded: 1, pagesUpdated: 0, pageId: 'target-page' },
+    ]])
+  })
+
+  it('filters pages in the left pane and selects another page from the chapter overview', async () => {
+    draft.pages.value = [makePage(1, '/first.png'), makePage(2)]
+    const wrapper = await openDraft('storyboard')
+    const rail = wrapper.get('nav[aria-label="续写页面"]')
+    await rail.get('[role="tab"]:nth-child(2)').trigger('click')
+    expect(rail.findAll('.continuation-pages__item')).toHaveLength(1)
+    expect(rail.get('.continuation-pages__item').text()).toContain('第 2 页')
+    await button(wrapper, '整章总览').trigger('click')
+    const overview = wrapper.get('.continuation-canvas__overview')
+    expect(overview.findAll('button')).toHaveLength(2)
+    await overview.findAll('button')[1]!.trigger('click')
+    expect(wrapper.emitted('update:selectedPage')).toEqual([[2]])
+    expect(wrapper.find('.continuation-canvas__overview').exists()).toBe(false)
+  })
+
+  it('keeps delivery navigation and its overview on adopted pages', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.pages.value = [makePage(1, '/first.png'), makePage(2), makePage(3, '/third.png')]
+    const wrapper = await openDraft('delivery')
+    const rail = wrapper.get('nav[aria-label="续写页面"]')
+    expect(rail.findAll('.continuation-pages__item').map(item => item.text())).toEqual([
+      expect.stringContaining('第 1 页'), expect.stringContaining('第 3 页'),
     ])
-    expect(mocks.imageGeneration.batchGenerateImages).toHaveBeenCalledOnce()
-    expect(mocks.savePages.mock.invocationCallOrder[0]).toBeLessThan(
-      mocks.imageGeneration.batchGenerateImages.mock.invocationCallOrder[0]!
-    )
+    await wrapper.get('button[aria-label="下一页"]').trigger('click')
+    expect(wrapper.emitted('update:selectedPage')).toEqual([[3]])
+    expect(wrapper.emitted('stage-change')).toBeUndefined()
+    await button(wrapper, '整章总览').trigger('click')
+    expect(wrapper.get('.continuation-canvas__overview').findAll('button')).toHaveLength(2)
   })
 
-  it('autosaves only the edited page instead of rewriting every page', async () => {
-    vi.useFakeTimers()
-    mocks.state = createStateStub(2)
-    const firstPage = {
-      page_number: 1,
-      continuity_text: '承接',
-      story_text: '旧剧情',
-      dialogue_text: '对白',
-      characters: ['主角'],
-      final_prompt: '',
-      image_url: '',
-      previous_url: '',
-      status: 'pending' as const,
-    }
-    const secondPage = { ...firstPage, page_number: 2, story_text: '第二页' }
-    mocks.state.pages.value = [firstPage, secondPage]
-
-    try {
-      const wrapper = mount(ContinuationPanel, {
-        global: {
-          stubs: {
-            CharacterManagementPanel: true,
-            ScriptGenerationPanel: scriptPanelStub,
-            PageDetailsPanel: pageDetailsPanelStub,
-            ImageGenerationPanel: true,
-            ExportPanel: true,
-          },
-        },
-      })
-
-      await wrapper.find('.trigger-story-change').trigger('click')
-      await vi.advanceTimersByTimeAsync(600)
-
-      expect(mocks.savePages).toHaveBeenCalledWith('book-1', [
-        expect.objectContaining({ page_number: 1, story_text: '新剧情' }),
-      ])
-      expect(mocks.savePages.mock.calls[0]?.[1]).toHaveLength(1)
-    } finally {
-      vi.useRealTimers()
-    }
+  it('keeps synchronization and destructive reset tied to the current draft', async () => {
+    draft.chapterScript.value = { ...script }
+    const wrapper = await openDraft('story')
+    await button(wrapper, '同步分析数据').trigger('click')
+    await flushPromises()
+    expect(draft.syncAnalysisData).toHaveBeenCalledTimes(1)
+    confirm.mockResolvedValueOnce(false)
+    await button(wrapper, '清空续写草稿').trigger('click')
+    await flushPromises()
+    expect(api.clearContinuationData).not.toHaveBeenCalled()
+    await button(wrapper, '清空续写草稿').trigger('click')
+    await flushPromises()
+    expect(api.clearContinuationData).toHaveBeenCalledExactlyOnceWith('book-1')
+    expect(draft.initializeData).toHaveBeenCalledTimes(2)
   })
 })

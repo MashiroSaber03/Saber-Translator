@@ -25,6 +25,7 @@ from src.backend_v2.content.translation_constraints import (
 from src.backend_v2.content.page_style import (
     rgb_to_hex,
     validate_page_style,
+    resolve_new_page_style,
     validate_text_style_defaults,
 )
 from src.backend_v2.insight.repository import (
@@ -419,28 +420,35 @@ class ContentRepository:
         tag_ids: list[str] | None = None,
         cover_asset_id: str | None = None,
     ) -> dict[str, object]:
+        with self.engine.begin() as connection:
+            book = self.insert_library_book(connection, title=title, cover_asset_id=cover_asset_id)
+            if tag_ids is not None:
+                self._replace_book_tags(connection, str(book["id"]), tag_ids)
+        return book
+
+    @staticmethod
+    def insert_library_book(
+        connection: Connection, *, title: str, cover_asset_id: str | None = None,
+    ) -> dict[str, object]:
         normalized = title.strip()
         if not normalized or len(normalized) > 500:
             raise ValueError("book title must contain 1-500 characters")
         book_id = str(uuid.uuid4())
-        with self.engine.begin() as connection:
-            connection.execute(
-                insert(books).values(
-                    id=book_id,
-                    owner_user_id=effective_owner_id(),
-                    kind="library",
-                    title=normalized,
-                    cover_asset_id=cover_asset_id,
-                )
+        connection.execute(
+            insert(books).values(
+                id=book_id,
+                owner_user_id=effective_owner_id(),
+                kind="library",
+                title=normalized,
+                cover_asset_id=cover_asset_id,
             )
-            connection.execute(
-                insert(translation_constraints).values(
-                    book_id=book_id,
-                    payload_json=_json(empty_translation_constraints()),
-                )
+        )
+        connection.execute(
+            insert(translation_constraints).values(
+                book_id=book_id,
+                payload_json=_json(empty_translation_constraints()),
             )
-            if tag_ids is not None:
-                self._replace_book_tags(connection, book_id, tag_ids)
+        )
         return {
             "id": book_id,
             "title": normalized,
@@ -1371,7 +1379,7 @@ class ContentRepository:
                 raise ContentNotFound("chapter not found")
             if chapter["page_order_revision"] != base_revision:
                 raise ContentConflict("page order revision changed")
-            self._assert_chapter_writable(connection, chapter_id)
+            self.assert_chapter_writable(connection, chapter_id)
             existing = list(
                 connection.execute(
                     select(pages.c.id)
@@ -1383,7 +1391,7 @@ class ContentRepository:
                 ordered_ids
             ):
                 raise ValueError("ordered page ids must be an exact permutation")
-            self._write_page_ordinals(connection, chapter_id, ordered_ids)
+            self.write_page_ordinals(connection, chapter_id, ordered_ids)
             connection.execute(
                 update(chapters)
                 .where(
@@ -1403,7 +1411,7 @@ class ContentRepository:
         return base_revision + 1
 
     @staticmethod
-    def _write_page_ordinals(
+    def write_page_ordinals(
         connection: Connection, chapter_id: str, ordered_ids: list[str],
     ) -> None:
         # Vacate the current ordinal range before assigning the new order.
@@ -1559,17 +1567,11 @@ class ContentRepository:
                 raise ContentNotFound("page not found")
             if page["source_revision"] != base_source_revision:
                 raise ContentConflict("page source revision changed")
-            self._assert_chapter_writable(
+            self.assert_chapter_writable(
                 connection,
                 str(page["chapter_id"]),
             )
-            if connection.execute(
-                select(operations.c.id).where(
-                    operations.c.page_id == page_id,
-                    operations.c.status.in_(ACTIVE_OPERATION_STATUSES),
-                )
-            ).scalar_one_or_none() is not None:
-                raise ContentConflict("page has an active operation")
+            self.assert_page_operation_idle(connection, page_id)
             new_source_revision = base_source_revision + 1
             new_document_revision = int(page["document_revision"]) + 1
             connection.execute(delete(bubbles).where(bubbles.c.page_id == page_id))
@@ -1579,26 +1581,9 @@ class ContentRepository:
                     page_assets.c.role.not_in(("source", "thumbnail_source")),
                 )
             )
-            for role, record, parent in (
-                ("source", source, None),
-                ("thumbnail_source", thumbnail, source.id),
-            ):
-                connection.execute(
-                    update(page_assets)
-                    .where(
-                        page_assets.c.page_id == page_id,
-                        page_assets.c.role == role,
-                    )
-                    .values(
-                        asset_id=record.id,
-                        input_source_revision=new_source_revision,
-                        input_document_revision=None,
-                        parent_asset_id=parent,
-                        producer_job_step_id=None,
-                        producer_operation_id=None,
-                        producer_render_request_id=None,
-                    )
-                )
+            self.bind_replaced_source(
+                connection, page_id, new_source_revision, source.id, thumbnail.id,
+            )
             connection.execute(
                 update(pages)
                 .where(
@@ -1641,6 +1626,84 @@ class ContentRepository:
                 )
             )
         return result, False
+
+    @staticmethod
+    def assert_page_operation_idle(connection: Connection, page_id: str) -> None:
+        if connection.scalar(select(operations.c.id).where(
+            operations.c.page_id == page_id,
+            operations.c.status.in_(ACTIVE_OPERATION_STATUSES),
+        ).limit(1)) is not None:
+            raise ContentConflict("page has an active operation")
+
+    @staticmethod
+    def bind_replaced_source(
+        connection: Connection,
+        page_id: str,
+        source_revision: int,
+        source_asset_id: str,
+        thumbnail_asset_id: str,
+    ) -> None:
+        for role, asset_id, parent in (
+            ("source", source_asset_id, None),
+            ("thumbnail_source", thumbnail_asset_id, source_asset_id),
+        ):
+            connection.execute(
+                update(page_assets)
+                .where(page_assets.c.page_id == page_id, page_assets.c.role == role)
+                .values(
+                    asset_id=asset_id,
+                    input_source_revision=source_revision,
+                    input_document_revision=None,
+                    parent_asset_id=parent,
+                    producer_job_step_id=None,
+                    producer_operation_id=None,
+                    producer_render_request_id=None,
+                )
+            )
+
+    @staticmethod
+    def insert_source_page(
+        connection: Connection,
+        *,
+        chapter_id: str,
+        ordinal: int,
+        logical_path: str,
+        source_asset_id: str,
+        thumbnail_asset_id: str,
+        text_style: dict[str, object] | None = None,
+    ) -> str:
+        page_id = str(uuid.uuid4())
+        default_font_id, style_defaults = (
+            resolve_new_page_style(connection) if text_style is None
+            else validate_text_style_defaults(connection, text_style)
+        )
+        connection.execute(
+            insert(pages).values(
+                id=page_id,
+                chapter_id=chapter_id,
+                ordinal=ordinal,
+                logical_source_path=logical_path,
+                default_font_id=default_font_id,
+                page_style_defaults_json=_json(style_defaults),
+            )
+        )
+        connection.execute(
+            insert(page_assets),
+            [
+                {
+                    "page_id": page_id,
+                    "role": role,
+                    "asset_id": asset_id,
+                    "input_source_revision": 1,
+                    "parent_asset_id": parent,
+                }
+                for role, asset_id, parent in (
+                    ("source", source_asset_id, None),
+                    ("thumbnail_source", thumbnail_asset_id, source_asset_id),
+                )
+            ],
+        )
+        return page_id
 
     def append_page(
         self,
@@ -1693,7 +1756,7 @@ class ContentRepository:
             if chapter is None:
                 raise ContentNotFound("chapter not found")
             chapter_revision = chapter["page_order_revision"]
-            self._assert_chapter_writable(connection, chapter_id)
+            self.assert_chapter_writable(connection, chapter_id)
             existing_pages = list(
                 connection.execute(
                     select(pages.c.id, pages.c.logical_source_path, pages.c.ordinal)
@@ -1704,20 +1767,14 @@ class ContentRepository:
             existing_paths = {row["logical_source_path"] for row in existing_pages}
             final_logical_path = deduplicate_logical_path(logical_path, existing_paths)
             ordinal = existing_pages[-1]["ordinal"] + 1 if existing_pages else 1
-            page_id = str(uuid.uuid4())
-            default_font_id, style_defaults = validate_text_style_defaults(
+            page_id = self.insert_source_page(
                 connection,
-                text_style,
-            )
-            connection.execute(
-                insert(pages).values(
-                    id=page_id,
-                    chapter_id=chapter_id,
-                    ordinal=ordinal,
-                    logical_source_path=final_logical_path,
-                    default_font_id=default_font_id,
-                    page_style_defaults_json=_json(style_defaults),
-                )
+                chapter_id=chapter_id,
+                ordinal=ordinal,
+                logical_path=final_logical_path,
+                text_style=text_style,
+                source_asset_id=source.id,
+                thumbnail_asset_id=thumbnail.id,
             )
             imported_order = [row["id"] for row in existing_pages] + [page_id]
             sorted_pages = sorted(
@@ -1726,27 +1783,8 @@ class ContentRepository:
             )
             ordered_ids = [row["id"] for row in sorted_pages]
             if ordered_ids != imported_order:
-                self._write_page_ordinals(connection, chapter_id, ordered_ids)
+                self.write_page_ordinals(connection, chapter_id, ordered_ids)
                 ordinal = ordered_ids.index(page_id) + 1
-            connection.execute(
-                insert(page_assets),
-                [
-                    {
-                        "page_id": page_id,
-                        "role": "source",
-                        "asset_id": source.id,
-                        "input_source_revision": 1,
-                        "parent_asset_id": None,
-                    },
-                    {
-                        "page_id": page_id,
-                        "role": "thumbnail_source",
-                        "asset_id": thumbnail.id,
-                        "input_source_revision": 1,
-                        "parent_asset_id": source.id,
-                    },
-                ],
-            )
             connection.execute(
                 update(chapters)
                 .where(
@@ -1820,8 +1858,8 @@ class ContentRepository:
         return json.loads(row["response_json"])
 
     @staticmethod
-    def _assert_chapter_writable(connection: object, chapter_id: str) -> None:
-        lock = connection.execute(  # type: ignore[attr-defined]
+    def assert_chapter_writable(connection: Connection, chapter_id: str) -> None:
+        lock = connection.execute(
             select(chapter_write_locks.c.chapter_id).where(
                 chapter_write_locks.c.chapter_id == chapter_id
             )
@@ -2142,7 +2180,7 @@ class ContentRepository:
                 raise ContentNotFound("page not found")
             if page["document_revision"] != base_revision:
                 raise ContentConflict("page document revision changed")
-            self._assert_chapter_writable(connection, str(page["chapter_id"]))
+            self.assert_chapter_writable(connection, str(page["chapter_id"]))
             if connection.execute(
                 select(operations.c.id).where(
                     operations.c.page_id == page_id,

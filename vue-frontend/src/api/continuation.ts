@@ -11,7 +11,9 @@ import {
   deleteV2ContinuationReference,
   getV2Continuation,
   listV2ContinuationForms,
+  openV2ContinuationTypesetting,
   setV2ContinuationReferences,
+  startV2ContinuationEpisode,
   syncV2Continuation,
   updateV2ContinuationCharacter,
   updateV2ContinuationForm,
@@ -22,9 +24,15 @@ import {
   type V2ContinuationCharacter,
   type V2ContinuationForm,
   type V2ContinuationPage,
+  type V2ContinuationSceneReference,
+  type V2ContinuationArtworkBox,
   type V2ContinuationProject,
+  type V2ContinuationScriptAlternative,
 } from '@/api/v2/continuation'
 import { listInsightChapters, listInsightPages } from '@/api/v2/insight'
+
+export { openV2ContinuationTypesetting as openContinuationTypesetting }
+export type { V2ContinuationPanel, V2ContinuationSceneReference } from '@/api/v2/continuation'
 
 export interface CharacterForm {
   form_id: string
@@ -62,30 +70,52 @@ export interface PageContent {
   dialogue_text: string
   characters: string[]
   final_prompt: string
+  drawing_notes?: string
+  scene?: string
+  outfit_changes?: V2ContinuationPage['payload']['outfitChanges']
+  lettering?: V2ContinuationPage['payload']['lettering']
+  panels?: V2ContinuationPage['payload']['panels']
+  reading_order?: V2ContinuationPage['payload']['readingOrder']
+  character_form_ids?: Record<string, string>
+  cast_references?: V2ContinuationPage['castReferences']
   image_url: string
-  previous_url: string
+  image_versions: V2ContinuationPage['imageVersions']
+  review_redraws_remaining?: number
   status: 'pending' | 'generating' | 'generated' | 'stale' | 'failed'
 }
 
 interface SavedContinuationData {
+  episode?: number
   script: ChapterScript | null
+  script_alternatives?: V2ContinuationScriptAlternative[]
   pages: PageContent[]
   config: {
     page_count?: number
     style_reference_pages?: number
     continuation_direction?: string
+    source_page?: number
+    editable_dialogue?: boolean
   } | null
   reference_tokens: string[]
+  scene_references: V2ContinuationSceneReference[]
   has_data: boolean
 }
 
 interface ContinuationPreparation {
   ready: boolean
   message: string
+  missing?: string[]
   saved_data: SavedContinuationData
 }
 
 export type SyncContinuationResponse = ContinuationPreparation
+
+export const continuationPrerequisiteLabels: Record<string, string> = {
+  analysis: '漫画分析',
+  story_summary: '故事总结',
+  compressed_context: '全书上下文',
+  timeline: '时间线',
+}
 
 export interface MangaImageInfo {
   token: string
@@ -124,15 +154,9 @@ function activeImage(page: V2ContinuationPage) {
   return page.imageVersions.find(version => version.active)
 }
 
-function previousImage(page: V2ContinuationPage) {
-  const active = activeImage(page)
-  return page.imageVersions.find(version => version.version !== active?.version)
-}
-
 function mapPage(page: V2ContinuationPage): PageContent {
   const payload = page.payload
   const currentImage = activeImage(page)
-  const oldImage = previousImage(page)
   const rawStatus = payload.status
   return {
     page_number: page.ordinal,
@@ -141,8 +165,17 @@ function mapPage(page: V2ContinuationPage): PageContent {
     dialogue_text: payload.dialogueText,
     characters: [...payload.characters],
     final_prompt: payload.finalPrompt,
+    drawing_notes: payload.drawingNotes,
+    scene: payload.scene,
+    outfit_changes: payload.outfitChanges,
+    lettering: payload.lettering,
+    panels: payload.panels,
+    reading_order: payload.readingOrder,
+    character_form_ids: payload.characterFormIds,
+    cast_references: page.castReferences,
     image_url: currentImage?.assetUrl ?? '',
-    previous_url: oldImage?.assetUrl ?? '',
+    image_versions: page.imageVersions,
+    review_redraws_remaining: page.reviewRedrawsRemaining,
     status: Boolean(payload.staleReason) || rawStatus === 'stale'
       ? 'stale'
       : rawStatus === 'ready'
@@ -162,6 +195,13 @@ function pagePayload(page: PageContent): V2ContinuationPage['payload'] {
     dialogueText: page.dialogue_text,
     characters: page.characters,
     finalPrompt: page.final_prompt,
+    drawingNotes: page.drawing_notes,
+    scene: page.scene,
+    outfitChanges: page.outfit_changes,
+    lettering: page.lettering?.filter(line => line.text.trim()),
+    panels: page.panels?.map(panel => ({ ...panel, dialogue: panel.dialogue.filter(line => line.text.trim()) })),
+    readingOrder: page.reading_order,
+    characterFormIds: page.character_form_ids,
     status: page.status === 'generated' ? 'ready' : page.status,
   }
 }
@@ -169,7 +209,7 @@ function pagePayload(page: PageContent): V2ContinuationPage['payload'] {
 function mapScript(project: V2ContinuationProject): ChapterScript | null {
   if (!project.script) return null
   return {
-    chapter_title: '续写章节',
+    chapter_title: `续写第 ${project.episode ?? 1} 话`,
     page_count: project.config.pageCount,
     script_text: project.script.content,
     generated_at: '',
@@ -178,16 +218,21 @@ function mapScript(project: V2ContinuationProject): ChapterScript | null {
 
 function savedData(project: V2ContinuationProject | null): SavedContinuationData {
   return {
+    episode: project?.episode,
     script: project ? mapScript(project) : null,
+    script_alternatives: project?.scriptAlternatives ?? [],
     pages: project?.pages.map(mapPage) ?? [],
     config: project
       ? {
           page_count: project.config.pageCount,
           style_reference_pages: project.config.styleReferencePages,
           continuation_direction: project.config.direction,
+          source_page: project.config.sourcePage,
+          editable_dialogue: project.config.editableDialogue,
         }
       : null,
     reference_tokens: project?.referenceAssets.map(asset => asset.assetId) ?? [],
+    scene_references: project?.sceneReferences ?? [],
     has_data: Boolean(project),
   }
 }
@@ -196,7 +241,7 @@ async function ensureProject(bookId: string): Promise<V2ContinuationProject> {
   const state = await getV2Continuation(bookId)
   if (state.project) return state.project
   if (!state.ready) {
-    throw new Error(`续写前置数据未就绪：${state.missing.join('、')}`)
+    throw new Error('请先在漫画分析中准备续写资料。')
   }
   return syncV2Continuation(bookId)
 }
@@ -269,7 +314,8 @@ export async function prepareContinuation(bookId: string): Promise<ContinuationP
   }
   return {
     ready: state.ready,
-    message: state.ready ? '续写数据已就绪' : `缺少：${state.missing.join('、')}`,
+    message: state.ready ? '续写数据已就绪' : '请先在漫画分析中准备续写资料。',
+    missing: state.missing,
     saved_data: savedData(state.project),
   }
 }
@@ -464,7 +510,7 @@ export async function saveScript(bookId: string, script: ChapterScript): Promise
   }
 }
 
-export async function savePages(bookId: string, pages: PageContent[]): Promise<void> {
+export async function savePages(bookId: string, pages: PageContent[]): Promise<PageContent[]> {
   let project = await ensureProject(bookId)
   for (const page of pages) {
     const stored = project.pages.find(item => item.ordinal === page.page_number)
@@ -484,6 +530,7 @@ export async function savePages(bookId: string, pages: PageContent[]): Promise<v
       )),
     }
   }
+  return project.pages.filter(stored => pages.some(page => page.page_number === stored.ordinal)).map(mapPage)
 }
 
 export async function saveConfig(
@@ -492,6 +539,8 @@ export async function saveConfig(
     page_count: number
     style_reference_pages: number
     continuation_direction: string
+    source_page?: number
+    editable_dialogue?: boolean
   }
 ): Promise<void> {
   const project = await ensureProject(bookId)
@@ -499,26 +548,21 @@ export async function saveConfig(
     pageCount: config.page_count,
     styleReferencePages: config.style_reference_pages,
     direction: config.continuation_direction,
+    ...(config.source_page !== undefined ? { sourcePage: config.source_page } : {}),
+    ...(config.editable_dialogue !== undefined ? { editableDialogue: config.editable_dialogue } : {}),
   })
+}
+
+export async function saveScriptAlternatives(
+  bookId: string, alternatives: V2ContinuationScriptAlternative[],
+): Promise<V2ContinuationScriptAlternative[]> {
+  const project = await ensureProject(bookId)
+  const result = await updateV2ContinuationProject(project.projectId, project.revision, project.config, alternatives)
+  return result.scriptAlternatives ?? []
 }
 
 export async function clearContinuationData(bookId: string): Promise<void> {
   await clearV2Continuation(bookId)
-}
-
-async function savePageBeforeImage(
-  bookId: string,
-  pageNumber: number,
-  page: PageContent
-): Promise<void> {
-  const project = await ensureProject(bookId)
-  const stored = project.pages.find(item => item.ordinal === pageNumber)
-  if (!stored) throw new Error('请先生成页面剧情')
-  await updateV2ContinuationPage(
-    stored.continuationPageId,
-    stored.revision,
-    pagePayload(page),
-  )
 }
 
 export async function regeneratePageImage(
@@ -526,7 +570,7 @@ export async function regeneratePageImage(
   pageNumber: number,
   page: PageContent
 ): Promise<string> {
-  await savePageBeforeImage(bookId, pageNumber, page)
+  await savePages(bookId, [page])
   const accepted = await createV2ContinuationJob(bookId, {
     kind: 'images',
     ordinals: [pageNumber],
@@ -652,27 +696,7 @@ export async function loadMoreAvailableCharacterForms(
   }
 }
 
-export async function generateScriptWithRefs(
-  bookId: string,
-  direction: string,
-  pageCount: number,
-  referenceTokens?: string[],
-  referenceImageCount = 5
-): Promise<string> {
-  const project = await ensureProject(bookId)
-  const updatedProject = await updateV2ContinuationProject(project.projectId, project.revision, {
-    ...project.config,
-    direction,
-    pageCount,
-    styleReferencePages: referenceImageCount,
-  })
-  if (referenceTokens) {
-    await setV2ContinuationReferences(
-      updatedProject.projectId,
-      updatedProject.revision,
-      referenceTokens
-    )
-  }
+export async function generateContinuationScript(bookId: string): Promise<string> {
   const accepted = await createV2ContinuationJob(bookId, { kind: 'script' })
   return accepted.jobIds[0]
 }
@@ -690,9 +714,32 @@ export async function generateAllPageImages(bookId: string, ordinals?: number[])
   return accepted.jobIds[0]
 }
 
+export async function generateContinuationChapter(bookId: string): Promise<string> {
+  const accepted = await createV2ContinuationJob(bookId, { kind: 'chapter' })
+  return accepted.jobIds[0]
+}
+
+export async function redrawContinuationRegion(
+  bookId: string, page: number, redraw: { box: V2ContinuationArtworkBox; instruction: string; version: number },
+): Promise<string> {
+  const accepted = await createV2ContinuationJob(bookId, { kind: 'images', ordinals: [page], redraw })
+  return accepted.jobIds[0]
+}
+
+export async function startNextContinuationEpisode(bookId: string): Promise<void> {
+  const project = await ensureProject(bookId)
+  await startV2ContinuationEpisode(bookId, project.revision)
+}
+
+export async function findContinuationReferences(bookId: string): Promise<string> {
+  const accepted = await createV2ContinuationJob(bookId, { kind: 'references' })
+  return accepted.jobIds[0]
+}
+
 export async function setContinuationReferenceTokens(
   bookId: string,
-  assetIds: string[]
+  assetIds: string[],
+  sceneReferences?: V2ContinuationSceneReference[],
 ): Promise<void> {
   const project = await ensureProject(bookId)
   if (
@@ -700,18 +747,32 @@ export async function setContinuationReferenceTokens(
     && project.referenceAssets.every(
       (asset, index) => asset.assetId === assetIds[index]
     )
+    && (sceneReferences === undefined || JSON.stringify(project.sceneReferences ?? []) === JSON.stringify(sceneReferences))
   ) return
-  await setV2ContinuationReferences(project.projectId, project.revision, assetIds)
+  await setV2ContinuationReferences(project.projectId, project.revision, assetIds, sceneReferences)
+}
+
+export async function reviewContinuationImages(
+  bookId: string, ordinals?: number[], version?: number,
+): Promise<string> {
+  const accepted = await createV2ContinuationJob(bookId, { kind: 'review', ordinals, version })
+  return accepted.jobIds[0]
+}
+
+export async function repairReviewedContinuationImages(bookId: string, ordinals: number[]): Promise<string> {
+  const accepted = await createV2ContinuationJob(bookId, { kind: 'repair', ordinals })
+  return accepted.jobIds[0]
 }
 
 export async function activatePageImageVersion(
   bookId: string,
   pageNumber: number,
-  imagePath: string
+  version: number
 ): Promise<void> {
   const project = await ensureProject(bookId)
   const page = project.pages.find(item => item.ordinal === pageNumber)
-  const version = page?.imageVersions.find(item => item.assetUrl === imagePath)
-  if (!page || !version) throw new Error('未找到要启用的图片版本')
-  await activateV2ContinuationImage(page.continuationPageId, version.version)
+  if (!page?.imageVersions.some(item => item.version === version)) {
+    throw new Error('未找到要采用的图片版本')
+  }
+  await activateV2ContinuationImage(page.continuationPageId, version)
 }

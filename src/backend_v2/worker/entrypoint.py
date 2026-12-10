@@ -339,6 +339,8 @@ def run_worker(args: object) -> int:
                     "continuation_generate_script": continuation.handle,
                     "continuation_generate_page": continuation.handle,
                     "continuation_generate_image": continuation.handle,
+                    "continuation_review_image": continuation.handle,
+                    "continuation_find_references": continuation.handle,
                     "continuation_generate_character_sheet": (
                         continuation.handle
                     ),

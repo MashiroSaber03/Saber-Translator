@@ -24,8 +24,7 @@ import PageDetail from '@/components/insight/PageDetail.vue'
 import PagesTree from '@/components/insight/PagesTree.vue'
 import InsightSettingsModal from '@/components/insight/InsightSettingsModal.vue'
 import ChapterSelectModal from '@/components/insight/ChapterSelectModal.vue'
-import ContinuationPanel from '@/components/insight/ContinuationPanel.vue'
-import CharacterStudioEntryPanel from '@/components/insight/CharacterStudioEntryPanel.vue'
+import ExperimentalFeaturesPanel from '@/components/insight/ExperimentalFeaturesPanel.vue'
 import * as insightApi from '@/api/insight'
 import { getBookDetail } from '@/api/bookshelf'
 import { resolveAnalysisStatus } from '@/utils/insightStatus'
@@ -37,33 +36,23 @@ import {
 import { stepKindLabel } from '@/utils/taskDisplay'
 import type { BookData } from '@/types'
 import { showToast } from '@/utils/toast'
-import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
 
 const route = useRoute()
 const router = useRouter()
 const insightStore = useInsightStore()
 const taskCenterStore = useTaskCenterStore()
-const publicAccess = usePublicUserAccess()
-
-type InsightTabId = 'overview' | 'qa' | 'timeline' | 'continuation' | 'character_studio'
-
-const allInsightTabs: Array<{ id: InsightTabId; label: string; glyph: string }> = [
+const insightTabs = [
   { id: 'overview', label: '概览', glyph: '📊' },
   { id: 'qa', label: '智能问答', glyph: '💬' },
   { id: 'timeline', label: '时间线', glyph: '📈' },
-  { id: 'continuation', label: '续写', glyph: '🎨' },
-  { id: 'character_studio', label: '角色工坊', glyph: '🃏' },
+  { id: 'experimental', label: '实验性功能', glyph: '🧪' },
 ]
-const canUseCharacterStudio = computed(() => publicAccess.featureAllowed('characterStudio'))
-const insightTabs = computed(() => allInsightTabs.filter(tab => (
-  tab.id !== 'character_studio' || canUseCharacterStudio.value
-)))
 
 function insightTabGlyph(tabId: string): string {
-  return insightTabs.value.find(tab => tab.id === tabId)?.glyph ?? ''
+  return insightTabs.find(tab => tab.id === tabId)?.glyph ?? ''
 }
 
-const activeTab = ref<InsightTabId>('overview')
+const activeTab = computed(() => insightTabs.find(tab => tab.id === route.query.tab)?.id ?? 'overview')
 const showSettingsModal = ref(false)
 const showMobileSidebar = ref(false)
 const showMobileWorkspace = ref(false)
@@ -94,8 +83,7 @@ const bookCoverUrl = computed(() => {
 })
 
 function switchTab(tab: string): void {
-  const selectedTab = insightTabs.value.find(item => item.id === tab)
-  if (selectedTab) activeTab.value = selectedTab.id
+  void router.replace({ query: { ...route.query, tab: tab === 'overview' ? undefined : tab } })
 }
 
 function applyLoadedBook(
@@ -161,7 +149,9 @@ async function loadBook(bookId: string): Promise<void> {
     primeTerminalJobs(bookId)
     projectActiveInsightJob()
     void insightStore.loadNotesFromAPI()
-    void router.replace({ query: { book: bookId } })
+    if (routeBookId(route.query.book) !== bookId) {
+      void router.replace({ query: { book: bookId } })
+    }
 
   } catch (error) {
     if (isCurrentBookLoad(loadId, bookId)) {
@@ -202,7 +192,6 @@ function projectActiveInsightJob(): void {
         'insight_analysis',
         'derived_rebuild',
         'vector_rebuild',
-        'continuation',
       ].includes(job.kind)
     ) continue
     const key = `${bookId}:${job.jobId}:${job.status}`
@@ -270,7 +259,6 @@ function primeTerminalJobs(bookId: string): void {
         'insight_analysis',
         'derived_rebuild',
         'vector_rebuild',
-        'continuation',
       ].includes(job.kind)
     ) {
       observedTerminalKeys.add(`${bookId}:${job.jobId}:${job.status}`)
@@ -597,24 +585,13 @@ watch(
           </div>
 
           <div
-            v-show="activeTab === 'continuation'"
-            id="product-workspace-panel-continuation"
+            v-show="activeTab === 'experimental'"
+            id="product-workspace-panel-experimental"
             class="insight-view__tab-content"
             role="tabpanel"
-            aria-labelledby="product-workspace-tab-continuation"
+            aria-labelledby="product-workspace-tab-experimental"
           >
-            <ContinuationPanel />
-          </div>
-
-          <div
-            v-if="canUseCharacterStudio"
-            v-show="activeTab === 'character_studio'"
-            id="product-workspace-panel-character_studio"
-            class="insight-view__tab-content"
-            role="tabpanel"
-            aria-labelledby="product-workspace-tab-character_studio"
-          >
-            <CharacterStudioEntryPanel />
+            <ExperimentalFeaturesPanel v-if="currentBook" :book-id="currentBook.id" />
           </div>
 
           <template #afterTabs>

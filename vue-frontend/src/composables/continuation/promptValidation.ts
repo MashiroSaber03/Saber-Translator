@@ -1,34 +1,12 @@
 const FAILURE_PREFIXES = ['生成失败:', '提示词生成失败:']
 
-export function isUsableImagePrompt(prompt: string | null | undefined): boolean {
-  const text = (prompt || '').trim()
-  if (!text) {
-    return false
-  }
-
-  return !FAILURE_PREFIXES.some(prefix => text.startsWith(prefix))
-}
-
-export function normalizeImagePrompt(prompt: string | null | undefined): string {
-  const lines = (prompt || '')
-    .split(/\r?\n/)
-    .map(line => line.trim())
-    .filter(Boolean)
-
-  if (lines.length === 0) {
-    return ''
-  }
-
-  return lines.join('\n')
-}
-
-export function hasUsableStoryContent(page: {
-  continuity_text?: string
+export function canDrawContinuationPage(page: {
   story_text?: string
-  dialogue_text?: string
+  final_prompt: string
+  drawing_notes?: string
+  panels?: { action: string }[]
 }): boolean {
-  const story = (page.story_text || '').trim()
-  const continuity = (page.continuity_text || '').trim()
-  const dialogue = (page.dialogue_text || '').trim()
-  return Boolean(story) && (Boolean(continuity) || Boolean(dialogue))
+  if (page.panels) return page.panels.length > 0 && page.panels.every(panel => panel.action.trim())
+  const notes = (page.drawing_notes ?? page.final_prompt).trim()
+  return Boolean(page.story_text?.trim() || (notes && !FAILURE_PREFIXES.some(prefix => notes.startsWith(prefix))))
 }

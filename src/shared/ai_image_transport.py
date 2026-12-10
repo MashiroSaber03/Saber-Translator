@@ -6,6 +6,7 @@ import asyncio
 import base64
 from collections.abc import Sequence
 import io
+import json
 import logging
 from pathlib import Path
 from typing import Any
@@ -59,6 +60,7 @@ class ImageGenClient:
         business_retries: int = 3,
         rpm_limit: int = 0,
         credential_version_id: str | None = None,
+        stream: bool = False,
     ):
         self.provider = normalize_provider_id(provider)
         self.api_key = api_key.strip()
@@ -71,6 +73,12 @@ class ImageGenClient:
             or ""
         )
         self._timeout = None if timeout_seconds == 0 else timeout_seconds
+        self._stream = (
+            stream
+            and self.provider == "openai"
+            and urlparse(self._base_url).hostname == "api.openai.com"
+            and self.model.startswith("gpt-image-")
+        )
         self._transport_retries = transport_retries
         self._business_retries = business_retries
         self._limiter = SharedRPMLimiter(
@@ -108,8 +116,9 @@ class ImageGenClient:
         prompt: str,
         *,
         quality: str | None = None,
+        size: str | None = None,
     ) -> bytes:
-        return await self._run(TEXT_TO_IMAGE_CAPABILITY, prompt, (), quality)
+        return await self._run(TEXT_TO_IMAGE_CAPABILITY, prompt, (), quality, size)
 
     async def edit(
         self,
@@ -117,10 +126,11 @@ class ImageGenClient:
         reference_images: Sequence[Path],
         *,
         quality: str | None = None,
+        size: str | None = None,
     ) -> bytes:
         if not reference_images:
             raise ValueError("图生图需要至少一张参考图")
-        return await self._run(IMAGE_TO_IMAGE_CAPABILITY, prompt, reference_images, quality)
+        return await self._run(IMAGE_TO_IMAGE_CAPABILITY, prompt, reference_images, quality, size)
 
     async def _run(
         self,
@@ -128,6 +138,7 @@ class ImageGenClient:
         prompt: str,
         reference_images: Sequence[Path],
         quality: str | None,
+        size: str | None,
     ) -> bytes:
         if not isinstance(prompt, str) or not prompt.strip():
             raise ValueError("image generation prompt must be a non-empty string")
@@ -148,8 +159,12 @@ class ImageGenClient:
         body: dict[str, object] = {"model": self.model, "prompt": prompt, "n": 1}
         if provider != "openai":
             body["response_format"] = "b64_json"
+        if self._stream:
+            body.update(stream=True, partial_images=1)
         if quality is not None:
             body["quality"] = quality
+        if size is not None:
+            body["size"] = size
 
         log_model_input(
             "图像生成",
@@ -173,7 +188,7 @@ class ImageGenClient:
             log_model_request(
                 provider=get_provider_manifest(self.provider).display_name,
                 model=self.model,
-                stream=False,
+                stream=self._stream,
                 attempt=attempt + 1,
                 total_attempts=total_attempts,
             )
@@ -187,6 +202,8 @@ class ImageGenClient:
                         "model",
                         f"生图模型返回图片｜{len(image_bytes) / 1024:.1f} KiB",
                     )
+                    if isinstance(payload.get("usage"), dict):
+                        user_log("model", "生图用量｜" + json.dumps(payload["usage"], ensure_ascii=False))
                     return image_bytes
                 except ValueError as exc:
                     raise ImageGenBusinessRetryableError(str(exc)) from exc
@@ -212,7 +229,10 @@ class ImageGenClient:
         for attempt in range(self._transport_retries + 1):
             await self._limiter.wait()
             try:
-                if uploads:
+                streamed_payload = None
+                if self._stream:
+                    response, streamed_payload = await self._request_stream(request_url, body, uploads)
+                elif uploads:
                     response = await self.client.post(
                         request_url,
                         headers=self._build_multipart_headers(),
@@ -238,7 +258,11 @@ class ImageGenClient:
                     await asyncio.sleep(2 ** attempt)
                     continue
 
-                payload = self._decode_response_payload(response)
+                payload = (
+                    streamed_payload
+                    if streamed_payload is not None
+                    else self._decode_response_payload(response)
+                )
                 self._raise_api_error_if_needed(response, payload)
                 return payload
             except RETRYABLE_EXCEPTIONS as exc:
@@ -253,6 +277,38 @@ class ImageGenClient:
                 raise
 
         raise RuntimeError("生图传输重试耗尽")
+
+    async def _request_stream(
+        self,
+        request_url: str,
+        body: dict[str, object],
+        uploads: list[_ImageUpload],
+    ) -> tuple[httpx.Response, dict[str, Any] | None]:
+        request = (
+            {"headers": self._build_multipart_headers(), "data": body, "files": uploads}
+            if uploads else {"headers": self._get_headers(), "json": body}
+        )
+        async with self.client.stream("POST", request_url, **request) as response:
+            if not response.is_success or "text/event-stream" not in response.headers.get("content-type", ""):
+                await response.aread()
+                return response, None
+            async for line in response.aiter_lines():
+                if not line.startswith("data:"):
+                    continue
+                data = line[5:].strip()
+                if data == "[DONE]":
+                    break
+                event = json.loads(data)
+                if event.get("type") in {"image_edit.completed", "image_generation.completed"}:
+                    return response, {
+                        "data": [{"b64_json": event.get("b64_json")}],
+                        "usage": event.get("usage"),
+                    }
+                if event.get("type") == "error":
+                    return response, {
+                        "error": event.get("error") or {"message": event.get("message", "生图失败")},
+                    }
+            raise httpx.RemoteProtocolError("生图流在返回完整图像前结束")
 
     def _build_multipart_headers(self) -> dict[str, str]:
         if not self.api_key:
