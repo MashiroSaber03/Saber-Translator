@@ -595,12 +595,14 @@ class ProviderDiagnostics:
         if require_model and not model_supported(provider, model or ""):
             raise DiagnosticRequestError("请选择支持图片和原生 Score 的模型")
         try:
-            secret = self._secret(body, provider=provider)
-            key = self._api_key(secret)
+            key = self._api_key(self._secret(body, provider=provider))
+        except LookupError:
+            key = ""
+        if not key:
+            raise DiagnosticRequestError("请先填写 API Key")
+        try:
             return OnlineDecisions(provider, model or ONLINE_PROVIDERS[provider][1],
                                    self._optional_string(body, "baseUrl") or "", key)
-        except LookupError:
-            raise DiagnosticRequestError("请先填写 API Key") from None
         except ValueError as exc:
             raise DiagnosticRequestError(str(exc)) from exc
 

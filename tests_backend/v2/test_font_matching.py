@@ -16,7 +16,7 @@ import pytest
 from sqlalchemy import select
 
 from src.backend_v2.auth.ownership import owner_scope
-from src.backend_v2.font_matching.config import DOMAIN
+from src.backend_v2.font_matching.config import DOMAIN, GEMINI_DECISIONS
 from src.backend_v2.font_matching.decisions import Decision, DecisionError, OnlineDecisions, Question, native_score
 from src.backend_v2.font_matching.images import UnsupportedSample, png, reference_views, sample_for_font, trim_reference
 from src.backend_v2.font_matching.jobs import FontMatching, ONLINE_STEP, create_font_matching_blueprint
@@ -26,6 +26,7 @@ from src.backend_v2.jobs.repository import AttemptFenced
 from src.backend_v2.jobs.retry import JobRetryService
 from src.backend_v2.jobs.worker_loop import JobWorkerLoop
 from src.backend_v2.runtime_profile import resolve_runtime_profile
+from src.backend_v2.settings.diagnostics import DiagnosticRequestError, ProviderDiagnostics
 from src.backend_v2.storage import font_files, platform_repositories
 from src.backend_v2.storage.platform_repositories import SettingMutation
 from src.backend_v2.storage.schema import job_asset_inputs
@@ -98,6 +99,93 @@ def test_native_score_wire(monkeypatch, provider, model, route):
                 assert stored.size == (280, 280)
                 assert png(stored.crop((12, 12, 268, 268))) == image
         assert body["questions"]["first"]["instructions"][1] != body["questions"]["second"]["instructions"][1]
+
+
+def test_gemini_card_probes_and_matches_through_the_same_native_endpoint(small_font_bundle, job_platform, monkeypatch):
+    from tests_backend.v2.online_model_fixture import add_model_card
+
+    engine, queue, _, _, worker_epoch_id = job_platform
+    monkeypatch.setattr(platform_repositories, "bundled_font_files", font_files.bundled_font_files)
+    service = FontMatching(engine, Path(engine.url.database).parent, resolve_runtime_profile("local"))
+    diagnostics = ProviderDiagnostics(service.settings)
+    model = "gemini-decision-1"
+    key = "test-google-credential"
+    provider = GEMINI_DECISIONS
+    diagnostics_request = {"provider": provider, "operation": "decision", "model": model, "secret": {"api_key": key}}
+    requests = []
+    reject_probe = False
+
+    def respond(request):
+        assert request.method == "POST"
+        assert str(request.url) == "https://generativelanguage.googleapis.com/v1beta/decisions"
+        assert request.headers["x-goog-api-key"] == key and "authorization" not in request.headers
+        body = json.loads(request.content)
+        assert set(body) == {"model", "input", "questions"} and body["model"] == model
+        assert body["input"][0]["type"] == "text"
+        questions = body["questions"]
+        assert all(q["type"] == "score" and isinstance(q["instructions"], str) for q in questions.values())
+        media = body["input"][1:]
+        assert all(item["type"] == "image" and item["mime_type"] == "image/png" for item in media)
+        requests.append((questions.keys(), tuple(base64.b64decode(item["data"]) for item in media)))
+        if reject_probe:
+            return httpx.Response(400, json={"error": {"message": key}})
+        return httpx.Response(200, json={
+            "answers": {name: answer(len(q["criteria"])) for name, q in questions.items()},
+            "usage": {"total_input_tokens": 180, "total_output_tokens": 0,
+                      "input_tokens_by_modality": [{"modality": "image", "tokens": 150}]},
+        })
+
+    client = httpx.AsyncClient
+    monkeypatch.setattr(httpx, "AsyncClient", lambda **_: client(transport=httpx.MockTransport(respond)))
+    with pytest.raises(DiagnosticRequestError, match="请先填写 API Key"):
+        diagnostics.connection_test("online_model", {**diagnostics_request, "secret": {"api_key": ""}})
+    assert diagnostics.model_catalog({"provider": provider, "domain": DOMAIN, "secret": {"api_key": key}}) == {
+        "models": [{"id": model, "name": model}],
+    }
+    assert not requests
+    assert diagnostics.connection_test("online_model", diagnostics_request)["success"]
+    assert requests[0][0] == {"connection"} and len(requests[0][1]) == 1
+
+    card = add_model_card(service.settings, provider, model, "decision", api_key=key)
+    service.settings.save_transaction(settings=(SettingMutation(DOMAIN, {"provider": card}, 0),))
+    worker = JobWorkerLoop(queue, worker_epoch_id=worker_epoch_id, handlers={ONLINE_STEP: service.handle})
+    reference = reference_image()
+    with Image.open(BytesIO(reference)) as image:
+        expected_views = reference_views(image)
+
+    for warm in (False, True):
+        start = len(requests)
+        job_id = service.submit(reference, "warm" if warm else "cold")["jobIds"][0]
+        worker._run_attempt(queue.claim_next(worker_epoch_id=worker_epoch_id), Event())
+        job = queue.get_job(job_id)
+        assert job["status"] == "completed", job["items"]
+        checkpoint = job["items"][0]["steps"][0]["checkpoint"]
+        count = checkpoint["validCandidateCount"]
+        assert count >= 2 and len(checkpoint["ranks"]) == count
+        assert checkpoint["cachedProfiles"] == (count if warm else 0)
+        assert all(result["score"] == 1.32 for result in checkpoint["overall"].values())
+        assert checkpoint["requests"][0]["usage"]["input_tokens_by_modality"] == {"image": 150}
+        assert key not in json.dumps(job)
+        sent = requests[start:]
+        assert len(sent) == count * (1 if warm else 2) + 1
+        comparisons = [media for names, media in sent if names == {"candidate_0"}]
+        assert len(comparisons) == count
+        assert all(len(media) == 5 and media[:4] == expected_views for media in comparisons)
+        assert len({media[-1] for media in comparisons}) >= 2
+        assert sent[-1][1] == expected_views and len(sent[-1][0]) == 9
+
+    reject_probe = True
+    failure = diagnostics.connection_test("online_model", diagnostics_request)
+    assert not failure["success"] and "API Key" in failure["message"] and key not in failure["message"]
+
+
+def test_gemini_keeps_candidate_images_in_separate_requests():
+    adapter = OnlineDecisions(GEMINI_DECISIONS, "gemini-decision-1", "http://localhost", "test")
+    assert adapter.base_url == "http://localhost/v1beta"
+    questions = tuple(Question(name, "Compare this image", ("none", "high"), reference_image())
+                      for name in ("first", "second"))
+    with pytest.raises(DecisionError, match="一款候选字体"):
+        adapter.score((reference_image(),), questions, "Reference", lambda: None)
 
 
 @pytest.mark.parametrize("probabilities", ([0, 0, 0], [0.1, 0.2, 0.3], [1, 1, 1]))

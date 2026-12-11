@@ -15,7 +15,7 @@ import { fetchV2ModelCatalog, runV2ConnectionTest } from '@/api/v2/settings'
 import { getProviderManifest, isLocalAiServiceUrl } from '@/config/aiProviders'
 import {
   FIXED_TRANSLATION_SERVICES, ONLINE_MODEL_LABELS, ONLINE_SUPPLIERS,
-  acceptedOnlineOperations, connectionSecretFields, defaultOnlineAddress, onlineModelOperations,
+  acceptedOnlineOperations, connectionSecretFields, defaultOnlineAddress, defaultOnlineModelName, onlineModelOperations,
   onlineModelProvider, onlineModelSupplierLabel, onlineSupplierLabel, supportsOnlineModelRole,
   type OnlineModelChoice, type OnlineModelConnection,
   type OnlineModelOperation, type OnlineModelRole,
@@ -107,7 +107,7 @@ function setProvider(value: string | number) {
     provider: id,
     providerDisplayName: onlineSupplierLabel(id),
     ...connectionFields(id, store.catalog.providerDefaults[id]),
-    modelName: id === 'baidu_ocr' ? 'standard' : '',
+    modelName: defaultOnlineModelName(id),
     operation: operations.length === 1 ? operations[0]! : '',
     extraBody: {},
   }

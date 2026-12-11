@@ -10,6 +10,7 @@ import HqTranslationSettings from '@/components/settings/HqTranslationSettings.v
 import OcrSettings from '@/components/settings/OcrSettings.vue'
 import ProofreadingSettings from '@/components/settings/ProofreadingSettings.vue'
 import UiCombobox from '@/components/ui/UiCombobox.vue'
+import OnlineModelEditor from '@/components/settings/OnlineModelEditor.vue'
 import OnlineModelSelect from '@/components/settings/OnlineModelSelect.vue'
 import ModelPicker from '@/components/settings/ModelPicker.vue'
 import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
@@ -146,6 +147,26 @@ describe('settings provider select contracts', () => {
 
     expect(settings.fontMatchingProvider).toBe('valen')
     expect(settings.providerConfigs.fontMatching.valen).toEqual({ modelName: 'Valen-0.8B', customBaseUrl: '' })
+    wrapper.unmount()
+  })
+
+  it('offers a dedicated Gemini Decisions card with the Google endpoint and model prefilled', async () => {
+    const options = globalMountOptions(pinia)
+    const wrapper = mount(OnlineModelEditor, {
+      props: { role: 'font_matching' },
+      global: { ...options.global, stubs: { ...options.global.stubs, Teleport: true } },
+    })
+    await flushPromises()
+    const supplier = wrapper.findAllComponents(UiSelect)[0]!
+    expect(supplier.props('options')).toContainEqual({ value: 'gemini_decisions', label: 'Gemini Decisions' })
+    expect(supplier.props('options')).not.toContainEqual(expect.objectContaining({ value: 'gemini' }))
+    supplier.vm.$emit('change', 'gemini_decisions')
+    await flushPromises()
+
+    expect(wrapper.findAllComponents(UiSelect)[1]!.props('modelValue')).toBe('decision')
+    expect((wrapper.get('#online-model-address').element as HTMLInputElement).value)
+      .toBe('https://generativelanguage.googleapis.com/v1beta')
+    expect(wrapper.getComponent(UiModelPicker).props('modelValue')).toBe('gemini-decision-1')
     wrapper.unmount()
   })
 

@@ -23,16 +23,16 @@ export const ONLINE_MODEL_LABELS = Object.fromEntries(
 export const ONLINE_MODELS_DOMAIN = 'online_models'
 export const ONLINE_CONNECTION_DOMAIN = 'online_model_connection'
 
-const special = {
+const special: Record<string, { label: string; baseUrl: string; modelName?: string }> = {
   openai_decisions: { label: 'OpenAI Decisions', baseUrl: 'https://api.openai.com/v1' },
   jev: { label: 'TypeSafe', baseUrl: 'https://api.typesafe.ai/v1' },
-  baidu_ocr: { label: '百度 OCR', baseUrl: '' },
-} as const
-export const FIXED_TRANSLATION_SERVICES = new Set(rules.operations.translation.providers)
-
-function specialProvider(provider: string) {
-  return special[provider as keyof typeof special]
+  gemini_decisions: {
+    label: 'Gemini Decisions', baseUrl: 'https://generativelanguage.googleapis.com/v1beta',
+    modelName: 'gemini-decision-1',
+  },
+  baidu_ocr: { label: '百度 OCR', baseUrl: '', modelName: 'standard' },
 }
+export const FIXED_TRANSLATION_SERVICES = new Set(rules.operations.translation.providers)
 
 export const ONLINE_SUPPLIERS = [
   ...AI_PROVIDER_MANIFEST.filter(p => onlineModelOperations(p.id).length).map(p => ({ value: p.id, label: p.label })),
@@ -46,7 +46,11 @@ export function onlineModelOperations(provider: string): OnlineModelOperation[] 
 }
 
 export function defaultOnlineAddress(provider: string): string {
-  return specialProvider(provider)?.baseUrl ?? getProviderManifest(provider)?.defaultBaseUrl ?? ''
+  return special[provider]?.baseUrl ?? getProviderManifest(provider)?.defaultBaseUrl ?? ''
+}
+
+export function defaultOnlineModelName(provider: string): string {
+  return special[provider]?.modelName ?? ''
 }
 
 export function onlineModelProvider(provider: string): string {

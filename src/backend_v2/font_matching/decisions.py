@@ -1,4 +1,4 @@
-"""Native GPT Decisions and Jev System One requests and Score validation."""
+"""Native online decision requests and Score validation."""
 
 from __future__ import annotations
 
@@ -15,9 +15,17 @@ import re
 import httpx
 from PIL import Image, ImageOps
 
-from src.backend_v2.font_matching.config import endpoint, model_supported
+from src.backend_v2.font_matching.config import GEMINI_DECISIONS, ONLINE_PROVIDERS, endpoint, model_supported
 from src.backend_v2.font_matching.images import png
 from src.shared.http_config import build_httpx_kwargs
+
+
+# Score route, profile cache version and number of independent candidates per request.
+_ONLINE_PROTOCOLS = {
+    "openai": ("/decisions", "decisions-v1", 12),
+    "jev": ("/systemone", "systemone-images-280-v1", 8),
+    GEMINI_DECISIONS: ("/decisions", "gemini-decisions-v1beta-v1", 1),
+}
 
 
 class DecisionError(RuntimeError):
@@ -117,6 +125,13 @@ def decode_response(payload: object, provider: str, requested_model: str) -> Dec
             elif isinstance(value, dict):
                 usage[key] = {k: v for k, v in value.items() if re.fullmatch(r"[a-z_]{1,60}", k)
                               and type(v) is int and v >= 0}
+        modalities = raw_usage.get("input_tokens_by_modality")
+        if provider == GEMINI_DECISIONS and isinstance(modalities, list):
+            usage["input_tokens_by_modality"] = {
+                part["modality"]: part["tokens"] for part in modalities
+                if isinstance(part, dict) and part.get("modality") in ("text", "image", "audio")
+                and type(part.get("tokens")) is int and part["tokens"] >= 0
+            }
     return Decision(model, answers_by_name, usage)
 
 
@@ -144,6 +159,25 @@ def jev_image(data: bytes) -> bytes:
         ), fill="white"))
 
 
+def _gemini_request(model: str, views: Sequence[bytes], questions: Sequence[Question], context: str) -> dict:
+    # Gemini questions accept only text, so the candidate joins the shared reference views.
+    candidates = [q.image for q in questions if q.image is not None]
+    if candidates:
+        if len(questions) != 1:
+            raise DecisionError("Gemini Decisions 每次只能比较一款候选字体")
+        context += " The final image is the candidate font specimen."
+    return {
+        "model": model,
+        "input": [
+            {"type": "text", "text": context},
+            *({"type": "image", "data": _base64(image), "mime_type": "image/png"}
+              for image in (*views, *candidates)),
+        ],
+        "questions": {q.name: {"type": "score", "criteria": q.levels, "instructions": q.instruction}
+                      for q in questions},
+    }
+
+
 def native_request(
     provider: str, model: str, views: Sequence[bytes], questions: Sequence[Question], context: str,
 ) -> dict:
@@ -160,6 +194,8 @@ def native_request(
                 for q in questions
             ],
         }
+    if provider == GEMINI_DECISIONS:
+        return _gemini_request(model, views, questions, context)
 
     assets = {}
 
@@ -187,13 +223,8 @@ class OnlineDecisions:
         self.model = model
         self.base_url = endpoint(provider, base_url)
         self._key = api_key
-        self.cache_identity = (
-            hashlib.sha256(self.base_url.encode()).hexdigest(),
-            "decisions-v1" if provider == "openai" else "systemone-images-280-v1",
-        )
-        # Small fixed groups stay below the image, context and body limits with
-        # four shared views plus at most this many 448px specimens per request.
-        self.batch_size = 12 if provider == "openai" else 8
+        self._score_path, cache_version, self.batch_size = _ONLINE_PROTOCOLS[provider]
+        self.cache_identity = (hashlib.sha256(self.base_url.encode()).hexdigest(), cache_version)
         self._runner: asyncio.Runner | None = None
         self._client: httpx.AsyncClient | None = None
 
@@ -216,7 +247,8 @@ class OnlineDecisions:
 
     async def _request(self, path: str, body: dict | None, check: Callable[[], None]):
         check()
-        headers = {"Authorization": f"Bearer {self._key}"}
+        headers = ({"x-goog-api-key": self._key} if self.provider == GEMINI_DECISIONS
+                   else {"Authorization": f"Bearer {self._key}"})
         if self.provider == "jev" and body and body.get("assets"):
             headers["TypeSafe-Danger-Zone-Images"] = "true"
         url = self.base_url + path
@@ -242,6 +274,8 @@ class OnlineDecisions:
             raise DecisionError("决策服务拒绝鉴权或模型访问，请检查 API Key 与权限")
         if response.status_code == 429:
             raise DecisionError("决策服务限流或额度不足，请稍后重试")
+        if response.status_code == 400 and self.provider == GEMINI_DECISIONS:
+            raise DecisionError("Gemini Decisions 拒绝请求，请检查 API Key、模型访问权限或参考图片")
         if not 200 <= response.status_code < 300:
             raise DecisionError(f"原生决策接口返回 HTTP {response.status_code}，请检查服务地址与模型支持")
         try:
@@ -250,12 +284,14 @@ class OnlineDecisions:
             raise DecisionError("决策接口未返回有效 JSON") from None
 
     def score(self, views, questions, context, check) -> Decision:
-        path = "/decisions" if self.provider == "openai" else "/systemone"
         body = native_request(self.provider, self.model, views, questions, context)
-        result = self._perform(path, body, check)
+        result = self._perform(self._score_path, body, check)
         return decode_response(result, self.provider, self.model)
 
     def models(self) -> list[str]:
+        if self.provider == GEMINI_DECISIONS:
+            # Google documents a single model for this endpoint. The Score probe verifies access.
+            return [ONLINE_PROVIDERS[GEMINI_DECISIONS][1]]
         payload = self._perform("/models", None, lambda: None)
         list_key, name_key = ("data", "id") if self.provider == "openai" else ("models", "name")
         rows = payload.get(list_key) if isinstance(payload, dict) else None

@@ -8,7 +8,7 @@
     "rerank": { "label": "重排", "protocol": "rerank" },
     "textToImage": { "label": "文生图", "protocol": "textToImage" },
     "imageToImage": { "label": "图生图", "protocol": "imageToImage" },
-    "decision": { "label": "决策", "providers": ["openai_decisions", "jev"] },
+    "decision": { "label": "决策", "providers": ["openai_decisions", "jev", "gemini_decisions"] },
     "tools": { "label": "工具调用", "protocol": "tools" }
   },
   "roles": {
