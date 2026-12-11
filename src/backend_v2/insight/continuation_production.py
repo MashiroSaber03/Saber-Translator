@@ -3,7 +3,8 @@
 from collections.abc import Mapping, Sequence
 from typing import Any
 
-from src.backend_v2.insight.continuation_artwork import artwork_box
+from src.backend_v2.insight.continuation_artwork import artwork_box, dialogue_box_order
+from src.backend_v2.insight.continuation_composition import figures
 
 
 def scene_references(value: object) -> list[dict[str, str]]:
@@ -27,24 +28,14 @@ def scene_references(value: object) -> list[dict[str, str]]:
     return references
 
 
-def _ordered_dialogue_boxes(boxes: list[list[int]], *, right_to_left: bool) -> list[list[int]]:
-    rows: list[list[list[int]]] = []
-    for box in sorted(boxes, key=lambda box: box[1]):
-        if not rows or box[1] >= min(other[3] for other in rows[-1]):
-            rows.append([])
-        rows[-1].append(box)
-    return [
-        box for row in rows
-        for box in sorted(row, key=lambda box: box[0] + box[2], reverse=right_to_left)
-    ]
-
-
-def page_panels(value: object, *, reading_order: str) -> list[dict[str, Any]]:
+def page_panels(value: object, *, reading_order: str, arrange_dialogue: bool = False) -> list[dict[str, Any]]:
     if not isinstance(value, list) or not value:
         raise ValueError("分镜至少需要一格")
     panels = []
     for panel in value:
-        if not isinstance(panel, Mapping) or set(panel) != {"action", "dialogue"}:
+        if not isinstance(panel, Mapping) or not {"action", "dialogue"} <= panel.keys() or panel.keys() - {
+            "action", "dialogue", "frame", "figures",
+        }:
             raise ValueError("每格分镜需要画面说明及对白列表")
         action, dialogue = panel["action"], panel["dialogue"]
         if not isinstance(action, str) or not action.strip() or not isinstance(dialogue, list):
@@ -62,11 +53,15 @@ def page_panels(value: object, *, reading_order: str) -> list[dict[str, Any]]:
                 raise ValueError("分镜对白或排字方向无效")
             lines.append({"speaker": speaker.strip(), "text": text.strip(), "direction": direction,
                           **({"box": artwork_box(line["box"])} if "box" in line else {})})
-        if len(lines) > 1 and all("box" in line for line in lines):
-            boxes = _ordered_dialogue_boxes([line["box"] for line in lines], right_to_left=reading_order == "rtl")
-            for line, box in zip(lines, boxes, strict=True):
-                line["box"] = box
-        panels.append({"action": action.strip(), "dialogue": lines})
+        if (arrange_dialogue or "frame" not in panel) and len(lines) > 1 and all("box" in line for line in lines):
+            boxes = [line["box"] for line in lines]
+            for line, index in zip(lines, dialogue_box_order(boxes, right_to_left=reading_order == "rtl"), strict=True):
+                line["box"] = boxes[index]
+        panels.append({
+            "action": action.strip(), "dialogue": lines,
+            **({"frame": artwork_box(panel["frame"])} if "frame" in panel else {}),
+            **({"figures": figures(panel["figures"])} if "figures" in panel else {}),
+        })
     return panels
 
 

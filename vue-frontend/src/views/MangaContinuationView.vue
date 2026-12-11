@@ -13,6 +13,7 @@ import AppShell from '@/components/ui/AppShell.vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import type { BookData } from '@/types'
+import { showToast } from '@/utils/toast'
 
 const props = defineProps<{ bookId: string }>()
 const route = useRoute()
@@ -77,6 +78,9 @@ function prepareAnalysis(tab: 'overview' | 'timeline') {
 }
 
 function openTypesetting(chapter: V2ContinuationTypesettingChapter) {
+  if (chapter.pendingDialoguePages?.length) {
+    showToast(`第 ${chapter.pendingDialoguePages.join('、')} 页有对白待定位，可在「原文」查看。`, 'warning')
+  }
   void router.push({
     name: 'translate',
     query: {

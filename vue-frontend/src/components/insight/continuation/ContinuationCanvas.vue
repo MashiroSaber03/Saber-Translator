@@ -6,7 +6,8 @@ import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import type { PageContent } from '@/api/continuation'
-import type { V2ContinuationArtworkBox } from '@/api/v2/continuation'
+import type { V2ContinuationArtworkBox, V2ContinuationPanel } from '@/api/v2/continuation'
+import ContinuationComposition from './ContinuationComposition.vue'
 import { adoptedVersion, pageStatus, pageThumbnail, type ContinuationImageVersion } from './pagePresentation'
 
 const props = defineProps<{
@@ -15,12 +16,16 @@ const props = defineProps<{
   candidate?: ContinuationImageVersion
   canAdopt: boolean
   selectingRegion?: boolean
+  storyboard: boolean
+  canEditComposition: boolean
+  imageSize: string
 }>()
 
 const emit = defineEmits<{
   select: [ordinal: number]
   adopt: [version: number]
   'close-compare': []
+  'panels-change': [panels: V2ContinuationPanel[]]
 }>()
 
 const overview = defineModel<boolean>('overview', { default: false })
@@ -38,6 +43,10 @@ const mobilePreviews = [
 ]
 const pageIndex = computed(() => props.pages.findIndex(page => page.page_number === props.page?.page_number))
 const activeVersion = computed(() => props.page && adoptedVersion(props.page))
+const compositionSelected = ref(false)
+const hasComposition = computed(() => props.storyboard && Boolean(props.page?.panels?.length))
+const showComposition = computed(() => hasComposition.value && !props.candidate && !props.selectingRegion
+  && (compositionSelected.value || !props.page?.image_url))
 
 watch(() => props.candidate?.version, () => { mobilePreview.value = 'candidate' })
 watchEffect(onCleanup => {
@@ -135,7 +144,16 @@ function handleViewportKey(event: KeyboardEvent) {
       </div>
       <div class="continuation-canvas__view-controls">
         <UiButton
-          v-if="page?.image_url && !overview && !selectingRegion"
+          v-if="hasComposition && page?.image_url && !overview && !candidate && !selectingRegion"
+          variant="ghost"
+          size="xs"
+          :aria-pressed="showComposition"
+          @click="compositionSelected = !compositionSelected"
+        >
+          {{ showComposition ? '当前画面' : '构图草图' }}
+        </UiButton>
+        <UiButton
+          v-if="page?.image_url && !showComposition && !overview && !selectingRegion"
           variant="ghost"
           size="xs"
           :aria-pressed="actualSize"
@@ -191,6 +209,27 @@ function handleViewportKey(event: KeyboardEvent) {
           <small>{{ pageStatus(entry).label }}</small>
         </span>
       </UiButton>
+    </div>
+    <div
+      v-else-if="showComposition && page?.panels?.length"
+      class="continuation-canvas__viewport continuation-canvas__viewport--composition"
+      tabindex="0"
+      aria-label="构图草图，可用左右方向键翻页"
+      @keydown="handleViewportKey"
+    >
+      <figure>
+        <ContinuationComposition
+          :key="page.page_number"
+          :panels="page.panels"
+          :size="imageSize"
+          :disabled="!canEditComposition"
+          @change="emit('panels-change', $event)"
+        />
+      </figure>
+      <div class="continuation-canvas__guide-caption">
+        <span>{{ canEditComposition ? '拖动格线、人物或气泡调整构图' : '本页构图草图' }}</span>
+        <slot name="empty-actions" />
+      </div>
     </div>
     <div
       v-else-if="page?.image_url"
@@ -314,6 +353,19 @@ function handleViewportKey(event: KeyboardEvent) {
 
   grid-template-columns: repeat(2, minmax(0, 1fr));
   gap: clamp(8px, 1.6vw, 24px);
+}
+
+.continuation-canvas__viewport--composition {
+  grid-template-rows: minmax(0, 1fr) auto;
+}
+
+.continuation-canvas__guide-caption {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--continuation-canvas-readout);
+  font-size: .77rem;
 }
 
 .continuation-canvas__viewport:focus-visible {

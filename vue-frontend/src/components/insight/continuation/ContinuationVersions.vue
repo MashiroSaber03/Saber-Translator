@@ -26,7 +26,7 @@ const emit = defineEmits<{
     >
       <img :src="version.thumbnailUrl || version.assetUrl" alt="" loading="lazy">
       <span>
-        <strong>第 {{ version.version }} 版</strong>
+        <strong>第 {{ version.version }} 版{{ version.automaticRepair ? ' · 自动重绘' : '' }}</strong>
         <small>{{ version.active ? '当前采用' : (version.version === candidate?.version ? '对照中' : '与当前画面对照') }}</small>
       </span>
       <UiIcon :name="version.active ? 'check' : 'columns'" :size="16" />

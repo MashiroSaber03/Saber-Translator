@@ -10,6 +10,7 @@ const api = vi.hoisted(() => ({
   saveScript: vi.fn(),
   getOriginalReferenceImages: vi.fn(),
   generateContinuationScript: vi.fn(),
+  generateContinuationChapter: vi.fn(),
   clearContinuationData: vi.fn(),
   activatePageImageVersion: vi.fn(),
   setContinuationReferenceTokens: vi.fn(),
@@ -28,7 +29,8 @@ const queue = reactive<Array<{
   bookId: string
   kind: string
   jobId: string
-  target: { continuationAction: string }
+  target: { continuationAction: string; stepCount?: number }
+  progress?: { currentStep: { kind: string; stepOrdinal: number } }
 }>>([])
 
 let draft: ReturnType<typeof makeDraft>
@@ -73,6 +75,8 @@ const completed = {
   status: 'completed',
   counts: { total: 1, completed: 1, failed: 0, skipped: 0, cancelled: 0 },
   failedItems: [],
+  items: [],
+  target: { continuationAction: 'images' },
 }
 
 function makeDraft() {
@@ -88,6 +92,7 @@ function makeDraft() {
     sourcePage: ref<number>(),
     editableDialogue: ref(false),
     episode: ref(1),
+    imageSize: ref('1024x1536'),
     characters: ref([{ name: '主角' }]),
     chapterScript: ref<ChapterScript | null>(null),
     scriptAlternatives: ref([]),
@@ -249,6 +254,50 @@ describe('continuation workbench draft', () => {
     expect(waitForJob).toHaveBeenCalledWith('resume-job', { signal: expect.any(AbortSignal) })
     expect(waitForJob).toHaveBeenCalledTimes(1)
     expect(draft.initializeData).toHaveBeenCalledTimes(2)
+  })
+
+  it.each([{ stepCount: 28, stepOrdinal: 19 }, { stepCount: 12, stepOrdinal: 11 }])(
+    'shows the correct page during automatic redraw with $stepCount chapter steps',
+    async ({ stepCount, stepOrdinal }) => {
+      draft.pageCount.value = 2
+      queue.push({
+        bookId: 'book-1', kind: 'continuation', jobId: 'chapter-job',
+        target: { continuationAction: 'chapter', stepCount },
+        progress: { currentStep: { kind: 'continuation_repair_image', stepOrdinal } },
+      })
+      const wrapper = await openDraft('story')
+      expect(wrapper.get('.continuation-workbench__job [role="status"]').text()).toBe('正在自动重绘第 2 页')
+    },
+  )
+
+  it('finishes automatic quality checking with the adopted pages and remaining blockers', async () => {
+    const first = makePage(1, '/assets/1')
+    first.image_versions = [{
+      assetId: 'first', assetUrl: first.image_url, thumbnailUrl: first.image_url, version: 2,
+      active: true, automaticRepair: true, review: { issues: [] },
+    }]
+    const second = makePage(2, '/assets/2')
+    second.image_versions = [{
+      assetId: 'second', assetUrl: second.image_url, thumbnailUrl: second.image_url, version: 1,
+      active: true, review: { issues: [{ severity: 'blocking', message: '漏画一格', fix: '补上这格' }] },
+    }]
+    draft.pageCount.value = 2
+    draft.pages.value = [first, second]
+    api.generateContinuationChapter.mockResolvedValue('chapter-job')
+    waitForJob.mockResolvedValue({
+      ...completed, target: { continuationAction: 'chapter' },
+      items: [{ steps: [
+        { checkpoint: { qualityError: 'ReadTimeout', ordinal: 1 } },
+        { checkpoint: { adopted: true, issues: [], ordinal: 1 } },
+        { checkpoint: { adopted: false, issues: second.image_versions[0]!.review!.issues, ordinal: 2 } },
+      ] }],
+    })
+    const wrapper = await openDraft('story')
+    await button(wrapper, '审片并修整').trigger('click')
+    await flushPromises()
+    expect(api.generateContinuationChapter).toHaveBeenCalledWith('book-1')
+    expect(waitForJob).toHaveBeenCalledTimes(1)
+    expect(draft.showMessage).toHaveBeenLastCalledWith('第 1 话已出图 2 页，自动采用 1 页重绘，1 页仍待核对', 'info')
   })
 
   it('keeps a task completion from an unmounted draft from updating the next book', async () => {

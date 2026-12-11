@@ -19,11 +19,10 @@ const emit = defineEmits<{
 const severityLabels = { blocking: '明显问题', review: '待确认', minor: '细节' }
 const checked = computed(() => props.pages.filter(page => adoptedVersion(page)?.review))
 const flagged = computed(() => checked.value.filter(page => adoptedVersion(page)?.review?.issues.length))
-const repairs = computed(() => flagged.value.filter(page => {
-  const review = adoptedVersion(page)?.review
-  return (page.review_redraws_remaining ?? 0) > 0 && review?.plannedPanelCount !== undefined
-    && review.issues.some(issue => issue.severity === 'blocking')
-}))
+const blocked = computed(() => flagged.value.filter(page => adoptedVersion(page)?.review?.issues.some(issue => issue.severity === 'blocking')))
+const repairs = computed(() => blocked.value.filter(page =>
+  (page.review_redraws_remaining ?? 0) > 0 && adoptedVersion(page)?.review?.plannedPanelCount !== undefined,
+))
 const displayed = computed(() => props.candidate ?? adoptedVersion(props.page))
 const repairCurrent = computed(() => !props.candidate && repairs.value.includes(props.page))
 </script>
@@ -42,7 +41,7 @@ const repairCurrent = computed(() => !props.candidate && repairs.value.includes(
         重绘待修 {{ repairs.length }} 页
       </UiButton>
     </div>
-    <p class="continuation-review__summary">已审 {{ checked.length }} 页 · {{ flagged.length }} 页待核对</p>
+    <p class="continuation-review__summary">已审 {{ checked.length }} 页 · {{ blocked.length }} 页有明显问题</p>
     <div v-if="flagged.length" class="continuation-review__actions" aria-label="有审片意见的页面">
       <UiButton
         v-for="flag in flagged"

@@ -81,11 +81,13 @@ export interface PageContent {
   image_url: string
   image_versions: V2ContinuationPage['imageVersions']
   review_redraws_remaining?: number
+  lettering_pending?: boolean
   status: 'pending' | 'generating' | 'generated' | 'stale' | 'failed'
 }
 
 interface SavedContinuationData {
   episode?: number
+  image_size?: string
   script: ChapterScript | null
   script_alternatives?: V2ContinuationScriptAlternative[]
   pages: PageContent[]
@@ -176,6 +178,7 @@ function mapPage(page: V2ContinuationPage): PageContent {
     image_url: currentImage?.assetUrl ?? '',
     image_versions: page.imageVersions,
     review_redraws_remaining: page.reviewRedrawsRemaining,
+    lettering_pending: page.letteringPending,
     status: Boolean(payload.staleReason) || rawStatus === 'stale'
       ? 'stale'
       : rawStatus === 'ready'
@@ -219,6 +222,7 @@ function mapScript(project: V2ContinuationProject): ChapterScript | null {
 function savedData(project: V2ContinuationProject | null): SavedContinuationData {
   return {
     episode: project?.episode,
+    image_size: project?.imageSize,
     script: project ? mapScript(project) : null,
     script_alternatives: project?.scriptAlternatives ?? [],
     pages: project?.pages.map(mapPage) ?? [],

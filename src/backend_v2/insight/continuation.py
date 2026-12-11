@@ -1,10 +1,10 @@
-"""Versioned continuation projects and durable four-step workflow jobs."""
+"""Versioned continuation projects and durable workflow jobs."""
 
 from __future__ import annotations
 
 import asyncio
 from collections.abc import Mapping, Sequence
-from datetime import timedelta
+from datetime import datetime, timedelta
 from hashlib import sha256
 from io import BytesIO
 import json
@@ -15,13 +15,20 @@ from typing import Any, Protocol
 import uuid
 import zipfile
 
+import httpx
+from PIL import UnidentifiedImageError
 from sqlalchemy import Engine, delete, func, insert, literal, select, update
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.serialization import canonical_json as _json
-from src.backend_v2.insight.continuation_artwork import artwork_box, lettering_lines, paste_redraw, redraw_input
-from src.backend_v2.insight.continuation_delivery import continuation_export_images, open_typesetting_chapter
+from src.backend_v2.insight.continuation_artwork import (
+    artwork_box, enclosing_panel_box, lettering_lines, omit_panel_from_reference, paste_redraw, redraw_input,
+)
+from src.backend_v2.insight.continuation_composition import DEFAULT_GUIDE_SIZE, composition_panels, figure_labels, guide_png
+from src.backend_v2.insight.continuation_delivery import (
+    continuation_export_images, open_typesetting_chapter, typesetting_page_path, unplaced_dialogue_paths,
+)
 from src.backend_v2.insight.continuation_production import describe_panels, dialogue_text, page_panels, scene_references
 from src.backend_v2.insight.continuation_references import (
     crop_character_reference,
@@ -77,7 +84,11 @@ from src.backend_v2.storage.schema import (
     timeline_characters,
     timeline_versions,
 )
+from src.shared.openai_execution import OpenAICompatibleBusinessRetriesExhaustedError
 from src.shared.user_logging import json_details, log_result
+
+
+_QUALITY_MODEL_ERRORS = (httpx.HTTPError, InsightConflict, ValueError, OpenAICompatibleBusinessRetriesExhaustedError)
 
 
 def _load(value: object) -> object:
@@ -676,6 +687,12 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return replay
+            if "readingOrder" in normalized:
+                previous_order = connection.scalar(select(
+                    func.json_extract(continuation_pages.c.payload_json, "$.readingOrder"),
+                ).where(continuation_pages.c.id == page_id, continuation_pages.c.revision == base_revision))
+                if previous_order and previous_order != normalized["readingOrder"]:
+                    normalized = _validated_page_payload(normalized, arrange_dialogue=True)
             changed = connection.execute(
                 update(continuation_pages)
                 .where(
@@ -689,9 +706,11 @@ class ContinuationRepository:
             )
             if changed.rowcount != 1:
                 self._raise_page_cas(connection, page_id)
-            project_id = connection.scalar(select(continuation_pages.c.project_id).where(
-                continuation_pages.c.id == page_id,
-            ))
+            project_id, chapter_id = connection.execute(select(
+                continuation_pages.c.project_id,
+                func.json_extract(continuation_projects.c.payload_json, "$.typesettingChapterId"),
+            ).join(continuation_projects, continuation_projects.c.id == continuation_pages.c.project_id)
+              .where(continuation_pages.c.id == page_id)).one()
             row, _, scene_start, _ = next(
                 entry for entry in _scene_pages(_continuation_page_rows(connection, project_id))
                 if entry[0]["id"] == page_id
@@ -700,8 +719,11 @@ class ContinuationRepository:
                 continuation_image_versions.c.continuation_page_id == page_id,
             ).order_by(continuation_image_versions.c.version.desc())).mappings().all()
             characters, forms = _character_reference_catalog(connection, project_id)
-            response = _page_dto(row, characters=characters, forms=forms,
-                                 image_versions=versions, scene_start=scene_start)
+            unplaced = unplaced_dialogue_paths(connection, chapter_id)
+            response = _page_dto(
+                row, characters=characters, forms=forms, image_versions=versions, scene_start=scene_start,
+                lettering_pending=typesetting_page_path(row["ordinal"]) in unplaced,
+            )
             _record_idempotency(
                 connection,
                 scope=scope,
@@ -748,18 +770,7 @@ class ContinuationRepository:
             if target is None:
                 raise InsightNotFound("continuation image version not found")
             if not target["is_active"]:
-                connection.execute(
-                    update(continuation_image_versions)
-                    .where(continuation_image_versions.c.continuation_page_id == continuation_page_id,
-                           continuation_image_versions.c.is_active.is_(True))
-                    .values(is_active=False, updated_at=now)
-                )
-                connection.execute(update(continuation_image_versions).where(
-                    continuation_image_versions.c.id == target["id"],
-                ).values(is_active=True, updated_at=now))
-                connection.execute(update(continuation_pages).where(
-                    continuation_pages.c.id == continuation_page_id,
-                ).values(revision=continuation_pages.c.revision + 1))
+                _activate_image_version(connection, continuation_page_id, target["id"], now)
             response = {
                 "continuationPageId": continuation_page_id,
                 "version": version,
@@ -1518,7 +1529,8 @@ class ContinuationRepository:
                     pages.c.chapter_id == old_delivery,
                 ).order_by(bubbles.c.ordinal)):
                     lines = saved_dialogue.setdefault(path, [])
-                    line = _mapping(_load(bubble)).get("translatedText") if bubble else None
+                    text = _mapping(_load(bubble)) if bubble else {}
+                    line = text.get("translatedText") or text.get("originalText")
                     if line:
                         lines.append(line)
             payload["previousEpisode"] = {
@@ -1527,7 +1539,7 @@ class ContinuationRepository:
                     {
                         **{key: page["payload"][key] for key in ("storyText", "continuityText", "characters")},
                         "dialogueText": "\n".join(saved_dialogue.get(
-                            f"续写-{page['ordinal']:06d}.png", [page["payload"]["dialogueText"]],
+                            typesetting_page_path(page["ordinal"]), [page["payload"]["dialogueText"]],
                         )),
                     }
                     for page in ending
@@ -1879,6 +1891,7 @@ class ContinuationRepository:
                 "continuation project",
             )
             public_config = _public_project_config(project_payload)
+            style = _style_reference_ids(connection, row["id"], {"projectConfig": public_config, "bookId": row["book_id"]})
             _validated_analysis_inputs(project_payload.get("analysisInputs"))
             if not _is_sha256(
                 project_payload.get("analysisInputFingerprint")
@@ -1887,6 +1900,7 @@ class ContinuationRepository:
                     "analysisInputFingerprint must be SHA-256"
                 )
             scene_starts = {item["id"]: start for item, _, start, _ in _scene_pages(pages_rows)}
+            unplaced = unplaced_dialogue_paths(connection, project_payload.get("typesettingChapterId"))
             page_items = [
                 _page_dto(
                     page,
@@ -1894,6 +1908,7 @@ class ContinuationRepository:
                     characters=characters,
                     forms=forms,
                     scene_start=scene_starts[page["id"]],
+                    lettering_pending=typesetting_page_path(page["ordinal"]) in unplaced,
                 )
                 for page in pages_rows
             ]
@@ -1917,6 +1932,7 @@ class ContinuationRepository:
             "sourceRunId": row["source_run_id"],
             "revision": int(row["revision"]),
             "config": public_config,
+            "imageSize": _reference_image_size(connection, style) or DEFAULT_GUIDE_SIZE,
             "scriptAlternatives": project_payload.get("scriptAlternatives", []),
             "script": (
                 {
@@ -2295,11 +2311,15 @@ class ContinuationCommandService:
             }
         )
         if chapter:
+            quality_steps = ("continuation_review_image",) + (
+                "continuation_repair_image", "continuation_verify_image",
+            ) * MAX_REVIEW_REDRAWS
             units = [
                 ("continuation_generate_script", None),
                 *(("continuation_generate_page", ordinal) for ordinal in selected),
                 ("continuation_find_references", None),
                 *(("continuation_generate_image", ordinal) for ordinal in selected),
+                *((kind, ordinal) for ordinal in selected for kind in quality_steps),
             ]
             config["chapterUnits"] = [ordinal for _, ordinal in units]
             items = (JobItemSpec(page_id=None, step_kinds=tuple(kind for kind, _ in units)),)
@@ -2364,7 +2384,8 @@ class ContinuationCommandService:
                     ),
                     continuation_project_id=project_id,
                     config=config,
-                    target_display={"continuationAction": config["continuationAction"]},
+                    target_display={"continuationAction": config["continuationAction"],
+                                    **({"stepCount": len(units)} if chapter else {})},
                     items=items,
                 ),
             ),
@@ -2382,6 +2403,7 @@ class ContinuationCommandService:
         idempotency_key: str,
         redraw: Mapping[str, Any] | None = None,
         review_fixes: bool = False,
+        composition_guide: bool = True,
     ) -> dict[str, object]:
         selected = _selected_ordinals(ordinals)
         idempotency_scope = f"POST:createContinuationJob:{book_id}"
@@ -2389,6 +2411,7 @@ class ContinuationCommandService:
             "kind": "repair" if review_fixes else "images",
             "ordinals": selected,
             **({"redraw": dict(redraw)} if redraw else {}),
+            **({"compositionGuide": False} if not composition_guide else {}),
         }
         replay = self.jobs.idempotency_replay(
             scope=idempotency_scope,
@@ -2404,9 +2427,11 @@ class ContinuationCommandService:
         with self.engine.connect() as connection:
             repairs = _review_repairs(connection, project_id, selected) if review_fixes else {}
             selected_for_job = list(repairs) if review_fixes else selected
-            targets = _image_targets(connection, project_id, config, selected_for_job, lettering_by_page={
-                ordinal: source["dialogue_layout_json"] is not None for ordinal, source in repairs.items()
-            })
+            targets = _image_targets(
+                connection, project_id, config, selected_for_job,
+                lettering_by_page={ordinal: source["dialogue_layout_json"] is not None for ordinal, source in repairs.items()},
+                composition_guide=composition_guide and redraw is None and not review_fixes,
+            )
             initial_references = _style_reference_ids(connection, project_id, config)
             for target in targets:
                 if review_fixes:
@@ -2604,8 +2629,10 @@ class ContinuationCommandService:
                 continuation_pages.c.project_id == project_id, continuation_image_versions.c.is_active.is_(True),
                 continuation_image_versions.c.dialogue_layout_json.is_not(None),
             ).limit(1))
+        pending_dialogue = []
         if data_root is not None and (lettering or _mapping(_load(project["payload_json"])).get("typesettingChapterId")):
-            open_typesetting_chapter(self.engine, data_root, book_id, episode=project["episode"])
+            delivery = open_typesetting_chapter(self.engine, data_root, book_id, episode=project["episode"])
+            pending_dialogue = delivery["pendingDialoguePages"]
         with self.engine.connect() as connection:
             project = connection.execute(select(continuation_projects).where(
                 continuation_projects.c.id == project_id,
@@ -2654,7 +2681,8 @@ class ContinuationCommandService:
                     ),
                     continuation_project_id=project_id,
                     config=config,
-                    target_display={"continuationAction": "export"},
+                    target_display={"continuationAction": "export",
+                                    **({"pendingDialoguePages": pending_dialogue} if pending_dialogue else {})},
                     items=(
                         JobItemSpec(
                             page_id=None,
@@ -2955,12 +2983,17 @@ class DefaultContinuationAlgorithms:
             '"characters":["角色名称"],"scene":"场景名",'
             '"outfitChanges":{"角色名":"在本场明确换上的造型描述"},'
             '"readingOrder":"rtl","panels":[{"action":"本格镜头、人物动作、服装、道具",'
+            '"frame":[左,上,右,下],"figures":[{"character":"角色名称","box":[左,上,右,下],"facing":"front"}],'
             '"dialogue":[{"speaker":"角色名","text":"原句","direction":"vertical",'
             '"box":[左,上,右,下]}]}]}。'
             "panels 是唯一的画格与对白安排，按阅读顺序逐格写镜头、动作和出场人物。"
             "同一格内按对白的先后排列，只在说话的那一格写一次原句。旁白和音效的 speaker 可留空。"
             "中文台词沿用脚本的简繁；横排写 horizontal，竖排写 vertical；"
-            "对白框坐标相对整页为 0 至 1000。避开脸和格线。无对白的格用空数组。"
+            "格框、人物与对白框坐标都相对整页为 0 至 1000。画格之间留出白缝，大小按镜头节奏安排。"
+            "figures 只写本格实际露脸或出现身体的角色，按从远到近填写；角色名与 characters 一致。"
+            "人物框从可见头顶到身体末端。朝向用 front、back、left 或 right。无人时填空数组。"
+            "若剧情确实安排了跨格的前景人物，以一个跨过格线的大框表示同一个人。"
+            "对白框避开脸和格线。每句占独立气泡，位置与阅读顺序一致。无对白的格用空数组。"
             "并列画格与同排气泡默认从右向左，左向右时用 readingOrder=ltr。对白框坐标也按这个顺序安排。"
             "storyText 只概括本页剧情，continuityText 只写剧情承接，均为字符串。"
             "characters 只填写本页出场角色的名称字符串，无人出场时填空数组。"
@@ -3064,6 +3097,9 @@ class ContinuationWorkerService:
                 if not groups:
                     return None
                 return {**config, "referenceScenes": groups, "referencePlan": snapshots}
+            if action in {"review", "repair", "verify"}:
+                target = _chapter_quality_target(connection, config, ordinal, action, storage=self.storage)
+                return {**config, "targets": [target]} if target else None
             active = connection.scalar(select(continuation_image_versions.c.id).join(
                 continuation_pages, continuation_pages.c.id == continuation_image_versions.c.continuation_page_id,
             ).where(
@@ -3077,6 +3113,21 @@ class ContinuationWorkerService:
                 raise JobConflict("分镜在整话任务运行期间已更新，请重新继续")
             return {**config, "targets": targets}
 
+    def _bind_quality_inputs(self, fence, step, version, inputs):
+        # Chapter steps share one item. Freeze each review or repair with its own asset roles.
+        prefix = f"quality_{step['stepOrdinal']:06d}_{version}_"
+        frozen = self.jobs.bind_explicit_item_inputs(
+            fence, item_id=str(step["itemId"]), role_prefix=prefix,
+            assets_by_role={prefix + role: asset for role, asset in inputs.items()},
+        )
+        return {role.removeprefix(prefix): asset for role, asset in frozen.items()}
+
+    def _finish_quality_error(self, fence, step, ordinal, label, error):
+        checkpoint = {"ordinal": ordinal, "qualityError": type(error).__name__}
+        self.jobs.complete_step(fence, step_id=str(step["stepId"]), checkpoint=checkpoint)
+        log_result(f"第 {ordinal} 页{label}未完成，保留当前画面", (error,))
+        return {**checkpoint, "__already_published__": True}
+
     def handle(
         self,
         fence: AttemptFence,
@@ -3088,11 +3139,12 @@ class ContinuationWorkerService:
         kind = str(step["stepKind"])
         if kind in {"continuation_generate_script", "continuation_generate_page"}:
             credential_sections = ("chat",)
-        elif kind in {"continuation_find_references", "continuation_review_image"}:
+        elif kind in {"continuation_find_references", "continuation_review_image", "continuation_verify_image"}:
             credential_sections = ("vlm",)
         elif kind in {
             "continuation_generate_character_sheet",
             "continuation_generate_image",
+            "continuation_repair_image",
         }:
             credential_sections = ()
         elif kind == "continuation_export":
@@ -3106,9 +3158,12 @@ class ContinuationWorkerService:
             "continuation_generate_image": "images",
             "continuation_find_references": "references",
             "continuation_review_image": "review",
+            "continuation_repair_image": "repair",
+            "continuation_verify_image": "verify",
             "continuation_export": "export",
         }[kind]
-        if raw_config.get("continuationAction") == "chapter":
+        chapter = raw_config.get("continuationAction") == "chapter"
+        if chapter:
             prepared_config = self._chapter_stage(raw_config, step, expected_action)
             if prepared_config is None:
                 checkpoint = {"reused": True}
@@ -3388,8 +3443,9 @@ class ContinuationWorkerService:
                         "thumbnailAssetId": thumbnail_asset.id,
                     }
                 )
-        elif kind == "continuation_generate_image":
+        elif kind in {"continuation_generate_image", "continuation_repair_image"}:
             target = _continuation_job_target(config, step)
+            auto_repair = kind == "continuation_repair_image"
             page_id = target.get("pageId")
             try:
                 target_ordinal = _positive_integer(
@@ -3421,6 +3477,7 @@ class ContinuationWorkerService:
             image_skipped = current_revision != target_revision
             checkpoint = {}
             generation = None
+            expected_size = None
             if image_skipped:
                 asset = None
                 thumbnail_asset = None
@@ -3443,39 +3500,78 @@ class ContinuationWorkerService:
                     raise JobConflict(
                         "continuation image reference snapshot is invalid"
                     )
-                image_inputs = _target_image_inputs({**target, "referenceAssetIds": reference_asset_ids})
-                frozen_references = self.jobs.bind_explicit_item_inputs(
-                    fence,
-                    item_id=str(step["itemId"]),
-                    assets_by_role=image_inputs,
-                    role_prefix=(f"continuation_reference_{target_ordinal:06d}_"
-                                 if raw_config.get("chapterUnits") else None),
-                )
+                redraw = target.get("redraw")
+                image_inputs = _target_image_inputs({
+                    **target, "referenceAssetIds": [] if redraw and auto_repair else reference_asset_ids,
+                })
+                if auto_repair:
+                    frozen_references = self._bind_quality_inputs(fence, step, target["repairOf"], image_inputs)
+                else:
+                    frozen_references = self.jobs.bind_explicit_item_inputs(
+                        fence, item_id=str(step["itemId"]), assets_by_role=image_inputs,
+                        role_prefix=f"continuation_reference_{target_ordinal:06d}_" if chapter else None,
+                    )
                 reference_paths = [
                     self.storage.resolve_relative_path(
                         str(frozen_references[role]["relative_path"])
                     )
                     for role in sorted(frozen_references) if role.startswith("continuation_reference_")
                 ]
-                redraw = target.get("redraw")
+                prompt = base_prompt = target.get("prompt", target_payload["finalPrompt"])
+                guide_asset_id = target.get("guideAssetId")
+                panel_redraw = False
                 if redraw:
                     source = self.storage.resolve_relative_path(
                         str(frozen_references[f"continuation_redraw_{target_ordinal:06d}"]["relative_path"]),
                     )
-                    with tempfile.TemporaryDirectory(prefix="saber-continuation-") as temporary:
-                        crop = Path(temporary) / "selection.png"
-                        context = redraw_input(source, redraw["box"], crop)
-                        edited = self.algorithms.generate_image(
-                            prompt=("局部修整第 1 张图。保留输入裁片的朝向、比例、绘画笔触和现有分格，不改其余内容。"
-                                    "输出同构图的完整裁片。修改说明：" + redraw["instruction"]),
-                            reference_paths=[crop, *reference_paths],
-                            config=self._with_credentials(config, section_names=("imageEdit",)),
-                        )
-                    image_bytes = paste_redraw(source, redraw["box"], context, edited)
+                    panel_redraw = redraw.get("wholePanel", False)
+                    if panel_redraw:
+                        issue, = target["repairIssues"]
+                        panel = target_payload["panels"][issue["panel"] - 1]
+                        prompt = ("画出一格新的漫画。第 1 张只规定这一格的画幅。第 2 张是同一页中已画好的其他格，"
+                                  "用来参考角色、服装、道具、绘画风格和已经画对的动作。"
+                                  "选用能清楚看见指定动作的新机位，人物朝向和镜头按本格需要重构。"
+                                  "只输出第 1 张画幅里的完整单格，去掉草图编号。")
+                        if shot := issue.get("replacementShot"):
+                            prompt += f"\n本格的新镜头：{shot}"
+                        else:
+                            prompt += f"\n本格剧情：{panel['action']}\n要解决的连续性问题：{issue['message']}"
+                        lines = panel["dialogue"]
+                        if lines:
+                            reading_order = target.get("artworkReadingOrder") or target_payload.get("readingOrder")
+                            direction = "从左到右" if reading_order == "ltr" else "从右到左"
+                            if "lettering" in target:
+                                speakers = "、".join(line["speaker"] or "旁白" for line in lines)
+                                prompt += f"\n留 {len(lines)} 个空白气泡，{direction}依次是：{speakers}。"
+                            else:
+                                prompt += f"\n按{direction}逐句排入以下对白。\n{dialogue_text(lines)}"
+                        else:
+                            prompt += "\n本格无对白。"
+                    else:
+                        prompt = ("局部修整第 1 张图。保持输入裁片的朝向、比例、绘画笔触和现有分格，"
+                                  "只改说明指出的部位，输出同构图的完整裁片。")
+                        if auto_repair:
+                            prompt += "第 2 张是同一整页，用来核对其他格中的动作和道具，只输出第 1 张裁片。"
+                            reference_paths = [source]
+                        prompt += "\n" + redraw["instruction"]
                     if previous := target.get("sourceGeneration"):
-                        generation = {key: value for key, value in previous.items() if key != "repairOf"}
+                        generation = {key: value for key, value in previous.items()
+                                      if key not in {"repairOf", "repairFrom", "autoRepairRevision", "repairRegion"}}
                 else:
-                    prompt = target.get("prompt", target_payload["finalPrompt"])
+                    if target.get("drawGuide"):
+                        width, height = map(int, target["imageSize"].split("x"))
+                        guide = self.storage.publish_bytes(
+                            guide_png(target_payload["panels"], (width, height)), extension="png", mime_type="image/png",
+                            width=width, height=height,
+                        )
+                        role = f"continuation_guide_{target_ordinal:06d}"
+                        bound_guide = self.jobs.bind_explicit_item_inputs(
+                            fence, item_id=str(step["itemId"]), assets_by_role={role: guide.id},
+                            role_prefix=role,
+                        )[role]
+                        guide_asset_id = str(bound_guide["id"])
+                        reference_paths.insert(0, self.storage.resolve_relative_path(str(bound_guide["relative_path"])))
+                        reference_asset_ids = [guide_asset_id, *reference_asset_ids]
                     if scene_page_id := target.get("sceneAnchorPageId"):
                         with self.engine.connect() as connection:
                             anchor_id = connection.scalar(select(continuation_image_versions.c.asset_id).where(
@@ -3500,36 +3596,63 @@ class ContinuationWorkerService:
                             raise JobConflict("旧审片使用画面编号，请重新审片后重绘")
                         repair_role = f"continuation_repair_{target_ordinal:06d}"
                         if repair_role in frozen_references:
+                            repair_source = frozen_references[repair_role]
                             reference_paths.append(self.storage.resolve_relative_path(
-                                str(frozen_references[repair_role]["relative_path"]),
+                                str(repair_source["relative_path"]),
                             ))
+                            if auto_repair and repair_source["width"] and repair_source["height"]:
+                                expected_size = (repair_source["width"], repair_source["height"])
                             prompt += "\n\n最后一张是待修画面。保留未涉及的构图、人物、造型、色彩及已有的正确对白。"
                         prompt += "\n\n只修正下列问题，以前面的分镜作为交付要求。"
+                        if target.get("recomposePanel"):
+                            prompt += "局部修改未修好动作，可以为问题画格改用能清楚表现该动作的机位，保留其他画格。"
                         if "lettering" not in target:
                             prompt += "需要改字的气泡，先去掉错误文字，再逐字写入分镜中的原句。"
-                        for issue in target["repairIssues"]:
-                            instructions = []
-                            if location := issue.get("observedLocation"):
-                                instructions.append(f"待修图位置：{location}")
-                            if "panel" in issue:
-                                instructions.append(f"目标为分镜第 {issue['panel']} 格")
-                            instructions.append(issue["fix"])
-                            prompt += "\n" + "。".join(instructions)
-                    image_bytes = self.algorithms.generate_image(
-                        prompt=prompt,
-                        reference_paths=reference_paths,
-                        config=self._with_credentials(config, section_names=("imageEdit" if reference_paths else "imageGen",)),
-                        size=target.get("imageSize"),
-                    )
+                        prompt += "\n" + _repair_instruction(target["repairIssues"], include_evidence=auto_repair)
+                try:
+                    if redraw:
+                        with tempfile.TemporaryDirectory(prefix="saber-continuation-") as temporary:
+                            crop = Path(temporary) / "selection.png"
+                            if panel_redraw:
+                                reference = Path(temporary) / "context.png"
+                                context = omit_panel_from_reference(source, redraw["box"], reference)
+                                width, height = context[2] - context[0], context[3] - context[1]
+                                crop.write_bytes(guide_png([{"frame": [20, 20, 980, 980], "figures": [], "dialogue": []}],
+                                                           (width, height)))
+                                reference_paths = [reference]
+                            else:
+                                context = redraw_input(source, redraw["box"], crop)
+                            edited = self.algorithms.generate_image(
+                                prompt=prompt, reference_paths=[crop, *reference_paths],
+                                config=self._with_credentials(config, section_names=("imageEdit",)),
+                            )
+                        image_bytes = paste_redraw(source, redraw["box"], context, edited)
+                    else:
+                        image_bytes = self.algorithms.generate_image(
+                            prompt=prompt,
+                            reference_paths=reference_paths,
+                            config=self._with_credentials(config, section_names=("imageEdit" if reference_paths else "imageGen",)),
+                            size=target.get("imageSize"),
+                        )
+                    asset, thumbnail_asset = self._publish_generated_image(image_bytes, expected_size=expected_size)
+                except _QUALITY_MODEL_ERRORS + (UnidentifiedImageError,) as exc:
+                    if not auto_repair:
+                        raise
+                    return self._finish_quality_error(fence, step, target_ordinal, "自动重绘", exc)
+                if not redraw or auto_repair:
                     generation = {"prompt": prompt, "referenceAssetIds": reference_asset_ids,
-                                  "imageSize": target.get("imageSize")}
+                                  "imageSize": target.get("imageSize"),
+                                  "readingOrder": target.get("artworkReadingOrder") or target_payload.get("readingOrder", "rtl")}
+                    if guide_asset_id:
+                        generation["guideAssetId"] = guide_asset_id
                     if "plannedPanelCount" in target:
                         generation["plannedPanelCount"] = target["plannedPanelCount"]
                     if "repairOf" in target:
                         generation.update(repairOf=target["repairOf"], basePrompt=base_prompt)
-                asset, thumbnail_asset = self._publish_generated_image(
-                    image_bytes
-                )
+                    if auto_repair:
+                        generation.update(autoRepairRevision=target_revision, repairFrom=target["repairFrom"])
+                        if redraw:
+                            generation["repairRegion"] = {"box": redraw["box"], "wholePanel": panel_redraw}
 
             def publish(connection: Connection) -> bool:
                 if image_skipped:
@@ -3540,7 +3663,7 @@ class ContinuationWorkerService:
                             "reason": "page_prompt_changed_before_generation",
                         }
                     )
-                    return False
+                    return auto_repair
                 current_revision = connection.execute(
                     select(continuation_pages.c.revision).where(
                         continuation_pages.c.id == page_id
@@ -3554,7 +3677,7 @@ class ContinuationWorkerService:
                             "reason": "page_prompt_changed_during_generation",
                         }
                     )
-                    return False
+                    return auto_repair
                 if asset is None or thumbnail_asset is None:
                     raise JobConflict(
                         "continuation image result is missing before publication"
@@ -3605,31 +3728,55 @@ class ContinuationWorkerService:
                     }
                 )
                 return True
-        elif kind == "continuation_review_image":
+        elif kind in {"continuation_review_image", "continuation_verify_image"}:
             target = _continuation_job_target(config, step)
             target_ordinal = target["ordinal"]
-            inputs = self.jobs.bind_explicit_item_inputs(
-                fence, item_id=str(step["itemId"]), assets_by_role=target["reviewInputs"],
-            )
+            if chapter:
+                inputs = self._bind_quality_inputs(fence, step, target["reviewVersion"], target["reviewInputs"])
+            else:
+                inputs = self.jobs.bind_explicit_item_inputs(
+                    fence, item_id=str(step["itemId"]), assets_by_role=target["reviewInputs"],
+                )
             images = [self.storage.resolve_relative_path(str(inputs[role]["relative_path"])).read_bytes()
                       for role in sorted(inputs)]
             recipe = target.get("reviewRecipe")
-            issues = review_page(
-                images, image_roles=target["reviewRoles"],
-                production_prompt=recipe["prompt"] if recipe else target["reviewPrompt"],
-                planned_panel_count=recipe["plannedPanelCount"] if recipe else 0,
-                editable_dialogue=target["reviewEditable"], config=config,
-            )
+            previous = target.get("comparisonSource")
+            try:
+                issues = review_page(
+                    images, image_roles=target["reviewRoles"],
+                    production_prompt=recipe["prompt"] if recipe else target["reviewPrompt"],
+                    planned_panel_count=recipe["plannedPanelCount"] if recipe else 0,
+                    editable_dialogue=target["reviewEditable"], config=config,
+                    **({"repair_issues": previous["issues"]} if previous else {}),
+                )
+            except _QUALITY_MODEL_ERRORS as exc:
+                if not chapter:
+                    raise
+                return self._finish_quality_error(fence, step, target_ordinal, "重绘复审" if previous else "自动审片", exc)
             checkpoint = {"ordinal": target_ordinal, "version": target["reviewVersion"], "issues": issues}
             review = {"issues": issues}
             if recipe:
                 review.update(plannedPanelCount=recipe["plannedPanelCount"], basis=_review_basis(recipe))
+            if chapter:
+                review["autoReviewRevision"] = target["baseRevision"]
 
             def publish(connection: Connection) -> bool:
+                now = utcnow()
+                if previous:
+                    checkpoint["adopted"] = not any(issue["severity"] == "blocking" for issue in issues) and _comparison_is_current(
+                        connection, previous["id"], target["baseRevision"], config["projectRevision"],
+                    )
+                    if checkpoint["adopted"]:
+                        review["autoReviewRevision"] += 1
                 changed = connection.execute(update(continuation_image_versions).where(
                     continuation_image_versions.c.id == target["reviewVersionId"],
-                ).values(review_json=_json(review), updated_at=utcnow()))
-                return changed.rowcount == 1
+                ).values(review_json=_json(review), updated_at=now))
+                if changed.rowcount != 1:
+                    checkpoint.update(skipped=True, reason="review_version_changed")
+                    return chapter
+                if checkpoint.get("adopted"):
+                    _activate_image_version(connection, target["pageId"], target["reviewVersionId"], now)
+                return True
         elif kind == "continuation_find_references":
             groups = config.get("referenceScenes")
             legacy_inputs = groups is None
@@ -3810,7 +3957,7 @@ class ContinuationWorkerService:
                     f"版本：{checkpoint.get('version')}",
                 ),
             )
-        elif kind == "continuation_generate_image":
+        elif kind in {"continuation_generate_image", "continuation_repair_image"}:
             if checkpoint.get("skipped"):
                 log_result(
                     "续写图片已跳过",
@@ -3818,13 +3965,15 @@ class ContinuationWorkerService:
                 )
             else:
                 log_result(
-                    f"第 {target_ordinal} 页续写图片生成完成",
+                    f"第 {target_ordinal} 页{'自动重绘' if auto_repair else '续写图片生成'}完成",
                     (f"版本：{checkpoint.get('version')}",),
                 )
         elif kind == "continuation_find_references":
             log_result("原作角色参考", json_details(checkpoint))
         elif kind == "continuation_review_image":
             log_result(f"第 {target_ordinal} 页审片完成", (f"发现 {len(issues)} 项待核对内容",))
+        elif kind == "continuation_verify_image":
+            log_result(f"第 {target_ordinal} 页复审完成", ("已采用重绘版" if checkpoint.get("adopted") else "保留当前画面",))
         elif kind == "continuation_export":
             log_result(
                 "续写作品导出完成",
@@ -3882,8 +4031,10 @@ class ContinuationWorkerService:
                 rows.extend(selected)
         return [str(asset_id) for asset_id in reversed(rows)]
 
-    def _publish_generated_image(self, payload: bytes):
+    def _publish_generated_image(self, payload: bytes, *, expected_size: tuple[int, int] | None = None):
         image_info = _image_info(payload)
+        if expected_size is not None and (image_info["width"], image_info["height"]) != expected_size:
+            raise ValueError("自动重绘的尺寸与原画不同")
         thumbnail = _thumbnail_image(payload)
         asset = self.storage.publish_bytes(
             payload,
@@ -4098,7 +4249,7 @@ def _mapping(value: object) -> dict[str, Any]:
 
 def _continuation_image_prompt(
     payload: Mapping[str, Any], references: Mapping[str, Sequence[str]],
-    *, editable: bool = False, outfits: Mapping[str, str] | None = None,
+    *, editable: bool = False, outfits: Mapping[str, str] | None = None, with_guide: bool = False,
 ) -> str:
     panels = payload.get("panels")
     dialogue = payload["dialogueText"].strip()
@@ -4126,10 +4277,21 @@ def _continuation_image_prompt(
             ("本页分镜", story), ("本页对白", dialogue if not editable else ""),
             ("出场角色", characters), ("绘制说明", notes),
         ]
+    if with_guide:
+        labels = figure_labels(panels)
+        lines.append(
+            "第 1 张是本页构图草图。黑线固定分格和留白，P 编号是画格阅读顺序。"
+            "红色剪影固定每个角色的出场、相对站位、大小和前后遮挡。"
+            "跨出格线的剪影是一整个人物，按草图画在格线前。"
+            "蓝色椭圆是每句对白对应的气泡，按格号和句子编号阅读，两个相接的椭圆仍是两个气泡。"
+            "清稿中只保留相应的画格、角色和对白气泡，去除所有示意色、草图文字和编号。"
+        )
+        if labels:
+            lines.append("草图里的人物编号对应：" + "、".join(f"{label}＝{name}" for name, label in labels.items()) + "。")
     if references:
         purpose = "；".join(
             f"第{index}张：{'、'.join(labels)}"
-            for index, labels in enumerate(references.values(), 1)
+            for index, labels in enumerate(references.values(), 2 if with_guide else 1)
         )
         lines.append(
             f"参考图用途（按输入顺序）：{purpose}。"
@@ -4271,25 +4433,29 @@ def _reference_scenes(connection, project_id, config):
     return groups, snapshots
 
 
-def _image_targets(connection, project_id, config, selected=None, *, lettering_by_page=None):
+def _reference_image_size(connection, style: Sequence[str]) -> str | None:
+    if not style:
+        return None
+    width, height = connection.execute(
+        select(assets.c.width, assets.c.height).where(assets.c.id == style[0])
+    ).one()
+    if not width or not height:
+        return None
+    if width > height:
+        return "1536x1024"
+    if width == height:
+        return "1024x1024"
+    return DEFAULT_GUIDE_SIZE
+
+
+def _image_targets(connection, project_id, config, selected=None, *, lettering_by_page=None, composition_guide=True):
     wanted = set(selected) if selected is not None else None
     rows = _continuation_page_rows(connection, project_id)
     page_ids = {row["ordinal"]: str(row["id"]) for row in rows}
     if wanted is not None and wanted.difference(page_ids):
         raise ValueError("continuation page ordinal is out of range")
     style = _style_reference_ids(connection, project_id, config)
-    image_size = None
-    if style:
-        width, height = connection.execute(
-            select(assets.c.width, assets.c.height).where(assets.c.id == style[0])
-        ).one()
-        if width and height:
-            if width > height:
-                image_size = "1536x1024"
-            elif width < height:
-                image_size = "1024x1536"
-            else:
-                image_size = "1024x1024"
+    image_size = _reference_image_size(connection, style)
     characters, forms = _character_reference_catalog(connection, project_id)
     aliases = {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]}
     continuation_asset = config.get("previousEpisode", {}).get("assetId")
@@ -4329,8 +4495,13 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
             outfit_names.get(name.casefold(), name): outfit for name, outfit in outfits.items()
             if outfit_names.get(name.casefold(), name) in present
         })
+        with_guide = composition_guide and bool(payload.get("panels")) and bool(config.get("imageEdit", {}).get("provider"))
+        if with_guide:
+            payload["panels"] = composition_panels(
+                payload["panels"], reading_order=payload["readingOrder"], characters=payload["characters"],
+            )
         prompt = _continuation_image_prompt(
-            payload, references, editable=editable, outfits=page_outfits,
+            payload, references, editable=editable, outfits=page_outfits, with_guide=with_guide,
         )
         if not prompt:
             raise InsightConflict(f"第 {ordinal} 页需要分镜或绘制说明")
@@ -4339,7 +4510,8 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
             "pageId": str(row["id"]), "ordinal": ordinal, "baseRevision": int(row["revision"]),
             "payload": payload, "prompt": prompt, "referenceAssetIds": list(references),
             "plannedPanelCount": len(payload.get("panels", ())),
-            **({"imageSize": image_size} if image_size else {}),
+            **({"drawGuide": True} if with_guide else {}),
+            **({"imageSize": image_size or DEFAULT_GUIDE_SIZE} if with_guide or image_size else {}),
             **({"sceneAnchorPageId": scene_anchor_page_id} if scene_anchor_page_id else {}),
             **({"lettering": payload["lettering"]} if editable else {}),
         })
@@ -4348,11 +4520,40 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
     return targets
 
 
-def _project_page_versions(connection, project_id):
+def _activate_image_version(connection: Connection, page_id: str, version_id: str, now: datetime) -> None:
+    connection.execute(update(continuation_image_versions).where(
+        continuation_image_versions.c.continuation_page_id == page_id,
+        continuation_image_versions.c.is_active.is_(True),
+    ).values(is_active=False, updated_at=now))
+    connection.execute(update(continuation_image_versions).where(
+        continuation_image_versions.c.id == version_id,
+    ).values(is_active=True, updated_at=now))
+    connection.execute(update(continuation_pages).where(
+        continuation_pages.c.id == page_id,
+    ).values(revision=continuation_pages.c.revision + 1))
+
+
+def _comparison_is_current(connection, source_id, page_revision, project_revision):
+    return connection.scalar(select(continuation_image_versions.c.id).join(
+        continuation_pages, continuation_pages.c.id == continuation_image_versions.c.continuation_page_id,
+    ).join(continuation_projects, continuation_projects.c.id == continuation_pages.c.project_id).where(
+        continuation_image_versions.c.id == source_id,
+        continuation_image_versions.c.is_active.is_(True),
+        continuation_pages.c.revision == page_revision,
+        continuation_projects.c.revision == project_revision,
+    )) is not None
+
+
+def _project_page_versions(connection, project_id, *, ordinal=None):
     versions = continuation_image_versions
-    return connection.execute(select(versions, continuation_pages.c.ordinal.label("page_ordinal")).join(
+    statement = select(
+        versions, continuation_pages.c.ordinal.label("page_ordinal"), continuation_pages.c.revision.label("page_revision"),
+    ).join(
         continuation_pages, continuation_pages.c.id == versions.c.continuation_page_id,
-    ).where(continuation_pages.c.project_id == project_id).order_by(continuation_pages.c.ordinal)).mappings().all()
+    ).where(continuation_pages.c.project_id == project_id).order_by(continuation_pages.c.ordinal)
+    if ordinal is not None:
+        statement = statement.where(continuation_pages.c.ordinal == ordinal)
+    return connection.execute(statement).mappings().all()
 
 
 def _generation(row):
@@ -4367,6 +4568,7 @@ def _drawing_recipe(target, version):
             "plannedPanelCount": generation["plannedPanelCount"],
             "referenceAssetIds": generation["referenceAssetIds"],
             "imageSize": generation.get("imageSize"),
+            **({"guideAssetId": generation["guideAssetId"]} if "guideAssetId" in generation else {}),
         }
     # Older recipes can contain layout instructions from two different storyboards.
     return {
@@ -4387,6 +4589,9 @@ def _review_result(row) -> dict[str, Any]:
 
 def _public_review(row) -> dict[str, Any]:
     result = _review_result(row)
+    if "issues" in result:
+        result["issues"] = [{key: value for key, value in issue.items() if key not in {"repairBox", "replacementShot"}}
+                            for issue in result["issues"]]
     return {key: result[key] for key in ("issues", "plannedPanelCount") if key in result}
 
 
@@ -4395,6 +4600,66 @@ def _reviewed_blockers(row):
     if "basis" not in result:
         return []
     return [issue for issue in result["issues"] if issue["severity"] == "blocking"]
+
+
+def _chapter_quality_target(connection, config, ordinal, action, *, storage):
+    project_id = config["projectId"]
+    versions = _project_page_versions(connection, project_id, ordinal=ordinal)
+    source = next((row for row in versions if row["is_active"]), None)
+    if source is None:
+        return None
+    revision = source["page_revision"]
+    reviewed = _review_result(source).get("autoReviewRevision") == revision
+    if action == "review":
+        return None if reviewed else _review_targets(connection, project_id, config, [ordinal], source["version"])[0]
+    if not reviewed or not _reviewed_blockers(source):
+        return None
+
+    recipes = [(row, _generation(row)) for row in versions]
+    candidate = max(
+        (row for row, recipe in recipes if recipe.get("repairOf") == source["version"]
+         and recipe.get("autoRepairRevision") == revision),
+        key=lambda row: row["version"], default=None,
+    )
+    pending = candidate is not None and not _review_result(candidate)
+    if action == "verify":
+        if not pending:
+            return None
+        previous_version = _generation(candidate).get("repairFrom")
+        previous = next((row for row in versions if row["version"] == previous_version), source)
+        return _review_targets(connection, project_id, config, [ordinal], candidate["version"],
+                               compare_with=source, before_repair=previous)[0]
+
+    if pending or sum("repairOf" in recipe for _, recipe in recipes) >= MAX_REVIEW_REDRAWS:
+        return None
+    target, = _image_targets(
+        connection, project_id, config, [ordinal], composition_guide=False,
+        lettering_by_page={ordinal: source["dialogue_layout_json"] is not None},
+    )
+    if target["payload"].get("staleReason"):
+        return None
+    before = candidate if candidate is not None and _reviewed_blockers(candidate) else source
+    _apply_review_repair(target, source, before_repair=before)
+    target["repairFrom"] = before["version"]
+    issues = target["repairIssues"]
+    if len(issues) == 1 and (box := issues[0].get("repairBox")):
+        previous = _generation(before).get("repairRegion")
+        repeated = previous and all(
+            max(box[axis], previous["box"][axis]) < min(box[axis + 2], previous["box"][axis + 2]) for axis in (0, 1)
+        )
+        if repeated:
+            panel = issues[0].get("panel", 0)
+            if previous["wholePanel"] or not 0 < panel <= len(target["payload"].get("panels", [])):
+                box = None
+            else:
+                path = connection.scalar(select(assets.c.relative_path).where(assets.c.id == before["asset_id"]))
+                box = enclosing_panel_box(storage.resolve_relative_path(path), box)
+        if box is not None:
+            target["redraw"] = {"box": box, "sourceId": target.pop("repairSource"), "wholePanel": bool(repeated),
+                                "instruction": _repair_instruction(issues, include_evidence=True)}
+        else:
+            target["recomposePanel"] = True
+    return target
 
 
 def _review_repairs(connection, project_id, selected):
@@ -4412,7 +4677,7 @@ def _review_repairs(connection, project_id, selected):
     return repairs
 
 
-def _apply_review_repair(target, source):
+def _apply_review_repair(target, source, *, before_repair=None):
     recipe = _drawing_recipe(target, source)
     if _review_result(source).get("basis") != _review_basis(recipe):
         raise InsightConflict(f"第 {target['ordinal']} 页的审片依据已变化，请重新审片")
@@ -4421,21 +4686,38 @@ def _apply_review_repair(target, source):
     target.pop("lettering", None)
     if source["dialogue_layout_json"] is not None:
         target["lettering"] = lettering_lines(_load(source["dialogue_layout_json"]))
+    target["artworkReadingOrder"] = _generation(source).get("readingOrder")
     target["repairOf"] = int(source["version"])
-    target["repairSource"] = source["asset_id"]
-    target["repairIssues"] = _reviewed_blockers(source)
+    before = before_repair or source
+    target["repairSource"] = before["asset_id"]
+    target["repairIssues"] = _reviewed_blockers(before)
+
+
+def _repair_instruction(issues, *, include_evidence):
+    lines = []
+    for issue in issues:
+        parts = []
+        if location := issue.get("observedLocation"):
+            parts.append(f"待修图位置：{location}")
+        if "panel" in issue:
+            parts.append(f"目标为分镜第 {issue['panel']} 格")
+        if include_evidence:
+            parts.append(f"当前画面的问题：{issue['message']}")
+        parts.append(issue["fix"])
+        lines.append("。".join(part.rstrip("。") for part in parts))
+    return "\n".join(lines)
 
 
 def _assert_no_review_job(connection, project_id, action):
     if connection.scalar(select(jobs.c.id).where(
         jobs.c.continuation_project_id == project_id,
         jobs.c.status.in_(NONTERMINAL_JOB_STATUSES),
-        func.json_extract(jobs.c.target_display_json, "$.continuationAction") == action,
+        func.json_extract(jobs.c.target_display_json, "$.continuationAction").in_((action, "chapter")),
     ).limit(1)) is not None:
         raise InsightConflict("该续写任务正在运行，请在任务中心查看")
 
 
-def _review_targets(connection, project_id, config, selected, version):
+def _review_targets(connection, project_id, config, selected, version, *, compare_with=None, before_repair=None):
     versions = _project_page_versions(connection, project_id)
     active = {row["page_ordinal"]: row for row in versions if row["is_active"]}
     chosen = active if version is None else {row["page_ordinal"]: row for row in versions
@@ -4443,24 +4725,34 @@ def _review_targets(connection, project_id, config, selected, version):
     ordinals = sorted(chosen) if selected is None else selected
     if not ordinals or set(ordinals) - set(chosen):
         raise InsightConflict("请先生成需要审片的画面")
-    targets = _image_targets(connection, project_id, config, ordinals, lettering_by_page={
-        ordinal: chosen[ordinal]["dialogue_layout_json"] is not None for ordinal in ordinals
-    })
+    targets = _image_targets(
+        connection, project_id, config, ordinals, composition_guide=False,
+        lettering_by_page={ordinal: chosen[ordinal]["dialogue_layout_json"] is not None for ordinal in ordinals},
+    )
     for target in targets:
         ordinal = target["ordinal"]
         row = chosen[ordinal]
         recipe = _drawing_recipe(target, row)
-        photos = {row["asset_id"]: f"待检查画面，第 {ordinal} 页"}
+        photos = [(row["asset_id"], f"待检查画面，第 {ordinal} 页")]
+        references = {}
+        if compare_with is not None:
+            before = before_repair or compare_with
+            photos.append((before["asset_id"], "重绘前的画面，用于核实旧问题是否修好"))
+            references[compare_with["asset_id"]] = "当前采用的原画，用于核对人物、服装和构图是否保持"
+            target["comparisonSource"] = {"id": compare_with["id"], "issues": _reviewed_blockers(before)}
         for adjacent in (ordinal - 1, ordinal + 1):
             if adjacent in active:
-                photos.setdefault(active[adjacent]["asset_id"], f"相邻的已采用画面，第 {adjacent} 页")
+                references.setdefault(active[adjacent]["asset_id"], f"相邻的已采用画面，第 {adjacent} 页")
         for index, asset_id in enumerate(recipe["referenceAssetIds"], 1):
-            photos.setdefault(asset_id, f"分镜提示词的第 {index} 张参考图")
+            purpose = "本页构图草图，用于核对分格、人物站位及气泡读序" if asset_id == recipe.get("guideAssetId") else f"分镜提示词的第 {index} 张参考图"
+            references.setdefault(asset_id, purpose)
+        compared_ids = {asset_id for asset_id, _ in photos}
+        photos.extend((asset_id, purpose) for asset_id, purpose in references.items() if asset_id not in compared_ids)
         target.update(
             reviewVersionId=row["id"], reviewVersion=row["version"],
             reviewInputs={f"continuation_review_{ordinal:06d}_{index:03d}": asset_id
-                          for index, asset_id in enumerate(photos, 1)},
-            reviewRoles=list(photos.values()), reviewRecipe=recipe,
+                          for index, (asset_id, _) in enumerate(photos, 1)},
+            reviewRoles=[purpose for _, purpose in photos], reviewRecipe=recipe,
             reviewEditable=row["dialogue_layout_json"] is not None,
         )
     return targets
@@ -4660,7 +4952,7 @@ def _empty_page_payload() -> dict[str, Any]:
     }
 
 
-def _validated_page_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
+def _validated_page_payload(payload: Mapping[str, Any], *, arrange_dialogue: bool = False) -> dict[str, Any]:
     required = {
         "storyText",
         "continuityText",
@@ -4732,7 +5024,7 @@ def _validated_page_payload(payload: Mapping[str, Any]) -> dict[str, Any]:
         order = payload.get("readingOrder", "rtl")
         if order not in ("rtl", "ltr"):
             raise ValueError("画格阅读顺序无效")
-        panels = page_panels(payload["panels"], reading_order=order)
+        panels = page_panels(payload["panels"], reading_order=order, arrange_dialogue=arrange_dialogue)
         lines = [line for panel in panels for line in panel["dialogue"]]
         result.update(panels=panels, readingOrder=order, dialogueText=dialogue_text(lines))
         if all("box" in line for line in lines):
@@ -4768,7 +5060,7 @@ def _validated_generated_page(result: object) -> dict[str, Any]:
         "characters": list(characters),
         "status": "ready",
         **{key: result[key] for key in ("scene", "outfitChanges", "lettering", "panels", "readingOrder") if key in result},
-    })
+    }, arrange_dialogue=True)
 
 
 def _snapshot_inputs(snapshot: AnalysisInputSnapshot) -> list[dict[str, Any]]:
@@ -4790,6 +5082,7 @@ def _page_dto(
     forms: Mapping[str, Sequence[dict[str, Any]]],
     image_versions: Sequence[Mapping[str, Any]] = (),
     scene_start: int | None = None,
+    lettering_pending: bool = False,
 ) -> dict[str, Any]:
     try:
         payload = _validated_page_payload(
@@ -4802,7 +5095,12 @@ def _page_dto(
         raise InsightConflict(
             "continuation page data is invalid; clear the project"
         ) from exc
-    remaining = MAX_REVIEW_REDRAWS - sum("repairOf" in _generation(version) for version in image_versions)
+    if "panels" in payload:
+        payload["panels"] = composition_panels(
+            payload["panels"], reading_order=payload["readingOrder"], characters=payload["characters"],
+        )
+    version_recipes = [(version, _generation(version)) for version in image_versions]
+    remaining = MAX_REVIEW_REDRAWS - sum("repairOf" in recipe for _, recipe in version_recipes)
     return {
         "continuationPageId": str(row["id"]),
         "ordinal": int(row["ordinal"]),
@@ -4810,6 +5108,9 @@ def _page_dto(
         "payload": payload,
         "castReferences": _page_cast(payload, characters, forms, scene_start=scene_start),
         "reviewRedrawsRemaining": max(0, remaining),
+        **({"letteringPending": True} if lettering_pending and any(
+            version["is_active"] and version["dialogue_layout_json"] is not None for version in image_versions
+        ) else {}),
         "imageVersions": [
             {
                 "version": int(version["version"]),
@@ -4819,10 +5120,12 @@ def _page_dto(
                     f"/api/v2/assets/{version['thumbnail_asset_id']}"
                 ),
                 "active": bool(version["is_active"]),
+                **({"guideUrl": f"/api/v2/assets/{guide_id}"} if (guide_id := recipe.get("guideAssetId")) else {}),
+                **({"automaticRepair": True} if "autoRepairRevision" in recipe else {}),
                 **({"editableDialogue": True} if version["dialogue_layout_json"] is not None else {}),
                 **({"review": _public_review(version)} if version["review_json"] else {}),
             }
-            for version in image_versions
+            for version, recipe in version_recipes
         ],
     }
 

@@ -80,11 +80,11 @@
           v-if="mode === 'story'"
           variant="primary"
           size="sm"
-          :disabled="!canProceedToScript || workInProgress || isSavingDraft || episodeComplete"
+          :disabled="!canProceedToScript || workInProgress || isSavingDraft"
           @click="handleGenerateChapter"
         >
           <UiIcon name="sparkles" :size="16" />
-          {{ isGeneratingChapter ? '生成整话中…' : (generatedPages.length ? '补齐本话' : '一键生成整话') }}
+          {{ isGeneratingChapter ? '整话处理中…' : (episodeComplete ? '审片并修整' : (generatedPages.length ? '补齐本话' : '一键生成整话')) }}
         </UiButton>
         <UiButton
           v-else-if="mode === 'storyboard' && canPlanPages"
@@ -242,7 +242,7 @@
               @update:model-value="handleScriptUpdate"
             />
           </UiField>
-          <p v-else class="continuation-workbench__script-next">可以直接生成整话，也可以先生成脚本，确认后逐页绘制。</p>
+          <p v-else class="continuation-workbench__script-next">一键生成整话会自动出图、审片，并重绘有明显问题的页。</p>
         </div>
       </section>
       <ContinuationCanvas
@@ -254,9 +254,13 @@
         :page="activePage"
         :candidate="candidateVersion"
         :can-adopt="!workInProgress && !isSavingDraft"
+        :storyboard="mode === 'storyboard'"
+        :image-size="state.imageSize.value"
+        :can-edit-composition="!workInProgress && !isSavingDraft"
         @select="selectPage"
         @adopt="activePage && handleActivateImage(activePage.page_number, $event)"
         @close-compare="selectVersion()"
+        @panels-change="activePage && handlePanelsChange(activePage.page_number, $event, activePage.reading_order ?? 'rtl')"
       >
         <template #empty-actions>
           <UiButton
@@ -598,7 +602,8 @@ import ContinuationScriptAlternatives from './continuation/ContinuationScriptAlt
 import ContinuationVersions from './continuation/ContinuationVersions.vue'
 import ExportPanel from './continuation/ExportPanel.vue'
 import PageDetailsPanel from './continuation/PageDetailsPanel.vue'
-import { canDrawPage, pageStatus } from './continuation/pagePresentation'
+import { adoptedVersion, canDrawPage, pageStatus } from './continuation/pagePresentation'
+import type { V2JobDetail } from '@/api/v2/jobs'
 import type { PageStoryField, PageStoryValue } from './continuation/pageStoryTypes'
 
 type WorkspaceMode = 'story' | 'storyboard' | 'delivery'
@@ -852,7 +857,7 @@ watch(
   [() => activePage.value?.page_number, () => activePage.value?.image_versions[0]],
   ([ordinal, next], [previousOrdinal, previous]) => {
     if (ordinal === previousOrdinal && mode.value === 'storyboard' && next && previous
-        && !next.active && next.version > previous.version) {
+        && !next.active && !next.automaticRepair && next.version > previous.version) {
       inspectorTab.value = 'versions'
       selectVersion(next.version)
     }
@@ -869,7 +874,8 @@ const imageProgress = computed(() => {
   const job = backgroundJob.value
   if (job?.target.continuationAction === 'chapter') {
     const ordinal = job.progress.currentStep?.stepOrdinal ?? 1
-    return Math.min(99, (ordinal - 1) * 100 / (state.pageCount.value * 2 + 2))
+    const count = typeof job.target.stepCount === 'number' ? job.target.stepCount : state.pageCount.value * 2 + 2
+    return Math.min(99, (ordinal - 1) * 100 / count)
   }
   return job && ['images', 'review', 'repair'].includes(String(job.target.continuationAction)) && job.progress
     ? imageProgressPercent(job.progress)
@@ -880,13 +886,21 @@ const chapterJobLabel = computed(() => {
   if (job?.target.continuationAction === 'review') return '正在审片'
   if (job?.target.continuationAction === 'repair') return '正在重绘待修页面'
   if (job?.target.continuationAction !== 'chapter') return ''
-  const ordinal = job.progress.currentStep?.stepOrdinal
-  if (!ordinal) return '整话任务等待运行'
+  const step = job.progress.currentStep
+  if (!step) return '整话任务等待运行'
+  const ordinal = step.stepOrdinal
   const count = state.pageCount.value
   if (ordinal === 1) return '正在构思整话脚本'
   if (ordinal <= count + 1) return `正在生成第 ${ordinal - 1} 页分镜`
   if (ordinal === count + 2) return '正在按场景查找角色参考'
-  return `正在绘制第 ${ordinal - count - 2} / ${count} 页`
+  if (step.kind === 'continuation_generate_image') return `正在绘制第 ${ordinal - count - 2} / ${count} 页`
+  const drawingSteps = count * 2 + 2
+  const totalSteps = job.target.stepCount
+  const qualitySteps = typeof totalSteps === 'number' ? (totalSteps - drawingSteps) / count : 3
+  const page = Math.floor((ordinal - drawingSteps - 1) / qualitySteps) + 1
+  if (step.kind === 'continuation_repair_image') return `正在自动重绘第 ${page} 页`
+  if (step.kind === 'continuation_verify_image') return `正在复审第 ${page} 页重绘`
+  return `正在审片第 ${page} 页`
 })
 const workInProgress = computed(() =>
   isGenerating.value || Boolean(backgroundJob.value)
@@ -1278,6 +1292,24 @@ async function handleRegenerateImage(pageNumber: number) {
   await imageGen.regeneratePageImage(pageNumber)
 }
 
+function showChapterCompletion(job: V2JobDetail) {
+  const checkpoints = job.items.flatMap(item => item.steps.map(step => step.checkpoint))
+  const adopted = checkpoints.filter(checkpoint => checkpoint?.adopted === true).length
+  const errors = new Set<number>()
+  for (const checkpoint of checkpoints) {
+    if (typeof checkpoint?.ordinal !== 'number') continue
+    if (checkpoint.qualityError) errors.add(checkpoint.ordinal)
+    else if (Array.isArray(checkpoint.issues)) errors.delete(checkpoint.ordinal)
+  }
+  const pending = generatedPages.value.filter(page => {
+    const review = adoptedVersion(page)?.review
+    return errors.has(page.page_number) || !review || review.issues.some(issue => issue.severity === 'blocking')
+  }).length
+  const summary = `第 ${state.episode.value} 话已出图 ${generatedPages.value.length} 页` +
+    (adopted ? `，自动采用 ${adopted} 页重绘` : '') + (pending ? `，${pending} 页仍待核对` : '，自动审片完成')
+  state.showMessage(summary, pending ? 'info' : 'success')
+}
+
 async function handleGenerateChapter() {
   const context = currentBookContext()
   if (!context || workInProgress.value || !await persistDraft()) return
@@ -1292,7 +1324,7 @@ async function handleGenerateChapter() {
     if (!isCurrent()) return
     assertContinuationJobCompleted(job, '生成整话')
     setMode('storyboard', state.pages.value[0]?.page_number)
-    state.showMessage(`第 ${state.episode.value} 话已生成 ${generatedPages.value.length} 页`, 'success')
+    showChapterCompletion(job)
   } catch (error) {
     if (isCurrent()) state.showMessage(error instanceof Error ? error.message : '整话生成失败', 'error')
   } finally {
@@ -1574,6 +1606,7 @@ watch(() => backgroundJob.value?.jobId, async jobId => {
     lastSavedReferences.value = JSON.stringify(draftReferences.value)
     restoreMode()
     assertContinuationJobCompleted(job, '续写任务')
+    if (job.target.continuationAction === 'chapter') showChapterCompletion(job)
   } catch (error) {
     if (isCurrentBookContext(context)) {
       state.showMessage(error instanceof Error ? error.message : '读取续写任务失败', 'error')

@@ -24,6 +24,7 @@ from src.backend_v2.storage.database import immediate_transaction
 from src.backend_v2.storage.font_files import private_font_bytes
 from src.backend_v2.storage.schema import (
     assets,
+    continuation_image_versions,
     metadata,
     object_commit_journal,
     platform_config,
@@ -707,4 +708,6 @@ class AssetStorageService:
                             .where(column == assets.c.id)
                         )
                     )
-        return or_(*references)
+        # A version keeps its actual guide for review after its job history is cleared.
+        guide_id = func.json_extract(continuation_image_versions.c.generation_json, "$.guideAssetId")
+        return or_(*references, assets.c.id.in_(select(guide_id).where(guide_id.is_not(None))))

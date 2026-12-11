@@ -15,7 +15,7 @@ from sqlalchemy.sql import func
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.content.repository import ContentRepository, natural_sort_key
 from src.backend_v2.editing.native import NativeEditor
-from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork, lettering_lines
+from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork, lettering_lines, pixel_box
 from src.backend_v2.insight.repository import (
     InsightConflict, InsightNotFound, mark_book_insight_derived_stale,
 )
@@ -35,6 +35,10 @@ from src.backend_v2.storage.schema import (
 )
 from src.backend_v2.timestamps import utcnow
 from src.core.config_models import BubbleState
+
+
+def typesetting_page_path(ordinal: int) -> str:
+    return f"续写-{ordinal:06d}.png"
 
 
 def open_typesetting_chapter(
@@ -75,6 +79,11 @@ def open_typesetting_chapter(
                 continuation_image_versions.c.asset_id,
                 continuation_image_versions.c.thumbnail_asset_id,
                 continuation_image_versions.c.dialogue_layout_json,
+                func.coalesce(
+                    func.json_extract(continuation_image_versions.c.generation_json, "$.readingOrder"),
+                    func.json_extract(continuation_pages.c.payload_json, "$.readingOrder"),
+                    "rtl",
+                ).label("reading_order"),
             )
             .join(
                 continuation_image_versions,
@@ -148,7 +157,7 @@ def open_typesetting_chapter(
         storage = AssetStorageService(data_root, engine)
         editor = NativeEditor(storage)
         for image in images:
-            logical_path = f"续写-{image['ordinal']:06d}.png"
+            logical_path = typesetting_page_path(image["ordinal"])
             page = by_path.get(logical_path)
             if page is None or page["asset_id"] != image["asset_id"]:
                 if (page is not None and image["dialogue_layout_json"] is None
@@ -192,10 +201,26 @@ def open_typesetting_chapter(
             )
         if updated:
             mark_book_insight_derived_stale(connection, book_id=chapter["book_id"], now=utcnow())
+        unplaced = unplaced_dialogue_paths(connection, chapter_id)
         return {
             "bookId": chapter["book_id"], "chapterId": chapter_id,
             "pagesAdded": added, "pagesUpdated": updated, "pageId": target,
+            "pendingDialoguePages": [image["ordinal"] for image in images
+                                     if image["dialogue_layout_json"] is not None
+                                     and typesetting_page_path(image["ordinal"]) in unplaced],
         }
+
+
+def unplaced_dialogue_paths(connection: Connection, chapter_id: str | None) -> set[str]:
+    if not chapter_id:
+        return set()
+    return set(connection.scalars(select(pages.c.logical_source_path).join(
+        bubbles, bubbles.c.page_id == pages.c.id,
+    ).where(
+        pages.c.chapter_id == chapter_id,
+        func.json_extract(bubbles.c.payload_json, "$.originalText") != "",
+        func.json_extract(bubbles.c.payload_json, "$.translatedText") == "",
+    )))
 
 
 def _insert_dialogue(connection, editor, page_id, image) -> None:
@@ -204,18 +229,21 @@ def _insert_dialogue(connection, editor, page_id, image) -> None:
         page_assets.c.page_id == page_id, page_assets.c.role == "editor_document",
     )):
         return
-    source = connection.scalar(select(assets.c.relative_path).where(
+    source = connection.execute(select(assets.c.relative_path, assets.c.width, assets.c.height).where(
         assets.c.id == image["asset_id"],
-    ))
+    )).one()
     lines = lettering_lines(json.loads(layout))
-    positions = fit_lettering_to_artwork(editor.storage.resolve_relative_path(source), lines)
+    positions = fit_lettering_to_artwork(editor.storage.resolve_relative_path(source.relative_path), lines,
+                                        reading_order=image["reading_order"])
     documents = []
-    for line, (left, top, right, bottom) in zip(lines, positions, strict=True):
+    for line, position in zip(lines, positions, strict=True):
+        left, top, right, bottom = position or pixel_box(line["box"], (source.width, source.height))
         width, height = right - left, bottom - top
         direction = line["direction"]
         size = min(min(width, height), round((width * height / len(line["text"])) ** .5 * .8))
         payload = BubbleState(
-            translated_text=line["text"], coords=(left, top, right, bottom),
+            original_text="" if position else line["text"],
+            translated_text=line["text"] if position else "", coords=(left, top, right, bottom),
             font_size=max(1, size), text_direction=direction, auto_text_direction=direction,
             inline_align="start" if direction == "vertical" else "center",
             block_align="center", stroke_enabled=False,
@@ -256,7 +284,7 @@ def continuation_export_images(connection: Connection, project) -> list[dict[str
     ).join(continuation_image_versions, continuation_image_versions.c.continuation_page_id == continuation_pages.c.id)
         .where(continuation_pages.c.project_id == project["id"], continuation_image_versions.c.is_active.is_(True))
         .order_by(continuation_pages.c.ordinal)):
-        rendered = lettered.get(f"续写-{row.ordinal:06d}.png")
+        rendered = lettered.get(typesetting_page_path(row.ordinal))
         if rendered is not None and rendered.source_id != row.asset_id and row.dialogue_layout_json is None:
             rendered = None
         if rendered is not None and (rendered.source_id != row.asset_id or not rendered.result_id):

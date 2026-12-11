@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from bisect import bisect_right
+from collections import Counter
 from collections.abc import Mapping, Sequence
 from io import BytesIO
 from pathlib import Path
@@ -47,8 +48,67 @@ def lettering_lines(value: object) -> list[dict[str, Any]]:
     return result
 
 
-def fit_lettering_to_artwork(source: Path, lines: Sequence[Mapping[str, Any]]) -> list[tuple[int, int, int, int]]:
-    """Fit planned text to nearby closed, blank speech balloons in the adopted art."""
+def dialogue_box_order(boxes: Sequence[Sequence[float]], *, right_to_left: bool) -> list[int]:
+    rows: list[list[int]] = []
+    for index in sorted(range(len(boxes)), key=lambda i: boxes[i][1]):
+        if not rows or boxes[index][1] >= min(boxes[other][3] for other in rows[-1]):
+            rows.append([])
+        rows[-1].append(index)
+    return [index for row in rows for index in sorted(
+        row, key=lambda i: boxes[i][0] + boxes[i][2], reverse=right_to_left,
+    )]
+
+
+def _gutter_centers(white_fraction: Any) -> list[int]:
+    import numpy as np
+
+    edges = np.flatnonzero(white_fraction >= .94)
+    return [int(run.mean()) for run in np.split(edges, np.flatnonzero(np.diff(edges) != 1) + 1)
+            if run.size >= 3 and run[0] > 3 and run[-1] < len(white_fraction) - 4]
+
+
+def enclosing_panel_box(source: Path, region: Sequence[int]) -> list[int] | None:
+    """Find the drawn panel bounded by gutters around a previously attempted edit."""
+    import numpy as np
+
+    with Image.open(source) as raw:
+        image = ImageOps.exif_transpose(raw).convert("RGB")
+        image.thumbnail((1000, 1000))
+        white = np.asarray(image).min(axis=2) >= 242
+    width, height = image.size
+    x, y, right, bottom = pixel_box(region, image.size)
+    rows = [0, *_gutter_centers(white.mean(axis=1)), height]
+    row = bisect_right(rows, (y + bottom) / 2)
+    y0, y1 = rows[row - 1:row + 1]
+    columns = [0, *_gutter_centers(white[y0:y1].mean(axis=0)), width]
+    column = bisect_right(columns, (x + right) / 2)
+    x0, x1 = columns[column - 1:column + 1]
+    if (x0, y0, x1, y1) == (0, 0, width, height) or not (x0 <= x < right <= x1 and y0 <= y < bottom <= y1):
+        return None
+    return [round(1000 * edge / length) for edge, length in zip((x0, y0, x1, y1), image.size * 2, strict=True)]
+
+
+def _balloons_in_reading_order(white, gutters, balloons, *, right_to_left):
+    limits = [0, *gutters, white.shape[0]]
+    ordered = []
+    for top, bottom in zip(limits[:-1], limits[1:], strict=True):
+        columns = _gutter_centers(white[top:bottom].mean(axis=0))
+        panels = {}
+        for label, (_, cx, cy, bw, bh) in balloons.items():
+            if top <= cy < bottom:
+                panels.setdefault(bisect_right(columns, cx), []).append(
+                    (label, (cx - bw / 2, cy - bh / 2, cx + bw / 2, cy + bh / 2)),
+                )
+        for panel in sorted(panels, reverse=right_to_left):
+            labels, boxes = zip(*panels[panel], strict=True)
+            ordered.extend(labels[index] for index in dialogue_box_order(boxes, right_to_left=right_to_left))
+    return ordered
+
+
+def fit_lettering_to_artwork(
+    source: Path, lines: Sequence[Mapping[str, Any]], *, reading_order: str = "rtl",
+) -> list[tuple[int, int, int, int] | None]:
+    """Return a position inside a drawn balloon, or None when the line cannot be placed."""
     if not lines:
         return []
     import cv2
@@ -61,14 +121,10 @@ def fit_lettering_to_artwork(source: Path, lines: Sequence[Mapping[str, Any]]) -
         image.thumbnail((1000, 1000))
         rgb = np.asarray(image)
     width, height = image.size
-    positions = [pixel_box(line["box"], original) for line in lines]
     white = rgb.min(axis=2) >= 242
     _, labels, stats, centers = cv2.connectedComponentsWithStats(white.astype(np.uint8), connectivity=4)
 
-    # White gutters determine where balloons can move vertically within a panel.
-    white_rows = np.flatnonzero(white.mean(axis=1) >= .94)
-    gutters = [int(run.mean()) for run in np.split(white_rows, np.flatnonzero(np.diff(white_rows) != 1) + 1)
-               if run.size >= 3 and run[0] > 3 and run[-1] < height - 4]
+    gutters = _gutter_centers(white.mean(axis=1))
 
     balloons = {}
     for label, (x, y, bw, bh, area) in enumerate(stats[1:], 1):
@@ -98,6 +154,7 @@ def fit_lettering_to_artwork(source: Path, lines: Sequence[Mapping[str, Any]]) -
                 break
 
     matches = nx.Graph()
+    fallbacks: dict[int, set[int]] = {}
     balloon_offset = len(lines)
     for index, line in enumerate(lines):
         left, top, right, bottom = pixel_box(line["box"], (width, height))
@@ -112,13 +169,34 @@ def fit_lettering_to_artwork(source: Path, lines: Sequence[Mapping[str, Any]]) -
             nearby = dx + dy <= .65 or (dx <= 2.2 and dy <= .32)
             aligned_in_panel = bool(gutters) and dx <= .9
             if overlap < .04 and not (same_panel and (nearby or aligned_in_panel)):
+                similar_size = .5 <= bw / w <= 2 and .5 <= bh / h <= 2
+                if gutters and same_panel and similar_size and dx + dy <= 1.6:
+                    fallbacks.setdefault(index, set()).add(balloon_offset + label)
                 continue
             weight = round(1000 * (overlap - .55 * (dx ** 2 + dy ** 2)))
-            matches.add_edge(index, balloon_offset + label, weight=weight)
+            matches.add_edge(index, balloon_offset + label, weight=weight, anchored=overlap >= .4)
 
     # Match the whole page so a locally attractive choice cannot take the only balloon of another line.
-    for first, second in nx.max_weight_matching(matches, maxcardinality=True):
-        index, node = sorted((first, second))
+    assigned = dict(sorted(pair) for pair in nx.max_weight_matching(matches, maxcardinality=True))
+    # A shifted balloon can fill a gap when neither its text nor the balloon has another candidate.
+    used = set(assigned.values())
+    remaining = {index: nodes - used for index, nodes in fallbacks.items() if index not in assigned}
+    claims = Counter(node for nodes in remaining.values() for node in nodes)
+    for index, nodes in remaining.items():
+        if len(nodes) == 1 and claims[node := next(iter(nodes))] == 1:
+            assigned[index] = node
+
+    # If the drawing has all the balloons, recover a changed layout using the
+    # drawn gutters and dialogue order. A strong positional match must agree.
+    if len(assigned) < len(lines) == len(balloons):
+        anchors = {index: node for index, node in assigned.items()
+                   if matches.get_edge_data(index, node, {}).get("anchored")}
+        ordered = _balloons_in_reading_order(white, gutters, balloons, right_to_left=reading_order == "rtl")
+        if anchors and all(ordered[index] + balloon_offset == node for index, node in anchors.items()):
+            assigned = {index: label + balloon_offset for index, label in enumerate(ordered)}
+
+    positions: list[tuple[int, int, int, int] | None] = [None] * len(lines)
+    for index, node in assigned.items():
         box, *_ = balloons[node - balloon_offset]
         positions[index] = tuple(round(edge * out / small) for edge, out, small in
                                  zip(box, original * 2, (width, height) * 2, strict=True))
@@ -134,6 +212,15 @@ def redraw_input(source: Path, box: Sequence[int], crop_path: Path) -> tuple[int
                    min(image.width, right + margin), min(image.height, bottom + margin))
         image.crop(context).save(crop_path, "PNG")
         return context
+
+
+def omit_panel_from_reference(source: Path, box: Sequence[int], reference: Path) -> tuple[int, int, int, int]:
+    with Image.open(source) as raw:
+        image = ImageOps.exif_transpose(raw).convert("RGB")
+        bounds = pixel_box(box, image.size)
+        image.paste("white", bounds)
+        image.save(reference, "PNG")
+        return bounds
 
 
 def paste_redraw(source: Path, box: Sequence[int], context: tuple[int, int, int, int], edited: bytes) -> bytes:

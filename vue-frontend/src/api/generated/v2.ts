@@ -6197,8 +6197,12 @@ export interface components {
             assetId: components["schemas"]["Uuid"];
             assetUrl: string;
             thumbnailUrl: string;
+            /** @description Actual composition guide used to generate this image. */
+            guideUrl?: string;
             active?: boolean;
             adopted?: boolean;
+            /** @description Produced by the chapter's automatic repair step. */
+            automaticRepair?: boolean;
             editableDialogue?: boolean;
             review?: {
                 /** @description The number of planned panels at review time, or zero for a whole-page plan. Older reviews omit this field. */
@@ -6248,6 +6252,13 @@ export interface components {
         };
         ContinuationPanel: {
             action: string;
+            frame?: components["schemas"]["ContinuationArtworkBox"];
+            figures?: {
+                character: string;
+                box: components["schemas"]["ContinuationArtworkBox"];
+                /** @enum {string} */
+                facing?: "left" | "right" | "front" | "back";
+            }[];
             dialogue: {
                 speaker: string;
                 text: string;
@@ -6264,6 +6275,8 @@ export interface components {
             imageVersions: components["schemas"]["ContinuationImageVersion"][];
             castReferences?: components["schemas"]["ContinuationCastReference"][];
             reviewRedrawsRemaining?: number;
+            /** @description Saved dialogue has no confirmed balloon position. */
+            letteringPending?: boolean;
         };
         ContinuationCastReference: {
             /** Format: uuid */
@@ -6329,6 +6342,8 @@ export interface components {
             revision: number;
             episode: number;
             config: components["schemas"]["ContinuationProjectConfig"];
+            /** @enum {string} */
+            imageSize?: "1024x1536" | "1536x1024" | "1024x1024";
             script: components["schemas"]["ContinuationScript"] | null;
             scriptAlternatives?: components["schemas"]["ContinuationScriptAlternative"][];
             pages: components["schemas"]["ContinuationPage"][];
@@ -6409,6 +6424,7 @@ export interface components {
             chapterId: components["schemas"]["Uuid"];
             pagesAdded: number;
             pagesUpdated: number;
+            pendingDialoguePages?: number[];
             pageId: components["schemas"]["Uuid"] | null;
         };
         ContinuationJobCommand: {
@@ -6427,6 +6443,8 @@ export interface components {
         } | {
             /** @constant */
             kind: "images";
+            /** @description Use the storyboard composition for full-page generation. Enabled when omitted. */
+            compositionGuide?: boolean;
             ordinals?: number[];
             redraw?: {
                 box: components["schemas"]["ContinuationArtworkBox"];

@@ -16,6 +16,7 @@ export interface ContinuationState {
     styleRefPages: Ref<number>
     continuationDirection: Ref<string>
     episode: Ref<number>
+    imageSize: Ref<string>
     sourcePage: Ref<number | undefined>
     editableDialogue: Ref<boolean>
     initialReferenceTokens: Ref<string[]>
@@ -54,6 +55,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
     const styleRefPages = ref(3)
     const continuationDirection = ref('')
     const episode = ref(1)
+    const imageSize = ref('1024x1536')
     const sourcePage = ref<number>()
     const editableDialogue = ref(false)
     const initialReferenceTokens = ref<string[]>([])
@@ -90,6 +92,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         styleRefPages.value = 3
         continuationDirection.value = ''
         episode.value = 1
+        imageSize.value = '1024x1536'
         sourcePage.value = undefined
         editableDialogue.value = false
         initialReferenceTokens.value = []
@@ -223,6 +226,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         } | null
         reference_tokens?: string[]
         scene_references?: V2ContinuationSceneReference[]
+        image_size?: string
     }): void {
         chapterScript.value = data.script
         scriptAlternatives.value = data.script_alternatives ?? []
@@ -234,6 +238,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         styleRefPages.value = data.config?.style_reference_pages ?? 3
         continuationDirection.value = data.config?.continuation_direction ?? ''
         episode.value = data.episode ?? 1
+        imageSize.value = data.image_size ?? '1024x1536'
         sourcePage.value = data.config?.source_page
         editableDialogue.value = data.config?.editable_dialogue ?? false
     }
@@ -382,6 +387,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         styleRefPages,
         continuationDirection,
         episode,
+        imageSize,
         sourcePage,
         editableDialogue,
         initialReferenceTokens,

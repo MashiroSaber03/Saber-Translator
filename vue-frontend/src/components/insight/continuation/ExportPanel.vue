@@ -89,7 +89,12 @@ async function handleExport() {
 
     triggerBlobDownload(blob, filename)
 
-    state.showMessage('导出成功', 'success')
+    const pending = job.target.pendingDialoguePages
+    if (Array.isArray(pending) && pending.length) {
+      state.showMessage(`已下载。第 ${pending.join('、')} 页有对白待定位，可在排字编辑中处理。`, 'info')
+    } else {
+      state.showMessage('导出成功', 'success')
+    }
   } catch (error) {
     if (isCurrent()) {
       state.showMessage('导出失败: ' + (error instanceof Error ? error.message : '网络错误'), 'error')

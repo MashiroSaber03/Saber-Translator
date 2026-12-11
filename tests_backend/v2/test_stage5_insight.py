@@ -4736,6 +4736,7 @@ def test_continuation_typesetting_updates_adopted_art_and_preserves_native_text(
         {"text": "新的一列从上面开始。", "box": [100, 100, 500, 900], "direction": "vertical"},
         {"text": "横排对白", "box": [530, 100, 950, 600], "direction": "horizontal"},
     ])
+    chapter = {**chapter, "pendingDialoguePages": [1]}
     assert client.post(url, json={"page": 2}).get_json() == chapter
     imported = content.list_pages(chapter_id=chapter["chapterId"])["items"]
     assert [item["logicalSourcePath"] for item in imported] == ["续写-000001.png", "续写-000002.png"]
@@ -4776,6 +4777,15 @@ def test_continuation_typesetting_updates_adopted_art_and_preserves_native_text(
     with Image.open(storage.resolve_relative_path(rendered.relative_path)) as image:
         assert image.getpixel((0, 0))[:3] == (128, 0, 128)
     assert client.post(url, json={"page": 2}).get_json() == {**chapter, "pagesAdded": 0}
+    content.mutate_page_document(
+        page_id=imported[0]["id"], base_revision=imported[0]["documentRevision"],
+        mutations=[{
+            "op": "patch", "bubbleId": bubble["bubbleId"], "clientMutationId": bubble["bubbleId"],
+            "fields": {"translatedText": bubble["payload"]["originalText"]},
+        } for bubble in new_dialogue],
+        idempotency_key="typesetting-place-dialogue",
+    )
+    assert client.post(url, json={"page": 1}).get_json()["pendingDialoguePages"] == []
     assert len(content.list_chapters(book_id)["chapters"]) == 1
 
 
@@ -6152,14 +6162,26 @@ def test_qa_http_response_streams_without_creating_job_history(
     assert "event: error" in empty_payload
     assert "QA provider returned an empty answer" in empty_payload
     assert "event: done" not in empty_payload
-def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_platform, monkeypatch):
+@pytest.fixture()
+def storyboard_platform(insight_platform):
+    from tests_backend.v2.online_model_fixture import add_model_card
+
+    settings = SettingsRepository(insight_platform["engine"])
+    edit_id = add_model_card(settings, "openai", "storyboard-image-model", "imageToImage", api_key="fixture-edit")
+    insight, = settings.load(domains=("insight",))["settings"]
+    insight["payload"]["imageEdit"] = {"provider": edit_id}
+    settings.save_transaction(settings=(SettingMutation("insight", insight["payload"], insight["revision"]),))
+    return insight_platform
+
+
+def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard_platform, monkeypatch):
     from src.backend_v2.insight.continuation_delivery import (
         continuation_export_images,
         open_typesetting_chapter,
     )
     from src.backend_v2.insight.continuation_artwork import pixel_box
 
-    platform = insight_platform
+    platform = storyboard_platform
     engine = platform["engine"]
     book_id = str(platform["book"]["id"])
     InsightAnalysisCommandService(engine).create_analysis_job(
@@ -6187,7 +6209,10 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_pl
                 "scene": "车站" if ordinal == 1 else "雨中",
                 "outfitChanges": {"三玖": "黄色雨衣"} if ordinal == 2 else {},
                 "characters": ["三玖"] if ordinal <= 3 else [],
-                "lettering": [{"box": [400, 100, 800, 500], "text": "你好", "direction": "vertical"}],
+                "panels": [{
+                    "action": "三玖挥手" if ordinal <= 3 else "雨落在屋檐上",
+                    "dialogue": [{"speaker": "三玖", "box": [400, 100, 800, 500], "text": "你好", "direction": "vertical"}],
+                }],
             }
 
         def generate_image(self, *, prompt, reference_paths, config, size=None):
@@ -6210,6 +6235,7 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_pl
                  "appearance": "黄色雨衣" if changed else "开场服装"}]
 
     monkeypatch.setattr("src.backend_v2.insight.continuation.find_character_regions", choose)
+    monkeypatch.setattr("src.backend_v2.insight.continuation.review_page", lambda *args, **kwargs: [])
     jobs = JobQueueRepository(engine)
     algorithms = SceneAlgorithms()
     worker = ContinuationWorkerService(data_root=platform["data_root"], engine=engine, jobs=jobs, algorithms=algorithms)
@@ -6225,8 +6251,8 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_pl
         return checkpoints
 
     accepted = commands.create_chapter_job(book_id=book_id, idempotency_key="episode-first")
-    assert len(finish()) == 14
-    assert jobs.get_job(accepted["jobIds"][0])["target"]["continuationAction"] == "chapter"
+    assert len(finish()) == 80
+    assert jobs.get_job(accepted["jobIds"][0])["target"] == {"continuationAction": "chapter", "stepCount": 80}
     assert algorithms.script_contexts[0]["sourcePage"] == 1
     assert algorithms.script_contexts[0]["direction"] == ""
     assert len(algorithms.script_contexts[0]["pages"]) == 1
@@ -6240,6 +6266,11 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_pl
     storage = AssetStorageService(platform["data_root"], engine)
     scene_anchor = storage.get_record(second["imageVersions"][0]["assetId"])
     assert algorithms.image_reference_paths[2][-1] == storage.resolve_relative_path(scene_anchor.relative_path)
+    for page, paths in zip(current["pages"], algorithms.image_reference_paths, strict=True):
+        guide_id = page["imageVersions"][0]["guideUrl"].rsplit("/", 1)[1]
+        assert paths[0] == storage.resolve_relative_path(storage.get_record(guide_id).relative_path)
+        with Image.open(paths[0]) as guide:
+            assert guide.size == (1024, 1024)
     assert all("整页不生成对白文字" in prompt for prompt in algorithms.image_prompts)
     outfit = next(form for form in third["castReferences"][0]["forms"]
                   if form["formId"] == third["castReferences"][0]["activeFormId"])
@@ -6269,9 +6300,17 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_pl
     delivery = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=6)
     content = ContentRepository(engine)
     document = content.get_page_document(delivery["pageId"])
-    assert document["bubbles"][0]["payload"]["translatedText"] == "你好"
+    assert 6 in delivery["pendingDialoguePages"]
+    assert repository.bootstrap(book_id=book_id)["project"]["pages"][-1]["letteringPending"]
+    assert document["bubbles"][0]["payload"]["originalText"] == "你好"
+    assert document["bubbles"][0]["payload"]["translatedText"] == ""
     with engine.connect() as connection:
         assert continuation_export_images(connection, repository.project_by_book(book_id))[-1]["assetId"] != candidate["assetId"]
+    export_id, = commands.create_export_job(
+        book_id=book_id, output_format="zip", idempotency_key="episode-export-with-pending", data_root=platform["data_root"],
+    )["jobIds"]
+    assert 6 in jobs.get_job(export_id)["target"]["pendingDialoguePages"]
+    finish()
     next_episode = repository.start_next_episode(
         book_id=book_id, base_revision=current["revision"], idempotency_key="episode-next",
     )
@@ -6293,6 +6332,156 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(insight_pl
     assert '"中野三玖":"黄色雨衣"' in algorithms.image_prompts[-1]
 
 
+def test_continuation_chapter_repairs_only_blockers_and_resumes_before_adoption(storyboard_platform, monkeypatch):
+    import httpx
+    from PIL import ImageChops, ImageDraw
+
+    platform = storyboard_platform
+    engine = platform["engine"]
+    book_id = platform["book"]["id"]
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book_id, "scope": "full"}, idempotency_key="auto-quality-analysis",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    repository = ContinuationRepository(engine)
+    project = repository.sync_latest(book_id=book_id, idempotency_key="auto-quality-sync")
+    repository.update_project(
+        project_id=project["projectId"], base_revision=project["revision"], idempotency_key="auto-quality-config",
+        config={"pageCount": 6, "styleReferencePages": 1, "direction": "", "editableDialogue": True},
+    )
+
+    repaired, reviewed = [], []
+
+    class Algorithms(FakeContinuationAlgorithms):
+        def generate_page(self, *, ordinal, **kwargs):
+            return {
+                **super().generate_page(ordinal=ordinal, **kwargs),
+                "characters": [],
+                "panels": [{"action": f"独特的第 {ordinal} 页镜头", "dialogue": [{
+                    "speaker": "", "text": "你好", "direction": "vertical", "box": [400, 100, 800, 500],
+                }]}],
+            }
+
+        def generate_image(self, *, prompt, reference_paths, config, size=None):
+            if prompt.startswith(("局部修整第 1 张图", "画出一格新的漫画")):
+                whole_panel = prompt.startswith("画出")
+                if whole_panel:
+                    assert "角色面对镜头，两只手都可见" in prompt and "留 1 个空白气泡" in prompt
+                    assert "独特的第 2 页镜头" not in prompt and "上一版的手势仍不对" not in prompt
+                    assert "只修第 2 页的手势" not in prompt and "你好" not in prompt
+                else:
+                    assert "上一版的手势仍不对" in prompt and "只修第 2 页的手势" in prompt
+                repaired.append(2)
+                with Image.open(reference_paths[0]) as crop, Image.open(reference_paths[1]) as source:
+                    assert crop.height < source.height
+                    assert (crop.width == source.width) == whole_panel
+                    assert source.getpixel((0, 0))[:3] == (255, 165, 0)
+                    if whole_panel:
+                        assert source.getpixel((source.width // 2, source.height // 2)) == (255, 255, 255)
+                    size = crop.size
+                with Image.new("RGB", size, "navy" if whole_panel else "teal") as image, BytesIO() as output:
+                    image.save(output, format="PNG")
+                    return output.getvalue()
+            if "最后一张是待修画面" in prompt:
+                ordinal = int(prompt.split("回修第 ")[1].split()[0])
+                repaired.append(ordinal)
+                with Image.open(reference_paths[0]) as guide, Image.open(reference_paths[-1]) as source:
+                    assert guide.size != source.size
+                    if ordinal == 3 and repaired.count(3) > 1:
+                        assert "上一版格线仍不对" in prompt
+                        assert source.getpixel((0, 0)) == (255, 165, 0)
+                    else:
+                        assert source.getpixel((0, 0)) == (120, 80, 160)
+                size = (47, 64) if ordinal == 5 else (48, 64)
+                with Image.new("RGB", size, "orange") as image, BytesIO() as output:
+                    if ordinal == 2:
+                        ImageDraw.Draw(image).rectangle((0, 12, 47, 15), fill="white")
+                    image.save(output, format="PNG")
+                    return output.getvalue()
+            return super().generate_image(prompt=prompt, reference_paths=reference_paths, config=config, size=size)
+
+    def review(images, *, image_roles, repair_issues=(), **kwargs):
+        ordinal = int(image_roles[0].split("第 ")[1].split()[0])
+        reviewed.append((ordinal, bool(repair_issues)))
+        assert any("构图草图" in role for role in image_roles)
+        if repair_issues:
+            assert "重绘前" in image_roles[1]
+            with Image.open(BytesIO(images[0])) as candidate, Image.open(BytesIO(images[1])) as source:
+                assert candidate.convert("RGB").getpixel((0, 0)) == (255, 165, 0)
+                if ordinal == 2 and repaired.count(2) >= 2:
+                    assert repair_issues[0]["fix"] == "只修第 2 页的手势"
+                    diff = ImageChops.difference(candidate.convert("RGB"), source.convert("RGB")).getbbox()
+                    if repaired.count(2) == 2:
+                        assert diff == (13, 17, 35, 41)
+                    else:
+                        assert diff == (1, 14, 47, 63)
+                        return []
+                else:
+                    assert repair_issues[0]["fix"] == f"回修第 {ordinal} 页"
+                    if ordinal == 3 and repaired.count(3) > 1:
+                        assert source.getpixel((0, 0)) == (255, 165, 0)
+                    else:
+                        assert source.getpixel((0, 0)) == (120, 80, 160)
+        if ordinal == 4:
+            raise httpx.ReadTimeout("review provider unavailable")
+        if ordinal == 6 and repair_issues:
+            page = repository.bootstrap(book_id=book_id)["project"]["pages"][5]
+            repository.update_page(
+                page_id=page["continuationPageId"], base_revision=page["revision"],
+                payload={**page["payload"], "continuityText": "用户在复审期间修改了分镜"},
+                idempotency_key="auto-quality-user-edit",
+            )
+            return []
+        if ordinal == 2 and repair_issues:
+            return [{"severity": "blocking", "message": "上一版的手势仍不对", "fix": "只修第 2 页的手势",
+                     "panel": 1, "observedLocation": "下半页", "repairBox": [250, 250, 750, 650],
+                     **({"replacementShot": "角色面对镜头，两只手都可见"} if repaired.count(2) > 1 else {})}]
+        return [{"severity": "minor" if ordinal == 1 else "blocking",
+                 "message": "上一版格线仍不对" if ordinal == 3 and repair_issues else "分镜核对",
+                 "observedLocation": "上半页", "panel": 1, "fix": f"回修第 {ordinal} 页"}]
+
+    monkeypatch.setattr("src.backend_v2.insight.continuation.review_page", review)
+    jobs = JobQueueRepository(engine)
+    algorithms = Algorithms()
+    worker = ContinuationWorkerService(data_root=platform["data_root"], engine=engine, jobs=jobs, algorithms=algorithms)
+    job_id, = ContinuationCommandService(engine).create_chapter_job(
+        book_id=book_id, idempotency_key="auto-quality-chapter",
+    )["jobIds"]
+    fence = jobs.claim_next(worker_epoch_id=platform["epoch_id"])
+    while (step := jobs.next_step(fence)) is not None:
+        checkpoint = worker.handle(fence, step)
+        if step["stepKind"] == "continuation_repair_image" and checkpoint.get("version") == 2:
+            assert repaired == [2]
+            break
+    assert jobs.request_pause(job_id)["status"] == "paused"
+    assert jobs.resume(job_id)["status"] == "queued"
+    resumed = jobs.claim_next(worker_epoch_id=platform["epoch_id"])
+    while (step := jobs.next_step(resumed)) is not None:
+        worker.handle(resumed, step)
+    assert jobs.finish_if_complete(resumed) == "completed"
+    assert len(algorithms.image_prompts) == 6
+    assert repaired == [2, 2, 2] + [3] * 5 + [5] * 5 + [6]
+    assert reviewed == (
+        [(1, False), (2, False), (2, True), (2, True), (2, True), (3, False)] + [(3, True)] * 5
+        + [(4, False), (5, False), (6, False), (6, True)]
+    )
+    items = jobs.get_job(job_id)["items"]
+    steps = items[0]["steps"]
+    assert [(step["checkpoint"]["ordinal"], step["checkpoint"]["qualityError"]) for step in steps
+            if step["checkpoint"].get("qualityError")] == [(4, "ReadTimeout")] + [(5, "ValueError")] * 5
+    pages = repository.bootstrap(book_id=book_id)["project"]["pages"]
+    assert [len(page["imageVersions"]) for page in pages] == [1, 4, 6, 1, 1, 2]
+    assert [next(version["version"] for version in page["imageVersions"] if version["active"]) for page in pages] == [1, 4, 1, 1, 1, 1]
+    assert pages[1]["imageVersions"][0]["automaticRepair"]
+    assert pages[1]["imageVersions"][0]["editableDialogue"]
+    assert pages[1]["imageVersions"][0]["guideUrl"] == pages[1]["imageVersions"][1]["guideUrl"]
+    assert pages[1]["imageVersions"][0]["review"]["issues"] == []
+    assert pages[2]["imageVersions"][0]["review"]["issues"][0]["severity"] == "blocking"
+    assert pages[2]["reviewRedrawsRemaining"] == 0
+    assert pages[5]["payload"]["continuityText"] == "用户在复审期间修改了分镜"
+    assert pages[5]["imageVersions"][0]["review"]["issues"] == []
+
+
 def test_continuation_outfit_search_keeps_known_source_ahead_of_text_matches():
     from src.backend_v2.insight.continuation_references import scene_source_numbers
 
@@ -6302,11 +6491,11 @@ def test_continuation_outfit_search_keeps_known_source_ahead_of_text_matches():
     ) == [10, 8, 7, 6, 5, 4]
 
 
-def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(insight_platform, monkeypatch):
+def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storyboard_platform, monkeypatch):
     from src.backend_v2.insight.continuation import original_source_pages
     from src.backend_v2.insight.continuation_delivery import continuation_export_images, open_typesetting_chapter
 
-    platform = insight_platform
+    platform = storyboard_platform
     engine = platform["engine"]
     book_id = str(platform["book"]["id"])
     InsightAnalysisCommandService(engine).create_analysis_job(
@@ -6384,18 +6573,37 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(insight
     assert [line["text"] for line in project["pages"][0]["payload"]["lettering"]] == ["第1页先盖章", "走吧"]
     assert [line["box"][0] for line in project["pages"][2]["payload"]["lettering"]] == [550, 105]
     for page in project["pages"][:2]:
+        payload = deepcopy(page["payload"])
+        if page["ordinal"] == 1:
+            panel = payload["panels"][0]
+            panel["frame"] = [35, 35, 965, 465]
+            panel["figures"] = [{"character": "甲", "box": [280, 200, 480, 700], "facing": "left"}]
+            panel["dialogue"][0]["box"] = [245, 105, 380, 240]
         repository.update_page(
             page_id=page["continuationPageId"], base_revision=page["revision"],
             idempotency_key=f"existing-layout-notes-{page['ordinal']}",
-            payload={**page["payload"], "storyText": "另起四格再说一次", "drawingNotes": "把乙挪到第四格"},
+            payload={**payload, "storyText": "另起四格再说一次", "drawingNotes": "把乙挪到第四格"},
         )
+
+    page = repository.bootstrap(book_id=book_id)["project"]["pages"][0]
+    for order, left in (("rtl", 550), ("ltr", 245)):
+        page = repository.update_page(
+            page_id=page["continuationPageId"], base_revision=page["revision"],
+            idempotency_key=f"production-reading-order-{order}", payload={**page["payload"], "readingOrder": order},
+        )
+        assert page["payload"]["panels"][0]["dialogue"][0]["box"][0] == left
 
     commands.create_images_job(book_id=book_id, ordinals=[1], idempotency_key="production-editable")
     finish()
     assert "整页不生成对白文字" in algorithms.image_prompts[0]
     assert "第1页先盖章" not in algorithms.image_prompts[0]
-    assert "给「甲」在 [105, 100, 260, 350] 留一个竖排的空白气泡" in algorithms.image_prompts[0]
-    assert algorithms.image_prompts[0].count("[105, 100, 260, 350]") == 1
+    assert "给「甲」在 [245, 105, 380, 240] 留一个竖排的空白气泡" in algorithms.image_prompts[0]
+    assert algorithms.image_prompts[0].count("[245, 105, 380, 240]") == 1
+    guide_path, *original_references = algorithms.image_reference_paths[0]
+    with Image.open(guide_path) as guide:
+        assert guide.getpixel((36, 100)) == (32, 32, 32)  # Moved panel edge.
+        assert guide.getpixel((380, 615)) == (217, 68, 73)  # Figure crosses the panel edge.
+        assert guide.getpixel((318, 194)) == (214, 240, 255)  # Moved bubble.
     repository.update_project(
         project_id=project_id, base_revision=project["revision"], idempotency_key="production-direct",
         config={**project["config"], "editableDialogue": False},
@@ -6446,7 +6654,7 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(insight
     with pytest.raises(InsightConflict, match="没有可按审片意见重绘"):
         commands.create_images_job(book_id=book_id, ordinals=[3], idempotency_key="production-no-repair", review_fixes=True)
 
-    for run in range(2):
+    for run in range(5):
         commands.create_images_job(book_id=book_id, ordinals=None, idempotency_key=f"production-repair-{run}", review_fixes=True)
         assert len(finish()) == 1
     repaired = repository.bootstrap(book_id=book_id)["project"]["pages"][1]
@@ -6473,6 +6681,11 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(insight
     delivery = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
     content = ContentRepository(engine)
     saved_dialogue = content.get_page_document(delivery["pageId"])
+    assert delivery["pendingDialoguePages"] == [1]
+    assert [(row["payload"]["originalText"], row["payload"]["translatedText"]) for row in saved_dialogue["bubbles"]] == [
+        ("第1页先盖章", ""), ("走吧", ""),
+    ]
+    assert repository.bootstrap(book_id=book_id)["project"]["pages"][0]["letteringPending"]
     commands.create_images_job(book_id=book_id, ordinals=[1], idempotency_key="production-first-baked")
     baked = finish()[0]
     repository.switch_image_version(continuation_page_id=page1["continuationPageId"], version=baked["version"],
@@ -6487,6 +6700,19 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(insight
     reopened = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
     assert content.get_page_document(reopened["pageId"]) == saved_dialogue
     finished = repository.bootstrap(book_id=book_id)["project"]
+    repository.update_project(
+        project_id=project_id, base_revision=finished["revision"], idempotency_key="production-restore-lettering",
+        config={**finished["config"], "editableDialogue": True},
+    )
+    commands.create_images_job(book_id=book_id, ordinals=[1], idempotency_key="production-baseline", composition_guide=False)
+    finish()
+    assert algorithms.image_reference_paths[-1] == tuple(original_references)
+    assert "第 1 张是本页构图草图" not in algorithms.image_prompts[-1]
+    finished = repository.bootstrap(book_id=book_id)["project"]
+    assert not finished["pages"][0]["imageVersions"][0].get("guideUrl")
+    guide_id = finished["pages"][0]["imageVersions"][-1]["guideUrl"].rsplit("/", 1)[1]
+    jobs.clear_history()
+    assert storage.collect_garbage(asset_ids={guide_id}, grace_seconds=0).marked == 0
     next_episode = repository.start_next_episode(book_id=book_id, base_revision=finished["revision"], idempotency_key="production-next")
     assert next_episode["sceneReferences"] == finished["sceneReferences"]
 
@@ -6613,13 +6839,63 @@ def test_continuation_dialogue_follows_balloons_shifted_within_panels(tmp_path):
         assert x < actual[0] < actual[2] < right and y < actual[1] < actual[3] < bottom
 
 
+@pytest.mark.parametrize("ambiguous", [False, True])
+def test_continuation_dialogue_recovers_an_unambiguous_shifted_balloon(tmp_path, ambiguous):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "shifted-left-balloon.png"
+    size = (600, 900)
+    left_balloon = (26, 620, 119, 760)
+    right_balloon = (427, 622, 525, 772)
+    with Image.new("RGB", size, "steelblue") as art:
+        draw = ImageDraw.Draw(art)
+        draw.rectangle((0, 316, 599, 323), fill="white")
+        draw.ellipse(left_balloon, fill="white")
+        draw.ellipse(right_balloon, fill="white")
+        draw.ellipse((205, 620, 298, 760) if ambiguous else (232, 650, 272, 690), fill="white")
+        art.save(source)
+    planned = [200, 630, 340, 750]
+    left, right = fit_lettering_to_artwork(source, [{"box": planned}, {"box": [715, 685, 855, 840]}])
+    if ambiguous:
+        assert left is None
+    else:
+        assert left_balloon[0] < left[0] < left[2] < left_balloon[2]
+        assert left_balloon[1] < left[1] < left[3] < left_balloon[3]
+    assert right_balloon[0] < right[0] < right[2] < right_balloon[2]
+
+
+@pytest.mark.parametrize("reading_order", ["rtl", "ltr"])
+def test_continuation_dialogue_recovers_reading_order_after_panels_reflow(tmp_path, reading_order):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "reflowed-panels.png"
+    with Image.new("RGB", (600, 900), "steelblue") as art:
+        draw = ImageDraw.Draw(art)
+        for center in (295, 589):
+            draw.rectangle((0, center - 4, 599, center + 4), fill="white")
+        for box in ((425, 67, 533, 222), (170, 370, 282, 500), (423, 650, 519, 812), (67, 658, 162, 850)):
+            draw.ellipse(box, fill="white")
+        art.save(source)
+
+    lines = [{"box": [725, 90, 885, 225]}, {"box": [150, 110, 300, 270]},
+             {"box": [680, 420, 856, 560]}, {"box": [110, 440, 270, 585]}]
+    first, second, third, fourth = fit_lettering_to_artwork(source, lines, reading_order=reading_order)
+    assert first[1] < 222 and 370 < second[1] < 500
+    assert third[1] > 650 and fourth[1] > 650
+    assert (third[0] > fourth[0]) == (reading_order == "rtl")
+
+
 def test_continuation_dialogue_gives_each_balloon_at_most_one_line(tmp_path):
     from PIL import ImageDraw
 
     from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
 
     source = tmp_path / "crowded-balloons.png"
-    balloons = [(60, 54, 380, 500), (408, 80, 650, 434), (670, 111, 900, 478)]
+    balloons = [(60, 54, 360, 456), (408, 80, 650, 434), (670, 111, 900, 478)]
     with Image.new("RGB", (1000, 900), "steelblue") as art:
         draw = ImageDraw.Draw(art)
         for box in balloons:
@@ -6630,7 +6906,7 @@ def test_continuation_dialogue_gives_each_balloon_at_most_one_line(tmp_path):
         {"box": [230, 102, 355, 400]},
         {"box": [392, 102, 518, 412]},
     ]
-    for actual, balloon in zip(fit_lettering_to_artwork(source, lines), balloons, strict=True):
+    for actual, balloon in zip(fit_lettering_to_artwork(source, lines, reading_order="ltr"), balloons, strict=True):
         x, y, right, bottom = balloon
         assert x < actual[0] < actual[2] < right and y < actual[1] < actual[3] < bottom
 

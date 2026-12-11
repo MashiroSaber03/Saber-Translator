@@ -973,7 +973,7 @@ def create_insight_blueprint(
     @blueprint.post("/books/<book_id>/continuation/jobs")
     def create_continuation_job(book_id: str):
         body = _json_body(
-            allowed_keys={"kind", "ordinals", "format", "formId", "redraw", "version"}
+            allowed_keys={"kind", "ordinals", "format", "formId", "redraw", "version", "compositionGuide"}
         )
         kind = _required_string(body, "kind")
         idempotency_key = _require_idempotency_key()
@@ -995,13 +995,17 @@ def create_insight_blueprint(
                 idempotency_key=idempotency_key,
             )
         elif kind == "images":
-            _require_exact_keys(body, {"kind", "ordinals", "redraw"})
+            _require_exact_keys(body, {"kind", "ordinals", "redraw", "compositionGuide"})
             if "redraw" in body and not isinstance(body["redraw"], Mapping):
                 raise ValueError("redraw must contain the selected region, instruction and version")
+            composition_guide = body.get("compositionGuide", True)
+            if type(composition_guide) is not bool:
+                raise ValueError("compositionGuide must be a boolean")
             result = continuation_commands.create_images_job(
                 book_id=book_id,
                 ordinals=ordinals,
                 redraw=body.get("redraw"),
+                composition_guide=composition_guide,
                 idempotency_key=idempotency_key,
             )
         elif kind == "references":

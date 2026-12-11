@@ -10230,8 +10230,10 @@ components:
         assetId: {$ref: "#/components/schemas/Uuid"}
         assetUrl: {type: string}
         thumbnailUrl: {type: string}
+        guideUrl: {type: string, description: Actual composition guide used to generate this image.}
         active: {type: boolean}
         adopted: {type: boolean}
+        automaticRepair: {type: boolean, description: Produced by the chapter's automatic repair step.}
         editableDialogue: {type: boolean}
         review:
           type: object
@@ -10316,6 +10318,17 @@ components:
       required: [action, dialogue]
       properties:
         action: {type: string, minLength: 1}
+        frame: {$ref: "#/components/schemas/ContinuationArtworkBox"}
+        figures:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [character, box]
+            properties:
+              character: {type: string, minLength: 1}
+              box: {$ref: "#/components/schemas/ContinuationArtworkBox"}
+              facing: {type: string, enum: [left, right, front, back]}
         dialogue:
           type: array
           items:
@@ -10344,6 +10357,7 @@ components:
           type: array
           items: {$ref: "#/components/schemas/ContinuationCastReference"}
         reviewRedrawsRemaining: {type: integer, minimum: 0}
+        letteringPending: {type: boolean, description: Saved dialogue has no confirmed balloon position.}
     ContinuationCastReference:
       type: object
       additionalProperties: false
@@ -10463,6 +10477,7 @@ components:
         revision: {type: integer, minimum: 1}
         episode: {type: integer, minimum: 1}
         config: {$ref: "#/components/schemas/ContinuationProjectConfig"}
+        imageSize: {type: string, enum: [1024x1536, 1536x1024, 1024x1024]}
         script:
           oneOf:
             - $ref: "#/components/schemas/ContinuationScript"
@@ -10609,6 +10624,9 @@ components:
         chapterId: {$ref: "#/components/schemas/Uuid"}
         pagesAdded: {type: integer, minimum: 0}
         pagesUpdated: {type: integer, minimum: 0}
+        pendingDialoguePages:
+          type: array
+          items: {type: integer, minimum: 1}
         pageId:
           anyOf:
             - $ref: "#/components/schemas/Uuid"
@@ -10645,6 +10663,7 @@ components:
           required: [kind]
           properties:
             kind: {type: string, const: images}
+            compositionGuide: {type: boolean, description: Use the storyboard composition for full-page generation. Enabled when omitted.}
             ordinals:
               type: array
               minItems: 1
