@@ -465,6 +465,9 @@ struct KernSlot {
 
 struct InlineCluster {
     range: Range<usize>,
+    last_start: usize,
+    components: usize,
+    fixed_cell: Option<usize>,
     cell: SpacingCell,
     tracking: f32,
     base_advance: f32,
@@ -490,6 +493,12 @@ struct CompositionFace {
     font: Option<FontData>,
 }
 
+struct EmphasisCluster {
+    range: Range<usize>,
+    advance: f32,
+    em: f32,
+}
+
 impl InlineCluster {
     fn append_spacing(self, next: Option<&Self>, advances: &mut Vec<(Range<usize>, f32)>, edges: &mut Vec<BoundarySpacing>) {
         let next = next.filter(|next| next.range.start == self.range.end);
@@ -497,11 +506,11 @@ impl InlineCluster {
         let closing_margin = self.cell.closing_margin();
         if gap.abs() > 0.001 || closing_margin > 0.001 {
             let reduction = next.map_or(0.0, |next| self.cell.spacing_reduction(&next.cell, gap));
-            edges.push(BoundarySpacing { range: self.range.clone(), gap, reduction, closing_margin });
+            edges.push(BoundarySpacing { range: self.last_start..self.range.end, gap, reduction, closing_margin });
         }
         let delta = self.metric_delta + gap;
         if delta.abs() > 0.001 {
-            advances.push((self.range, self.tracking + delta));
+            advances.push((self.range, (self.tracking + delta) / self.components as f32));
         }
     }
 }
@@ -632,6 +641,26 @@ impl Layouter {
         offsets
     }
 
+    fn shape_emphasis(&mut self, fonts: &mut FontDb, style: &CharStyle, marks: &str, start: usize, clusters: &mut Vec<EmphasisCluster>) {
+        let layout = self.shape_sideways(fonts, style, marks);
+        let scale = glyph_scale(style.horizontal_scale);
+        for line in layout.lines() {
+            for run in line.runs() {
+                for cluster in run.clusters() {
+                    let span = cluster.text_range();
+                    let range = start + span.start..start + span.end;
+                    let advance = cluster.advance() * scale;
+                    if cluster.is_ligature_continuation() && let Some(prior) = clusters.last_mut() {
+                        prior.range.end = range.end;
+                        prior.advance += advance;
+                    } else {
+                        clusters.push(EmphasisCluster { range, advance, em: run.font_size() * scale });
+                    }
+                }
+            }
+        }
+    }
+
     pub fn layout(&mut self, fonts: &mut FontDb, t: &TextLayer, dpi: f32) -> TextLayout {
         let k = if dpi > 0.0 { dpi / 72.0 } else { 1.0 };
         let runs = t.char_runs();
@@ -679,7 +708,34 @@ impl Layouter {
         let para_style_at = |off: usize| &paras[para_starts.iter().rposition(|&s| s <= off).unwrap_or(0)].style;
 
         let text = &t.text;
-        let comic_groups = crate::comic::Groups::for_text(text, vertical, &runs);
+        let comic_groups = crate::comic::Groups::with_emphasis_cells(text, vertical, &runs, |marks, start| {
+            let mut clusters = Vec::new();
+            let end = start + marks.len();
+            let mut at = start;
+            while at < end {
+                let si = style_at(at);
+                let stop = run_starts.get(si + 1).copied().unwrap_or(end).min(end);
+                self.shape_emphasis(fonts, &out.styles[si], &text[at..stop], at, &mut clusters);
+                at = stop;
+            }
+            let mut ends = Vec::new();
+            let (mut width, mut em) = (0.0f32, 0.0f32);
+            for cluster in clusters {
+                // Plain marks can share the traditional half-em slots. A font ligature
+                // keeps its measured advance and its entire source range.
+                let advance = if text[cluster.range.clone()].chars().nth(1).is_none() {
+                    cluster.advance.min(cluster.em * 0.5)
+                } else { cluster.advance };
+                if width > 0.0 && width + advance > em.max(cluster.em) + 0.001 {
+                    ends.push(cluster.range.start);
+                    (width, em) = (0.0, 0.0);
+                }
+                width += advance;
+                em = em.max(cluster.em);
+            }
+            ends.push(end);
+            ends
+        });
         let (box_rect, is_box) = match t.shape {
             TextShape::Box { x, y, width, height } => ((x, y, width, height), true),
             // Path text is laid out as one point-text line, then bent onto the path.
@@ -790,7 +846,11 @@ impl Layouter {
             use crate::comic::GroupKind;
             let groups = comic_groups.within(prange.start..content_end);
             let display_range = |g: &crate::comic::Group| offsets.display(g.range.start - prange.start)..offsets.display(g.range.end - prange.start);
-            let cells: Vec<_> = groups.iter().filter(|g| g.kind == GroupKind::Upright).map(display_range).collect();
+            let (cells, cross_cells): (Vec<_>, Vec<_>) = groups.iter().filter(|g| g.kind == GroupKind::Upright).map(|g| {
+                let range = display_range(g);
+                let cross = g.cross || crate::comic::takes_cross_baseline(&ptext[range.clone()]);
+                (range, cross)
+            }).unzip();
             let linear: Vec<_> = groups.iter().filter(|g| g.kind == GroupKind::Linear).map(display_range).collect();
             let unbroken: Vec<_> = groups.iter().filter(|g| g.kind != GroupKind::Stacked).map(display_range)
                 .filter(|r| ptext[r.clone()].chars().nth(1).is_some()).collect();
@@ -811,14 +871,14 @@ impl Layouter {
                     let si = style_at(map(start));
                     let face = composition.get(si);
                     let font = face.and_then(|face| face.font.as_ref());
-                    let paired = crate::comic::range_at(&cells, start).is_some_and(|i| cell_steps[i].1 > 1.0);
+                    let cross = crate::comic::range_at(&cells, start).is_some_and(|i| cross_cells[i]);
                     // Shape the members of a linear group on the same horizontal baseline
                     // before rotating the line; independent vertical forms can break its stroke.
                     let kind = if start >= prefix.len() { comic_groups.at(map(start)).map(|g| g.kind) } else { None };
                     let form = match kind {
                         Some(GroupKind::Stacked) => VerticalForm::Upright,
                         Some(GroupKind::Linear | GroupKind::Sideways) => VerticalForm::Sideways,
-                        _ if paired => VerticalForm::Sideways,
+                        _ if cross => VerticalForm::Sideways,
                         _ => VerticalForm::of(ch, face.is_some_and(|face| face.japanese), font, out.styles[si].language.as_deref()),
                     };
                     if let Some((range, _)) = forms.last_mut().filter(|(_, prior)| *prior == form) {
@@ -878,18 +938,6 @@ impl Layouter {
                         }
                         first += 1;
                     }
-                    let mut first = cells.partition_point(|cell| cell.end <= range.start);
-                    while let Some(cell) = cells.get(first).filter(|cell| cell.start < range.end) {
-                        if cell_steps[first].1 > 1.0 {
-                            // Changing letter spacing on the second shaping pass can disable
-                            // kerning and ligatures. Disable them in both passes for fixed cells.
-                            let mut features = feature_list(st, small_caps[ri], Some(VerticalForm::Sideways));
-                            features.extend(["\"kern\" 0", "\"liga\" 0", "\"clig\" 0", "\"dlig\" 0"].map(str::to_string));
-                            let span = range.start.max(cell.start)..range.end.min(cell.end);
-                            b.push(StyleProperty::FontFeatures(FontFeatures::Source(Cow::Owned(features.join(", ")))), span);
-                        }
-                        first += 1;
-                    }
                 }
                 for (range, size) in &synthetic_small_caps {
                     b.push(StyleProperty::FontSize(*size), range.clone());
@@ -945,7 +993,8 @@ impl Layouter {
                         for cluster in run.visual_clusters() {
                             let RunBrush(si, form) = cluster.first_style().brush;
                             let range = cluster.text_range();
-                            let cell = crate::comic::range_at(&cells, range.start).map(|i| cell_steps[i]);
+                            let fixed_cell = crate::comic::range_at(&cells, range.start);
+                            let cell = fixed_cell.map(|i| cell_steps[i]);
                             if range.start < prefix.len() || (!compose_japanese && form == VerticalForm::Sideways && cell.is_none()) {
                                 continue;
                             }
@@ -961,17 +1010,28 @@ impl Layouter {
                             } else { None }.unwrap_or(cluster.advance() - tracking);
                             let cell_tracking = cell.map_or(tracking, |(_, count)| tracking / count);
                             let delta = base_advance + cell_tracking - cluster.advance();
-                            if compose_japanese && !cluster.is_rtl() && let Some(ch) = source
+                            // A single spacing adjustment for the cell keeps kerning and
+                            // ligatures intact across the second shaping pass.
+                            if fixed_cell.is_some()
+                                && let Some(previous) = prior.as_mut().filter(|p| p.fixed_cell == fixed_cell && p.range.end == range.start)
                             {
-                                let japanese = composition[si as usize].japanese;
-                                let cell = if cell.is_some() { SpacingCell::ideographic(run.font_size(), japanese) }
-                                    else { SpacingCell::new(ch, run.font_size(), base_advance, japanese) };
-                                let next = InlineCluster { range, cell, tracking, base_advance, metric_delta: delta };
-                                if let Some(previous) = prior.replace(next) {
-                                    previous.append_spacing(prior.as_ref(), &mut advances, &mut edges);
-                                }
-                            } else if delta.abs() > 0.001 {
-                                advances.push((range, tracking + delta));
+                                previous.last_start = range.start;
+                                previous.range.end = range.end;
+                                previous.components += 1;
+                                previous.base_advance += base_advance;
+                                previous.tracking += tracking;
+                                previous.metric_delta += delta;
+                                continue;
+                            }
+                            let japanese = compose_japanese && composition[si as usize].japanese && !cluster.is_rtl();
+                            let cell = if cell.is_some() { SpacingCell::ideographic(run.font_size(), japanese) }
+                                else { SpacingCell::new(source.unwrap_or_default(), run.font_size(), base_advance, japanese) };
+                            let next = InlineCluster {
+                                last_start: range.start, range, components: 1, fixed_cell, cell, tracking,
+                                base_advance, metric_delta: delta,
+                            };
+                            if let Some(previous) = prior.replace(next) {
+                                previous.append_spacing(prior.as_ref(), &mut advances, &mut edges);
                             }
                         }
                     }
@@ -1292,6 +1352,7 @@ impl Layouter {
                         seen_runs.push(run.index());
                         let mut cx = run_x0;
                         let base = slots.iter().position(|s| s.run == run.index()).unwrap_or(0);
+                        let mut head = base;
                         for (ci, c) in run.visual_clusters().enumerate() {
                             let a = c.advance() + kern_px.get(base + ci).copied().unwrap_or(0.0);
                             let r = c.text_range();
@@ -1319,6 +1380,16 @@ impl Layouter {
                                     index
                                 };
                                 if let Some(slot) = slots.get_mut(base + ci) { slot.clusters = Some(index..out.clusters.len()); }
+                                if c.is_ligature_continuation() {
+                                    if let Some(slot) = slots.get_mut(head)
+                                        && crate::comic::range_at(&cells, slot.start).is_some()
+                                        && let Some(clusters) = &mut slot.clusters
+                                    {
+                                        clusters.end = out.clusters.len();
+                                    }
+                                } else {
+                                    head = base + ci;
+                                }
                             }
                             cx += a;
                         }
@@ -1334,7 +1405,8 @@ impl Layouter {
                     let mut cursor = cursors.iter_mut().find(|c| c.0 == run.index());
                     let mut missing_face = None;
                     for g in gr.glyphs() {
-                        let slot = cursor.as_deref().and_then(|c| c.1.get(c.2)).and_then(|&i| slots.get(i));
+                        let slot_index = cursor.as_deref().and_then(|c| c.1.get(c.2)).copied();
+                        let slot = slot_index.and_then(|i| slots.get(i));
                         // Kerning of the clusters before this glyph's cluster.
                         if let Some(c) = cursor.as_deref_mut() {
                             if let Some(&slot) = c.1.get(c.2) {
@@ -1379,7 +1451,21 @@ impl Layouter {
                         let mut placed = PlacedGlyph { face, id: glyph, x, y, style: si, orient, scale_x: 1.0 };
                         if let Some(slot) = slot {
                             if let Some(group) = crate::comic::range_at(&cells, slot.start) && let Some(clusters) = &slot.clusters {
-                                cell_members.push(crate::comic::Member { group, glyph: out.glyphs.len(), clusters: clusters.clone() });
+                                // Letter spacing on the last glyph in each cluster was set to
+                                // measure the vertical cell. Recover the natural horizontal advance.
+                                let last = cursor.as_deref().is_some_and(|c| c.1.get(c.2).copied() != slot_index);
+                                let (advance, spacing) = if last {
+                                    let tracking = st.tracking / 1000.0 * run.font_size();
+                                    let i = advances.partition_point(|(range, _)| range.end <= slot.start);
+                                    let measured = advances.get(i).filter(|(range, _)| range.contains(&slot.start))
+                                        .map_or(tracking, |(_, spacing)| *spacing);
+                                    (g.advance - measured, tracking + st.kern / 1000.0 * run.font_size())
+                                } else { (g.advance, 0.0) };
+                                cell_members.push(crate::comic::Member {
+                                    group, glyph: out.glyphs.len(), clusters: clusters.clone(),
+                                    offset: g.x * metric_scale, advance: advance * metric_scale,
+                                    spacing: if spacing.is_finite() { spacing * metric_scale } else { 0.0 },
+                                });
                             } else if orient == GlyphOrient::Rotated && crate::comic::range_at(&linear, slot.start).is_some()
                                 && let Some([left, _, right, _]) = crate::render::local_glyph_bounds(&out, &placed, orient)
                             {
@@ -1445,7 +1531,7 @@ impl Layouter {
                         extra += step * gaps as f32;
                     }
                 }
-                crate::comic::place_cells(&mut out, &cell_members, baseline);
+                crate::comic::place_cells(&mut out, text, &cell_members, baseline);
                 for cluster in &out.clusters[c0..] {
                     let si = style_at(cluster.range.start);
                     let st = &out.styles[si];

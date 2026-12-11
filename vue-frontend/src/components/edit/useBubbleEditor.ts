@@ -150,6 +150,10 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
   const italic = computed(() => selectedStyles.value.length > 0 && selectedStyles.value.every(style => style.faux_italic))
   const underline = computed(() => selectedStyles.value.length > 0 && selectedStyles.value.every(style => style.underline))
   const emphasis = computed(() => selectedStyles.value.length > 0 && selectedStyles.value.every(style => style.emphasis))
+  const kerningMode = computed(() => {
+    const mode = selectedStyles.value[0]?.kerning ?? 'Metrics'
+    return typeof mode === 'string' && selectedStyles.value.every(style => (style.kerning ?? 'Metrics') === mode) ? mode : ''
+  })
   const characterMetrics = computed(() => [
     { field: 'tracking', label: '字距', initial: 0, factor: 10, min: -50, max: 200, title: '字间额外间距占字号的百分比，0% 为正常字距；横排和竖排均有效' },
     { field: 'horizontal_scale', label: '字宽', initial: 1, factor: 0.01, min: 10, max: 400, title: '文字宽度，100% 为正常字宽；调低可将文字压窄' },
@@ -621,6 +625,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     italic,
     underline,
     emphasis,
+    kerningMode,
     characterMetrics,
     setCharacterMetric,
     openTypeOptions,

@@ -5,6 +5,7 @@
 
 use icu_properties::{CodePointMapData, props::{EastAsianWidth, GeneralCategory, LineBreak, Script, WordBreak}};
 use parley::FontData;
+use photocraft_doc::text::is_vertical_roman;
 
 use crate::cjk::{JIS_CODE_PAGE, code_pages, is_jis_symbol, regional_code_pages};
 
@@ -75,6 +76,14 @@ impl Class {
             C::Other
         };
         (class, wide)
+    }
+
+    pub(crate) fn in_tate_chu_yoko(ch: char) -> Self {
+        let (class, wide) = Self::of(ch);
+        // Fullwidth Roman letters and digits share the same horizontal group as ASCII.
+        if is_vertical_roman(ch) { Self::Western }
+        else if wide { Self::EastAsian }
+        else { class }
     }
 
     pub(crate) fn between_scripts(self, next: Self, em: f32, next_em: f32) -> Option<f32> {

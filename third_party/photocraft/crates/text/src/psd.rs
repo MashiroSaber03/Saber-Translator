@@ -1145,7 +1145,7 @@ pub fn set_text_index(tysh: &[u8], index: i32) -> Option<Vec<u8>> {
     Some(write_tysh(&t))
 }
 
-/// Fit an export copy around visible overflow, freezing wraps only when the frame needs to grow.
+/// Fit an export copy around visible overflow and preserve breaks between vertical cells.
 fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextLayer, std::collections::BTreeSet<usize>)> {
     let TextShape::Box { x, y, width, height } = layer.shape else { return None };
     if !layer.overflow_visible && layer.block_align == photocraft_doc::text::BlockAlign::Start {
@@ -1200,11 +1200,24 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
         }
         copy
     };
-    if !block_overflow && inline_needed(1.0, 0.0) <= inline + 0.001 {
+    let soft_breaks = || layout.lines.iter().skip(1).map(|line| line.range.start).filter(|&at| {
+        at > 0
+            && at < layer.text.len()
+            && layer.text.is_char_boundary(at)
+            && layer.text.get(..at).and_then(|s| s.chars().next_back()).is_some_and(|c| !matches!(c, '\r' | '\n' | '\u{3}'))
+    });
+    let fits = !block_overflow && inline_needed(1.0, 0.0) <= inline + 0.001;
+    // Photoshop applies kinsoku to the literal punctuation, even at a boundary between
+    // two cells already composed by the layouter. Retain that break in the editable copy.
+    let cell_breaks = layout.vertical && soft_breaks().any(|at| {
+        layout.comic_groups.at(at - 1).is_some_and(|group| group.kind == GroupKind::Upright && group.range.end == at)
+            && layout.comic_groups.at(at).is_some_and(|group| group.kind == GroupKind::Upright && group.range.start == at)
+    });
+    if fits && !cell_breaks {
         return (layout.block_offset != 0.0 || x != 0.0 || y != 0.0).then(|| (finish(copy), Default::default()));
     }
     // Photoshop uses the font's vertical advance; some CJK faces use more than one em.
-    let vertical_advance = if layout.vertical {
+    let vertical_advance = if layout.vertical && !fits {
         use skrifa::raw::TableProvider;
         let mut seen = std::collections::HashSet::new();
         layout
@@ -1223,21 +1236,10 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
         1.0
     };
     // Leave one em for Photoshop's first-glyph ascent/descent in vertical paragraph frames.
-    let vertical_inset = if layout.vertical { layout.faces.iter().map(|f| f.size_px).fold(0.0f32, f32::max) } else { 0.0 };
-    let needed = inline_needed(vertical_advance, vertical_inset);
+    let vertical_inset = if layout.vertical && !fits { layout.faces.iter().map(|f| f.size_px).fold(0.0f32, f32::max) } else { 0.0 };
+    let needed = if fits { inline } else { inline_needed(vertical_advance, vertical_inset) };
     let delta = if needed > inline + 0.001 { needed - inline + 1.0 } else { 0.0 };
-    let breaks: std::collections::BTreeSet<_> = layout
-        .lines
-        .iter()
-        .skip(1)
-        .map(|line| line.range.start)
-        .filter(|&at| {
-            at > 0
-                && at < layer.text.len()
-                && layer.text.is_char_boundary(at)
-                && layer.text.get(..at).and_then(|s| s.chars().next_back()).is_some_and(|c| !matches!(c, '\r' | '\n' | '\u{3}'))
-        })
-        .collect();
+    let breaks: std::collections::BTreeSet<_> = soft_breaks().collect();
     copy.text = layer.text.char_indices().fold(String::new(), |mut text, (at, ch)| {
         if breaks.contains(&at) {
             text.push('\n');
@@ -1281,12 +1283,14 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
             ParagraphRun { len: end - line.range.start + added, style }
         })
         .collect();
-    copy.shape = if layout.vertical {
-        let fitted = width.max(x + width - bounds[0] + 1.0 + vertical_inset);
-        TextShape::Box { x: x + width - fitted, y, width: fitted, height: height + delta }
-    } else {
-        TextShape::Box { x, y, width: width + delta, height: height.max(bounds[3] - y + 1.0) }
-    };
+    if !fits {
+        copy.shape = if layout.vertical {
+            let fitted = width.max(x + width - bounds[0] + 1.0 + vertical_inset);
+            TextShape::Box { x: x + width - fitted, y, width: fitted, height: height + delta }
+        } else {
+            TextShape::Box { x, y, width: width + delta, height: height.max(bounds[3] - y + 1.0) }
+        };
+    }
     Some((finish(copy), breaks))
 }
 

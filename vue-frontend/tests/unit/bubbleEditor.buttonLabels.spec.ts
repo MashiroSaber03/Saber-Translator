@@ -153,6 +153,24 @@ describe('BubbleEditor button labels', () => {
     wrapper.unmount()
   })
 
+  it('honours the current rich text scope when choosing a kerning mode', async () => {
+    const format = vi.fn()
+    const wrapper = mount(BubbleEditor, { props: { bubble: makeBubble(), bubbleIndex: 0 }, global: {
+      stubs: { RichTextInput: { name: 'RichTextInput', template: '<div />', methods: { format } }, teleport: true },
+    } })
+    const field = wrapper.get('[role="combobox"][aria-label="字偶间距"]')
+    expect(field.text()).toBe('度量标准')
+    const rich = wrapper.findComponent({ name: 'RichTextInput' })
+    rich.vm.$emit('selection', { active: true, count: 2, styles: [{ kerning: 'Metrics' }, { kerning: 'Off' }] })
+    await nextTick()
+    expect(field.text()).toBe('混合')
+    await field.trigger('click')
+    const optical = wrapper.findAll('[role="option"]').find(option => option.text() === '视觉')!
+    await optical.trigger('click')
+    expect(format).toHaveBeenCalledWith({ kerning: 'Optical', kern: 0 })
+    wrapper.unmount()
+  })
+
   it.each([
     ['字宽', 'horizontal_scale', 'ArrowUp', 1.01],
     ['字宽', 'horizontal_scale', 'ArrowDown', 0.99],

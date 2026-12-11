@@ -8,6 +8,7 @@ use photocraft_doc::text::{TextRun, VerticalTextMode, is_vertical_roman};
 use skrifa::{FontRef, MetadataProvider};
 
 use crate::layout::{GlyphOrient, TextLayout, glyph_scale};
+use crate::mojikumi::{self, Class};
 use crate::vertical::VerticalMetrics;
 
 fn emphasis(ch: char) -> bool {
@@ -62,8 +63,6 @@ pub(crate) struct Group {
     pub(crate) source: usize,
     pub(crate) kind: GroupKind,
     pub(crate) cross: bool,
-    fold: bool,
-    narrow: bool,
 }
 
 #[derive(Clone, Debug, Default)]
@@ -88,6 +87,17 @@ impl Groups {
     }
 
     pub(crate) fn for_text(text: &str, vertical: bool, runs: &[TextRun]) -> Self {
+        // Callers without a measured layout use the conventional two-mark cells.
+        Self::with_emphasis_cells(text, vertical, runs, |marks, start| {
+            marks.char_indices().step_by(2).skip(1).map(|(at, _)| start + at)
+                .chain(std::iter::once(start + marks.len())).collect()
+        })
+    }
+
+    pub(crate) fn with_emphasis_cells(
+        text: &str, vertical: bool, runs: &[TextRun],
+        mut fit: impl FnMut(&str, usize) -> Vec<usize>,
+    ) -> Self {
         let mut groups = Self::default();
         if !vertical { return groups; }
         let mut plain = 0;
@@ -100,17 +110,17 @@ impl Groups {
             let close = if horizontal { b"</H>" } else { b"</E>" };
             let end = rest.find(['\r', '\n', '\u{3}', '<']).unwrap_or(rest.len());
             if !rest.as_bytes().get(end..end + 4).is_some_and(|s| s.eq_ignore_ascii_case(close)) { continue; }
-            groups.scan(&text[plain..at], plain);
+            groups.scan(&text[plain..at], plain, &mut fit);
             let body = at + 3..at + 3 + end;
             groups.tags.extend([at..body.start, body.end..body.end + 4]);
             plain = body.end + 4;
             if !body.is_empty() {
                 let upright = horizontal && rest[..end].chars().count() <= 2;
                 let kind = if upright { GroupKind::Upright } else if horizontal { GroupKind::Sideways } else { GroupKind::Linear };
-                groups.push(body, kind, upright, false, horizontal);
+                groups.push(body, kind, upright);
             }
         }
-        groups.scan(&text[plain..], plain);
+        groups.scan(&text[plain..], plain, &mut fit);
         groups.apply_roman_modes(text, runs);
         groups
     }
@@ -134,7 +144,6 @@ impl Groups {
                     } else {
                         overrides.push(Group {
                             range: at..next, source: at, kind, cross: kind == GroupKind::Upright,
-                            fold: false, narrow: false,
                         });
                     }
                 }
@@ -170,20 +179,29 @@ impl Groups {
         }
     }
 
-    fn push(&mut self, range: Range<usize>, kind: GroupKind, cross: bool, fold: bool, narrow: bool) {
-        self.spans.push(Group { source: range.start, range, kind, cross, fold, narrow });
+    fn push(&mut self, range: Range<usize>, kind: GroupKind, cross: bool) {
+        self.spans.push(Group { source: range.start, range, kind, cross });
     }
 
-    fn scan(&mut self, text: &str, base: usize) {
+    fn scan(&mut self, text: &str, base: usize, fit: &mut impl FnMut(&str, usize) -> Vec<usize>) {
         let mut chars = text.char_indices().peekable();
         while let Some((at, ch)) = chars.next() {
             let mut end = at + ch.len_utf8();
             if joins_cell(ch) {
                 while let Some((next, c)) = chars.next_if(|(_, c)| joins_cell(*c)) { end = next + c.len_utf8(); }
-                self.emphasis_run(&text[at..end], base + at);
+                let mut start = base + at;
+                if end - at == ch.len_utf8() {
+                    self.push(start..base + end, GroupKind::Upright, ch.is_ascii());
+                } else {
+                    for stop in fit(&text[at..end], start) {
+                        let cross = takes_cross_baseline(&text[start - base..stop - base]);
+                        self.push(start..stop, GroupKind::Upright, cross);
+                        start = stop;
+                    }
+                }
             } else if emphasis(ch) || compound(ch).is_some() {
                 let cross = compound(ch).is_some() || takes_cross_baseline(&text[at..end]);
-                self.push(base + at..base + end, GroupKind::Upright, cross, false, false);
+                self.push(base + at..base + end, GroupKind::Upright, cross);
             } else if short_word_char(ch) {
                 let mut count = 1usize;
                 while let Some((next, c)) = chars.next_if(|(_, c)| short_word_char(*c)) { end = next + c.len_utf8(); }
@@ -208,11 +226,11 @@ impl Groups {
                     }
                 }
                 if count == 2 {
-                    self.push(base + at..base + end, GroupKind::Upright, true, false, false);
+                    self.push(base + at..base + end, GroupKind::Upright, true);
                 } else if ch == '-' && text[at..end].chars().all(|c| c == '-') {
                     while let Some((next, c)) = chars.next_if(|(_, c)| linear_family(*c) == Some(LinearFamily::Dashes)) { end = next + c.len_utf8(); }
                     if end > at + ch.len_utf8() {
-                        self.push(base + at..base + end, GroupKind::Linear, false, false, false);
+                        self.push(base + at..base + end, GroupKind::Linear, false);
                     }
                 }
             } else if let Some(family) = linear_family(ch) {
@@ -220,44 +238,12 @@ impl Groups {
                     end = next + c.len_utf8();
                 }
                 if end > at + ch.len_utf8() {
-                    self.push(base + at..base + end, GroupKind::Linear, false, false, false);
+                    self.push(base + at..base + end, GroupKind::Linear, false);
                 }
             }
         }
     }
 
-    /// Legacy replacements give homogeneous triples and pairs priority over mixed pairs.
-    /// A remaining mixed-width run is the old <H> fallback, with up to four characters.
-    fn emphasis_run(&mut self, text: &str, base: usize) {
-        let chars: Vec<_> = text.char_indices().collect();
-        let mut cells = vec![0u8; chars.len()];
-        for pattern in ["!!!", "!!", "！！！", "！！", "???", "??", "？？？", "？？", "!?", "?!", "！？", "？！"] {
-            let len = pattern.chars().count();
-            let mut i = 0;
-            while let Some(window) = chars.get(i..i + len) {
-                if cells[i..i + len].iter().all(|&v| v == 0) && window.iter().map(|&(_, c)| c).eq(pattern.chars()) {
-                    cells[i..i + len].fill(1);
-                    cells[i] = len as u8;
-                    i += len;
-                } else {
-                    i += 1;
-                }
-            }
-        }
-        let mut i = 0;
-        while i < chars.len() {
-            let assigned = cells[i];
-            let count = if assigned != 0 { usize::from(assigned) } else {
-                cells[i..].iter().take(4).take_while(|&&v| v == 0).count()
-            };
-            let start = chars[i].0;
-            let end = chars.get(i + count).map_or(text.len(), |&(at, _)| at);
-            let kind = if assigned == 0 && count > 2 { GroupKind::Sideways } else { GroupKind::Upright };
-            let cross = kind == GroupKind::Upright && (count > 1 || chars[i].1.is_ascii());
-            self.push(base + start..base + end, kind, cross, assigned == 3, count > 1);
-            i += count;
-        }
-    }
 }
 
 pub(crate) fn equivalent_marks(ch: char, vertical: bool) -> &'static str {
@@ -312,17 +298,8 @@ pub(crate) fn push_display_mark(
             while chars.next_if(|&(i, _)| i < tag.end).is_some() {}
             return Some(tag.end);
         }
-        if let Some(group) = groups.at(at).filter(|g| g.narrow && joins_cell(ch)) {
-            let plain = if matches!(ch, '!' | '！') { '!' } else { '?' };
-            let end = if group.fold && at == group.range.start {
-                chars.next().map_or(at + ch.len_utf8(), |(next, mark)| next + mark.len_utf8())
-            } else { at + ch.len_utf8() };
-            let mark = local_mark(face, plain, true);
-            if mark != ch || end != at + ch.len_utf8() {
-                output.push(mark);
-                return Some(end);
-            }
-        }
+        // These characters participate in font shaping and remain literal in editable PSDs.
+        if joins_cell(ch) { return None; }
         if let Some(marks) = compound(ch) {
             output.extend(marks.chars().map(|mark| local_mark(face, mark, true)));
             return Some(at + ch.len_utf8());
@@ -391,21 +368,43 @@ pub(crate) struct Member {
     pub(crate) group: usize,
     pub(crate) glyph: usize,
     pub(crate) clusters: Range<usize>,
+    pub(crate) offset: f32,
+    pub(crate) advance: f32,
+    pub(crate) spacing: f32,
 }
 
-/// Place the horizontal ink within the same cell that the line breaker measured.
-pub(crate) fn place_cells(layout: &mut TextLayout, members: &[Member], baseline: f32) {
+fn cell_script_gap(layout: &TextLayout, text: &str, left: &Member, right: &Member) -> f32 {
+    let class = |cluster: usize| {
+        text.get(layout.clusters[cluster].range.clone()).and_then(|s| s.chars().next())
+            .map_or(Class::Other, Class::in_tate_chu_yoko)
+    };
+    let (a, b) = (class(left.clusters.end - 1), class(right.clusters.start));
+    let Some(gap_em) = a.between_scripts(b, 1.0, 1.0) else { return 0.0; };
+    let cjk = if a == Class::EastAsian { left } else { right };
+    let glyph = &layout.glyphs[cjk.glyph];
+    if !layout.japanese_styles.get(glyph.style as usize).copied().unwrap_or(false) { return 0.0; }
+    let face = &layout.faces[glyph.face as usize];
+    // Photoshop applies this spacing to glyphs from a Japanese face within a Mojikumi paragraph.
+    if !mojikumi::uses_japanese_spacing(None, Some(&face.font)) { return 0.0; }
+    let em = face.size_px * glyph_scale(layout.styles[glyph.style as usize].vertical_scale);
+    gap_em * em
+}
+
+/// Place the shaped glyphs within the same cell that the line breaker measured.
+pub(crate) fn place_cells(layout: &mut TextLayout, text: &str, members: &[Member], baseline: f32) {
     for group in members.chunk_by(|a, b| a.group == b.group) {
         let mut top = f32::INFINITY;
         let mut bottom = f32::NEG_INFINITY;
         let mut size = 0.0f32;
         let mut origin = 0.0f32;
-        let mut pen = 0.0f32;
+        let mut advance = 0.0f32;
+        let mut spacing = 0.0f32;
+        let mut script_gap = 0.0f32;
         let mut left = f32::INFINITY;
         let mut right = f32::NEG_INFINITY;
         let mut source = usize::MAX;
         let mut ink = Vec::with_capacity(group.len());
-        for member in group {
+        for (i, member) in group.iter().enumerate() {
             let clusters = &layout.clusters[member.clusters.clone()];
             let glyph = &layout.glyphs[member.glyph];
             let face = &layout.faces[glyph.face as usize];
@@ -414,10 +413,8 @@ pub(crate) fn place_cells(layout: &mut TextLayout, members: &[Member], baseline:
             let vertical_em = face.size_px * glyph_scale(style.vertical_scale);
             let [l, _, r, _] = crate::render::local_glyph_bounds(layout, glyph, GlyphOrient::Upright)
                 .unwrap_or([0.0, 0.0, em * 0.5, 0.0]);
-            let metrics = VerticalMetrics::new(&face.font, &face.coords, vertical_em, style);
-            let down = metrics.as_ref().map_or(vertical_em * 0.88, |m| m.origin(glyph.id).1);
-            let advance = metrics.and_then(|m| m.horizontal_advance(glyph.id))
-                .map_or((r - l).max(0.0), |a| a * em / vertical_em);
+            let down = VerticalMetrics::new(&face.font, &face.coords, vertical_em, style)
+                .map_or(vertical_em * 0.88, |m| m.origin(glyph.id).1);
             for c in clusters {
                 top = top.min(c.x);
                 bottom = bottom.max(c.x + c.advance);
@@ -425,20 +422,26 @@ pub(crate) fn place_cells(layout: &mut TextLayout, members: &[Member], baseline:
             }
             size = size.max(em);
             origin = origin.max(down);
+            if i > 0 && group[i - 1].clusters.end == member.clusters.start {
+                script_gap += cell_script_gap(layout, text, &group[i - 1], member);
+            }
+            let pen = advance + spacing + member.offset;
             left = left.min(pen + l);
             right = right.max(pen + r);
-            ink.push((pen, l, r));
-            let spacing = style.tracking + style.kern;
-            pen += advance + if spacing.is_finite() { spacing * em / 1000.0 } else { 0.0 };
+            ink.push((pen, script_gap, l, r));
+            advance += spacing + member.advance;
+            spacing = member.spacing;
         }
         let scale = (size / (right - left).max(0.01)).min(1.0);
-        let offset = -baseline - (left + right) * scale * 0.5;
+        // As in Photoshop, the advance fixes the origin and the ink determines how much to fit.
+        let offset = -baseline - advance * scale * 0.5;
         if scale < 1.0 {
             layout.comic_scales.insert(source, scale);
         }
-        for (member, (pen, l, r)) in group.iter().zip(ink) {
+        for (member, (pen, script_gap, l, r)) in group.iter().zip(ink) {
             let glyph = &mut layout.glyphs[member.glyph];
-            glyph.x = offset + pen * scale;
+            // Mojikumi inserts the gap after the glyphs are scaled and anchored.
+            glyph.x = offset + pen * scale + script_gap;
             glyph.y = top + origin;
             glyph.orient = GlyphOrient::Upright;
             glyph.scale_x = scale;

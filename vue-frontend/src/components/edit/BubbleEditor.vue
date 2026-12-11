@@ -382,6 +382,13 @@
               <UiNumberField :input-id="`bubble-${metric.field}`" :model-value="metric.value" :empty-value="metric.initial / metric.factor" nullable placeholder="混合" class="bubble-editor__number-field" variant="editor" :min="metric.min" :max="metric.max" :step="1" :spin-step="1" :aria-label="metric.label" :title="metric.title" @change="setCharacterMetric(metric.field, $event)" />
             </UiField>
           </div>
+          <UiField variant="editor" layout="inline" label="字偶间距" class="bubble-editor__kerning" :control-id="kerningId">
+            <UiCombobox
+              :input-id="kerningId" aria-label="字偶间距" placeholder="混合" fit
+              :model-value="kerningMode" :options="kerningOptions"
+              @change="formatText({ kerning: $event, kern: 0 })"
+            />
+          </UiField>
           <div v-if="openTypeOptions.length" v-show="showOpenType" :id="openTypePanelId" class="bubble-editor__opentype" role="group" aria-label="OpenType 字形特性">
             <UiButton
               v-for="option in openTypeOptions"
@@ -573,6 +580,12 @@ const emit = defineEmits<BubbleEditorEmit>()
 const showOriginalText = ref(false)
 const showOpenType = ref(false)
 const openTypePanelId = useId()
+const kerningId = useId()
+const kerningOptions = [
+  { value: 'Metrics', label: '度量标准' },
+  { value: 'Optical', label: '视觉' },
+  { value: 'Off', label: '关闭' },
+]
 
 const {
   favoriteName, selectedStyleOption, styleSelectGroups, canDeleteSelectedStyle, removeFavorite, saveStyleFavorite, applySelectedStyle, clearFormatting,
@@ -588,6 +601,7 @@ const {
   italic,
   underline,
   emphasis,
+  kerningMode,
   characterMetrics,
   setCharacterMetric,
   openTypeOptions,
@@ -778,6 +792,7 @@ defineExpose({ focusText: () => translatedTextInput.value?.focus(), applyPickedC
   min-height: 24px;
 }
 .bubble-editor__metrics { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.bubble-editor__kerning { --ui-field-inline-label-font-size: 11px; --ui-field-inline-label-font-weight: 600; }
 .bubble-editor__opentype { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 6px; padding: 6px; border: 1px solid var(--color-border-muted); border-radius: 8px; background: var(--color-surface-input); }
 
 .bubble-editor__opentype-option {

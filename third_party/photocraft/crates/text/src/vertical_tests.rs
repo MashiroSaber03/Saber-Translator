@@ -464,7 +464,7 @@ fn comic_punctuation_preserves_mixed_character_styles_and_block_alignment() {
 #[test]
 fn comic_groups_are_upright_atomic_and_keep_source_characters() {
     let mut engine = TextEngine::new();
-    for sample in ["!!", "!?", "?!", "??", "!!!", "！！！", "???", "？？？", "！！", "！？", "？！", "？？", "！?", "‼", "⁉", "⁈", "⁇", "12", "９９", "OK", "A1", "--"] {
+    for sample in ["!!", "!?", "?!", "??", "！！", "！？", "？！", "？？", "！?", "‼", "⁉", "⁈", "⁇", "12", "９９", "OK", "A1", "--"] {
         let mut text = vertical(sample, "Inter", 40.0);
         text.shape = TextShape::Box { x: 0.0, y: 0.0, width: 220.0, height: 35.0 };
         let layout = engine.layout(&text, 72.0);
@@ -492,13 +492,150 @@ fn comic_groups_are_upright_atomic_and_keep_source_characters() {
 }
 
 #[test]
+fn emphasis_cells_keep_every_mark_when_the_box_wraps() {
+    let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../src/backend_v2/resources/fonts/simhei.ttf");
+    let mut engine = TextEngine::new();
+    let families = engine.fonts.register_font_data(std::fs::read(font).unwrap());
+    for parts in [["!!", "!"], ["!!", "!!"], ["!!", "??"], ["??", "?"], ["！！", "！"], ["？？", "？"], ["！！", "？？"], ["！?", "？!"]] {
+        let sample = parts.concat();
+        let with_break = parts.join("\n");
+        for (height, narrow) in [(48.0, true), (126.0, false)] {
+            let layer = TextLayer {
+                shape: TextShape::Box { x: 0.0, y: 0.0, width: 150.0, height },
+                overflow_visible: true,
+                ..vertical(&sample, &families[0], 40.0)
+            };
+            let layout = engine.layout(&layer, 72.0);
+            let groups: Vec<_> = layout.comic_groups.spans.iter().map(|g| &sample[g.range.clone()]).collect();
+            let lines: Vec<_> = layout.lines.iter().map(|line| &sample[line.range.clone()]).collect();
+            assert_eq!(groups, parts);
+            assert_eq!(lines, if narrow { parts.to_vec() } else { vec![sample.as_str()] }, "{sample}");
+            assert_eq!(layout.glyphs.len(), sample.chars().count());
+            assert_eq!(layout.clusters.len(), sample.chars().count());
+            assert!(layout.glyphs.iter().all(|g| g.orient == GlyphOrient::Upright));
+            let psd = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
+            assert_eq!(psd.shape, layer.shape);
+            assert_eq!(psd.text.replace('\u{200c}', ""), if narrow { with_break.as_str() } else { sample.as_str() });
+        }
+    }
+}
+
+#[test]
+fn upright_comic_cells_use_shaped_advances() {
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
+    let mut engine = TextEngine::new();
+    for (file, sample, ligatures, vertical_form) in [
+        ("simhei.ttf", "！！", false, false),
+        ("simhei.ttf", "！", false, true),
+        ("ChisugaShotai_Regular0.2.12.1.ttf", "！？", false, false),
+        ("ChisugaShotai_Regular0.2.12.1.ttf", "！？", true, false),
+        ("[toolbox]丸书体-简体-Medium(v2.4).ttf", "？？", true, false),
+    ] {
+        let families = engine.fonts.register_font_data(std::fs::read(fonts.join(file)).unwrap());
+        for (width, height, size) in [(1.0, 1.0, 40.0), (0.85, 1.2, 60.0)] {
+            let mut layer = vertical(sample, &families[0], size);
+            layer.runs[0].style.discretionary_ligatures = ligatures;
+            layer.runs[0].style.horizontal_scale = width;
+            layer.runs[0].style.vertical_scale = height;
+            let mut reference = TextLayer { orientation: Orientation::Horizontal, ..layer.clone() };
+            if vertical_form {
+                use photocraft_doc::text::FontFeature;
+                reference.runs[0].style.features.extend([
+                    FontFeature { tag: "vert".into(), value: 1 },
+                    FontFeature { tag: "palt".into(), value: 0 },
+                ]);
+            }
+            let horizontal = engine.layout(&reference, 72.0);
+            let layout = engine.layout(&layer, 72.0);
+            let column = &layout.lines[0];
+            let line = &horizontal.lines[0];
+            let centre = (line.x0 + line.x1) * 0.5;
+            let [left, _, right, _] = crate::render::ink_bounds(&horizontal, &Affine::IDENTITY, None).unwrap();
+            let scale = (size * width / (right - left) as f32).min(1.0);
+            assert_eq!(layout.glyphs.len(), horizontal.glyphs.len(), "{sample}");
+            for (upright, shaped) in layout.glyphs.iter().zip(horizontal.glyphs.iter()) {
+                assert_eq!(upright.id, shaped.id);
+                assert!((upright.scale_x - scale).abs() < 0.01, "{file} {sample} {upright:?}");
+                assert!((upright.x + column.baseline - (shaped.x - centre) * scale).abs() < 0.03,
+                    "{file} {sample} {upright:?} {shaped:?} {centre}");
+            }
+            assert!((column.x1 - column.x0 - size * height).abs() < 0.03, "{file} {sample}");
+            let psd = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
+            assert_eq!(psd.text, sample);
+            assert!((psd.runs[0].style.horizontal_scale - width * scale).abs() < 0.01, "{file} {sample}");
+            assert_eq!(psd.runs[0].style.discretionary_ligatures, ligatures);
+        }
+    }
+}
+
+#[test]
+fn tate_chu_yoko_uses_japanese_spacing_between_scripts() {
+    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
+    let mut engine = TextEngine::new();
+    for (file, cases) in [
+        ("ChisugaShotai_Regular0.2.12.1.ttf", &[("！?", true), ("!？", true), ("！？", false), ("１2", false), ("<H>田A</H>", true)][..]),
+        ("msgothic.ttc", &[("?！", true)][..]),
+        ("[toolbox]丸书体-简体-Medium(v2.4).ttf", &[("！?", false)][..]),
+    ] {
+        let families = engine.fonts.register_font_data(std::fs::read(root.join(file)).unwrap());
+        for &(sample, mixed_scripts) in cases {
+            for (width, height) in [(1.0, 1.0), (0.5, 0.75), (0.7, 1.25)] {
+                let mut layer = vertical(sample, &families[0], 40.0);
+                layer.runs[0].style.horizontal_scale = width;
+                layer.runs[0].style.vertical_scale = height;
+                layer.runs[0].style.language = Some("zh-CN".into());
+                let unspaced = engine.layout(&layer, 72.0);
+                layer.runs[0].style.language = Some("ja-JP".into());
+                let japanese = engine.layout(&layer, 72.0);
+                let expected = if mixed_scripts { 10.0 * height } else { 0.0 };
+                assert_eq!(japanese.glyphs.len(), 2, "{file} {sample}");
+                assert_eq!(unspaced.glyphs.len(), 2, "{file} {sample}");
+                assert!((japanese.glyphs[0].x - unspaced.glyphs[0].x).abs() < 0.03, "{file} {sample}");
+                assert!((japanese.glyphs[1].x - unspaced.glyphs[1].x - expected).abs() < 0.03,
+                    "{file} {sample} {width}×{height}: {:?}", japanese.glyphs);
+                assert_eq!(japanese.glyphs[1].scale_x, unspaced.glyphs[1].scale_x);
+                assert_eq!(japanese.lines[0].x1, unspaced.lines[0].x1, "{file} {sample}");
+            }
+        }
+    }
+}
+
+#[test]
+fn vertical_cells_keep_the_fonts_discretionary_ligature_and_both_carets() {
+    let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../src/backend_v2/resources/fonts/[toolbox]丸书体-简体-Medium(v2.4).ttf");
+    let mut engine = TextEngine::new();
+    let families = engine.fonts.register_font_data(std::fs::read(font).unwrap());
+    let mut layer = vertical("？？", &families[0], 40.0);
+    assert_eq!(engine.layout(&layer, 72.0).glyphs.len(), 2);
+    layer.runs[0].style.discretionary_ligatures = true;
+    layer.runs[0].style.caps = photocraft_doc::text::Caps::AllCaps;
+    let horizontal = engine.layout(&TextLayer { orientation: Orientation::Horizontal, ..layer.clone() }, 72.0);
+    assert_eq!(horizontal.glyphs.len(), 1);
+    let layout = engine.layout(&layer, 72.0);
+    assert_eq!(layout.glyphs.len(), 1);
+    assert_eq!(layout.glyphs[0].id, horizontal.glyphs[0].id);
+    assert_eq!(layout.glyphs[0].orient, GlyphOrient::Upright);
+    assert_eq!(layout.clusters.len(), 2);
+    for (index, cluster) in layout.clusters.iter().enumerate() {
+        let [x0, y0, x1, y1] = cluster.combined.unwrap();
+        assert_eq!(layout.hit_test(x0 * 0.75 + x1 * 0.25, (y0 + y1) * 0.5), index * '？'.len_utf8());
+    }
+    let psd = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
+    let parsed = crate::psd::text_layer_from_tysh(psd.psd_raw.as_deref().unwrap(), 72.0).unwrap();
+    assert_eq!(parsed.text, "？？");
+    assert!(parsed.runs[0].style.discretionary_ligatures);
+}
+
+#[test]
 fn legacy_comic_grouping_projects_from_source_once_for_layout_and_psd() {
     let mut engine = TextEngine::new();
     let layer = vertical("!!!田！？！田!?!?田<H>12</H>田<h>OK</h>田<E>—</E>田<H>LONG</H>", "Inter", 36.0);
     let layout = engine.layout(&layer, 72.0);
     let export = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
     let tysh = export.psd_raw.as_deref().unwrap();
-    assert_eq!(export.text, "!!田!?\u{200c}!田!?\u{200c}!?田12田OK田—田LONG");
+    assert_eq!(export.text, "!!!田！？！田!?\u{200c}!?田12田OK田—田LONG");
     assert_eq!(crate::psd::text_layer_from_tysh(tysh, 72.0).unwrap().text, export.text);
     assert!(!layout.clusters.iter().any(|c| layer.text[c.range.clone()].contains('<')));
     assert_eq!(layout.glyphs.iter().rev().take(4).filter(|g| g.orient == GlyphOrient::Rotated).count(), 4);
@@ -655,7 +792,7 @@ fn psd_linear_projection_preserves_mixed_script_spacing() {
             mixed.runs[0].style.language = Some("ja".into());
             let layout = engine.layout(&mixed, 72.0);
             let export = crate::psd::prepare_text_for_psd(&mixed, 72.0, &layout, &mut engine.fonts, true).unwrap();
-            assert_eq!(export.text, "甲!!\u{2060}~~乙");
+            assert_eq!(export.text, "甲！！\u{2060}~~乙");
         }
     }
 }
@@ -824,7 +961,7 @@ fn comic_psd_writes_visible_members_for_each_literal_cell() {
     let export = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
     let tysh = export.psd_raw.as_ref().unwrap().as_slice();
     let parsed = crate::psd::text_layer_from_tysh(tysh, 72.0).unwrap();
-    assert_eq!(parsed.text, "甲!\u{200C}!!\u{200C}!?乙\n丙?!\u{200C}??…丁");
+    assert_eq!(parsed.text, "甲！!!\u{200C}!?乙\n丙?!\u{200C}??…丁");
     let data = crate::psd::engine_data(&crate::psd::parse_tysh(tysh).unwrap().text).unwrap();
     let runs = data.path(&["EngineDict", "StyleRun"]).unwrap();
     let lengths = runs.get("RunLengthArray").and_then(crate::engine_data::Value::as_array).unwrap();
@@ -833,7 +970,7 @@ fn comic_psd_writes_visible_members_for_each_literal_cell() {
         let style = run.path(&["StyleSheet", "StyleSheetData"])?;
         (style.get("BaselineDirection")?.as_i64()? == 3).then(|| length.as_i64().unwrap())
     }).collect();
-    assert_eq!(spans, [1, 2, 2, 2, 2]);
+    assert_eq!(spans, [2, 2, 2, 2]);
     assert!(crate::psd::build_composition_txt2(std::iter::once(tysh), &[(0, &export)]).is_some());
     assert_eq!(layer.text, "甲！‼⁉乙\n丙⁈⁇...丁");
 }

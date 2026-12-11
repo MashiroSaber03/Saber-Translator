@@ -412,11 +412,6 @@ impl<'a> VerticalMetrics<'a> {
         (p.x - width * 0.5, y.unwrap_or(self.em_origin) - p.y)
     }
 
-    pub(crate) fn horizontal_advance(&self, glyph: u32) -> Option<f32> {
-        self.font.glyph_metrics(Size::unscaled(), LocationRef::new(&self.coords))
-            .advance_width(GlyphId::new(glyph)).map(|width| width * self.scale)
-    }
-
     fn outline_top(&self, glyph: GlyphId, location: LocationRef<'_>) -> Option<f32> {
         // Use the ink edge for the bearing; the TrueType box may include off-curve points.
         let outline = self.font.outline_glyphs().get(glyph)?;
