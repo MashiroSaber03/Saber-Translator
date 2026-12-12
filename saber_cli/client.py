@@ -58,6 +58,55 @@ def _api_error(response: httpx.Response) -> CommandError:
                         details={"status": response.status_code})
 
 
+def _strip_settings_secrets(document: dict) -> None:
+    # Keep credential handles, revisions and hasKey for the agent.
+    for credential in document.get("credentials", []):
+        credential.pop("secret", None)
+    # Public upgrades retain the legacy second credential in modelName only
+    # for browser key migration. It is not a model identifier.
+    for row in document.get("providerSettings", []):
+        payload = row.get("payload")
+        if payload and not payload.get("onlineModelId") and row["provider"] in {"baidu_translate", "youdao_translate"}:
+            payload.pop("modelName", None)
+
+
+def _read_events(response: httpx.Response, output=None) -> dict:
+    # POST answers terminate with done. GET subscriptions can end at any cursor.
+    answer = response.request.method == "POST"
+    count = 0
+    event = ""
+    data = []
+    for line in response.iter_lines():
+        if output is not None:
+            output.write((line + "\n").encode("utf-8"))
+        if line:
+            field, _, value = line.partition(":")
+            if field == "event":
+                event = value.strip()
+            elif field == "data":
+                data.append(value.removeprefix(" "))
+            continue
+        if answer and event == "error":
+            try:
+                error = json.loads("\n".join(data))
+            except ValueError:
+                error = None
+            if isinstance(error, dict) and error.get("message"):
+                raise CommandError(error.get("code") or "stream_error", error["message"])
+            raise CommandError("stream_error", "Saber could not complete the answer.")
+        if data:
+            count += 1
+            if output is None:
+                print("\n".join(data), file=sys.stderr, flush=True)
+        if answer and event == "done":
+            return {"events": count}
+        event = ""
+        data.clear()
+    if answer:
+        raise CommandError("stream_incomplete", "The answer ended before Saber sent the done event.")
+    return {"events": count}
+
+
 def _download(response: httpx.Response, destination: Path, *, overwrite: bool) -> dict:
     destination = destination.expanduser().absolute()
     if destination.exists() and not overwrite:
@@ -67,8 +116,11 @@ def _download(response: httpx.Response, destination: Path, *, overwrite: bool) -
     try:
         with NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
             temporary = Path(handle.name)
-            for chunk in response.iter_bytes(chunk_size=1024 * 1024):
-                handle.write(chunk)
+            if response.headers.get("content-type", "").startswith("text/event-stream"):
+                _read_events(response, handle)
+            else:
+                for chunk in response.iter_bytes(chunk_size=1024 * 1024):
+                    handle.write(chunk)
             size = handle.tell()
         if overwrite:
             temporary.replace(destination)
@@ -213,7 +265,8 @@ class SaberClient:
                         response_started = True
                         if not response.is_success:
                             raise _api_error(response)
-                        if output is not None:
+                        settings = path in {"/settings", "/settings/transactions"}
+                        if output is not None and not settings:
                             return _download(response, output, overwrite=overwrite)
                         if response.status_code == 204:
                             return None
@@ -221,16 +274,16 @@ class SaberClient:
                         if "json" in content_type:
                             response.read()
                             try:
-                                return response.json()
+                                document = response.json()
                             except ValueError as error:
                                 raise CommandError("invalid_response", "Saber returned invalid JSON.") from error
+                            if settings:
+                                _strip_settings_secrets(document)
+                                if output is not None:
+                                    return _download(httpx.Response(200, json=document), output, overwrite=overwrite)
+                            return document
                         if content_type.startswith("text/event-stream"):
-                            count = 0
-                            for line in response.iter_lines():
-                                if line.startswith("data:"):
-                                    print(line[5:].lstrip(), file=sys.stderr, flush=True)
-                                    count += 1
-                            return {"events": count}
+                            return _read_events(response)
                         raise CommandError("output_required", "This operation returns a file. Set --output.")
             except httpx.TransportError as error:
                 if not response_started and attempt + 1 < attempts:

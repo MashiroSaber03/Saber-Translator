@@ -11,13 +11,14 @@ from functools import cache
 import json
 import logging
 from pathlib import Path
+import re
 import secrets
 import socket
 import time
 from typing import Any
 from urllib.parse import urlsplit
 
-from flask import Blueprint, Flask, Response, g, jsonify, request
+from flask import Blueprint, Flask, Response, current_app, g, jsonify, request
 from sqlalchemy import Engine
 import yaml
 
@@ -68,12 +69,20 @@ class ApiRuntimeServices:
 
 
 @cache
-def _openapi_json() -> str:
+def _openapi_json(routes: frozenset[tuple[str, str]]) -> str:
     spec_path = project_root() / "openapi" / "v2.yaml"
     with spec_path.open("r", encoding="utf-8") as handle:
         document = yaml.safe_load(handle)
     if not isinstance(document, dict):
         raise RuntimeError("OpenAPI document must be an object")
+    # The source contract covers both local and public deployments.
+    methods = {"get", "post", "put", "patch", "delete"}
+    for path, item in list(document["paths"].items()):
+        for method in methods.intersection(item):
+            if (method, path) not in routes:
+                del item[method]
+        if methods.isdisjoint(item):
+            del document["paths"][path]
     return json.dumps(document, ensure_ascii=False)
 
 
@@ -131,8 +140,13 @@ def _create_v2_blueprint(settings: ApiSettings) -> Blueprint:
 
     @blueprint.get("/openapi.json")
     def openapi_document() -> Response:
+        routes = frozenset(
+            (method.lower(), re.sub(r"<(?:[^:>]+:)?([^>]+)>", r"{\1}", rule.rule.removeprefix("/api/v2")))
+            for rule in current_app.url_map.iter_rules() if rule.rule.startswith("/api/v2/")
+            for method in rule.methods - {"HEAD", "OPTIONS"}
+        )
         return Response(
-            _openapi_json(),
+            _openapi_json(routes),
             content_type="application/json; charset=utf-8",
         )
 

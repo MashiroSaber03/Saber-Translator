@@ -106,13 +106,21 @@ def test_openapi_operations_match_the_runtime_route_set(tmp_path: Path) -> None:
                 )
             )
             runtimes.append((app, engine))
-            runtime_operations.update(
+            mounted = {
                 (method.lower(), _normalize_runtime_path(rule.rule))
                 for rule in app.url_map.iter_rules()
                 if rule.rule.startswith("/api/v2/")
                 and rule.rule != "/api/v2/openapi.json"
                 for method in rule.methods - {"HEAD", "OPTIONS"}
-            )
+            }
+            with app.test_request_context():
+                exposed = app.view_functions["api_v2.openapi_document"]().get_json()
+            assert {
+                (method, path)
+                for path, item in exposed["paths"].items()
+                for method in HTTP_METHODS.intersection(item)
+            } == mounted
+            runtime_operations.update(mounted)
 
         document = _document()
         contract_operations = {
