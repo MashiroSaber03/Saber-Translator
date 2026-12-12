@@ -15,7 +15,7 @@
         :can-go-next="canGoNext"
         :show-thumbnails="showThumbnails"
         :has-bubbles="hasBubbles"
-        :selected-bubble-index="selectedBubbleIndex"
+        :selected-bubble-index="selectedReadingIndex"
         :bubble-count="bubbleCount"
         :layout-mode="layoutMode"
         :sync-enabled="syncEnabled"
@@ -30,6 +30,8 @@
         :mouse-x="mouseX"
         :mouse-y="mouseY"
         :is-busy="isBusy"
+        :can-reorder="canReorder"
+        :reordering="!!readingOrderDraft"
         :is-repair-loading="isRepairLoading"
         :mask-mode="maskEditor.active.value"
         :can-preview-clean="!!currentImage?.cleanAssetUrl"
@@ -57,6 +59,7 @@
         @auto-detect-bubbles="autoDetectBubbles"
         @detect-all-images="detectAllImages"
         @translate-with-bubbles="translateWithCurrentBubbles"
+        @start-reading-order="startReadingOrder"
         @toggle-drawing-mode="toggleDrawingMode"
         @delete-selected-bubbles="deleteSelectedBubbles"
         @duplicate-selected-bubbles="duplicateSelectedBubbles"
@@ -116,6 +119,8 @@
         :selected-bubble="selectedBubble"
         :selected-bubble-index="selectedBubbleIndex"
         :selected-indices="selectedIndices"
+        :bubble-numbers="bubbleNumbers"
+        :reading-order-picked="readingOrderDraft ? pickedCount : undefined"
         :scale="scale"
         :original-scale="originalScale"
         :is-drawing-mode="isDrawingMode"
@@ -129,7 +134,7 @@
         :translated-transform-style="translatedTransformStyle"
         :is-ocr-loading="isOcrLoading"
         :is-translate-loading="isTranslateLoading"
-        :is-busy="isBusy"
+        :is-busy="readingOrderDraft ? readingOrderBusy : isBusy"
         :is-picking-color="isPickingColor"
         :mask-overlay="maskEditor.active.value ? maskEditor.overlay.value : null"
         :mask-mode="maskEditor.active.value"
@@ -142,7 +147,7 @@
         @fit-to-screen="fitToScreen"
         @start-divider-drag="startDividerDrag"
         @start-panel-resize="startPanelResize"
-        @bubble-select="handleBubbleSelect"
+        @bubble-select="selectCanvasBubble"
         @bubble-multi-select="handleBubbleMultiSelect"
         @bubble-drag-end="handleBubbleDragEnd"
         @bubble-resize-end="handleBubbleResizeEnd"
@@ -161,7 +166,18 @@
         @pick-color="startImageColorPick"
       >
         <template #editor-header>
-          <ChapterTextSearch v-if="currentImage?.chapterId" :chapter-id="currentImage.chapterId" :disabled="isBusy || !!brushMode" :prepare="persistCurrentDocument" @busy="isSearchReplacing = $event" @locate="locateSearchResult" @changed="refreshAfterTextReplace" />
+          <ChapterTextSearch v-if="!readingOrderDraft && currentImage?.chapterId" :chapter-id="currentImage.chapterId" :disabled="isBusy || !!brushMode" :prepare="persistCurrentDocument" @busy="isSearchReplacing = $event" @locate="locateSearchResult" @changed="refreshAfterTextReplace" />
+        </template>
+        <template v-if="readingOrderDraft" #editor>
+          <ReadingOrderPanel
+            :rows="readingOrderRows"
+            :picked-count="pickedCount"
+            :busy="readingOrderBusy"
+            @reorder="reorderReadingBubble"
+            @restart="pickedCount = 0"
+            @save="saveReadingOrder"
+            @cancel="cancelReadingOrder"
+          />
         </template>
       </EditImageComparison>
       <FineEditor v-if="fineMounted && currentImage?.id" ref="fineEditorRef" :inert="switching || !fineActive || undefined" :page-id="currentImage.id" :active="fineActive" :inpaint-method="currentImage.inpaintMethod" :fill-color="currentImage.fillColor" @busy="fineBusy = $event" @document-loaded="handleDocumentLoaded" @method="handleBubbleUpdateWithSync({ inpaintMethod: $event }, true)" @fill-color="handleBubbleUpdateWithSync({ fillColor: $event }, true)">
@@ -203,6 +219,7 @@ import EditMaskPanel from './EditMaskPanel.vue'
 import FineEditor from './FineEditor.vue'
 import StyleImitationDialog from './StyleImitationDialog.vue'
 import ChapterTextSearch from './ChapterTextSearch.vue'
+import ReadingOrderPanel from './ReadingOrderPanel.vue'
 import { useEditWorkspace, type EditWorkspaceEmit } from './useEditWorkspace'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
@@ -274,6 +291,18 @@ async function navigateFine(next: boolean): Promise<void> {
 
 const {
   persistCurrentDocument,
+  readingOrderDraft,
+  readingOrderBusy,
+  readingOrderRows,
+  pickedCount,
+  canReorder,
+  startReadingOrder,
+  selectCanvasBubble,
+  reorderReadingBubble,
+  saveReadingOrder,
+  cancelReadingOrder,
+  bubbleNumbers,
+  selectedReadingIndex,
   pageHistory,
   undoPage,
   redoPage,
@@ -320,7 +349,6 @@ const {
   translatedTransformStyle,
   isDrawingMode,
   currentDrawingRect,
-  handleBubbleSelect,
   handleBubbleMultiSelect,
   handleBubbleDragEnd,
   handleBubbleResizeEnd,

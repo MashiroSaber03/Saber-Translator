@@ -2135,6 +2135,62 @@ def test_page_document_route_persists_editor_mutations_and_optional_font(
     assert unchanged["bubbles"][0]["payload"]["translatedText"] == "编辑写入"
 
 
+def test_page_reading_order_preserves_layer_order_and_tracks_bubble_changes(content_platform):
+    data_root, engine, repository, _storage, importer, _book, chapter = content_platform
+    imported, _ = _import(
+        repository,
+        importer,
+        chapter_id=str(chapter["id"]),
+        payload=_image_bytes((100, 80)),
+        logical_path="reading-order.png",
+        key="reading-order-image",
+    )
+    page_id = str(imported["page"]["id"])
+    client = create_api_app(ApiSettings(
+        data_root=data_root,
+        identity=RuntimeIdentity(epoch_id="reading-order-test", epoch_token="test-only", test_mode=True),
+        engine=engine,
+    )).test_client()
+    url = f"/api/v2/pages/{page_id}/document"
+
+    def patch(key, revision, mutations=(), **fields):
+        return client.patch(url, headers={"Idempotency-Key": key}, json={
+            "baseRevision": revision, "mutations": list(mutations), **fields,
+        })
+
+    def create(marker, coords):
+        return {"op": "create", "clientMutationId": marker,
+                "fields": _bubble_fields(originalText=marker, coords=coords)}
+
+    initial = patch("create", 1, (
+        create("L1", [5, 6, 50, 60]),
+        create("L2", [15, 25, 60, 70]),
+        create("R1", [64, 8, 95, 65]),
+    )).json["document"]
+    assert "readingOrder" not in initial
+    first, second, third = [bubble["bubbleId"] for bubble in initial["bubbles"]]
+    assert patch("missing", 2, readingOrder=[third, first]).status_code == 422
+    assert patch("duplicate", 2, readingOrder=[first, first, third]).status_code == 422
+    order = [third, first, second]
+    saved = patch("read-right-first", 2, readingOrder=order)
+    assert saved.status_code == 200
+    assert saved.json["document"]["readingOrder"] == order
+    assert saved.json["document"]["documentRevision"] == 3
+    assert patch("read-right-first", 2, readingOrder=order).json == saved.json
+    assert patch("stale", 2, readingOrder=[first, second, third]).status_code == 409
+    assert [(row["bubbleId"], row["ordinal"], row["payload"])
+            for row in saved.json["document"]["bubbles"]] == [
+        (row["bubbleId"], row["ordinal"], row["payload"]) for row in initial["bubbles"]
+    ]
+    modified = patch("change-boxes", 3, (
+        {"op": "delete", "clientMutationId": "remove", "bubbleId": first},
+        create("R2", [61, 50, 90, 78]),
+    )).json
+    new_id = modified["mutationResults"][1]["bubbleId"]
+    assert client.get(url).json["readingOrder"] == [third, second, new_id]
+    assert "readingOrder" not in patch("automatic", 4, readingOrder=None).json["document"]
+
+
 def test_content_routes_reject_scalar_coercion_and_missing_required_fields(
     content_platform,
 ) -> None:

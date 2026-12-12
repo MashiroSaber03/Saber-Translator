@@ -7672,6 +7672,12 @@ components:
           uniqueItems: true
           items:
             $ref: "#/components/schemas/PageStyleField"
+        readingOrder:
+          description: Complete reading order of this page's bubble IDs. Null restores automatic order.
+          type: [array, "null"]
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Uuid"
         layerStyle:
           description: Separate page mutation to apply a bundled style or a reference recipe. A null preset name clears effects.
           type: object
@@ -7844,6 +7850,12 @@ components:
         isManuallyAnnotated:
           type: boolean
           description: Whether this page has a successfully saved manual edit.
+        readingOrder:
+          description: Effective manual reading order. Omitted for pages using automatic order.
+          type: array
+          uniqueItems: true
+          items:
+            $ref: "#/components/schemas/Uuid"
         bubbles:
           type: array
           items:

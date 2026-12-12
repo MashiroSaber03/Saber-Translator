@@ -1597,6 +1597,7 @@ class ContentRepository:
                     render_status="not_rendered",
                     detection_state="unprocessed",
                     is_manually_annotated=False,
+                    reading_order_json=None,
                     updated_at=_utcnow(),
                 )
             )
@@ -1928,6 +1929,7 @@ class ContentRepository:
         editor_document: bytes | None = None,
         editor_metadata: dict[str, object] | None = None,
         layer_style: dict[str, object] | None = None,
+        reading_order: object = _MISSING,
     ) -> tuple[dict[str, object], bool]:
         from src.backend_v2.editing.native import NativeEditor, NATIVE_BUBBLE_FIELDS
 
@@ -1950,6 +1952,7 @@ class ContentRepository:
                 metadata[bubble_id] = {key: value for key, value in payload.items() if key not in NATIVE_BUBBLE_FIELDS}
             default_font_id = editor_metadata.get("defaultFontId")
             page_style_defaults_patch = editor_metadata.get("pageStyleDefaults")
+            reading_order = editor_metadata.get("readingOrder")
 
         if user_mask is not None and self.storage is None:
             raise ValueError("editing assets are unavailable")
@@ -1958,7 +1961,10 @@ class ContentRepository:
         if layer_style is not None:
             if self.storage is None:
                 raise ValueError("editing assets are unavailable")
-            if mutations or default_font_id is not _MISSING or style_patch or propagation or user_mask is not None or editor_document is not None:
+            if (
+                mutations or default_font_id is not _MISSING or style_patch or propagation
+                or user_mask is not None or editor_document is not None or reading_order is not _MISSING
+            ):
                 raise ValueError("layerStyle must be submitted as a separate page mutation")
             if set(layer_style) not in ({"bubbleIds", "presetName"}, {"bubbleIds", "recipe"}):
                 raise ValueError("layerStyle requires bubbleIds and either presetName or recipe")
@@ -1985,10 +1991,9 @@ class ContentRepository:
             and user_mask is None
             and editor_document is None
             and layer_style is None
+            and reading_order is _MISSING
         ):
-            raise ValueError(
-                "command must mutate bubbles, the default font, or page style"
-            )
+            raise ValueError("page document mutation is empty")
         normalized_mutations: list[dict[str, object]] = []
         for mutation in mutations:
             if not isinstance(mutation, dict):
@@ -2138,6 +2143,8 @@ class ContentRepository:
             request_payload["userMaskChecksum"] = hashlib.sha256(user_mask).hexdigest()
         if layer_style is not None:
             request_payload["layerStyle"] = layer_style
+        if reading_order is not _MISSING:
+            request_payload["readingOrder"] = reading_order
         request_hash = hashlib.sha256(
             _json(request_payload).encode("utf-8")
         ).hexdigest()
@@ -2440,6 +2447,14 @@ class ContentRepository:
                     mask_override=user_mask, fields=native_fields, layer_style=layer_style,
                 )
                 documents = {item["bubbleId"]: item for item in native_result.bubbles}
+            if reading_order is not _MISSING and reading_order is not None:
+                if (
+                    not isinstance(reading_order, list)
+                    or not all(isinstance(bubble_id, str) for bubble_id in reading_order)
+                    or len(reading_order) != len(documents)
+                    or set(reading_order) != documents.keys()
+                ):
+                    raise ValueError("阅读顺序必须包含本页每个文本框一次")
         # Publish through the same command transaction after checking its original revision again.
         with immediate_transaction(self.engine) as connection:
             replay = replayed(connection)
@@ -2468,6 +2483,12 @@ class ContentRepository:
             )
             if native_editor is not None and native_result is not None:
                 native_editor.publish(connection, page_id, new_revision, native_result)
+            elif reading_order is not _MISSING and not mutations and not propagation:
+                connection.execute(
+                    update(bubbles)
+                    .where(bubbles.c.page_id == page_id)
+                    .values(updated_revision=new_revision)
+                )
             else:
                 NativeEditor._publish_bubbles(connection, page_id, new_revision, [documents[id] for id in order])
             has_drawable_text = any(
@@ -2495,6 +2516,20 @@ class ContentRepository:
                 page_values["default_font_id"] = default_font_id
             if style_patch:
                 page_values["page_style_defaults_json"] = _json(current_style)
+            if reading_order is not _MISSING:
+                page_values["reading_order_json"] = (
+                    None if reading_order is None else _json(reading_order)
+                )
+                if native_result is None and not renderable_change:
+                    connection.execute(
+                        update(page_assets)
+                        .where(
+                            page_assets.c.page_id == page_id,
+                            page_assets.c.role.in_(("clean", "editor_document")),
+                            page_assets.c.input_document_revision == base_revision,
+                        )
+                        .values(input_document_revision=new_revision)
+                    )
             if advance_render_request:
                 page_values["render_status"] = "stale"
             elif (
@@ -2573,6 +2608,7 @@ class ContentRepository:
                 pages.c.default_font_id,
                 pages.c.page_style_defaults_json,
                 pages.c.is_manually_annotated,
+                pages.c.reading_order_json,
             ).where(pages.c.id == page_id)
         ).mappings().one_or_none()
         if page is None:
@@ -2609,7 +2645,7 @@ class ContentRepository:
                     "updatedRevision": row["updated_revision"],
                 }
             )
-        return {
+        document = {
             "pageId": page["id"],
             "chapterId": page["chapter_id"],
             "documentRevision": page["document_revision"],
@@ -2619,6 +2655,9 @@ class ContentRepository:
             "isManuallyAnnotated": bool(page["is_manually_annotated"]),
             "bubbles": bubble_documents,
         }
+        if page["reading_order_json"] is not None:
+            document["readingOrder"] = json.loads(page["reading_order_json"])
+        return document
 
     @staticmethod
     def _render_payload_changed(

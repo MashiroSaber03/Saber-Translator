@@ -252,6 +252,11 @@ export function saveEditorDocument(pageId: string, baseRevision: number, file: B
   return withDocumentTransportReplay(key => apiClient.put<V2PageDocumentMutationResponse>(`/api/v2/pages/${encodeURIComponent(pageId)}/editor-document`, body, { headers: { 'Idempotency-Key': key } }))
 }
 
+export async function savePageReadingOrder(pageId: string, baseRevision: number, readingOrder: string[]): Promise<void> {
+  const { document } = await mutateWithTransportReplay(pageId, { baseRevision, mutations: [], readingOrder })
+  registerPageDocument(document)
+}
+
 export function registerPageDocument(document: V2PageDocument): BubbleState[] {
   const bubbles = pageDocumentToBubbles(document)
   const existing = states.get(document.pageId)
@@ -308,6 +313,7 @@ function publishDocument(document: V2PageDocument, bubbles: BubbleState[], dirty
     documentRevision: document.documentRevision,
     hasUnsavedChanges: dirty,
     isManuallyAnnotated: document.isManuallyAnnotated ?? false,
+    readingOrder: document.readingOrder ?? null,
   })
   if (images.currentImage?.id === document.pageId) useBubbleStore().setBubbles(bubbles, true)
   else images.updateImageByIndex(index, { bubbleStates: cloneBubbles(bubbles) })

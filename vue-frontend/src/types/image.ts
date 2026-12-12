@@ -25,6 +25,7 @@ export interface ImageSourceFields {
 export interface ImageDetectionFields {
   bubbleStates: BubbleState[] | null
   isManuallyAnnotated?: boolean
+  readingOrder?: string[] | null
 }
 
 export interface ImageWorkflowFields {

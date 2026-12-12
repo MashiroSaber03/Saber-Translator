@@ -19,23 +19,26 @@
       <div
         class="bubble-overlay__highlight-box"
         :class="{
-          'bubble-overlay__highlight-box--selected': index === selectedIndex,
-          'bubble-overlay__highlight-box--multi-selected': selectedIndices.length > 1 && selectedIndexSet.has(index) && index !== selectedIndex
+          'bubble-overlay__highlight-box--selected': readingOrderPicked === undefined && index === selectedIndex,
+          'bubble-overlay__highlight-box--multi-selected': readingOrderPicked === undefined && selectedIndices.length > 1 && selectedIndexSet.has(index) && index !== selectedIndex,
+          'bubble-overlay__highlight-box--ordered': (bubbleNumbers?.[index] ?? index + 1) <= (readingOrderPicked ?? 0),
         }"
         :style="getBubbleStyle(bubble, index)"
         :data-index="index"
         role="button"
         :tabindex="disabled ? -1 : 0"
-        :aria-label="`气泡 ${index + 1}`"
-        :aria-pressed="index === selectedIndex || selectedIndexSet.has(index)"
+        :aria-label="'气泡 ' + (bubbleNumbers?.[index] ?? index + 1)"
+        :aria-pressed="readingOrderPicked === undefined
+          ? index === selectedIndex || selectedIndexSet.has(index)
+          : (bubbleNumbers?.[index] ?? index + 1) <= readingOrderPicked"
         :aria-disabled="disabled || undefined"
         @pointerdown.stop="handleBubblePointerDown(index, $event)"
         @mousedown.stop
         @keydown.enter.stop.prevent="selectBubbleFromKeyboard(index)"
         @keydown.space.stop.prevent="selectBubbleFromKeyboard(index)"
       >
-        <span class="bubble-overlay__index">{{ index + 1 }}</span>
-        <template v-if="index === selectedIndex">
+        <span class="bubble-overlay__index">{{ bubbleNumbers?.[index] ?? index + 1 }}</span>
+        <template v-if="readingOrderPicked === undefined && index === selectedIndex">
           <div
             class="bubble-overlay__resize-handle bubble-overlay__resize-handle--nw"
             @pointerdown.stop="handleResizeStart('nw', index, $event)"
@@ -119,6 +122,8 @@ const props = defineProps<{
   selectedIndices: number[]
   scale: number
   disabled?: boolean
+  bubbleNumbers?: number[]
+  readingOrderPicked?: number
   isBrushMode?: boolean
   imageWidth: number
   imageHeight: number
@@ -183,6 +188,10 @@ function capturePointer(event: PointerEvent): HTMLElement | null {
 function handleBubblePointerDown(index: number, event: PointerEvent): void {
   if (!canStartPointerInteraction(event)) return
   event.preventDefault()
+  if (props.readingOrderPicked !== undefined) {
+    emit('select', index)
+    return
+  }
   if (event.shiftKey) {
     emit('multiSelect', index)
     return
@@ -477,7 +486,8 @@ onBeforeUnmount(cancelPointerInteraction)
   transform-origin: left top;
 }
 
-.bubble-overlay__highlight-box--selected .bubble-overlay__index {
+.bubble-overlay__highlight-box--selected .bubble-overlay__index,
+.bubble-overlay__highlight-box--ordered .bubble-overlay__index {
   background: var(--bubble-overlay-selected-index-background);
   color: var(--bubble-overlay-selected-index-text);
 }

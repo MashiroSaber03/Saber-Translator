@@ -59,6 +59,7 @@ from src.core.ocr_types import OcrResult
 from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.image_helpers import encode_vision_image
 from src.shared.ai_image_transport import ImageGenClient
+from src.shared.ai_providers import get_provider_manifest
 from src.shared.prompt_defaults import resolve_image_translation_prompt
 from src.shared.model_catalog import upscale_model_id
 from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
@@ -113,6 +114,13 @@ class PageSnapshot:
     style_defaults: dict[str, Any]
     bubble_ids: tuple[str, ...]
     bubbles: tuple[dict[str, Any], ...]
+    reading_order: tuple[str, ...] | None = None
+
+    def ordered_bubbles(self, *, use_reading_order: bool) -> list[tuple[str, dict[str, Any]]]:
+        by_id = dict(zip(self.bubble_ids, self.bubbles, strict=True))
+        if use_reading_order and self.reading_order is not None:
+            return [(bubble_id, by_id[bubble_id]) for bubble_id in self.reading_order]
+        return list(by_id.items())
 
 
 class TranslationAlgorithms(Protocol):
@@ -1656,7 +1664,9 @@ class TranslationPipelineService:
                 raise ValueError("translation batch step has no page")
             snapshot = self._snapshot(page_id)
             bubble_payloads = []
-            for bubble_id, payload in zip(snapshot.bubble_ids, snapshot.bubbles):
+            for bubble_id, payload in snapshot.ordered_bubbles(
+                use_reading_order=kind == "hq_translate"
+            ):
                 translated_text = _payload_text(
                     payload,
                     "translatedText",
@@ -2586,21 +2596,27 @@ class TranslationPipelineService:
     ) -> Mapping[str, Any]:
         snapshot = self._snapshot(page_id)
         config = self._config(step)
+        raw_section = config.get("translation")
+        if not isinstance(raw_section, Mapping):
+            raise JobConflict("translation provider configuration is invalid")
+        requested_bubbles = snapshot.ordered_bubbles(
+            use_reading_order=(
+                snapshot.reading_order is not None
+                and get_provider_manifest(_config_string(raw_section, "provider")).kind != "adapter"
+            )
+        )
         persisted_texts = [
             _payload_text(
                 payload,
                 "originalText",
                 label="persisted original text",
             )
-            for payload in snapshot.bubbles
+            for _, payload in requested_bubbles
         ]
         constraints = self._effective_constraints(
             step,
             include_current_page=True,
         )
-        raw_section = config.get("translation")
-        if not isinstance(raw_section, Mapping):
-            raise JobConflict("translation provider configuration is invalid")
         before = self._atomic_hook(
             fence,
             phase="before",
@@ -2702,7 +2718,9 @@ class TranslationPipelineService:
             translated,
             constraints,
         )
-        for index, payload in enumerate(updated):
+        updated_by_id = dict(zip(snapshot.bubble_ids, updated, strict=True))
+        for index, (bubble_id, _) in enumerate(requested_bubbles):
+            payload = updated_by_id[bubble_id]
             payload["translatedText"] = translated[index]
             payload["textboxText"] = (
                 textbox[index] if index < len(textbox) else ""
@@ -3467,7 +3485,7 @@ class TranslationPipelineService:
         return checkpoint
 
     def _snapshot(self, page_id: str) -> PageSnapshot:
-        with self.engine.connect() as connection:
+        with read_transaction(self.engine) as connection:
             page = connection.execute(
                 select(pages).where(pages.c.id == page_id)
             ).mappings().one_or_none()
@@ -3509,6 +3527,10 @@ class TranslationPipelineService:
                 ),
                 bubble_ids=tuple(str(row.id) for row in rows),
                 bubbles=tuple(parsed_bubbles),
+                reading_order=(
+                    tuple(json.loads(page["reading_order_json"]))
+                    if page["reading_order_json"] is not None else None
+                ),
             )
 
     def _open_bound_image(

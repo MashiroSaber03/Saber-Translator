@@ -26,6 +26,8 @@ const props = defineProps<{
   selectedBubble: BubbleState | null | undefined
   selectedBubbleIndex: number
   selectedIndices: number[]
+  bubbleNumbers?: number[]
+  readingOrderPicked?: number
   scale: number
   originalScale: number
   isDrawingMode: boolean
@@ -250,6 +252,8 @@ defineExpose({
               v-show="!isPickingColor && !maskMode"
               :bubbles="bubbles"
               :selected-index="selectedBubbleIndex"
+              :bubble-numbers="bubbleNumbers"
+              :reading-order-picked="readingOrderPicked"
               :selected-indices="selectedIndices"
               :scale="originalScale"
               :disabled="isBusy || isPickingColor"
@@ -366,6 +370,8 @@ defineExpose({
               v-show="!isPickingColor && !maskMode"
               :bubbles="bubbles"
               :selected-index="selectedBubbleIndex"
+              :bubble-numbers="bubbleNumbers"
+              :reading-order-picked="readingOrderPicked"
               :selected-indices="selectedIndices"
               :scale="scale"
               :disabled="isBusy || isPickingColor"
@@ -396,29 +402,31 @@ defineExpose({
       >
         ⋮⋮⋮
       </div>
-      <BubbleEditor
-        ref="bubbleEditorRef"
-        :bubble="selectedBubble ?? null"
-        :bubble-index="selectedBubbleIndex"
-        :is-ocr-loading="isOcrLoading"
-        :is-translate-loading="isTranslateLoading"
-        :disabled="isBusy"
-        :font-match-active="fontMatchActive"
-        @update="emit('bubbleUpdate', $event)"
-        :selected-count="selectedIndices.length || 1"
-        :selected-bubbles="selectedIndices.flatMap(index => bubbles[index] ? [bubbles[index]!] : [])"
-        @format-text="(style, reset) => emit('formatText', style, reset)"
-        @restore-fonts="emit('restoreFonts', $event)"
-        @open-font-matching-settings="emit('openFontMatchingSettings')"
-        @fit-text="emit('fitText')"
-        @move-text="(dx, dy) => emit('moveText', dx, dy)"
-        @apply-style="(scope, template) => emit('applyStyle', scope, template)"
-        @apply-layer-style="emit('applyLayerStyle', $event)"
-        @open-style-imitation="emit('openStyleImitation')"
-        @ocr-recognize="emit('ocrRecognize', $event)"
-        @re-translate="emit('reTranslate', $event)"
-        @pick-color="emit('pickColor', $event)"
-      />
+      <slot name="editor">
+        <BubbleEditor
+          ref="bubbleEditorRef"
+          :bubble="selectedBubble ?? null"
+          :bubble-index="selectedBubbleIndex"
+          :is-ocr-loading="isOcrLoading"
+          :is-translate-loading="isTranslateLoading"
+          :disabled="isBusy"
+          :font-match-active="fontMatchActive"
+          @update="emit('bubbleUpdate', $event)"
+          :selected-count="selectedIndices.length || 1"
+          :selected-bubbles="selectedIndices.flatMap(index => bubbles[index] ? [bubbles[index]!] : [])"
+          @format-text="(style, reset) => emit('formatText', style, reset)"
+          @restore-fonts="emit('restoreFonts', $event)"
+          @open-font-matching-settings="emit('openFontMatchingSettings')"
+          @fit-text="emit('fitText')"
+          @move-text="(dx, dy) => emit('moveText', dx, dy)"
+          @apply-style="(scope, template) => emit('applyStyle', scope, template)"
+          @apply-layer-style="emit('applyLayerStyle', $event)"
+          @open-style-imitation="emit('openStyleImitation')"
+          @ocr-recognize="emit('ocrRecognize', $event)"
+          @re-translate="emit('reTranslate', $event)"
+          @pick-color="emit('pickColor', $event)"
+        />
+      </slot>
     </div>
   </div>
 </template>

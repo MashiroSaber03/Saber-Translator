@@ -498,6 +498,16 @@ class NativeEditor:
         """Only document commits replace the cached native text projection."""
         ids = [item["bubbleId"] for item in documents]
         existing = set(connection.execute(select(bubbles.c.id).where(bubbles.c.page_id == page_id)).scalars())
+        incoming = set(ids)
+        if incoming != existing:
+            saved_order = connection.scalar(select(pages.c.reading_order_json).where(pages.c.id == page_id))
+            if saved_order is not None:
+                retained = [bubble_id for bubble_id in json.loads(saved_order) if bubble_id in incoming]
+                # Keep the surviving reading order and append new boxes in layer order.
+                order = [*retained, *(bubble_id for bubble_id in ids if bubble_id not in existing)]
+                connection.execute(update(pages).where(pages.c.id == page_id).values(
+                    reading_order_json=canonical_json(order) if retained else None,
+                ))
         connection.execute(bubbles.delete().where(bubbles.c.page_id == page_id, bubbles.c.id.not_in(ids)))
         # Move old ordinals aside before assigning the document's layer order.
         maximum = connection.execute(select(bubbles.c.ordinal).where(bubbles.c.page_id == page_id)

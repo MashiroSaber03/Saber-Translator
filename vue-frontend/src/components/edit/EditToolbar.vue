@@ -216,6 +216,16 @@
           <UiIcon name="languages" class="edit-toolbar__annotation-icon" size="14" />
           <span class="edit-toolbar__annotation-label">翻译</span>
         </UiButton>
+        <UiButton
+          variant="toolbar"
+          class="edit-toolbar__annotation-action"
+          :disabled="!canReorder"
+          :aria-pressed="reordering"
+          title="调整本页文本框的阅读顺序"
+          @click="$emit('start-reading-order')"
+        >
+          <span class="edit-toolbar__annotation-label">重排序</span>
+        </UiButton>
 
         <div class="edit-toolbar__divider"></div>
 
@@ -352,6 +362,8 @@ const props = defineProps<{
   isBusy: boolean
   isRepairLoading?: boolean
   maskMode?: boolean
+  canReorder?: boolean
+  reordering?: boolean
   canPreviewClean?: boolean
   showCleanPreview?: boolean
   originalTextOpacity?: number
@@ -380,6 +392,7 @@ const emit = defineEmits<{
   (e: 'auto-detect-bubbles'): void
   (e: 'detect-all-images'): void
   (e: 'translate-with-bubbles'): void
+  (e: 'start-reading-order'): void
   (e: 'toggle-drawing-mode'): void
   (e: 'delete-selected-bubbles'): void
   (e: 'duplicate-selected-bubbles'): void

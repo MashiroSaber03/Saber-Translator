@@ -42,10 +42,10 @@ def test_manual_edit_marker_is_committed_with_each_editor_and_survives_reload(co
         repository.mutate_page_document(page_id=page, base_revision=document['documentRevision'] + 1,
             mutations=[], page_style_defaults_patch={'fontSize': 25}, idempotency_key='failed-manual-marker')
     assert repository.get_page_document(page)['isManuallyAnnotated'] is False
-    with pytest.raises(ValueError, match='command must mutate'):
+    with pytest.raises(ValueError):
         repository.mutate_page_document(page_id=page, base_revision=document['documentRevision'],
             mutations=[], idempotency_key='unchanged-manual-marker')
-    assert repository.get_page_document(page)['isManuallyAnnotated'] is False
+    assert repository.get_page_document(page) == document
     command = dict(page_id=page, base_revision=document['documentRevision'], mutations=[],
         idempotency_key='manual-marker')
     if mode == 'text':

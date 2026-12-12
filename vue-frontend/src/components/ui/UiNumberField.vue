@@ -50,6 +50,7 @@ const props = withDefaults(defineProps<{
 const emit = defineEmits<{
   'update:modelValue': [value: number | null]
   change: [value: number | null]
+  commit: [value: number]
 }>()
 
 const stepValue = computed(() => props.modelValue ?? props.emptyValue)
@@ -77,6 +78,7 @@ function commitValue(value: number): void {
   if (nextValue !== props.modelValue) {
     emit('update:modelValue', nextValue)
     emit('change', nextValue)
+    emit('commit', nextValue)
   }
 }
 

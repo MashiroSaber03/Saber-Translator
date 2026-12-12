@@ -2167,6 +2167,39 @@ async function prepareEditorColorPage(page: Page, options: VisualFixtureOptions 
   return { document, mutations }
 }
 
+test('reading order keeps the number field clear of the text and saves the displayed order', async ({ page }) => {
+  const { document } = await prepareEditorColorPage(page)
+  await page.getByTitle('调整本页文本框的阅读顺序').click()
+  const panel = page.getByRole('region', { name: '文本框阅读顺序' })
+  const rows = panel.getByRole('listitem')
+  await expect(rows).toHaveCount(2)
+  for (const width of [1600, 1280, 1024]) {
+    await page.setViewportSize({ width, height: 900 })
+    const gaps = await rows.evaluateAll(items => items.map(row => {
+      const field = row.querySelector('input')!.getBoundingClientRect()
+      const text = row.querySelector('.reading-order-panel__text')!.getBoundingClientRect()
+      return text.left - field.right
+    }))
+    expect(Math.min(...gaps), `sidebar at ${width}px`).toBeGreaterThan(0)
+  }
+
+  const boxes = page.locator('.bubble-overlay').first().locator('.bubble-overlay__highlight-box')
+  const labels = boxes.locator('.bubble-overlay__index')
+  await boxes.nth(1).click()
+  await expect(labels).toHaveText(['2', '1'])
+  await rows.first().getByTitle('拖动排序').dragTo(rows.last())
+  await expect(labels).toHaveText(['1', '2'])
+  await rows.last().getByRole('spinbutton').fill('1')
+  const saved = page.waitForRequest(request =>
+    request.method() === 'PATCH' && request.url().endsWith('/pages/demo-page-1/document'))
+  await panel.getByRole('button', { name: '保存顺序' }).click()
+  expect((await saved).postDataJSON()).toMatchObject({
+    baseRevision: 1,
+    mutations: [],
+    readingOrder: document.bubbles.map(bubble => bubble.bubbleId).reverse(),
+  })
+})
+
 test('ordinary editor expanded sections stay aligned in a narrow sidebar', async ({ page }, testInfo) => {
   const fontLabel = '[toolbox]黑体-简繁-ExtraLight(v2.4)'
   const fixture = await prepareEditorColorPage(page, { fontLabel })

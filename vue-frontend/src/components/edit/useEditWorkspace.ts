@@ -18,6 +18,7 @@ import {
   queuePageDocumentMutation,
   queuePageDocumentSave,
   registerPageDocument,
+  savePageReadingOrder,
   withDocumentTransportReplay,
 } from '@/services/pageDocumentPersistence'
 import { deepClone } from '@/utils/deepClone'
@@ -128,6 +129,33 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     hasBubbles,
     hasSelection
   } = storeToRefs(bubbleStore)
+
+  const readingOrderDraft = ref<{ pageId: string; baseRevision: number; ids: string[] } | null>(null)
+  const pickedCount = ref(0)
+  const readingOrderBusy = ref(false)
+  const orderedBubbleIndices = computed(() => {
+    const indices = bubbles.value.map((_, index) => index)
+    const order = readingOrderDraft.value?.ids ?? currentImage.value?.readingOrder
+    if (!order) return indices
+    const indexById = new Map(bubbles.value.map((bubble, index) => [bubble.backendBubbleId, index]))
+    const ordered = new Set<number>()
+    for (const id of order) {
+      const index = indexById.get(id)
+      if (index !== undefined) ordered.add(index)
+    }
+    indices.forEach(index => ordered.add(index))
+    return [...ordered]
+  })
+  const bubbleNumbers = computed(() => {
+    const numbers: number[] = []
+    orderedBubbleIndices.value.forEach((index, rank) => { numbers[index] = rank + 1 })
+    return numbers
+  })
+  const selectedReadingIndex = computed(() => orderedBubbleIndices.value.indexOf(selectedBubbleIndex.value))
+  const readingOrderRows = computed(() => {
+    const byId = new Map(bubbles.value.map(bubble => [bubble.backendBubbleId, bubble.originalText]))
+    return (readingOrderDraft.value?.ids ?? []).map(id => ({ id, text: byId.get(id) ?? '' }))
+  })
 
   const currentImageWidth = computed(() => currentImage.value?.width || 0)
 
@@ -323,6 +351,70 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     ])
   }
 
+  async function startReadingOrder(): Promise<void> {
+    const pageId = currentImage.value?.id
+    if (!pageId || !canReorder.value) return
+    readingOrderBusy.value = true
+    try {
+      await persistCurrentDocument()
+      const image = currentImage.value
+      if (image?.id !== pageId || !ordinaryActive.value || image.documentRevision === undefined) return
+      const ids = orderedBubbleIndices.value.map(index => bubbles.value[index]?.backendBubbleId)
+      if (!ids.every((id): id is string => Boolean(id))) throw new Error('文本框尚未保存，请稍后重试')
+      pickedCount.value = 0
+      readingOrderDraft.value = { pageId, baseRevision: image.documentRevision, ids }
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '无法打开重排序', 'error')
+    } finally {
+      readingOrderBusy.value = false
+    }
+  }
+
+  function moveReadingBubble(id: string, rank: number): void {
+    const ids = readingOrderDraft.value?.ids
+    if (!ids) return
+    const index = ids.indexOf(id)
+    if (index === rank) return
+    ids.splice(index, 1)
+    ids.splice(rank, 0, id)
+  }
+
+  function reorderReadingBubble(id: string, rank: number): void {
+    pickedCount.value = 0
+    moveReadingBubble(id, rank)
+  }
+
+  function selectCanvasBubble(index: number): void {
+    const draft = readingOrderDraft.value
+    if (!draft) {
+      handleBubbleSelect(index)
+      return
+    }
+    const id = bubbles.value[index]?.backendBubbleId
+    if (readingOrderBusy.value || !id || draft.ids.indexOf(id) < pickedCount.value) return
+    moveReadingBubble(id, pickedCount.value)
+    pickedCount.value += 1
+  }
+
+  function cancelReadingOrder(): void {
+    readingOrderDraft.value = null
+  }
+
+  async function saveReadingOrder(): Promise<void> {
+    const draft = readingOrderDraft.value
+    if (!draft || readingOrderBusy.value) return
+    readingOrderBusy.value = true
+    try {
+      await savePageReadingOrder(draft.pageId, draft.baseRevision, [...draft.ids])
+      cancelReadingOrder()
+      if (currentImage.value?.id === draft.pageId) void refreshRenderedImage()
+    } catch (error) {
+      showToast(error instanceof Error ? error.message : '阅读顺序保存失败', 'error')
+    } finally {
+      readingOrderBusy.value = false
+    }
+  }
+
   async function navigateAfterPersist(navigate: () => unknown): Promise<void> {
     if (isBusy.value || brushMode.value) return
     if (maskEditor.dirty.value) {
@@ -344,9 +436,8 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
   }
 
   function selectFirstBubbleIfExists(): void {
-    if (!bubbleStore.selectedBubble && bubbleStore.bubbles.length > 0) {
-      bubbleStore.selectBubble(0)
-    }
+    const first = orderedBubbleIndices.value[0]
+    if (!bubbleStore.selectedBubble && first !== undefined) bubbleStore.selectBubble(first)
   }
 
   async function goToPreviousImage(): Promise<void> {
@@ -496,6 +587,14 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     || maskEditor.busy.value
     || pageHistory.busy.value
     || pageHistory.initializing.value
+    || readingOrderBusy.value
+    || readingOrderDraft.value !== null
+  ))
+  const canReorder = computed(() => (
+    !isBusy.value && !brushMode.value && !maskEditor.active.value && !isDrawingMode.value
+    && !isDrawingBox.value && !isPickingColor.value && bubbleCount.value > 1
+    && (!!currentImage.value?.readingOrder
+      || bubbles.value.every(bubble => bubble.ocrResult || bubble.originalText.trim()))
   ))
 
   const { colorPickField, isPickingColor, startColorPick, cancelColorPick, pickImageColor } = useImageColorPicker({
@@ -544,7 +643,7 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
   }
 
   const { handleKeyDown, handleShortcutCapture, handleKeyUp, cancelBrushShortcut } = useEditWorkspaceKeyboardShortcuts({
-    enabled: ordinaryActive,
+    enabled: computed(() => ordinaryActive.value && !readingOrderDraft.value),
     isPickingColor,
     cancelColorPick,
     brushMode,
@@ -586,13 +685,15 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     exitBrushMode()
     cancelColorPick()
     isDrawingMode.value = false
+    cancelReadingOrder()
   })
+  watch(() => currentImage.value?.id, cancelReadingOrder)
 
 
   function selectAdjacentBubble(delta: number, focusText = false): void {
     if (isBusy.value) return
-    const index = selectedBubbleIndex.value + delta
-    if (index < 0 || index >= bubbles.value.length) return
+    const index = orderedBubbleIndices.value[selectedReadingIndex.value + delta]
+    if (index === undefined) return
     bubbleStore.selectBubble(index)
     const bubble = selectedBubble.value
     const viewport = useOriginalViewport.value ? originalViewportRef.value : translatedViewportRef.value
@@ -633,7 +734,7 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     if (!searchTarget.value || isBusy.value || currentImage.value?.id !== searchTarget.value.pageId) return
     const index = bubbles.value.findIndex(bubble => bubble.backendBubbleId === searchTarget.value!.bubbleId)
     searchTarget.value = null
-    if (index >= 0) selectAdjacentBubble(index - selectedBubbleIndex.value)
+    if (index >= 0) selectAdjacentBubble(orderedBubbleIndices.value.indexOf(index) - selectedReadingIndex.value)
   }, { flush: 'post' })
 
   const saveStatus = computed(() => !isPageDocumentReady.value ? '正在加载…'
@@ -1196,6 +1297,18 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
 
   return {
     persistCurrentDocument,
+    readingOrderDraft,
+    readingOrderBusy,
+    readingOrderRows,
+    pickedCount,
+    canReorder,
+    startReadingOrder,
+    selectCanvasBubble,
+    reorderReadingBubble,
+    saveReadingOrder,
+    cancelReadingOrder,
+    bubbleNumbers,
+    selectedReadingIndex,
     pageHistory,
     undoPage,
     redoPage,
@@ -1239,7 +1352,6 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     translatedTransformStyle,
     isDrawingMode,
     currentDrawingRect,
-    handleBubbleSelect,
     handleBubbleMultiSelect,
     handleBubbleDragEnd,
     handleBubbleResizeEnd,

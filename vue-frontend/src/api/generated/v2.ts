@@ -4844,6 +4844,8 @@ export interface components {
             defaultFontId?: components["schemas"]["Uuid"] | null;
             pageStyleDefaultsPatch?: components["schemas"]["PageStyleDefaultsPatch"];
             propagateStyleFields?: components["schemas"]["PageStyleField"][];
+            /** @description Complete reading order of this page's bubble IDs. Null restores automatic order. */
+            readingOrder?: components["schemas"]["Uuid"][] | null;
             /** @description Separate page mutation to apply a bundled style or a reference recipe. A null preset name clears effects. */
             layerStyle?: {
                 bubbleIds: components["schemas"]["Uuid"][];
@@ -4919,6 +4921,8 @@ export interface components {
             pageStyleDefaults: WithRequired<components["schemas"]["PageStyleDefaultsPatch"], "fontSize" | "autoFontSize" | "layoutDirection" | "textColor" | "fillColor" | "inpaintMethod" | "useAutoTextColor" | "strokeEnabled" | "strokeColor" | "strokeWidth" | "lineSpacing" | "inlineAlign" | "blockAlign">;
             /** @description Whether this page has a successfully saved manual edit. */
             isManuallyAnnotated?: boolean;
+            /** @description Effective manual reading order. Omitted for pages using automatic order. */
+            readingOrder?: components["schemas"]["Uuid"][];
             bubbles: components["schemas"]["BubbleDocument"][];
         };
         PageDocumentMutationResponse: {

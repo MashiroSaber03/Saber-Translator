@@ -4,6 +4,23 @@ import UiNumberField from '@/components/ui/UiNumberField.vue'
 import { ref } from 'vue'
 
 describe('decimal input with a separate arrow step', () => {
+  it('lets reorderable rows wait for a complete multi-digit value', async () => {
+    const wrapper = mount(UiNumberField, { props: { modelValue: 3, min: 1, max: 15 } })
+    const input = wrapper.get('input')
+    await input.trigger('focus')
+    await input.setValue('1')
+    await input.setValue('12')
+    expect(wrapper.emitted('change')).toEqual([[1], [12]])
+    expect(wrapper.emitted('commit')).toBeUndefined()
+    await input.trigger('keydown', { key: 'Enter' })
+    expect(wrapper.emitted('commit')).toEqual([[12]])
+    await wrapper.setProps({ modelValue: 12 })
+    await input.setValue('9')
+    await input.trigger('blur')
+    expect(wrapper.emitted('commit')).toEqual([[12], [9]])
+    wrapper.unmount()
+  })
+
   it('shows the consumer-rounded value after finishing a focused input', async () => {
     const value = ref(1)
     const wrapper = mount({

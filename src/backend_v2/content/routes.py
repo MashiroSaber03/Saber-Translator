@@ -549,6 +549,7 @@ def create_content_blueprint(
                 "defaultFontId",
                 "pageStyleDefaultsPatch",
                 "propagateStyleFields",
+                "readingOrder",
                 "layerStyle",
             }
         )
@@ -567,6 +568,8 @@ def create_content_blueprint(
         optional_arguments: dict[str, object] = {}
         if "defaultFontId" in body:
             optional_arguments["default_font_id"] = body["defaultFontId"]
+        if "readingOrder" in body:
+            optional_arguments["reading_order"] = body["readingOrder"]
         result, replayed = repository.mutate_page_document(
             page_id=page_id,
             base_revision=_required_integer(
