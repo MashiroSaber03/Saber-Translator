@@ -32,6 +32,7 @@ describe('useContinuationState', () => {
       ready: false,
       message: '续写功能需要故事概要',
       saved_data: {
+        project: { bookId: 'book-1' },
         script: null,
         pages: [],
         config: null,
@@ -51,6 +52,7 @@ describe('useContinuationState', () => {
       ready: true,
       message: '续写数据已就绪',
       saved_data: {
+        project: { bookId: 'book-1' },
         script: null,
         pages: [],
         config: null,
@@ -71,14 +73,17 @@ describe('useContinuationState', () => {
     prepareContinuationMock.mockResolvedValue({
       ready: true,
       message: '续写数据已就绪',
-      saved_data: { script: null, pages: [], config: null, has_data: false },
+      saved_data: { project: { bookId: 'book-1' }, script: null, pages: [], config: null, has_data: false },
     })
     getCharactersMock.mockRejectedValue(new Error('续写前置数据未就绪'))
     const state = useContinuationState(ref('book-1'))
     await state.initializeData()
     expect(state.errorMessage.value).toContain('加载角色失败：')
 
-    syncContinuationAnalysisMock.mockResolvedValue({ ready: true, message: '分析数据已就绪' })
+    syncContinuationAnalysisMock.mockResolvedValue({
+      ready: true, message: '分析数据已就绪',
+      saved_data: { project: { bookId: 'book-1' }, script: null, pages: [], config: null, has_data: true },
+    })
     getCharactersMock.mockResolvedValue({ items: [], nextCursor: null })
     await state.syncAnalysisData()
 
@@ -97,6 +102,7 @@ describe('useContinuationState', () => {
       ready: true,
       message: '续写数据已就绪',
       saved_data: {
+        project: { bookId: 'book-1' },
         script: null,
         pages: [],
         config: null,
@@ -157,6 +163,7 @@ describe('useContinuationState', () => {
     const savedDraft = {
       ready: true,
       saved_data: {
+        project: { bookId: 'book-1' },
         script: null,
         pages: [{
           page_number: 14, continuity_text: '承接', story_text: '分镜', dialogue_text: '对白',
@@ -191,17 +198,17 @@ describe('useContinuationState', () => {
     const firstPrepare = deferred<{
       ready: boolean
       message: string
-      saved_data: { script: null; pages: []; config: null; has_data: boolean }
+      saved_data: { project: { bookId: string }; script: null; pages: []; config: null; has_data: boolean }
     }>()
     const secondPrepare = deferred<{
       ready: boolean
       message: string
-      saved_data: { script: null; pages: []; config: null; has_data: boolean }
+      saved_data: { project: { bookId: string }; script: null; pages: []; config: null; has_data: boolean }
     }>()
     prepareContinuationMock.mockImplementation((id: string) => (
       id === 'book-1' ? firstPrepare.promise : secondPrepare.promise
     ))
-    getCharactersMock.mockImplementation((id: string) => Promise.resolve({
+    getCharactersMock.mockImplementation(({ bookId: id }: { bookId: string }) => Promise.resolve({
       items: [
         {
           name: id === 'book-1' ? '旧书角色' : '新书角色',
@@ -224,6 +231,7 @@ describe('useContinuationState', () => {
       ready: true,
       message: '续写数据已就绪',
       saved_data: {
+        project: { bookId: 'book-2' },
         script: null,
         pages: [],
         config: null,
@@ -238,6 +246,7 @@ describe('useContinuationState', () => {
       ready: true,
       message: '续写数据已就绪',
       saved_data: {
+        project: { bookId: 'book-1' },
         script: null,
         pages: [],
         config: null,
@@ -254,6 +263,7 @@ describe('useContinuationState', () => {
       ready: true,
       message: '续写数据已就绪',
       saved_data: {
+        project: { bookId: 'book-1' },
         script: null,
         pages: [],
         config: null,
@@ -299,8 +309,8 @@ describe('useContinuationState', () => {
     await state.initializeData()
     await state.loadMoreCharacterForms()
 
-    expect(getCharactersMock).toHaveBeenNthCalledWith(1, 'book-1')
-    expect(getCharactersMock).toHaveBeenNthCalledWith(2, 'book-1', 100)
+    expect(getCharactersMock).toHaveBeenNthCalledWith(1, state.currentProject())
+    expect(getCharactersMock).toHaveBeenNthCalledWith(2, state.currentProject(), 100)
     expect(state.characters.value[0]).toMatchObject({
       aliases: ['hero'],
       description: '最新数据',
@@ -313,10 +323,11 @@ describe('useContinuationState', () => {
   })
 
   it('syncs analysis data without clearing existing continuation payloads', async () => {
-    prepareContinuationMock.mockResolvedValue({
+    const ready = {
       ready: true,
       message: '续写数据已就绪',
       saved_data: {
+        project: { bookId: 'book-1', revision: 1 },
         script: {
           chapter_title: '旧脚本',
           page_count: 2,
@@ -343,7 +354,8 @@ describe('useContinuationState', () => {
         },
         has_data: true,
       },
-    })
+    }
+    prepareContinuationMock.mockResolvedValue(ready)
     getCharactersMock.mockResolvedValue({
       items: [
         {
@@ -360,12 +372,7 @@ describe('useContinuationState', () => {
     syncContinuationAnalysisMock.mockResolvedValue({
       ready: true,
       message: '分析数据同步完成',
-      saved_data: {
-        script: null,
-        pages: [],
-        config: null,
-        has_data: true,
-      },
+      saved_data: { ...ready.saved_data, project: { bookId: 'book-1', revision: 2 } },
     })
 
     const state = useContinuationState(ref('book-1'))
@@ -373,6 +380,7 @@ describe('useContinuationState', () => {
     await state.syncAnalysisData()
 
     expect(syncContinuationAnalysisMock).toHaveBeenCalledWith('book-1')
+    expect(state.currentProject().revision).toBe(2)
     expect(state.chapterScript.value?.script_text).toBe('原有内容')
     expect(state.pages.value[0]?.story_text).toBe('原有剧情')
     expect(state.pageCount.value).toBe(12)
@@ -460,7 +468,7 @@ describe('useContinuationState', () => {
     const pending = deferred<{
       ready: boolean
       message: string
-      saved_data: { script: null; pages: []; config: null; has_data: boolean }
+      saved_data: { project: { bookId: string }; script: null; pages: []; config: null; has_data: boolean }
     }>()
     syncContinuationAnalysisMock.mockReturnValueOnce(pending.promise)
     getCharactersMock.mockResolvedValue({ items: [], nextCursor: null })
@@ -474,7 +482,7 @@ describe('useContinuationState', () => {
     pending.resolve({
       ready: true,
       message: 'done',
-      saved_data: { script: null, pages: [], config: null, has_data: false },
+      saved_data: { project: { bookId: 'book-1' }, script: null, pages: [], config: null, has_data: false },
     })
     await first
   })

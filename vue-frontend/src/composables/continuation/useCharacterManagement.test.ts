@@ -29,7 +29,7 @@ describe('useCharacterManagement', () => {
     uploadFormImageMock.mockResolvedValue('/api/v2/assets/form-image')
 
     const state = {
-      characters: ref([]),
+      characters: ref([{ name: 'Saber', forms: [{ form_id: 'form_1', snapshot: { formId: 'form_1', revision: 7 } }] }]),
       imageRefreshKey: ref(0),
       initializeData: vi.fn().mockResolvedValue(undefined),
       showMessage: vi.fn(),
@@ -42,13 +42,13 @@ describe('useCharacterManagement', () => {
 
     expect(succeeded).toBe(true)
     expect(uploadFormImageMock).toHaveBeenCalledTimes(1)
-    expect(uploadFormImageMock).toHaveBeenCalledWith('book-1', 'Saber', 'form_1', file)
+    expect(uploadFormImageMock).toHaveBeenCalledWith({ formId: 'form_1', revision: 7 }, file)
   })
 
   it('returns failure after reporting a rejected mutation', async () => {
     uploadFormImageMock.mockRejectedValueOnce(new Error('upload failed'))
     const state = {
-      characters: ref([]),
+      characters: ref([{ name: 'Saber', forms: [{ form_id: 'form_1', snapshot: { formId: 'form_1', revision: 7 } }] }]),
       imageRefreshKey: ref(0),
       initializeData: vi.fn().mockResolvedValue(undefined),
       showMessage: vi.fn(),
@@ -67,7 +67,7 @@ describe('useCharacterManagement', () => {
     }))
     const currentBookId = ref<string | undefined>('book-1')
     const state = {
-      characters: ref([]),
+      characters: ref([{ name: 'Saber', forms: [{ form_id: 'form_1', snapshot: { formId: 'form_1', revision: 7 } }] }]),
       imageRefreshKey: ref(0),
       initializeData: vi.fn().mockResolvedValue(undefined),
       showMessage: vi.fn(),

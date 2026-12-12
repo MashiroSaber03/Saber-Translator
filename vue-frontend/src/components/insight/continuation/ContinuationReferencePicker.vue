@@ -8,9 +8,10 @@ import {
   loadMoreAvailableCharacterForms,
   type AvailableImages,
 } from '@/api/continuation'
+import type { V2ContinuationProject } from '@/api/v2/continuation'
 import ReferenceImageSelector from './ReferenceImageSelector.vue'
 
-const props = defineProps<{ bookId: string; maxCount: number; disabled?: boolean; sourceOnly?: boolean; originalAssetOnly?: boolean }>()
+const props = defineProps<{ bookId: string; project?: V2ContinuationProject | null; maxCount: number; disabled?: boolean; sourceOnly?: boolean; originalAssetOnly?: boolean }>()
 const selected = defineModel<string[]>({ default: () => [] })
 const sourcePage = defineModel<number>('sourcePage')
 const emit = defineEmits<{ error: [message: string] }>()
@@ -27,10 +28,10 @@ async function open() {
   const id = requestId
   loading.value = true
   try {
-    const result = props.sourceOnly || props.originalAssetOnly ? {
+    const result = props.project ? await getAvailableImages(props.project) : {
       ...await getOriginalReferenceImages(props.bookId),
       continuation_images: [], character_forms: [], character_forms_cursor: null,
-    } : await getAvailableImages(props.bookId)
+    }
     if (id !== requestId) return
     references.value = result
     visible.value = true
@@ -69,11 +70,11 @@ async function loadOlder() {
 
 async function loadForms() {
   const current = references.value
-  if (!current || current.character_forms_cursor === null || loadingForms.value) return
+  if (!props.project || !current || current.character_forms_cursor === null || loadingForms.value) return
   const id = requestId
   loadingForms.value = true
   try {
-    const next = await loadMoreAvailableCharacterForms(props.bookId, current.character_forms_cursor)
+    const next = await loadMoreAvailableCharacterForms(props.project, current.character_forms_cursor)
     if (id !== requestId) return
     current.character_forms.push(...next.character_forms)
     current.character_forms_cursor = next.next_cursor
@@ -93,7 +94,7 @@ function reset() {
   loadingForms.value = false
 }
 
-watch(() => props.bookId, reset)
+watch([() => props.bookId, () => props.project], reset)
 onBeforeUnmount(reset)
 </script>
 

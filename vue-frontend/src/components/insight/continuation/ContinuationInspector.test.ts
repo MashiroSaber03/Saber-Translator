@@ -1,6 +1,7 @@
 import { flushPromises, mount } from '@vue/test-utils'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import type { AvailableImages, PageContent } from '@/api/continuation'
+import type { V2ContinuationProject } from '@/api/v2/continuation'
 import { getAvailableImages, getOriginalReferenceImages, loadMoreAvailableCharacterForms } from '@/api/continuation'
 import ContinuationReferencePicker from './ContinuationReferencePicker.vue'
 import ContinuationReviewPanel from './ContinuationReviewPanel.vue'
@@ -31,7 +32,7 @@ const formFor = (id: string) => ({
 
 function mountPicker() {
   return mount(ContinuationReferencePicker, {
-    props: { bookId: 'book-1', maxCount: 3, modelValue: ['saved-ref'] },
+    props: { bookId: 'book-1', project: { projectId: 'draft' } as V2ContinuationProject, maxCount: 3, modelValue: ['saved-ref'] },
     global: { stubs: { ReferenceImageSelector: {
       props: ['visible', 'initialSelection', 'originalImages', 'characterForms'],
       emits: ['confirm', 'update:visible', 'load-older-originals', 'load-more-character-forms'],
@@ -141,7 +142,7 @@ describe('continuation inspector', () => {
       .mockResolvedValueOnce({ ...empty, original_images: [imageFor('new-ref', 1)] })
     const wrapper = mountPicker()
     await wrapper.get('button').trigger('click')
-    await wrapper.setProps({ bookId: 'book-2' })
+    await wrapper.setProps({ bookId: 'book-2', project: { projectId: 'next' } as V2ContinuationProject })
     await wrapper.get('button').trigger('click')
     finish({ ...empty, original_images: [imageFor('old-ref', 2)] })
     await flushPromises()

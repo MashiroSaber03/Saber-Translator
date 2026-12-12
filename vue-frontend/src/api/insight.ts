@@ -988,6 +988,7 @@ function mapNote(note: V2InsightNote): NoteData {
     comment: note.comment ?? undefined,
     citations: note.citations.map(citation => ({
       page: citation.pageNumberSnapshot,
+      pageId: citation.pageId ?? citation.pageIdSnapshot ?? undefined,
       content: citation.excerpt,
     })),
     pageNum: note.citations[0]?.pageNumberSnapshot,
@@ -1015,12 +1016,14 @@ export async function getNoteDetail(noteId: string): Promise<NoteData> {
 
 async function resolvePageCitations(
   bookId: string,
-  citations: Array<{ page: number; content: string }>
+  citations: NoteData['citations'],
+  previous: NoteData['citations'] = [],
 ): Promise<Array<{ pageId: string; excerpt: string }>> {
+  const known = new Map(previous.map(row => [row.page, row.pageId]))
   return boundedMap(citations, async citation => {
-    const page = await pageForNumber(bookId, citation.page)
-    if (!page) throw new Error(`引用的第 ${citation.page} 页不存在`)
-    return { pageId: page.pageId, excerpt: citation.content }
+    const pageId = known.get(citation.page) ?? (await pageForNumber(bookId, citation.page))?.pageId
+    if (!pageId) throw new Error(`引用的第 ${citation.page} 页不存在`)
+    return { pageId, excerpt: citation.content }
   })
 }
 
@@ -1056,18 +1059,10 @@ export async function createNote(
 
 export async function updateNote(
   bookId: string,
-  noteId: string,
+  current: NoteData,
   updates: NoteUpdateInput
 ): Promise<NoteData> {
-  const currentWire = await getInsightNote(noteId)
-  const current = mapNote(currentWire)
   const merged = { ...current, ...updates }
-  const knownPageIds = new Map(
-    currentWire.citations.flatMap(citation => {
-      const pageId = citation.pageId ?? citation.pageIdSnapshot
-      return pageId ? [[citation.pageNumberSnapshot, pageId] as const] : []
-    })
-  )
   const pageNumberWasUpdated = Object.prototype.hasOwnProperty.call(updates, 'pageNum')
   const requestedCitations =
     updates.citations ??
@@ -1076,19 +1071,9 @@ export async function updateNote(
         ? []
         : [{ page: updates.pageNum, content: '' }]
       : current.citations)
-  const unresolved = requestedCitations.filter(value => !knownPageIds.has(value.page))
-  await boundedMap(unresolved, async value => {
-    const page = await pageForNumber(bookId, value.page)
-    if (!page) throw new Error(`引用的第 ${value.page} 页不存在`)
-    knownPageIds.set(value.page, page.pageId)
-  })
-  const citations = requestedCitations.map(value => {
-    const pageId = knownPageIds.get(value.page)
-    if (!pageId) throw new Error(`引用的第 ${value.page} 页不存在`)
-    return { pageId, excerpt: value.content }
-  })
-  const updated = await updateInsightNote(noteId, {
-    baseRevision: currentWire.revision,
+  const citations = await resolvePageCitations(bookId, requestedCitations, current.citations)
+  const updated = await updateInsightNote(current.id, {
+    baseRevision: current.revision,
     title: merged.title?.trim() || '未命名笔记',
     content: merged.content,
     kind: merged.type,
@@ -1100,9 +1085,8 @@ export async function updateNote(
   return mapNote(updated)
 }
 
-export async function deleteNote(noteId: string): Promise<void> {
-  const current = await getInsightNote(noteId)
-  await deleteInsightNote(noteId, current.revision)
+export async function deleteNote(note: NoteData): Promise<void> {
+  await deleteInsightNote(note.id, note.revision)
 }
 
 function requireProviderString(

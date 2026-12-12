@@ -3677,6 +3677,8 @@ paths:
       operationId: deleteContinuationProject
       parameters:
         - $ref: "#/components/parameters/IdempotencyKey"
+        - {name: projectId, in: query, schema: {$ref: "#/components/schemas/Uuid"}}
+        - {name: baseRevision, in: query, schema: {type: integer, minimum: 1}, description: Required with projectId.}
       responses:
         "200":
           description: Continuation project deleted.
@@ -3717,7 +3719,13 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/RevisionCommand"}
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseRevision]
+              properties:
+                projectId: {$ref: "#/components/schemas/Uuid"}
+                baseRevision: {type: integer, minimum: 1}
       responses:
         "201":
           description: Next draft initialized from the previous episode's adopted ending.
@@ -3991,6 +3999,7 @@ paths:
       parameters:
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/IdempotencyKey"
+        - {name: projectId, in: query, schema: {$ref: "#/components/schemas/Uuid"}, description: Reject requests from a superseded episode.}
       requestBody:
         required: true
         content:

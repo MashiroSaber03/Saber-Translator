@@ -159,7 +159,7 @@ describe('continuation v2 api facade', () => {
     const { getCharacters, prepareContinuation } = await import('@/api/continuation')
 
     const prepared = await prepareContinuation('book/id one')
-    const characters = await getCharacters('book/id one')
+    const characters = await getCharacters(prepared.saved_data.project!)
 
     expect(getMock).toHaveBeenCalledWith('/api/v2/insight/books/book%2Fid%20one/continuation')
     expect(prepared.saved_data).toMatchObject({
@@ -263,7 +263,7 @@ describe('continuation v2 api facade', () => {
     })
     const { getCharacters } = await import('@/api/continuation')
 
-    const firstPage = await getCharacters('book/id one')
+    const firstPage = await getCharacters(project)
 
     expect(firstPage.items[0]?.forms.map(item => item.form_id)).toEqual(['form-1'])
     expect(firstPage.nextCursor).toBe(100)
@@ -276,7 +276,7 @@ describe('continuation v2 api facade', () => {
       { params: { cursor: 100, limit: 100 } },
     )
 
-    const secondPage = await getCharacters('book/id one', firstPage.nextCursor!)
+    const secondPage = await getCharacters(project, firstPage.nextCursor!)
 
     expect(secondPage.items[0]?.forms.map(item => item.form_id)).toEqual(['form-2'])
     expect(secondPage.nextCursor).toBeNull()
@@ -286,13 +286,9 @@ describe('continuation v2 api facade', () => {
     )
   })
 
-  it('reads the current project revision before every mutation', async () => {
-    getMock
-      .mockResolvedValueOnce(state)
-      .mockResolvedValueOnce({
-        ...state,
-        project: { ...project, revision: 6 },
-      })
+  it('pins the viewed project and advances only revisions acknowledged by our saves', async () => {
+    const opened = structuredClone(project)
+    getMock.mockResolvedValue({ ...state, project: { ...project, projectId: 'other-episode', revision: 51 } })
     patchMock
       .mockResolvedValueOnce({ ...project, revision: 6 })
       .mockResolvedValueOnce({ ...project, revision: 7 })
@@ -303,11 +299,34 @@ describe('continuation v2 api facade', () => {
       style_reference_pages: 2,
       continuation_direction: 'forward',
     }
-    await saveConfig('book/id one', config)
-    await saveConfig('book/id one', config)
+    await saveConfig(opened, config)
+    await saveConfig(opened, config)
 
-    expect(getMock).toHaveBeenCalledTimes(2)
+    expect(getMock).not.toHaveBeenCalled()
+    expect(patchMock.mock.calls.every(([url]) => url.endsWith('/projects/project-1'))).toBe(true)
     expect(patchMock.mock.calls.map(call => call[1].baseRevision)).toEqual([5, 6])
+  })
+
+  it('pins page and script revisions to the displayed draft and keeps conflicts unsaved', async () => {
+    const api = await import('@/api/continuation')
+    getMock.mockResolvedValueOnce(structuredClone(state))
+    const { saved_data: draft } = await api.prepareContinuation(project.bookId)
+    const opened = draft.project!
+    const page = { ...draft.pages[0]!, dialogue_text: 'old window' }
+    getMock.mockResolvedValue({ ...state, project: { ...project, projectId: 'other-episode', revision: 42 } })
+    patchMock.mockResolvedValueOnce({ ...project.pages[0], revision: 5 })
+    await api.savePage(opened, page)
+    patchMock.mockRejectedValue(new Error('conflict'))
+    await expect(api.savePage(opened, page)).rejects.toThrow('conflict')
+    await expect(api.saveScript(opened, draft.script!)).rejects.toThrow('conflict')
+    expect(patchMock.mock.calls.map(([url, body]) => [url, body.baseRevision])).toEqual([
+      ['/api/v2/insight/continuation/pages/continuation-page-1', 4],
+      ['/api/v2/insight/continuation/pages/continuation-page-1', 5],
+      ['/api/v2/insight/continuation/projects/project-1/script', 2],
+    ])
+    expect(opened.pages[0]!.revision).toBe(5)
+    await expect(api.savePage(opened, { ...page, page_number: 2 })).rejects.toThrow('已不存在')
+    expect(getMock).toHaveBeenCalledTimes(1)
   })
 
   it('loads a bounded original-page summary without touching continuation data', async () => {
@@ -343,11 +362,12 @@ describe('continuation v2 api facade', () => {
   it('loads continuation images and the first form cursor page for image generation', async () => {
     const { getAvailableImages } = await import('@/api/continuation')
 
-    await expect(getAvailableImages('book/id one')).resolves.toMatchObject({
+    await expect(getAvailableImages(project)).resolves.toMatchObject({
       continuation_images: [{ token: 'generated-1', page_number: 1 }],
       character_forms: [{ token: 'reference-1', form_id: 'form-1' }],
       character_forms_cursor: null,
     })
+    expect(getMock).not.toHaveBeenCalledWith('/api/v2/insight/books/book%2Fid%20one/continuation')
   })
 
   it('uses stable IDs and CAS revisions for character and form mutations', async () => {
@@ -359,11 +379,12 @@ describe('continuation v2 api facade', () => {
     })
     const { deleteCharacter, updateCharacterForm } = await import('@/api/continuation')
 
-    await updateCharacterForm('book/id one', '阿尔托莉雅', 'form-1', {
+    await updateCharacterForm(form, {
       form_name: '更新形态',
       description: 'updated',
     })
-    await deleteCharacter('book/id one', '阿尔托莉雅')
+    await deleteCharacter(project, '阿尔托莉雅')
+    expect(getMock).not.toHaveBeenCalled()
 
     expect(patchMock).toHaveBeenCalledWith(
       '/api/v2/insight/continuation/forms/form-1',
@@ -398,7 +419,7 @@ describe('continuation v2 api facade', () => {
     const { generateFormOrtho } = await import('@/api/continuation')
 
     await expect(
-      generateFormOrtho('book/id one', '阿尔托莉雅', 'form-1', sourceImage),
+      generateFormOrtho(project, form, sourceImage),
     ).resolves.toBe('ortho-job')
 
     expect(uploadMock).toHaveBeenCalledWith(
@@ -409,7 +430,7 @@ describe('continuation v2 api facade', () => {
     expect(postMock).toHaveBeenCalledWith(
       '/api/v2/insight/books/book%2Fid%20one/continuation/jobs',
       { kind: 'character_sheet', formId: 'form-1' },
-      { headers: { 'Idempotency-Key': expect.any(String) } },
+      { params: { projectId: 'project-1' }, headers: { 'Idempotency-Key': expect.any(String) } },
     )
   })
 
@@ -419,9 +440,6 @@ describe('continuation v2 api facade', () => {
       config: { ...project.config, direction: 'north' },
       revision: 6,
     }
-    getMock
-      .mockResolvedValueOnce({ ready: true, project })
-      .mockResolvedValueOnce({ ready: true, project: updatedProject })
     patchMock.mockResolvedValueOnce(updatedProject)
     putMock.mockResolvedValueOnce({ ...updatedProject, revision: 7 })
     postMock
@@ -437,11 +455,11 @@ describe('continuation v2 api facade', () => {
     const { createContinuationExportJob, downloadContinuationExport, generateContinuationScript, saveConfig, setContinuationReferenceTokens } =
       await import('@/api/continuation')
 
-    const bookId = 'book/id one'
-    await saveConfig(bookId, { continuation_direction: 'north', page_count: 3, style_reference_pages: 5 })
-    await setContinuationReferenceTokens(bookId, ['reference-2'])
-    const script = await generateContinuationScript(bookId)
-    const exportJobId = await createContinuationExportJob('book/id one', 'zip')
+    const opened = structuredClone(project)
+    await saveConfig(opened, { continuation_direction: 'north', page_count: 3, style_reference_pages: 5 })
+    await setContinuationReferenceTokens(opened, ['reference-2'])
+    const script = await generateContinuationScript(opened)
+    const exportJobId = await createContinuationExportJob(opened, 'zip')
     await expect(downloadContinuationExport('export-asset', 'book/id one', 'zip')).resolves.toBe(
       blob
     )
@@ -469,13 +487,13 @@ describe('continuation v2 api facade', () => {
       1,
       '/api/v2/insight/books/book%2Fid%20one/continuation/jobs',
       { kind: 'script' },
-      { headers: { 'Idempotency-Key': expect.any(String) } }
+      { params: { projectId: 'project-1' }, headers: { 'Idempotency-Key': expect.any(String) } }
     )
     expect(postMock).toHaveBeenNthCalledWith(
       2,
       '/api/v2/insight/books/book%2Fid%20one/continuation/jobs',
       { kind: 'export', format: 'zip' },
-      { headers: { 'Idempotency-Key': expect.any(String) } }
+      { params: { projectId: 'project-1' }, headers: { 'Idempotency-Key': expect.any(String) } }
     )
     expect(fetchMock).toHaveBeenCalledWith('/api/v2/assets/export-asset')
   })

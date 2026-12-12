@@ -27,7 +27,7 @@ from src.backend_v2.insight.continuation_artwork import (
 )
 from src.backend_v2.insight.continuation_composition import DEFAULT_GUIDE_SIZE, composition_panels, figure_labels, guide_png
 from src.backend_v2.insight.continuation_delivery import (
-    continuation_export_images, open_typesetting_chapter, typesetting_page_path, unplaced_dialogue_paths,
+    adopted_pages, continuation_export_images, open_typesetting_chapter, typesetting_page_path, unplaced_dialogue_paths,
 )
 from src.backend_v2.insight.continuation_production import describe_panels, dialogue_text, page_panels, scene_references
 from src.backend_v2.insight.continuation_references import (
@@ -368,13 +368,7 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return replay
-            current = connection.execute(
-                select(continuation_projects).where(
-                    continuation_projects.c.id == project_id
-                )
-            ).mappings().one_or_none()
-            if current is None:
-                raise InsightNotFound("continuation project not found")
+            current = self._require_project(connection, project_id)
             try:
                 current_payload = _required_mapping_json(
                     current["payload_json"],
@@ -420,7 +414,7 @@ class ContinuationRepository:
                 )
             )
             if changed.rowcount != 1:
-                raise InsightConflict("continuation project revision changed")
+                raise InsightConflict("续写设置已在其他窗口更新，请保留本地修改后重新打开")
             connection.execute(
                 delete(continuation_pages).where(
                     continuation_pages.c.project_id == project_id,
@@ -516,7 +510,7 @@ class ContinuationRepository:
             )
             if changed.rowcount != 1:
                 raise InsightConflict(
-                    "continuation project revision changed"
+                    "续写参考已在其他窗口更新，请保留本地修改后重新打开"
                 )
             connection.execute(
                 delete(continuation_project_reference_assets).where(
@@ -591,13 +585,13 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return replay
+            self._require_project(connection, project_id)
             row = connection.execute(
                 select(continuation_scripts).where(
                     continuation_scripts.c.project_id == project_id
                 )
             ).mappings().one_or_none()
             if row is None:
-                self._require_project(connection, project_id)
                 if base_revision != 0:
                     raise InsightConflict("continuation script does not exist")
                 script_id = str(uuid.uuid4())
@@ -615,7 +609,7 @@ class ContinuationRepository:
             else:
                 if int(row["revision"]) != base_revision:
                     raise InsightConflict(
-                        "continuation script revision changed"
+                        "脚本已在其他窗口更新，请复制未保存的内容后重新打开"
                     )
                 script_id = str(row["id"])
                 revision = base_revision + 1
@@ -711,6 +705,7 @@ class ContinuationRepository:
                 func.json_extract(continuation_projects.c.payload_json, "$.typesettingChapterId"),
             ).join(continuation_projects, continuation_projects.c.id == continuation_pages.c.project_id)
               .where(continuation_pages.c.id == page_id)).one()
+            self._require_project(connection, project_id)
             row, _, scene_start, _ = next(
                 entry for entry in _scene_pages(_continuation_page_rows(connection, project_id))
                 if entry[0]["id"] == page_id
@@ -761,7 +756,9 @@ class ContinuationRepository:
             if replay is not None:
                 return replay
             target = connection.execute(
-                select(continuation_image_versions).where(
+                select(continuation_image_versions, continuation_pages.c.project_id)
+                .join(continuation_pages, continuation_pages.c.id == continuation_image_versions.c.continuation_page_id)
+                .where(
                     continuation_image_versions.c.continuation_page_id
                     == continuation_page_id,
                     continuation_image_versions.c.version == version,
@@ -769,6 +766,7 @@ class ContinuationRepository:
             ).mappings().one_or_none()
             if target is None:
                 raise InsightNotFound("continuation image version not found")
+            self._require_project(connection, target["project_id"])
             if not target["is_active"]:
                 _activate_image_version(connection, continuation_page_id, target["id"], now)
             response = {
@@ -892,6 +890,7 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return replay
+            self._require_character_project(connection, character_id=character_id)
             changed = connection.execute(
                 update(continuation_characters)
                 .where(
@@ -908,7 +907,7 @@ class ContinuationRepository:
                 )
             )
             if changed.rowcount != 1:
-                self._raise_character_cas(connection, character_id)
+                raise InsightConflict("角色已更新，请重新打开角色档案")
             row = connection.execute(
                 select(continuation_characters).where(
                     continuation_characters.c.id == character_id
@@ -948,6 +947,7 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return
+            self._require_character_project(connection, character_id=character_id)
             changed = connection.execute(
                 delete(continuation_characters).where(
                     continuation_characters.c.id == character_id,
@@ -955,7 +955,7 @@ class ContinuationRepository:
                 )
             )
             if changed.rowcount != 1:
-                self._raise_character_cas(connection, character_id)
+                raise InsightConflict("角色已更新，请重新打开角色档案")
             _record_idempotency(
                 connection,
                 scope=scope,
@@ -992,12 +992,7 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return replay
-            if connection.execute(
-                select(continuation_characters.c.id).where(
-                    continuation_characters.c.id == character_id
-                )
-            ).scalar_one_or_none() is None:
-                raise InsightNotFound("continuation character not found")
+            self._require_character_project(connection, character_id=character_id)
             form_id = str(uuid.uuid4())
             connection.execute(
                 insert(continuation_character_forms).values(
@@ -1059,6 +1054,7 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return replay
+            self._require_character_project(connection, form_id=form_id)
             changed = connection.execute(
                 update(continuation_character_forms)
                 .where(
@@ -1074,7 +1070,7 @@ class ContinuationRepository:
                 )
             )
             if changed.rowcount != 1:
-                self._raise_form_cas(connection, form_id)
+                raise InsightConflict("角色造型已更新，请重新打开角色档案")
             row = connection.execute(
                 select(continuation_character_forms).where(
                     continuation_character_forms.c.id == form_id
@@ -1115,6 +1111,7 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return
+            self._require_character_project(connection, form_id=form_id)
             changed = connection.execute(
                 delete(continuation_character_forms).where(
                     continuation_character_forms.c.id == form_id,
@@ -1123,7 +1120,7 @@ class ContinuationRepository:
                 )
             )
             if changed.rowcount != 1:
-                self._raise_form_cas(connection, form_id)
+                raise InsightConflict("角色造型已更新，请重新打开角色档案")
             _record_idempotency(
                 connection,
                 scope=scope,
@@ -1207,6 +1204,7 @@ class ContinuationRepository:
                 )
                 if existing_assets != {asset_id, thumbnail_asset_id}:
                     raise InsightNotFound("reference asset not found")
+            self._require_character_project(connection, form_id=form_id)
             changed = connection.execute(
                 update(continuation_character_forms)
                 .where(
@@ -1222,7 +1220,7 @@ class ContinuationRepository:
                 )
             )
             if changed.rowcount != 1:
-                self._raise_form_cas(connection, form_id)
+                raise InsightConflict("角色造型已更新，请重新打开角色档案")
             row = connection.execute(
                 select(continuation_character_forms).where(
                     continuation_character_forms.c.id == form_id
@@ -1387,6 +1385,7 @@ class ContinuationRepository:
                 raise InsightNotFound(
                     "continuation form image version not found"
                 )
+            self._require_character_project(connection, form_id=form_id)
             changed = connection.execute(
                 update(continuation_character_forms)
                 .where(
@@ -1401,7 +1400,7 @@ class ContinuationRepository:
                 )
             )
             if changed.rowcount != 1:
-                self._raise_form_cas(connection, form_id)
+                raise InsightConflict("角色造型已更新，请重新打开角色档案")
             connection.execute(
                 update(continuation_form_image_versions)
                 .where(
@@ -1435,7 +1434,12 @@ class ContinuationRepository:
             )
             return response
 
-    def clear(self, *, idempotency_key: str, book_id: str) -> None:
+    def clear(
+        self, *, idempotency_key: str, book_id: str,
+        expected_project_id: str | None = None, base_revision: int | None = None,
+    ) -> None:
+        if (expected_project_id is None) != (base_revision is None):
+            raise ValueError("projectId and baseRevision must be provided together")
         now = utcnow()
         with immediate_transaction(self.engine) as connection:
             scope = f"DELETE:clearContinuation:{book_id}"
@@ -1443,13 +1447,17 @@ class ContinuationRepository:
                 connection,
                 scope=scope,
                 key=idempotency_key,
-                payload={},
+                payload={"projectId": expected_project_id, "baseRevision": base_revision} if expected_project_id else {},
                 now=now,
             )
             if replay is not None:
                 return
             project = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
             project_id = project["id"] if project else None
+            if expected_project_id is not None and (
+                project_id != expected_project_id or project["revision"] != base_revision
+            ):
+                raise InsightConflict("续写草稿已变化，请重新打开后再清空")
             if project_id is not None:
                 active_job = connection.execute(
                     select(jobs.c.id).where(
@@ -1490,17 +1498,21 @@ class ContinuationRepository:
             raise InsightNotFound("continuation project not found")
         return row
 
-    def start_next_episode(self, *, book_id: str, base_revision: int, idempotency_key: str) -> dict[str, Any]:
+    def start_next_episode(
+        self, *, book_id: str, base_revision: int, idempotency_key: str, expected_project_id: str | None = None,
+    ) -> dict[str, Any]:
         now = utcnow()
         with immediate_transaction(self.engine) as connection:
             scope = f"POST:nextContinuationEpisode:{book_id}"
             request_hash, replay = _idempotency_replay(
-                connection, scope=scope, key=idempotency_key, payload={"baseRevision": base_revision}, now=now,
+                connection, scope=scope, key=idempotency_key, now=now,
+                payload={"baseRevision": base_revision, **({"projectId": expected_project_id} if expected_project_id else {})},
             )
             if replay is not None:
                 return replay
             current = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
-            if current is None or current["revision"] != base_revision:
+            if (current is None or current["revision"] != base_revision
+                    or (expected_project_id is not None and current["id"] != expected_project_id)):
                 raise InsightConflict("续写草稿已更新，请刷新后再开始下一话")
             if connection.scalar(select(jobs.c.id).where(
                 jobs.c.continuation_project_id == current["id"], jobs.c.status.in_(NONTERMINAL_JOB_STATUSES),
@@ -1515,32 +1527,30 @@ class ContinuationRepository:
             ending = chapter_pages[-3:]
             project_id = str(uuid.uuid4())
             payload = _required_mapping_json(current["payload_json"], "continuation project")
-            old_delivery = payload.pop("typesettingChapterId", None)
+            payload.pop("typesettingChapterId", None)
             payload.pop("scriptAlternatives", None)
             payload["direction"] = ""
             payload.setdefault("editableDialogue", True)
-            saved_dialogue = {}
-            if old_delivery:
-                for path, bubble in connection.execute(select(
-                    pages.c.logical_source_path, bubbles.c.payload_json,
-                ).join(page_assets, (page_assets.c.page_id == pages.c.id)
-                       & (page_assets.c.role == "editor_document"))
-                    .outerjoin(bubbles, bubbles.c.page_id == pages.c.id).where(
-                    pages.c.chapter_id == old_delivery,
-                ).order_by(bubbles.c.ordinal)):
-                    lines = saved_dialogue.setdefault(path, [])
-                    text = _mapping(_load(bubble)) if bubble else {}
-                    line = text.get("translatedText") or text.get("originalText")
-                    if line:
-                        lines.append(line)
+            dialogue = {page["ordinal"]: page["payload"]["dialogueText"] for page in ending}
+            for artwork, document in adopted_pages(connection, current):
+                if artwork.ordinal not in dialogue:
+                    continue
+                if document is not None:
+                    texts = connection.scalars(select(bubbles.c.payload_json).where(
+                        bubbles.c.page_id == document.id,
+                    ).order_by(bubbles.c.ordinal))
+                    lines = (json.loads(text) for text in texts)
+                    dialogue[artwork.ordinal] = "\n".join(filter(None, (
+                        line.get("translatedText") or line.get("originalText") for line in lines
+                    )))
+                elif artwork.dialogue is not None:
+                    dialogue[artwork.ordinal] = artwork.dialogue
             payload["previousEpisode"] = {
                 "episode": current["episode"],
                 "ending": [
                     {
                         **{key: page["payload"][key] for key in ("storyText", "continuityText", "characters")},
-                        "dialogueText": "\n".join(saved_dialogue.get(
-                            typesetting_page_path(page["ordinal"]), [page["payload"]["dialogueText"]],
-                        )),
+                        "dialogueText": dialogue[page["ordinal"]],
                     }
                     for page in ending
                 ],
@@ -1672,29 +1682,30 @@ class ContinuationRepository:
         return prerequisites, timeline
 
     @staticmethod
-    def _require_project(
-        connection: Connection,
-        project_id: str,
-    ) -> None:
-        if connection.execute(
-            select(continuation_projects.c.id).where(
-                continuation_projects.c.id == project_id
-            )
-        ).scalar_one_or_none() is None:
+    def _require_project(connection: Connection, project_id: str) -> Mapping[str, Any]:
+        project = connection.execute(select(continuation_projects).where(
+            continuation_projects.c.id == project_id,
+        )).mappings().one_or_none()
+        if project is None:
             raise InsightNotFound("continuation project not found")
+        latest = latest_continuation(project["book_id"]).with_only_columns(continuation_projects.c.id)
+        if connection.scalar(latest) != project_id:
+            raise InsightConflict("本书已开启下一话，当前修改未保存，请保留修改后重新打开")
+        return project
 
-    @staticmethod
-    def _raise_character_cas(
-        connection: Connection,
-        character_id: str,
+    @classmethod
+    def _require_character_project(
+        cls, connection: Connection, *, character_id: str | None = None, form_id: str | None = None,
     ) -> None:
-        if connection.execute(
-            select(continuation_characters.c.id).where(
-                continuation_characters.c.id == character_id
-            )
-        ).scalar_one_or_none() is None:
-            raise InsightNotFound("continuation character not found")
-        raise InsightConflict("continuation character revision changed")
+        query = select(continuation_characters.c.project_id)
+        if form_id is None:
+            query = query.where(continuation_characters.c.id == character_id)
+        else:
+            query = query.join(continuation_character_forms).where(continuation_character_forms.c.id == form_id)
+        project_id = connection.scalar(query)
+        if project_id is None:
+            raise InsightNotFound("continuation character form not found" if form_id else "continuation character not found")
+        cls._require_project(connection, project_id)
 
     @staticmethod
     def _raise_page_cas(
@@ -1707,20 +1718,7 @@ class ContinuationRepository:
             )
         ).scalar_one_or_none() is None:
             raise InsightNotFound("continuation page not found")
-        raise InsightConflict("continuation page revision changed")
-
-    @staticmethod
-    def _raise_form_cas(
-        connection: Connection,
-        form_id: str,
-    ) -> None:
-        if connection.execute(
-            select(continuation_character_forms.c.id).where(
-                continuation_character_forms.c.id == form_id
-            )
-        ).scalar_one_or_none() is None:
-            raise InsightNotFound("continuation character form not found")
-        raise InsightConflict("continuation character form revision changed")
+        raise InsightConflict("本页分镜已在其他窗口更新，请保留本地修改后重新打开")
 
     @staticmethod
     def _form_versions(
@@ -2060,11 +2058,18 @@ class ContinuationRepository:
 
 
 class ContinuationCommandService:
-    def __init__(self, engine: Engine) -> None:
+    def __init__(self, engine: Engine, *, expected_project_id: str | None = None) -> None:
         self.engine = engine
+        self.expected_project_id = expected_project_id
         self.repository = ContinuationRepository(engine)
         self.jobs = JobQueueRepository(engine)
         self.settings = SettingsResolver(engine)
+
+    def _project(self, book_id: str) -> Mapping[str, Any]:
+        project = self.repository.project_by_book(book_id)
+        if self.expected_project_id is not None and self.expected_project_id != project["id"]:
+            raise InsightConflict("已切换续写草稿，请重新打开后再提交任务")
+        return project
 
     @staticmethod
     def _assert_project_snapshot(
@@ -2074,16 +2079,10 @@ class ContinuationCommandService:
         book_id: str,
         revision: int,
     ) -> None:
-        current = connection.execute(
-            select(
-                continuation_projects.c.id,
-                continuation_projects.c.revision,
-            ).where(
-                continuation_projects.c.id == project_id,
-                continuation_projects.c.book_id == book_id,
-            )
-        ).mappings().one_or_none()
-        if current is None or int(current["revision"]) != revision:
+        current = connection.execute(latest_continuation(book_id).with_only_columns(
+            continuation_projects.c.id, continuation_projects.c.revision,
+        )).one_or_none()
+        if current is None or current.id != project_id or current.revision != revision:
             raise InsightConflict(
                 "continuation project changed while the job was being created"
             )
@@ -2166,7 +2165,7 @@ class ContinuationCommandService:
         )
         if replay is not None:
             return replay
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         with self.engine.connect() as connection:
             script = connection.execute(
                 select(continuation_scripts).where(
@@ -2248,7 +2247,7 @@ class ContinuationCommandService:
         )
         if replay is not None:
             return replay
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         try:
             project_config = _public_project_config(
                 _required_mapping_json(
@@ -2275,7 +2274,7 @@ class ContinuationCommandService:
         )
         if replay is not None:
             return replay
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         config = _public_project_config(_required_mapping_json(project["payload_json"], "continuation project"))
         return self._create_plan_job(
             book_id, project, list(range(1, config["pageCount"] + 1)), idempotency_key, payload,
@@ -2420,7 +2419,7 @@ class ContinuationCommandService:
         )
         if replay is not None:
             return replay
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         project_id = str(project["id"])
         project_revision = int(project["revision"])
         config = self._config(book_id, project)
@@ -2524,7 +2523,7 @@ class ContinuationCommandService:
         replay = self.jobs.idempotency_replay(scope=scope, key=idempotency_key, payload=command)
         if replay is not None:
             return replay
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         project_id = str(project["id"])
         config = self._config(book_id, project)
         with self.engine.connect() as connection:
@@ -2561,7 +2560,7 @@ class ContinuationCommandService:
         )
         if replay is not None:
             return replay
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         project_id = str(project["id"])
         config = self._config(book_id, project)
         with self.engine.connect() as connection:
@@ -2619,7 +2618,7 @@ class ContinuationCommandService:
         )
         if replay is not None:
             return replay
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         project_id = str(project["id"])
         project_revision = int(project["revision"])
         with self.engine.connect() as connection:
@@ -2751,7 +2750,7 @@ class ContinuationCommandService:
             ).mappings().one_or_none()
         if row is None:
             raise InsightNotFound("continuation character form not found")
-        project = self.repository.project_by_book(book_id)
+        project = self._project(book_id)
         if row["project_id"] != project["id"]:
             raise InsightConflict("请选择当前话的角色造型")
         project_id = str(project["id"])
@@ -3642,6 +3641,7 @@ class ContinuationWorkerService:
                 if not redraw or auto_repair:
                     generation = {"prompt": prompt, "referenceAssetIds": reference_asset_ids,
                                   "imageSize": target.get("imageSize"),
+                                  "dialogueText": target.get("artworkDialogue", target_payload["dialogueText"]),
                                   "readingOrder": target.get("artworkReadingOrder") or target_payload.get("readingOrder", "rtl")}
                     if guide_asset_id:
                         generation["guideAssetId"] = guide_asset_id
@@ -4686,7 +4686,10 @@ def _apply_review_repair(target, source, *, before_repair=None):
     target.pop("lettering", None)
     if source["dialogue_layout_json"] is not None:
         target["lettering"] = lettering_lines(_load(source["dialogue_layout_json"]))
-    target["artworkReadingOrder"] = _generation(source).get("readingOrder")
+    generation = _generation(source)
+    target["artworkReadingOrder"] = generation.get("readingOrder")
+    if "dialogueText" in generation:
+        target["artworkDialogue"] = generation["dialogueText"]
     target["repairOf"] = int(source["version"])
     before = before_repair or source
     target["repairSource"] = before["asset_id"]

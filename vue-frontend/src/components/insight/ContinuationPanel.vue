@@ -30,6 +30,7 @@
         <ContinuationReferencePicker
           v-model="state.initialReferenceTokens.value"
           :book-id="bookId"
+          :project="state.project.value"
           :max-count="state.styleRefPages.value"
           :disabled="workInProgress || isSavingDraft || !state.isDataReady.value"
           @error="state.showMessage($event, 'error')"
@@ -50,22 +51,22 @@
         <span
           v-if="state.isDataReady.value"
           class="continuation-workbench__save-state"
-          :data-dirty="draftNeedsSave && !isSavingDraft"
+          :data-state="saveStatus"
           role="status"
         >
-          <UiIcon :name="isSavingDraft ? 'clock' : (draftNeedsSave ? 'circle' : 'check')" :size="14" />
-          {{ isSavingDraft ? '保存中' : (draftNeedsSave ? '待保存' : '已保存') }}
+          <UiIcon :name="saveStates[saveStatus].icon" :size="14" />
+          {{ saveStates[saveStatus].label }}
         </span>
         <UiButton
-          variant="secondary"
+          variant="ghost"
           size="sm"
           aria-label="保存草稿"
-          title="保存草稿"
+          :title="saveStatus === 'failed' ? '重试保存草稿' : '保存草稿'"
           :disabled="isOpening || isSavingDraft"
           @click="saveDraftFromButton"
         >
           <UiIcon name="save" :size="15" />
-          <span class="continuation-workbench__tool-label">保存草稿</span>
+          <span class="continuation-workbench__tool-label">{{ saveStatus === 'failed' ? '重试保存' : '保存草稿' }}</span>
         </UiButton>
         <UiButton
           v-if="mode === 'story'"
@@ -121,9 +122,10 @@
       <template #left>
         <ContinuationPageList
           :pages="visibleStagePages"
+          :image-size="state.imageSize.value"
           :selected="activePage?.page_number"
           :mode="mode"
-          :total-pages="state.pageCount.value"
+          :total-pages="savedPageCount"
           :drawer-open="mobilePane === 'pages'"
           :loading="isOpening"
           @select="selectPage"
@@ -220,6 +222,7 @@
             variant="settings"
             label="脚本正文"
             control-id="continuation-script"
+            :hint="scriptDirty && state.pages.value.length ? '保存脚本后，已有分镜将标记为待更新，已采用的画面会保留。' : undefined"
           >
             <template #label-actions>
               <UiButton
@@ -368,7 +371,6 @@
                 v-model="state.sceneReferences.value"
                 :book-id="bookId"
                 :disabled="workInProgress || isSavingDraft || !state.isDataReady.value"
-                @save="persistDraft"
                 @error="state.showMessage($event, 'error')"
               />
               <UiField class="continuation-workbench__field" variant="settings" label="对白独立排字">
@@ -564,7 +566,7 @@
   </div>
 </template>
 <script setup lang="ts">
-import { computed, nextTick, onBeforeUnmount, onMounted, ref, shallowRef, watch } from 'vue'
+import { computed, nextTick, onBeforeUnmount, ref, watch } from 'vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import ProductEmptyState from '@/components/product/ProductEmptyState.vue'
 import ProductSectionHeader from '@/components/product/ProductSectionHeader.vue'
@@ -587,7 +589,8 @@ import {
 } from '@/composables/continuation/continuationActionRunner'
 import { useCharacterManagement } from '@/composables/continuation/useCharacterManagement'
 import { useContinuationState } from '@/composables/continuation/useContinuationState'
-import { readWorkspaceMemory, writeWorkspaceMemory } from '@/composables/continuation/workspaceMemory'
+import { useContinuationDraft } from '@/composables/continuation/useContinuationDraft'
+import { writeWorkspaceMemory } from '@/composables/continuation/workspaceMemory'
 import { imageProgressPercent, useImageGeneration } from '@/composables/continuation/useImageGeneration'
 import { confirmProductAction } from '@/composables/useProductConfirm'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
@@ -632,7 +635,17 @@ const alternativesError = ref('')
 const inspectorTab = ref('story')
 const comparedVersion = ref<number>()
 const isOpening = ref(true)
-const isSavingDraft = ref(false)
+const {
+  queuePage, persistDraft, stopAutosave, restoreLocalIdea, saveLocalIdea,
+  savedPageCount, savedScript, scriptDirty, isSavingDraft, saveStatus,
+} = useContinuationDraft(state, () => props.draftStorageKey)
+const saveStates = {
+  saved: { label: '已保存', icon: 'check' },
+  saving: { label: '保存中', icon: 'clock' },
+  failed: { label: '保存失败', icon: 'alert-triangle' },
+  confirm: { label: '待确认', icon: 'alert-triangle' },
+  pending: { label: '待保存', icon: 'circle' },
+} as const
 const isOpeningTypesetting = ref(false)
 const sourcePage = ref<MangaImageInfo | null>(null)
 const isGeneratingScript = ref(false)
@@ -644,25 +657,9 @@ const redrawRegion = ref<V2ContinuationArtworkBox>()
 const redrawInstruction = ref('')
 const isFindingReferences = ref(false)
 const isRunningReview = ref(false)
-const isSavingScript = ref(false)
 const isClearing = ref(false)
 const isChangingMode = ref(false)
 const activatingPageNumbers = ref<Set<number>>(new Set())
-const scriptDirty = ref(false)
-const lastSavedScriptText = ref('')
-const lastSavedConfig = ref('')
-const lastSavedReferences = ref('')
-interface PendingPageAutosave {
-  bookId: string
-  bookGeneration: number
-  pages: PageContent[]
-  errorLabel: string
-}
-
-let pageAutosaveTimer: ReturnType<typeof setTimeout> | null = null
-const pendingPageAutosave = shallowRef<PendingPageAutosave | null>(null)
-let pageSaveChain: Promise<void> = Promise.resolve()
-let savingPage: { request: PendingPageAutosave; operation: Promise<void> } | null = null
 let bookGeneration = 0
 
 interface ContinuationBookContext {
@@ -679,98 +676,6 @@ function isCurrentBookContext(context: ContinuationBookContext): boolean {
   return bookGeneration === context.generation && bookId.value === context.bookId
 }
 
-function copyPageForSave(page: PageContent): PageContent {
-  return {
-    ...page,
-    characters: [...page.characters],
-    ...(page.character_form_ids && { character_form_ids: { ...page.character_form_ids } }),
-  }
-}
-
-function clearPageAutosaveTimer() {
-  if (pageAutosaveTimer) {
-    clearTimeout(pageAutosaveTimer)
-    pageAutosaveTimer = null
-  }
-}
-
-function discardPendingPageAutosave() {
-  clearPageAutosaveTimer()
-  pendingPageAutosave.value = null
-}
-
-function enqueuePageSave(
-  request: PendingPageAutosave,
-  reportError: boolean,
-): Promise<void> {
-  if (savingPage?.request === request) return savingPage.operation
-  const operation = pageSaveChain
-    .then(async () => {
-      const saved = await continuationApi.savePages(request.bookId, request.pages)
-      if (pendingPageAutosave.value === request) {
-        for (const updated of saved) {
-          const current = state.pages.value.find(page => page.page_number === updated.page_number)
-          if (current) {
-            current.cast_references = updated.cast_references
-            if (current.panels) {
-              current.dialogue_text = updated.dialogue_text
-              current.lettering = updated.lettering
-            }
-          }
-        }
-        pendingPageAutosave.value = null
-      }
-    })
-    .finally(() => {
-      if (savingPage?.request === request) savingPage = null
-    })
-  savingPage = { request, operation }
-  pageSaveChain = operation.catch(error => {
-    if (
-      reportError
-      && bookGeneration === request.bookGeneration
-      && bookId.value === request.bookId
-    ) {
-      state.showMessage(
-        `${request.errorLabel}: ${error instanceof Error ? error.message : '网络错误'}`,
-        'error',
-      )
-    }
-  })
-  return operation
-}
-
-function flushPendingPageAutosave(reportError = true): Promise<void> {
-  const pending = pendingPageAutosave.value
-  clearPageAutosaveTimer()
-  return pending ? enqueuePageSave(pending, reportError) : pageSaveChain
-}
-
-function schedulePageAutosave(page: PageContent, errorLabel: string) {
-  const context = currentBookContext()
-  if (!context) return
-  const pending = pendingPageAutosave.value
-  const pendingPages = (
-    pending
-    && pending.bookId === context.bookId
-    && pending.bookGeneration === context.generation
-  ) ? pending.pages : []
-  const pagesByNumber = new Map(
-    pendingPages.map(pendingPage => [pendingPage.page_number, pendingPage]),
-  )
-  pagesByNumber.set(page.page_number, copyPageForSave(page))
-  pendingPageAutosave.value = {
-    bookId: context.bookId,
-    bookGeneration: context.generation,
-    pages: [...pagesByNumber.values()],
-    errorLabel,
-  }
-  clearPageAutosaveTimer()
-  pageAutosaveTimer = setTimeout(() => {
-    void flushPendingPageAutosave().catch(() => undefined)
-  }, 600)
-}
-
 function resetLocalWorkflowState() {
   isGeneratingScript.value = false
   isGeneratingChapter.value = false
@@ -779,7 +684,6 @@ function resetLocalWorkflowState() {
   clearRedraw()
   isFindingReferences.value = false
   isRunningReview.value = false
-  isSavingScript.value = false
   isClearing.value = false
   isChangingMode.value = false
   activatingPageNumbers.value = new Set()
@@ -789,7 +693,7 @@ function resetLocalWorkflowState() {
   showAlternatives.value = false
 }
 const generatedPages = computed(() => state.pages.value.filter(page => page.image_url))
-const episodeComplete = computed(() => generatedPages.value.length === state.pageCount.value)
+const episodeComplete = computed(() => generatedPages.value.length === savedPageCount.value)
 const visibleStagePages = computed(() => mode.value === 'delivery' ? generatedPages.value : state.pages.value)
 const pendingPages = computed(() => state.pages.value.filter(page => !page.image_url))
 const pendingCount = computed(() => pendingPages.value.length)
@@ -926,95 +830,15 @@ const missingAnalysisLabels = computed(() => state.missingAnalysis.value.map(
 const onlyTimelineMissing = computed(() =>
   state.missingAnalysis.value.length === 1 && state.missingAnalysis.value[0] === 'timeline',
 )
-const draftConfig = computed(() => ({
-  page_count: state.pageCount.value,
-  style_reference_pages: state.styleRefPages.value,
-  continuation_direction: state.continuationDirection.value,
-  source_page: state.sourcePage.value,
-  editable_dialogue: state.editableDialogue.value,
-}))
-const draftReferences = computed(() => ({
-  style: state.initialReferenceTokens.value,
-  scenes: state.sceneReferences.value,
-}))
-watch(draftConfig, (config) => {
-  if (!isOpening.value && !state.isDataReady.value) writeWorkspaceMemory(props.draftStorageKey, config)
-})
-const configDirty = computed(() =>
-  Boolean(lastSavedConfig.value) && lastSavedConfig.value !== JSON.stringify(draftConfig.value),
-)
-const referencesDirty = computed(() =>
-  Boolean(lastSavedReferences.value) && lastSavedReferences.value !== JSON.stringify(draftReferences.value),
-)
-const draftNeedsSave = computed(() =>
-  configDirty.value || referencesDirty.value || scriptDirty.value || Boolean(pendingPageAutosave.value),
-)
-let draftSave: Promise<boolean> | null = null
-
-function persistDraft(): Promise<boolean> {
-  if (draftSave) return draftSave
-  const context = currentBookContext()
-  if (!context || isOpening.value) return Promise.resolve(true)
-  if (!state.isDataReady.value) {
-    if (configDirty.value) writeWorkspaceMemory(props.draftStorageKey, draftConfig.value)
-    return Promise.resolve(true)
-  }
-  isSavingDraft.value = true
-  draftSave = (async () => {
-    if (configDirty.value) {
-      const config = draftConfig.value
-      const removesPages = state.pages.value.some(page => page.page_number > config.page_count)
-      if (removesPages && !await confirmProductAction({
-        title: '缩短续写草稿',
-        message: `保存后会删除第 ${config.page_count + 1} 页及之后的续写分镜和图片。确定缩短吗？`,
-        confirmText: '缩短草稿',
-        cancelText: '取消',
-        tone: 'danger',
-      })) return false
-      await continuationApi.saveConfig(context.bookId, config)
-      if (!isCurrentBookContext(context)) return false
-      lastSavedConfig.value = JSON.stringify(config)
-      writeWorkspaceMemory(props.draftStorageKey)
-      if (removesPages) {
-        state.pages.value = state.pages.value.filter(page => page.page_number <= config.page_count)
-      }
-    }
-    if (referencesDirty.value) {
-      const selected = draftReferences.value
-      await continuationApi.setContinuationReferenceTokens(context.bookId, selected.style, selected.scenes)
-      if (!isCurrentBookContext(context)) return false
-      lastSavedReferences.value = JSON.stringify(selected)
-    }
-    await flushPendingPageAutosave()
-    if (scriptDirty.value && !await handleSaveScript(false)) return false
-    return isCurrentBookContext(context)
-  })().catch(error => {
-    if (isCurrentBookContext(context)) {
-      state.showMessage(`续写草稿保存失败：${error instanceof Error ? error.message : '网络错误'}`, 'error')
-    }
-    return false
-  }).finally(() => {
-    draftSave = null
-    isSavingDraft.value = false
-  })
-  return draftSave
-}
-
 defineExpose({ persistDraft })
 
 async function saveDraftFromButton() {
   if (!state.isDataReady.value) {
-    const saved = writeWorkspaceMemory(props.draftStorageKey, draftConfig.value)
+    const saved = saveLocalIdea()
     state.showMessage(saved ? '续写想法已暂存在此浏览器' : '浏览器无法暂存续写想法', saved ? 'success' : 'error')
     return
   }
   if (await persistDraft()) state.showMessage('续写草稿已保存', 'success')
-}
-
-function warnBeforeUnload(event: BeforeUnloadEvent) {
-  if ((!state.isDataReady.value || !draftNeedsSave.value) && !isSavingDraft.value) return
-  event.preventDefault()
-  event.returnValue = ''
 }
 
 function canOpen(view: WorkspaceMode): boolean {
@@ -1039,18 +863,14 @@ async function handleGenerateScript() {
   state.errorMessage.value = ''
   try {
     if (!await persistDraft()) return
-    const jobId = await continuationApi.generateContinuationScript(context.bookId)
+    const jobId = await continuationApi.generateContinuationScript(state.currentProject())
     if (!isCurrentBookContext(context)) return
     state.showMessage('脚本生成任务已进入任务中心，关闭浏览器也会继续运行', 'info')
     const job = await taskCenterStore.waitForJob(jobId)
     if (!isCurrentBookContext(context)) return
     await state.initializeData()
     if (!isCurrentBookContext(context)) return
-    lastSavedConfig.value = JSON.stringify(draftConfig.value)
-    lastSavedReferences.value = JSON.stringify(draftReferences.value)
     assertContinuationJobCompleted(job, '脚本生成')
-    lastSavedScriptText.value = state.chapterScript.value?.script_text ?? ''
-    scriptDirty.value = false
     if (canOpen('storyboard')) setMode('storyboard')
     state.showMessage('续写方案已生成', 'success')
   } catch (error) {
@@ -1061,49 +881,9 @@ async function handleGenerateScript() {
     if (isCurrentBookContext(context)) isGeneratingScript.value = false
   }
 }
-async function handleSaveScript(showSuccessMessage = true): Promise<boolean> {
-  const context = currentBookContext()
-  if (!context || !state.chapterScript.value || isSavingScript.value) return false
-  const script = { ...state.chapterScript.value }
-  isSavingScript.value = true
-  const shouldMarkPagesStale = scriptDirty.value && state.pages.value.length > 0
-  try {
-    const savedScript = await continuationApi.saveScript(
-      context.bookId,
-      script
-    )
-    if (!isCurrentBookContext(context)) return false
-    state.chapterScript.value = savedScript
-    lastSavedScriptText.value = savedScript.script_text
-    scriptDirty.value = false
-    if (shouldMarkPagesStale) {
-      state.pages.value = state.pages.value.map(page => ({
-        ...page,
-        status: 'stale',
-      }))
-      state.showMessage('脚本已更新，已有页面剧情已保留并标记为需要重新生成。', 'info')
-      return true
-    }
-    if (showSuccessMessage) {
-      state.showMessage('脚本已保存', 'success')
-    }
-    return true
-  } catch (error) {
-    if (isCurrentBookContext(context)) {
-      state.showMessage(
-        '脚本保存失败: ' + (error instanceof Error ? error.message : '网络错误'),
-        'error'
-      )
-    }
-    return false
-  } finally {
-    if (isCurrentBookContext(context)) isSavingScript.value = false
-  }
-}
 function handleScriptUpdate(scriptText: string) {
   if (!state.chapterScript.value) return
   state.chapterScript.value.script_text = scriptText
-  scriptDirty.value = scriptText !== lastSavedScriptText.value
 }
 
 function openAlternatives() {
@@ -1117,7 +897,7 @@ async function saveAlternatives(alternatives: V2ContinuationScriptAlternative[])
   isSavingAlternatives.value = true
   alternativesError.value = ''
   try {
-    const saved = await continuationApi.saveScriptAlternatives(context.bookId, alternatives)
+    const saved = await continuationApi.saveScriptAlternatives(state.currentProject(), alternatives)
     if (isCurrentBookContext(context)) state.scriptAlternatives.value = saved
   } catch (error) {
     if (isCurrentBookContext(context)) {
@@ -1152,14 +932,14 @@ function handleStoryContentChange(
   if (!page) return
   applyPageStoryEdit(page, field, value)
 
-  schedulePageAutosave(page, '页面剧情保存失败')
+  queuePage(page)
 }
 function handleLetteringChange(ordinal: number, line: number, text: string) {
   const page = state.pages.value.find(item => item.page_number === ordinal)
   if (!page?.lettering?.[line]) return
   page.lettering = page.lettering.map((item, index) => index === line ? { ...item, text } : item)
   page.dialogue_text = page.lettering.map(item => item.text).filter(Boolean).join('\n')
-  schedulePageAutosave(page, '对白保存失败')
+  queuePage(page)
 }
 
 function handlePanelsChange(ordinal: number, panels: V2ContinuationPanel[], order: 'rtl' | 'ltr') {
@@ -1167,7 +947,7 @@ function handlePanelsChange(ordinal: number, panels: V2ContinuationPanel[], orde
   if (!page) return
   page.panels = panels
   page.reading_order = order
-  schedulePageAutosave(page, '逐格分镜保存失败')
+  queuePage(page)
 }
 
 function handleOutfitChange(ordinal: number, character: string, outfit: string) {
@@ -1177,12 +957,11 @@ function handleOutfitChange(ordinal: number, character: string, outfit: string) 
   if (outfit.trim()) changes[character] = outfit.trim()
   else delete changes[character]
   page.outfit_changes = Object.keys(changes).length ? changes : undefined
-  schedulePageAutosave(page, '换装说明保存失败')
+  queuePage(page)
 }
 function handleResetScript() {
   if (!state.chapterScript.value) return
-  state.chapterScript.value.script_text = lastSavedScriptText.value
-  scriptDirty.value = false
+  state.chapterScript.value.script_text = savedScript.value
 }
 async function handleGeneratePageDetails() {
   const context = currentBookContext()
@@ -1191,7 +970,7 @@ async function handleGeneratePageDetails() {
   state.errorMessage.value = ''
   try {
     if (!await persistDraft()) return
-    const jobId = await continuationApi.generateAllPageDetails(context.bookId)
+    const jobId = await continuationApi.generateAllPageDetails(state.currentProject())
     if (!isCurrentBookContext(context)) return
     state.showMessage('页面剧情任务已整体进入任务中心，关闭浏览器也会继续运行', 'info')
     const job = await taskCenterStore.waitForJob(jobId)
@@ -1211,7 +990,7 @@ async function handleGeneratePageDetails() {
 }
 async function handleBatchGenerate() {
   if (!canProceedToImages.value || isGenerating.value || backgroundJob.value || !await persistDraft()) return
-  await imageGen.batchGenerateImages(state.pages.value.map(copyPageForSave))
+  await imageGen.batchGenerateImages(state.pages.value)
 }
 
 async function handleProofDraw() {
@@ -1227,7 +1006,7 @@ async function openReviewPage(ordinal: number) {
   if (keepInspectorOpen) mobilePane.value = 'inspector'
 }
 
-async function runReviewTask(label: string, submit: (book: string) => Promise<string>, done: string) {
+async function runReviewTask(label: string, submit: () => Promise<string>, done: string) {
   const context = currentBookContext()
   if (!context || workInProgress.value) return
   isRunningReview.value = true
@@ -1237,7 +1016,7 @@ async function runReviewTask(label: string, submit: (book: string) => Promise<st
     await runContinuationMutation({
       state, isCurrent, failurePrefix: `${label}失败`, successMessage: done,
       run: async () => {
-        const jobId = await submit(context.bookId)
+        const jobId = await submit()
         state.showMessage(`${label}任务已进入任务中心`, 'info')
         const job = await taskCenterStore.waitForJob(jobId, { signal: jobWait.signal })
         if (!isCurrent()) return
@@ -1251,11 +1030,11 @@ async function runReviewTask(label: string, submit: (book: string) => Promise<st
 }
 
 function handleReview(ordinals?: number[], version?: number) {
-  return runReviewTask('审片', book => continuationApi.reviewContinuationImages(book, ordinals, version), '审片已完成')
+  return runReviewTask('审片', () => continuationApi.reviewContinuationImages(state.currentProject(), ordinals, version), '审片已完成')
 }
 
 function handleReviewRepair(ordinals: number[]) {
-  return runReviewTask('按审片重绘', book => continuationApi.repairReviewedContinuationImages(book, ordinals), '重绘已生成候选画面')
+  return runReviewTask('按审片重绘', () => continuationApi.repairReviewedContinuationImages(state.currentProject(), ordinals), '重绘已生成候选画面')
 }
 
 async function handleFindReferences() {
@@ -1271,7 +1050,7 @@ async function handleFindReferences() {
     await runContinuationMutation({
       state, isCurrent, failurePrefix: '从原作找参考失败',
       run: async () => {
-        const jobId = await continuationApi.findContinuationReferences(context.bookId)
+        const jobId = await continuationApi.findContinuationReferences(state.currentProject())
         const job = await taskCenterStore.waitForJob(jobId, { signal: jobWait.signal })
         assertContinuationJobCompleted(job, '从原作找参考')
       },
@@ -1316,7 +1095,7 @@ async function handleGenerateChapter() {
   isGeneratingChapter.value = true
   const isCurrent = () => isCurrentBookContext(context)
   try {
-    const jobId = await continuationApi.generateContinuationChapter(context.bookId)
+    const jobId = await continuationApi.generateContinuationChapter(state.currentProject())
     state.showMessage('整话任务已进入任务中心，关闭页面后也会继续。', 'info')
     const job = await taskCenterStore.waitForJob(jobId, { signal: jobWait.signal })
     if (!isCurrent()) return
@@ -1354,7 +1133,7 @@ async function handleRegionRedraw() {
   isRedrawingRegion.value = true
   const isCurrent = () => isCurrentBookContext(context)
   try {
-    const jobId = await continuationApi.redrawContinuationRegion(context.bookId, page.page_number, { box, instruction, version })
+    const jobId = await continuationApi.redrawContinuationRegion(state.currentProject(), page.page_number, { box, instruction, version })
     clearRedraw()
     const job = await taskCenterStore.waitForJob(jobId, { signal: jobWait.signal })
     if (!isCurrent()) return
@@ -1373,12 +1152,10 @@ async function handleNextEpisode() {
   if (!context || workInProgress.value || !await persistDraft()) return
   isStartingEpisode.value = true
   try {
-    await continuationApi.startNextContinuationEpisode(context.bookId)
+    await continuationApi.startNextContinuationEpisode(state.currentProject())
     if (!isCurrentBookContext(context)) return
     await state.initializeData()
     if (!isCurrentBookContext(context)) return
-    lastSavedConfig.value = JSON.stringify(draftConfig.value)
-    lastSavedReferences.value = JSON.stringify(draftReferences.value)
     setMode('story')
     state.showMessage('已用上一话采用的结尾创建新草稿。', 'success')
   } catch (error) {
@@ -1394,7 +1171,7 @@ async function handleActivateImage(pageNumber: number, version: number) {
   try {
     if (!await persistDraft()) return
     await continuationApi.activatePageImageVersion(
-      context.bookId,
+      state.currentProject(),
       pageNumber,
       version,
     )
@@ -1445,7 +1222,7 @@ async function handlePromptChange(pageNumber: number, prompt: string) {
   if (!page) return
   page.drawing_notes = prompt
 
-  schedulePageAutosave(page, '绘制说明保存失败')
+  queuePage(page)
 }
 function handleFormChange(pageNumber: number, characterId: string, formId: string) {
   const page = state.pages.value.find(item => item.page_number === pageNumber)
@@ -1454,10 +1231,13 @@ function handleFormChange(pageNumber: number, characterId: string, formId: strin
   if (formId) forms[characterId] = formId
   else delete forms[characterId]
   page.character_form_ids = Object.keys(forms).length ? forms : undefined
-  schedulePageAutosave(page, '角色造型保存失败')
+  queuePage(page)
 }
 async function handleManualSync() {
-  if (await persistDraft()) await state.syncAnalysisData()
+  const wasReady = state.isDataReady.value
+  if (!await persistDraft()) return
+  await state.syncAnalysisData()
+  if (!wasReady && state.isDataReady.value) restoreLocalIdea()
 }
 async function requestClear() {
   const context = currentBookContext()
@@ -1472,10 +1252,9 @@ async function requestClear() {
   if (!confirmed || !isCurrentBookContext(context)) return
   isClearing.value = true
   try {
-    discardPendingPageAutosave()
-    await pageSaveChain
+    await stopAutosave()
     if (!isCurrentBookContext(context)) return
-    await continuationApi.clearContinuationData(context.bookId)
+    await continuationApi.clearContinuationData(state.currentProject())
     if (!isCurrentBookContext(context)) return
     writeWorkspaceMemory(props.draftStorageKey)
     state.resetState()
@@ -1483,8 +1262,6 @@ async function requestClear() {
     isClearing.value = true
     await state.initializeData()
     if (!isCurrentBookContext(context)) return
-    lastSavedConfig.value = JSON.stringify(draftConfig.value)
-    lastSavedReferences.value = JSON.stringify(draftReferences.value)
     setMode('story')
     if (state.isDataReady.value) {
       state.showMessage('续写数据已清空，可重新开始。', 'success')
@@ -1551,22 +1328,11 @@ watch(
     const context = currentBookContext()
     if (!context) return
     isOpening.value = true
-    lastSavedConfig.value = ''
-    lastSavedReferences.value = ''
     sourcePage.value = null
     resetLocalWorkflowState()
     openingDraft = state.initializeData().then(() => {
       if (!isCurrentBookContext(context)) return
-      lastSavedConfig.value = JSON.stringify(draftConfig.value)
-      lastSavedReferences.value = JSON.stringify(draftReferences.value)
-      const preliminary = readWorkspaceMemory<typeof draftConfig.value>(props.draftStorageKey)
-      if (preliminary) {
-        state.pageCount.value = preliminary.page_count
-        state.styleRefPages.value = preliminary.style_reference_pages
-        state.continuationDirection.value = preliminary.continuation_direction
-        state.sourcePage.value = preliminary.source_page
-        if (typeof preliminary.editable_dialogue === 'boolean') state.editableDialogue.value = preliminary.editable_dialogue
-      }
+      restoreLocalIdea()
       restoreMode()
       isOpening.value = false
     })
@@ -1602,8 +1368,6 @@ watch(() => backgroundJob.value?.jobId, async jobId => {
     if (!isCurrentBookContext(context) || !await persistDraft()) return
     await state.initializeData()
     if (!isCurrentBookContext(context)) return
-    lastSavedConfig.value = JSON.stringify(draftConfig.value)
-    lastSavedReferences.value = JSON.stringify(draftReferences.value)
     restoreMode()
     assertContinuationJobCompleted(job, '续写任务')
     if (job.target.continuationAction === 'chapter') showChapterCompletion(job)
@@ -1613,25 +1377,9 @@ watch(() => backgroundJob.value?.jobId, async jobId => {
     }
   }
 }, { immediate: true })
-watch(
-  () => state.chapterScript.value,
-  script => {
-    if (script) {
-      lastSavedScriptText.value = script.script_text
-      scriptDirty.value = false
-    } else {
-      lastSavedScriptText.value = ''
-      scriptDirty.value = false
-    }
-  },
-  { immediate: true }
-)
-onMounted(() => window.addEventListener('beforeunload', warnBeforeUnload))
 onBeforeUnmount(() => {
   bookGeneration += 1
   jobWait.abort()
-  window.removeEventListener('beforeunload', warnBeforeUnload)
-  void flushPendingPageAutosave(false).catch(() => undefined)
 })
 </script>
 
@@ -1723,8 +1471,13 @@ onBeforeUnmount(() => {
   white-space: nowrap;
 }
 
-.continuation-workbench__save-state[data-dirty="true"] {
+.continuation-workbench__save-state[data-state="pending"] {
   color: var(--color-text-brand);
+}
+
+.continuation-workbench__save-state[data-state="failed"],
+.continuation-workbench__save-state[data-state="confirm"] {
+  color: var(--color-text-danger);
 }
 
 .continuation-workbench__panes {
@@ -1973,7 +1726,6 @@ onBeforeUnmount(() => {
     --product-segmented-tabs-tab-gap: 4px;
   }
 
-  .continuation-workbench__save-state,
   .continuation-workbench__tool-label {
     display: none;
   }

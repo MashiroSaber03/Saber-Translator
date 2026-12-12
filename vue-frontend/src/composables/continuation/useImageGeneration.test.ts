@@ -16,19 +16,16 @@ function deferred<T>() {
 const {
   generateAllPageImagesMock,
   regeneratePageImageMock,
-  savePagesMock,
   waitForJobMock,
 } = vi.hoisted(() => ({
   generateAllPageImagesMock: vi.fn(),
   regeneratePageImageMock: vi.fn(),
-  savePagesMock: vi.fn(),
   waitForJobMock: vi.fn(),
 }))
 
 vi.mock('@/api/continuation', () => ({
   generateAllPageImages: generateAllPageImagesMock,
   regeneratePageImage: regeneratePageImageMock,
-  savePages: savePagesMock,
 }))
 
 vi.mock('@/stores/taskCenterStore', () => ({
@@ -51,6 +48,7 @@ function page(pageNumber: number, finalPrompt = `prompt-${pageNumber}`): PageCon
 
 function createState(pages: Ref<PageContent[]>): ContinuationState {
   return {
+    currentProject: () => ({ bookId: 'book-1', projectId: 'project-1' }),
     isLoading: ref(false),
     isDataReady: ref(true),
     isSyncingAnalysis: ref(false),
@@ -97,7 +95,6 @@ describe('useImageGeneration backend job ownership', () => {
   beforeEach(() => {
     generateAllPageImagesMock.mockReset().mockResolvedValue('job-1')
     regeneratePageImageMock.mockReset()
-    savePagesMock.mockReset().mockResolvedValue(undefined)
     waitForJobMock.mockReset().mockResolvedValue(completedJob())
   })
 
@@ -121,9 +118,8 @@ describe('useImageGeneration backend job ownership', () => {
 
     await composable.batchGenerateImages(pages.value)
 
-    expect(savePagesMock).toHaveBeenCalledOnce()
     expect(generateAllPageImagesMock).toHaveBeenCalledOnce()
-    expect(generateAllPageImagesMock).toHaveBeenCalledWith('book-1', [1, 2])
+    expect(generateAllPageImagesMock).toHaveBeenCalledWith(state.currentProject(), [1, 2])
     expect(waitForJobMock).toHaveBeenCalledWith('job-1', {
       onProgress: expect.any(Function),
     })
@@ -170,7 +166,7 @@ describe('useImageGeneration backend job ownership', () => {
 
     await useImageGeneration(ref('book-1'), state).batchGenerateImages(pages.value)
 
-    expect(generateAllPageImagesMock).toHaveBeenCalledWith('book-1', [1])
+    expect(generateAllPageImagesMock).toHaveBeenCalledWith(state.currentProject(), [1])
   })
 
   it('keeps small non-zero progress visible for large image jobs', async () => {

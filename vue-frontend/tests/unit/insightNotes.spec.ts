@@ -26,6 +26,11 @@ vi.mock('@/api/insight', () => ({
 }))
 
 describe('useInsightNotes', () => {
+  const viewed = {
+    id: 'qa-note', revision: 3, type: 'qa' as const, title: 'old title',
+    content: 'answer', question: 'question', tags: [], citations: [],
+    createdAt: '2026-07-30T00:00:00.000Z', updatedAt: '2026-07-30T00:00:00.000Z',
+  }
   beforeEach(() => {
     createNoteMock.mockReset()
     deleteNoteMock.mockReset()
@@ -196,11 +201,11 @@ describe('useInsightNotes', () => {
     const { useInsightNotes } = await import('@/stores/insight/useInsightNotes')
     const notesState = useInsightNotes({ currentBookId: ref('book-1') })
 
-    await expect(notesState.updateNote('qa-note', { title: 'new title' })).resolves.toBeUndefined()
+    await expect(notesState.updateNote(viewed, { title: 'new title' })).resolves.toBeUndefined()
 
     expect(updateNoteMock).toHaveBeenCalledWith(
       'book-1',
-      'qa-note',
+      viewed,
       { title: 'new title' },
     )
   })
@@ -211,11 +216,11 @@ describe('useInsightNotes', () => {
     const { useInsightNotes } = await import('@/stores/insight/useInsightNotes')
     const notesState = useInsightNotes({ currentBookId: ref('book-1') })
 
-    await expect(notesState.updateNote('note-1', { title: 'new title' }))
+    await expect(notesState.updateNote(viewed, { title: 'new title' }))
       .rejects.toThrow('update conflict')
     expect(notesState.error.value).toBe('update conflict')
 
-    await expect(notesState.deleteNote('note-1')).rejects.toThrow('delete conflict')
+    await expect(notesState.deleteNote(viewed)).rejects.toThrow('delete conflict')
     expect(notesState.error.value).toBe('delete conflict')
   })
 

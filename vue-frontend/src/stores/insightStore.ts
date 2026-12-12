@@ -19,7 +19,6 @@ import type {
   ChapterInfo,
   QAMessage,
   NoteData,
-  NoteUpdateInput,
   StoreVlmConfig,
   StoreLlmConfig,
   StoreEmbeddingConfig,
@@ -181,12 +180,6 @@ export const useInsightStore = defineStore('insight', () => {
   async function addNote(note: NewInsightNoteInput): Promise<void> {
     await notesComposable.addNote(note)
   }
-  async function updateNote(noteId: string, updates: NoteUpdateInput): Promise<void> {
-    await notesComposable.updateNote(noteId, updates)
-  }
-  async function deleteNote(noteId: string): Promise<void> {
-    await notesComposable.deleteNote(noteId)
-  }
   function setNoteTypeFilter(type: NoteType | 'all'): Promise<void> {
     return notesComposable.setNoteTypeFilter(type)
   }
@@ -343,8 +336,8 @@ export const useInsightStore = defineStore('insight', () => {
     removeLoadingMessages,
     setStreaming,
     addNote,
-    updateNote,
-    deleteNote,
+    updateNote: notesComposable.updateNote,
+    deleteNote: notesComposable.deleteNote,
     setNoteTypeFilter,
     loadNotesFromAPI,
     loadMoreNotes,

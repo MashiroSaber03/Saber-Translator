@@ -52,7 +52,7 @@ describe('NotesPanel', () => {
               return () => h('button', {
                 type: 'button',
                 class: 'delete-note',
-                onClick: () => emit('delete', 'note-1'),
+                onClick: () => emit('delete', { id: 'note-1', revision: 5 }),
               }, '删除笔记')
             },
           }),
@@ -77,7 +77,7 @@ describe('NotesPanel', () => {
       tone: 'danger',
     })
     expect(confirmSpy).not.toHaveBeenCalled()
-    expect(deleteNoteSpy).toHaveBeenCalledWith('note-1')
+    expect(deleteNoteSpy).toHaveBeenCalledWith({ id: 'note-1', revision: 5 })
   })
 
   it('renders notes through the product scroll stack contract', () => {

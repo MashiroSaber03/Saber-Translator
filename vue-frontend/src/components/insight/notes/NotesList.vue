@@ -14,7 +14,7 @@ withDefaults(defineProps<{
 })
 
 defineEmits<{
-  (event: 'delete', noteId: string): void
+  (event: 'delete', note: NoteData): void
   (event: 'edit', note: NoteData): void
   (event: 'showPage', pageNum: number): void
 }>()

@@ -164,16 +164,16 @@ export function useInsightNotes(options: UseInsightNotesOptions) {
     }
   }
 
-  async function updateNote(noteId: string, updates: NoteUpdateInput): Promise<void> {
+  async function updateNote(current: NoteData, updates: NoteUpdateInput): Promise<void> {
     const requestedBookId = currentBookId.value
     if (!requestedBookId) return
     error.value = null
 
     try {
-      const updatedNote = await insightApi.updateNote(requestedBookId, noteId, updates)
+      const updatedNote = await insightApi.updateNote(requestedBookId, current, updates)
       if (currentBookId.value !== requestedBookId) return
 
-      const index = notes.value.findIndex(note => note.id === noteId)
+      const index = notes.value.findIndex(note => note.id === current.id)
       if (index !== -1) {
         if (noteTypeFilter.value === 'all' || noteTypeFilter.value === updatedNote.type) {
           notes.value[index] = updatedNote
@@ -189,15 +189,15 @@ export function useInsightNotes(options: UseInsightNotesOptions) {
     }
   }
 
-  async function deleteNote(noteId: string): Promise<void> {
+  async function deleteNote(note: NoteData): Promise<void> {
     const requestedBookId = currentBookId.value
     if (!requestedBookId) return
     error.value = null
 
     try {
-      await insightApi.deleteNote(noteId)
+      await insightApi.deleteNote(note)
       if (currentBookId.value !== requestedBookId) return
-      notes.value = notes.value.filter(n => n.id !== noteId)
+      notes.value = notes.value.filter(n => n.id !== note.id)
     } catch (e) {
       if (currentBookId.value === requestedBookId) {
         error.value = e instanceof Error ? e.message : '删除笔记失败'

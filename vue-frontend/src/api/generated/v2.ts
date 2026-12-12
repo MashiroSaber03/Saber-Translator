@@ -12109,7 +12109,11 @@ export interface operations {
     };
     deleteContinuationProject: {
         parameters: {
-            query?: never;
+            query?: {
+                projectId?: components["schemas"]["Uuid"];
+                /** @description Required with projectId. */
+                baseRevision?: number;
+            };
             header: {
                 /** @description Stable key for this normalized command and target scope. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -12180,7 +12184,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["RevisionCommand"];
+                "application/json": {
+                    projectId?: components["schemas"]["Uuid"];
+                    baseRevision: number;
+                };
             };
         };
         responses: {
@@ -12602,7 +12609,10 @@ export interface operations {
     };
     createContinuationRunJob: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Reject requests from a superseded episode. */
+                projectId?: components["schemas"]["Uuid"];
+            };
             header: {
                 /** @description Stable key for this normalized command and target scope. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];

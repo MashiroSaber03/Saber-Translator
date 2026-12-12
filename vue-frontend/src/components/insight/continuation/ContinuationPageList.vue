@@ -6,11 +6,13 @@ import UiIcon from '@/components/ui/UiIcon.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
 import UiProgressBar from '@/components/ui/UiProgressBar.vue'
 import type { PageContent } from '@/api/continuation'
-import { hasNewVersion, pageStatus, pageThumbnail } from './pagePresentation'
+import { adoptedVersion, hasNewVersion, pageStatus, pageThumbnail } from './pagePresentation'
+import ContinuationComposition from './ContinuationComposition.vue'
 
 const props = defineProps<{
   pages: PageContent[]
   selected?: number
+  imageSize: string
   mode: 'story' | 'storyboard' | 'delivery'
   totalPages: number
   drawerOpen: boolean
@@ -93,10 +95,20 @@ watch([() => props.selected, () => props.drawerOpen, visiblePages], () => {
       >
         <span class="continuation-pages__thumbnail" aria-hidden="true">
           <img v-if="pageThumbnail(page)" :src="pageThumbnail(page)" alt="" loading="lazy" decoding="async">
+          <ContinuationComposition
+            v-else-if="page.panels?.some(panel => panel.frame)"
+            class="continuation-pages__sketch"
+            :panels="page.panels"
+            :size="imageSize"
+            disabled
+          />
           <UiIcon v-else name="image" :size="18" />
         </span>
         <span class="continuation-pages__item-details">
-          <strong>第 {{ page.page_number }} 页</strong>
+          <strong>
+            第 {{ page.page_number }} 页
+            <small v-if="page.image_versions.length > 1 && adoptedVersion(page)">已采用 v{{ adoptedVersion(page)?.version }}</small>
+          </strong>
           <small class="continuation-pages__excerpt" v-if="page.story_text" :title="page.story_text">{{ page.story_text }}</small>
           <small class="continuation-pages__state" :data-tone="pageStatus(page).tone">{{ pageStatus(page).label }}</small>
         </span>
@@ -221,6 +233,18 @@ watch([() => props.selected, () => props.drawerOpen, visiblePages], () => {
   width: 100%;
   height: 100%;
   object-fit: cover;
+}
+
+.continuation-pages__sketch {
+  width: 100%;
+  height: 100%;
+  pointer-events: none;
+  box-shadow: none;
+}
+
+.continuation-pages__item-details strong small {
+  color: var(--color-text-secondary);
+  font-weight: 400;
 }
 
 .continuation-pages__item-details {

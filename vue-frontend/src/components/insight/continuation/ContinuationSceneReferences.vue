@@ -10,7 +10,7 @@ import UiSelect from '@/components/ui/UiSelect.vue'
 import ContinuationReferencePicker from './ContinuationReferencePicker.vue'
 
 defineProps<{ bookId: string; disabled?: boolean }>()
-const emit = defineEmits<{ error: [message: string]; save: [] }>()
+const emit = defineEmits<{ error: [message: string] }>()
 const references = defineModel<V2ContinuationSceneReference[]>({ required: true })
 const kind = ref<V2ContinuationSceneReference['kind']>('location')
 const name = ref('')
@@ -39,7 +39,6 @@ function add() {
     ? [...references.value, entry]
     : references.value.map((item, offset) => offset === index ? entry : item)
   resetForm()
-  emit('save')
 }
 
 function edit(reference: V2ContinuationSceneReference) {
@@ -59,7 +58,6 @@ function resetForm() {
 function remove(index: number) {
   if (editing.value && referenceKey(references.value[index]!) === referenceKey(editing.value)) resetForm()
   references.value = references.value.filter((_, i) => i !== index)
-  emit('save')
 }
 </script>
 

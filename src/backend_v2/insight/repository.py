@@ -3237,7 +3237,7 @@ class InsightRepository:
                 "note revision",
                 minimum=1,
             ) != base_revision:
-                raise InsightConflict("note revision changed")
+                raise InsightConflict("笔记已在其他窗口更新，请保留本地修改后重新打开")
             changed = connection.execute(
                 update(notes)
                 .where(
@@ -3255,7 +3255,7 @@ class InsightRepository:
                 )
             )
             if changed.rowcount != 1:
-                raise InsightConflict("note revision changed")
+                raise InsightConflict("笔记已在其他窗口更新，请保留本地修改后重新打开")
             self._replace_citations(
                 connection,
                 note_id=note_id,
@@ -3316,7 +3316,7 @@ class InsightRepository:
                 ).scalar_one_or_none()
                 if exists_row is None:
                     raise InsightNotFound("note not found")
-                raise InsightConflict("note revision changed")
+                raise InsightConflict("笔记已在其他窗口更新，请保留本地修改后重新打开")
             _record_idempotency(
                 connection,
                 scope=scope,

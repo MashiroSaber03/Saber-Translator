@@ -35,6 +35,7 @@ export { openV2ContinuationTypesetting as openContinuationTypesetting }
 export type { V2ContinuationPanel, V2ContinuationSceneReference } from '@/api/v2/continuation'
 
 export interface CharacterForm {
+  snapshot: V2ContinuationForm
   form_id: string
   form_name: string
   description: string
@@ -85,7 +86,8 @@ export interface PageContent {
   status: 'pending' | 'generating' | 'generated' | 'stale' | 'failed'
 }
 
-interface SavedContinuationData {
+export interface SavedContinuationData {
+  project: V2ContinuationProject | null
   episode?: number
   image_size?: string
   script: ChapterScript | null
@@ -221,6 +223,7 @@ function mapScript(project: V2ContinuationProject): ChapterScript | null {
 
 function savedData(project: V2ContinuationProject | null): SavedContinuationData {
   return {
+    project,
     episode: project?.episode,
     image_size: project?.imageSize,
     script: project ? mapScript(project) : null,
@@ -241,46 +244,17 @@ function savedData(project: V2ContinuationProject | null): SavedContinuationData
   }
 }
 
-async function ensureProject(bookId: string): Promise<V2ContinuationProject> {
-  const state = await getV2Continuation(bookId)
-  if (state.project) return state.project
-  if (!state.ready) {
-    throw new Error('请先在漫画分析中准备续写资料。')
-  }
-  return syncV2Continuation(bookId)
-}
-
 function characterFor(project: V2ContinuationProject, name: string): V2ContinuationCharacter {
   const character = project.characters.find(item => item.name === name)
   if (!character) throw new Error(`角色不存在：${name}`)
   return character
 }
 
-async function formFor(
-  project: V2ContinuationProject,
-  characterName: string,
-  formId: string
-): Promise<V2ContinuationForm> {
-  const character = characterFor(project, characterName)
-  let cursor: number | null = 0
-  while (cursor !== null) {
-    const page = await listV2ContinuationForms(project.projectId, {
-      cursor,
-      limit: FORM_PAGE_SIZE,
-    })
-    const form = page.items.find(
-      item => item.characterId === character.characterId && item.formId === formId
-    )
-    if (form) return form
-    cursor = page.nextCursor
-  }
-  throw new Error(`角色形态不存在：${formId}`)
-}
-
 function mapForm(form: V2ContinuationForm): CharacterForm {
   const adopted = form.imageVersions.find(version => version.adopted)
   const latestGenerated = form.imageVersions[0]
   return {
+    snapshot: form,
     form_id: form.formId,
     form_name: form.name,
     description: String(form.payload.description ?? ''),
@@ -334,10 +308,9 @@ export async function syncContinuationAnalysis(bookId: string): Promise<SyncCont
 }
 
 export async function getCharacters(
-  bookId: string,
+  project: V2ContinuationProject,
   cursor = 0,
 ): Promise<CharacterProfilePage> {
-  const project = await ensureProject(bookId)
   const forms = await listV2ContinuationForms(project.projectId, {
     cursor,
     limit: FORM_PAGE_SIZE,
@@ -349,10 +322,9 @@ export async function getCharacters(
 }
 
 export async function addCharacter(
-  bookId: string,
+  project: V2ContinuationProject,
   data: { name: string; aliases?: string[]; description?: string }
 ): Promise<CharacterProfile> {
-  const project = await ensureProject(bookId)
   const created = await createV2ContinuationCharacter(project.projectId, {
     name: data.name,
     aliases: data.aliases ?? [],
@@ -362,18 +334,16 @@ export async function addCharacter(
   return mapCharacter(created, [])
 }
 
-export async function deleteCharacter(bookId: string, characterName: string): Promise<void> {
-  const project = await ensureProject(bookId)
+export async function deleteCharacter(project: V2ContinuationProject, characterName: string): Promise<void> {
   const character = characterFor(project, characterName)
   await deleteV2ContinuationCharacter(character.characterId, character.revision)
 }
 
 export async function updateCharacterInfo(
-  bookId: string,
+  project: V2ContinuationProject,
   characterName: string,
   data: { name?: string; aliases?: string[]; enabled?: boolean }
 ): Promise<CharacterProfile> {
-  const project = await ensureProject(bookId)
   const character = characterFor(project, characterName)
   const updated = await updateV2ContinuationCharacter(character.characterId, {
     baseRevision: character.revision,
@@ -386,11 +356,10 @@ export async function updateCharacterInfo(
 }
 
 export async function addCharacterForm(
-  bookId: string,
+  project: V2ContinuationProject,
   characterName: string,
   data: { form_name: string; description?: string }
 ): Promise<CharacterForm> {
-  const project = await ensureProject(bookId)
   const character = characterFor(project, characterName)
   const form = await createV2ContinuationForm(character.characterId, {
     name: data.form_name,
@@ -403,13 +372,9 @@ export async function addCharacterForm(
 }
 
 export async function updateCharacterForm(
-  bookId: string,
-  characterName: string,
-  formId: string,
+  form: V2ContinuationForm,
   data: { form_name?: string; description?: string }
 ): Promise<void> {
-  const project = await ensureProject(bookId)
-  const form = await formFor(project, characterName, formId)
   await updateV2ContinuationForm(form.formId, {
     baseRevision: form.revision,
     name: data.form_name ?? form.name,
@@ -421,23 +386,15 @@ export async function updateCharacterForm(
 }
 
 export async function deleteCharacterForm(
-  bookId: string,
-  characterName: string,
-  formId: string
+  form: V2ContinuationForm
 ): Promise<void> {
-  const project = await ensureProject(bookId)
-  const form = await formFor(project, characterName, formId)
   await deleteV2ContinuationForm(form.formId, form.revision)
 }
 
 export async function toggleFormEnabled(
-  bookId: string,
-  characterName: string,
-  formId: string,
+  form: V2ContinuationForm,
   enabled: boolean
 ): Promise<void> {
-  const project = await ensureProject(bookId)
-  const form = await formFor(project, characterName, formId)
   await updateV2ContinuationForm(form.formId, {
     baseRevision: form.revision,
     name: form.name,
@@ -446,37 +403,26 @@ export async function toggleFormEnabled(
 }
 
 export async function uploadFormImage(
-  bookId: string,
-  characterName: string,
-  formId: string,
+  form: V2ContinuationForm,
   file: File
 ): Promise<string | null> {
-  const project = await ensureProject(bookId)
-  const form = await formFor(project, characterName, formId)
   const updated = await uploadV2ContinuationReference(form.formId, form.revision, file)
   return updated.referenceAssetUrl ?? null
 }
 
 export async function deleteFormImage(
-  bookId: string,
-  characterName: string,
-  formId: string
+  form: V2ContinuationForm
 ): Promise<void> {
-  const project = await ensureProject(bookId)
-  const form = await formFor(project, characterName, formId)
   await deleteV2ContinuationReference(form.formId, form.revision)
 }
 
 export async function generateFormOrtho(
-  bookId: string,
-  characterName: string,
-  formId: string,
+  project: V2ContinuationProject,
+  form: V2ContinuationForm,
   sourceImage: File
 ): Promise<string> {
-  const project = await ensureProject(bookId)
-  let form = await formFor(project, characterName, formId)
-  form = await uploadV2ContinuationReference(form.formId, form.revision, sourceImage)
-  const accepted = await createV2ContinuationJob(bookId, {
+  await uploadV2ContinuationReference(form.formId, form.revision, sourceImage)
+  const accepted = await createV2ContinuationJob(project, {
     kind: 'character_sheet',
     formId: form.formId,
   })
@@ -484,13 +430,9 @@ export async function generateFormOrtho(
 }
 
 export async function setFormReference(
-  bookId: string,
-  characterName: string,
-  formId: string,
+  form: V2ContinuationForm,
   imagePath: string
 ): Promise<void> {
-  const project = await ensureProject(bookId)
-  const form = await formFor(project, characterName, formId)
   const version = form.imageVersions.find(
     item => item.assetUrl === imagePath || item.assetId === imagePath
   )
@@ -498,47 +440,28 @@ export async function setFormReference(
   await adoptV2ContinuationFormImage(form.formId, version.version, form.revision)
 }
 
-export async function saveScript(bookId: string, script: ChapterScript): Promise<ChapterScript> {
-  const project = await ensureProject(bookId)
+export async function saveScript(project: V2ContinuationProject, script: ChapterScript): Promise<ChapterScript> {
   const updated = await updateV2ContinuationScript(
     project.projectId,
     project.script?.revision ?? 0,
     script.script_text
   )
-  if (!updated) return script
-  return {
-    chapter_title: script.chapter_title,
-    page_count: project.config.pageCount,
-    script_text: updated.content,
-    generated_at: script.generated_at,
-  }
+  if (!updated) throw new Error('未能保存续写脚本')
+  project.script = updated
+  return { ...script, page_count: project.config.pageCount, script_text: updated.content }
 }
 
-export async function savePages(bookId: string, pages: PageContent[]): Promise<PageContent[]> {
-  let project = await ensureProject(bookId)
-  for (const page of pages) {
-    const stored = project.pages.find(item => item.ordinal === page.page_number)
-    if (!stored) continue
-    const payload = pagePayload(page)
-    if (JSON.stringify(pagePayload(mapPage(stored))) === JSON.stringify(payload)) continue
-
-    const updated = await updateV2ContinuationPage(
-      stored.continuationPageId,
-      stored.revision,
-      payload,
-    )
-    project = {
-      ...project,
-      pages: project.pages.map(item => (
-        item.continuationPageId === updated.continuationPageId ? updated : item
-      )),
-    }
-  }
-  return project.pages.filter(stored => pages.some(page => page.page_number === stored.ordinal)).map(mapPage)
+export async function savePage(project: V2ContinuationProject, page: PageContent): Promise<PageContent> {
+  const index = project.pages.findIndex(item => item.ordinal === page.page_number)
+  const stored = project.pages[index]
+  if (!stored) throw new Error(`第 ${page.page_number} 页已不存在，当前修改尚未保存`)
+  const updated = await updateV2ContinuationPage(stored.continuationPageId, stored.revision, pagePayload(page))
+  project.pages[index] = updated
+  return mapPage(updated)
 }
 
 export async function saveConfig(
-  bookId: string,
+  project: V2ContinuationProject,
   config: {
     page_count: number
     style_reference_pages: number
@@ -547,35 +470,35 @@ export async function saveConfig(
     editable_dialogue?: boolean
   }
 ): Promise<void> {
-  const project = await ensureProject(bookId)
-  await updateV2ContinuationProject(project.projectId, project.revision, {
+  const result = await updateV2ContinuationProject(project.projectId, project.revision, {
     pageCount: config.page_count,
     styleReferencePages: config.style_reference_pages,
     direction: config.continuation_direction,
     ...(config.source_page !== undefined ? { sourcePage: config.source_page } : {}),
     ...(config.editable_dialogue !== undefined ? { editableDialogue: config.editable_dialogue } : {}),
   })
+  project.revision = result.revision
+  project.config = result.config
+  project.pages = project.pages.filter(page => page.ordinal <= config.page_count)
 }
 
 export async function saveScriptAlternatives(
-  bookId: string, alternatives: V2ContinuationScriptAlternative[],
+  project: V2ContinuationProject, alternatives: V2ContinuationScriptAlternative[],
 ): Promise<V2ContinuationScriptAlternative[]> {
-  const project = await ensureProject(bookId)
   const result = await updateV2ContinuationProject(project.projectId, project.revision, project.config, alternatives)
+  project.revision = result.revision
   return result.scriptAlternatives ?? []
 }
 
-export async function clearContinuationData(bookId: string): Promise<void> {
-  await clearV2Continuation(bookId)
+export async function clearContinuationData(project: V2ContinuationProject): Promise<void> {
+  await clearV2Continuation(project)
 }
 
 export async function regeneratePageImage(
-  bookId: string,
+  project: V2ContinuationProject,
   pageNumber: number,
-  page: PageContent
 ): Promise<string> {
-  await savePages(bookId, [page])
-  const accepted = await createV2ContinuationJob(bookId, {
+  const accepted = await createV2ContinuationJob(project, {
     kind: 'images',
     ordinals: [pageNumber],
   })
@@ -583,10 +506,10 @@ export async function regeneratePageImage(
 }
 
 export async function createContinuationExportJob(
-  bookId: string,
+  project: V2ContinuationProject,
   format: 'pdf' | 'zip'
 ): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'export', format })
+  const accepted = await createV2ContinuationJob(project, { kind: 'export', format })
   return accepted.jobIds[0]
 }
 
@@ -605,17 +528,12 @@ export async function downloadContinuationExport(
 }
 
 export async function getAvailableImages(
-  bookId: string,
-  originalCursor?: number
+  project: V2ContinuationProject,
 ): Promise<AvailableImages> {
-  const [project, originalImages] = await Promise.all([
-    ensureProject(bookId),
-    getOriginalReferenceImages(bookId, originalCursor),
+  const [originalImages, forms] = await Promise.all([
+    getOriginalReferenceImages(project.bookId),
+    loadMoreAvailableCharacterForms(project, 0),
   ])
-  const forms = await listV2ContinuationForms(project.projectId, {
-    cursor: 0,
-    limit: FORM_PAGE_SIZE,
-  })
   return {
     ...originalImages,
     continuation_images: project.pages.flatMap(page => {
@@ -632,8 +550,8 @@ export async function getAvailableImages(
           ]
         : []
     }),
-    character_forms: mapAvailableCharacterForms(project, forms.items),
-    character_forms_cursor: forms.nextCursor,
+    character_forms: forms.character_forms,
+    character_forms_cursor: forms.next_cursor,
   }
 }
 
@@ -686,10 +604,9 @@ function mapAvailableCharacterForms(
 }
 
 export async function loadMoreAvailableCharacterForms(
-  bookId: string,
+  project: V2ContinuationProject,
   cursor: number,
 ): Promise<{ character_forms: CharacterFormInfo[]; next_cursor: number | null }> {
-  const project = await ensureProject(bookId)
   const forms = await listV2ContinuationForms(project.projectId, {
     cursor,
     limit: FORM_PAGE_SIZE,
@@ -700,80 +617,71 @@ export async function loadMoreAvailableCharacterForms(
   }
 }
 
-export async function generateContinuationScript(bookId: string): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'script' })
+export async function generateContinuationScript(project: V2ContinuationProject): Promise<string> {
+  const accepted = await createV2ContinuationJob(project, { kind: 'script' })
   return accepted.jobIds[0]
 }
 
-export async function generateAllPageDetails(bookId: string): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'pages' })
+export async function generateAllPageDetails(project: V2ContinuationProject): Promise<string> {
+  const accepted = await createV2ContinuationJob(project, { kind: 'pages' })
   return accepted.jobIds[0]
 }
 
-export async function generateAllPageImages(bookId: string, ordinals?: number[]): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, {
+export async function generateAllPageImages(project: V2ContinuationProject, ordinals?: number[]): Promise<string> {
+  const accepted = await createV2ContinuationJob(project, {
     kind: 'images',
     ...(ordinals ? { ordinals } : {}),
   })
   return accepted.jobIds[0]
 }
 
-export async function generateContinuationChapter(bookId: string): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'chapter' })
+export async function generateContinuationChapter(project: V2ContinuationProject): Promise<string> {
+  const accepted = await createV2ContinuationJob(project, { kind: 'chapter' })
   return accepted.jobIds[0]
 }
 
 export async function redrawContinuationRegion(
-  bookId: string, page: number, redraw: { box: V2ContinuationArtworkBox; instruction: string; version: number },
+  project: V2ContinuationProject, page: number, redraw: { box: V2ContinuationArtworkBox; instruction: string; version: number },
 ): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'images', ordinals: [page], redraw })
+  const accepted = await createV2ContinuationJob(project, { kind: 'images', ordinals: [page], redraw })
   return accepted.jobIds[0]
 }
 
-export async function startNextContinuationEpisode(bookId: string): Promise<void> {
-  const project = await ensureProject(bookId)
-  await startV2ContinuationEpisode(bookId, project.revision)
+export async function startNextContinuationEpisode(project: V2ContinuationProject): Promise<void> {
+  await startV2ContinuationEpisode(project.bookId, project.revision, project.projectId)
 }
 
-export async function findContinuationReferences(bookId: string): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'references' })
+export async function findContinuationReferences(project: V2ContinuationProject): Promise<string> {
+  const accepted = await createV2ContinuationJob(project, { kind: 'references' })
   return accepted.jobIds[0]
 }
 
 export async function setContinuationReferenceTokens(
-  bookId: string,
+  project: V2ContinuationProject,
   assetIds: string[],
   sceneReferences?: V2ContinuationSceneReference[],
 ): Promise<void> {
-  const project = await ensureProject(bookId)
-  if (
-    project.referenceAssets.length === assetIds.length
-    && project.referenceAssets.every(
-      (asset, index) => asset.assetId === assetIds[index]
-    )
-    && (sceneReferences === undefined || JSON.stringify(project.sceneReferences ?? []) === JSON.stringify(sceneReferences))
-  ) return
-  await setV2ContinuationReferences(project.projectId, project.revision, assetIds, sceneReferences)
+  const result = await setV2ContinuationReferences(project.projectId, project.revision, assetIds, sceneReferences)
+  project.revision = result.revision
 }
 
 export async function reviewContinuationImages(
-  bookId: string, ordinals?: number[], version?: number,
+  project: V2ContinuationProject, ordinals?: number[], version?: number,
 ): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'review', ordinals, version })
+  const accepted = await createV2ContinuationJob(project, { kind: 'review', ordinals, version })
   return accepted.jobIds[0]
 }
 
-export async function repairReviewedContinuationImages(bookId: string, ordinals: number[]): Promise<string> {
-  const accepted = await createV2ContinuationJob(bookId, { kind: 'repair', ordinals })
+export async function repairReviewedContinuationImages(project: V2ContinuationProject, ordinals: number[]): Promise<string> {
+  const accepted = await createV2ContinuationJob(project, { kind: 'repair', ordinals })
   return accepted.jobIds[0]
 }
 
 export async function activatePageImageVersion(
-  bookId: string,
+  project: V2ContinuationProject,
   pageNumber: number,
   version: number
 ): Promise<void> {
-  const project = await ensureProject(bookId)
   const page = project.pages.find(item => item.ordinal === pageNumber)
   if (!page?.imageVersions.some(item => item.version === version)) {
     throw new Error('未找到要采用的图片版本')

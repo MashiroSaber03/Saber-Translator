@@ -1,12 +1,12 @@
 import { flushPromises, mount, type VueWrapper } from '@vue/test-utils'
-import { reactive, ref } from 'vue'
+import { reactive, ref, shallowRef } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import type { ChapterScript, PageContent } from '@/api/continuation'
 import ContinuationPanel from './ContinuationPanel.vue'
 
 const api = vi.hoisted(() => ({
   saveConfig: vi.fn(),
-  savePages: vi.fn(),
+  savePage: vi.fn(),
   saveScript: vi.fn(),
   getOriginalReferenceImages: vi.fn(),
   generateContinuationScript: vi.fn(),
@@ -80,7 +80,10 @@ const completed = {
 }
 
 function makeDraft() {
+  const project = { projectId: 'project-a', bookId: 'book-1', revision: 3 }
   return {
+    currentProject: () => project,
+    project: shallowRef(project),
     isLoading: ref(false),
     isDataReady: ref(true),
     missingAnalysis: ref<string[]>([]),
@@ -139,7 +142,7 @@ describe('continuation workbench draft', () => {
     queue.splice(0)
     api.getOriginalReferenceImages.mockResolvedValue({ original_images: [] })
     api.saveConfig.mockResolvedValue(undefined)
-    api.savePages.mockResolvedValue([])
+    api.savePage.mockImplementation(async (_project, page) => page)
     api.saveScript.mockImplementation(async (_bookId, next) => next)
     api.generateContinuationScript.mockResolvedValue('script-job')
     api.clearContinuationData.mockResolvedValue(undefined)
@@ -179,6 +182,26 @@ describe('continuation workbench draft', () => {
     localStorage.removeItem(key)
   })
 
+  it('never applies a preliminary idea to a changed or different project', async () => {
+    const key = 'test-older-preliminary-idea'
+    draft.isDataReady.value = false
+    const original = await openDraft('story', key)
+    await original.get('#continuationDirection').setValue('旧话的想法')
+    draft = makeDraft()
+    draft.project.value.revision++
+    draft.continuationDirection.value = '服务器上的新设定'
+    const changed = await openDraft('story', key)
+    expect(changed.get<HTMLTextAreaElement>('#continuationDirection').element.value).toBe('服务器上的新设定')
+    draft = makeDraft()
+    draft.project.value.projectId = 'episode-two'
+    draft.episode.value = 2
+    draft.continuationDirection.value = ''
+    const next = await openDraft('story', key)
+    expect(next.get<HTMLTextAreaElement>('#continuationDirection').element.value).toBe('')
+    expect(api.saveConfig).not.toHaveBeenCalled()
+    localStorage.removeItem(key)
+  })
+
   it('restores saved progress and supports explicitly reopening the story stage', async () => {
     draft.chapterScript.value = { ...script }
     draft.pages.value = [makePage(1, '/assets/page.png')]
@@ -199,7 +222,7 @@ describe('continuation workbench draft', () => {
     await wrapper.get('#continuationDirection').setValue('换一条路')
     await button(wrapper, '分镜与出图').trigger('click')
     await flushPromises()
-    expect(api.saveConfig).toHaveBeenCalledWith('book-1', {
+    expect(api.saveConfig).toHaveBeenCalledWith(draft.currentProject(), {
       page_count: 10,
       style_reference_pages: 3,
       continuation_direction: '换一条路',
@@ -223,13 +246,19 @@ describe('continuation workbench draft', () => {
   })
 
   it('checks with the user before shrinking a draft past saved pages', async () => {
-    draft.pages.value = [makePage(10)]
+    draft.pageCount.value = 2
+    draft.pages.value = [makePage(1, '/1.png'), makePage(2, '/2.png')]
     const wrapper = await openDraft('story')
-    draft.pageCount.value = 9
+    const counter = () => wrapper.get('.continuation-pages__count b').text()
+    draft.pageCount.value = 1
     confirm.mockResolvedValueOnce(false)
     expect(await wrapper.vm.persistDraft()).toBe(false)
     expect(api.saveConfig).not.toHaveBeenCalled()
+    expect(draft.pages.value).toHaveLength(2)
+    expect(counter()).toBe('2 / 2')
+    expect(await wrapper.vm.persistDraft()).toBe(true)
     expect(draft.pages.value).toHaveLength(1)
+    expect(counter()).toBe('1 / 1')
   })
 
   it('submits the story through the durable task and reports the real failure', async () => {
@@ -239,7 +268,7 @@ describe('continuation workbench draft', () => {
     await button(wrapper, '生成续写方案').trigger('click')
     await flushPromises()
     expect(button(wrapper, '生成中').attributes('disabled')).toBeDefined()
-    expect(api.generateContinuationScript).toHaveBeenCalledWith('book-1')
+    expect(api.generateContinuationScript).toHaveBeenCalledWith(draft.currentProject())
     expect(waitForJob).toHaveBeenCalledWith('script-job')
     finish({ ...completed, status: 'failed', counts: { ...completed.counts, completed: 0, failed: 1 } })
     await flushPromises()
@@ -295,7 +324,7 @@ describe('continuation workbench draft', () => {
     const wrapper = await openDraft('story')
     await button(wrapper, '审片并修整').trigger('click')
     await flushPromises()
-    expect(api.generateContinuationChapter).toHaveBeenCalledWith('book-1')
+    expect(api.generateContinuationChapter).toHaveBeenCalledWith(draft.currentProject())
     expect(waitForJob).toHaveBeenCalledTimes(1)
     expect(draft.showMessage).toHaveBeenLastCalledWith('第 1 话已出图 2 页，自动采用 1 页重绘，1 页仍待核对', 'info')
   })
@@ -318,19 +347,67 @@ describe('continuation workbench draft', () => {
     draft.pages.value = [makePage(), makePage(2)]
     const wrapper = await openDraft('storyboard')
     vi.useFakeTimers()
-    api.savePages.mockRejectedValueOnce(new Error('网络中断'))
+    api.savePage.mockRejectedValueOnce(new Error('网络中断'))
     await wrapper.get('#continuation-page-1-story').setValue('新分镜')
     expect(wrapper.get('.continuation-workbench__save-state').text()).toContain('待保存')
     await vi.advanceTimersByTimeAsync(650)
-    expect(api.savePages).toHaveBeenCalledTimes(1)
+    expect(api.savePage).toHaveBeenCalledTimes(1)
+    expect(wrapper.get('.continuation-workbench__save-state').text()).toContain('保存失败')
     expect(await wrapper.vm.persistDraft()).toBe(true)
     await wrapper.vm.$nextTick()
     expect(wrapper.get('.continuation-workbench__save-state').text()).toContain('已保存')
-    expect(api.savePages).toHaveBeenCalledTimes(2)
-    expect(api.savePages).toHaveBeenLastCalledWith('book-1', [expect.objectContaining({
+    expect(api.savePage).toHaveBeenCalledTimes(2)
+    expect(api.savePage).toHaveBeenLastCalledWith(draft.currentProject(), expect.objectContaining({
       page_number: 1,
       story_text: '新分镜',
-    })])
+    }))
+  })
+
+  it('coalesces edits during an automatic save and waits for the latest value on navigation', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.pages.value = [makePage()]
+    const wrapper = await openDraft('storyboard')
+    const input = wrapper.get('#continuation-page-1-story')
+    const status = () => wrapper.get('.continuation-workbench__save-state').text()
+    let finish!: () => void
+    api.savePage.mockImplementationOnce((_project, page) => new Promise(resolve => {
+      finish = () => resolve(page)
+    }))
+    vi.useFakeTimers()
+    await input.setValue('第一次输入')
+    await vi.advanceTimersByTimeAsync(650)
+    expect(status()).toContain('保存中')
+    await input.setValue('第二次输入')
+    await input.setValue('完整分镜')
+    const leaving = wrapper.vm.persistDraft()
+    finish()
+    expect(await leaving).toBe(true)
+    await vi.advanceTimersByTimeAsync(650)
+    expect(api.savePage.mock.calls.map(call => call[1].story_text)).toEqual(['第一次输入', '完整分镜'])
+    expect(status()).toContain('已保存')
+  })
+
+  it('does not automatically truncate pages or invalidate the storyboard when editing the script', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.pages.value = [makePage(10)]
+    const wrapper = await openDraft('story')
+    vi.useFakeTimers()
+    await wrapper.get('#continuationDirection').setValue('场景转换')
+    draft.initialReferenceTokens.value = ['reference-a']
+    await vi.advanceTimersByTimeAsync(650)
+    expect(api.saveConfig).toHaveBeenCalledTimes(1)
+    expect(api.setContinuationReferenceTokens).toHaveBeenCalledTimes(1)
+    await wrapper.get('#continuation-script').setValue('待确认的脚本')
+    draft.pageCount.value = 9
+    await vi.advanceTimersByTimeAsync(650)
+    expect(api.saveConfig).toHaveBeenCalledTimes(1)
+    expect(api.saveScript).not.toHaveBeenCalled()
+    expect(confirm).not.toHaveBeenCalled()
+    expect(wrapper.get('.continuation-workbench__save-state').text()).toContain('待确认')
+    expect(await wrapper.vm.persistDraft()).toBe(true)
+    expect(confirm).toHaveBeenCalledTimes(1)
+    expect(api.saveScript).toHaveBeenCalledTimes(1)
+    expect(draft.pages.value).toHaveLength(0)
   })
 
   it('flushes an edited prompt before starting an image batch', async () => {
@@ -342,13 +419,13 @@ describe('continuation workbench draft', () => {
     draft.initialReferenceTokens.value = ['original-1']
     await button(wrapper, '生成剩余 1 页').trigger('click')
     await flushPromises()
-    expect(api.savePages).toHaveBeenCalledWith('book-1', [expect.objectContaining({
+    expect(api.savePage).toHaveBeenCalledWith(draft.currentProject(), expect.objectContaining({
       drawing_notes: '新的提示词',
-    })])
-    expect(api.savePages.mock.invocationCallOrder[0]).toBeLessThan(
+    }))
+    expect(api.savePage.mock.invocationCallOrder[0]).toBeLessThan(
       imageGeneration.batchGenerateImages.mock.invocationCallOrder[0]!,
     )
-    expect(api.setContinuationReferenceTokens).toHaveBeenCalledWith('book-1', ['original-1'], [])
+    expect(api.setContinuationReferenceTokens).toHaveBeenCalledWith(draft.currentProject(), ['original-1'], [])
     expect(api.setContinuationReferenceTokens.mock.invocationCallOrder[0]).toBeLessThan(
       imageGeneration.batchGenerateImages.mock.invocationCallOrder[0]!,
     )
@@ -373,7 +450,7 @@ describe('continuation workbench draft', () => {
     expect(api.activatePageImageVersion).not.toHaveBeenCalled()
     await button(wrapper, '采用第 2 版').trigger('click')
     await flushPromises()
-    expect(api.activatePageImageVersion).toHaveBeenCalledWith('book-1', 1, 2)
+    expect(api.activatePageImageVersion).toHaveBeenCalledWith(draft.currentProject(), 1, 2)
 
     await wrapper.setProps({ stage: 'delivery', canTypeset: true })
     await button(wrapper, '打开排字编辑').trigger('click')
@@ -426,7 +503,7 @@ describe('continuation workbench draft', () => {
     expect(api.clearContinuationData).not.toHaveBeenCalled()
     await button(wrapper, '清空续写草稿').trigger('click')
     await flushPromises()
-    expect(api.clearContinuationData).toHaveBeenCalledExactlyOnceWith('book-1')
+    expect(api.clearContinuationData).toHaveBeenCalledExactlyOnceWith(draft.currentProject())
     expect(draft.initializeData).toHaveBeenCalledTimes(2)
   })
 })

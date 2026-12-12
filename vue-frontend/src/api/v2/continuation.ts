@@ -230,25 +230,25 @@ export function openV2ContinuationTypesetting(
   return apiClient.post(`${ROOT}/books/${encodeURIComponent(bookId)}/continuation/typesetting`, { page, episode })
 }
 
-export function startV2ContinuationEpisode(bookId: string, baseRevision: number): Promise<V2ContinuationProject> {
-  return apiClient.post(`${ROOT}/books/${encodeURIComponent(bookId)}/continuation/next`, { baseRevision },
+export function startV2ContinuationEpisode(bookId: string, baseRevision: number, projectId: string): Promise<V2ContinuationProject> {
+  return apiClient.post(`${ROOT}/books/${encodeURIComponent(bookId)}/continuation/next`, { projectId, baseRevision },
     { headers: { 'Idempotency-Key': newIdempotencyKey() } })
 }
 
 export function createV2ContinuationJob(
-  bookId: string,
+  { bookId, projectId }: V2ContinuationProject,
   command: components['schemas']['ContinuationJobCommand'],
 ): Promise<V2ContinuationAccepted> {
   return apiClient.post(
     `${ROOT}/books/${encodeURIComponent(bookId)}/continuation/jobs`,
     command,
-    { headers: { 'Idempotency-Key': newIdempotencyKey() } },
+    { params: { projectId }, headers: { 'Idempotency-Key': newIdempotencyKey() } },
   )
 }
 
-export function clearV2Continuation(bookId: string): Promise<{ deleted: boolean }> {
+export function clearV2Continuation({ bookId, projectId, revision }: V2ContinuationProject): Promise<{ deleted: boolean }> {
   return apiClient.delete(
     `${ROOT}/books/${encodeURIComponent(bookId)}/continuation`,
-    { headers: { 'Idempotency-Key': newIdempotencyKey() } },
+    { params: { projectId, baseRevision: revision }, headers: { 'Idempotency-Key': newIdempotencyKey() } },
   )
 }

@@ -85,7 +85,6 @@ def create_insight_blueprint(
     derived_commands = InsightDerivedCommandService(engine)
     export_commands = InsightExportCommandService(engine)
     continuation = ContinuationRepository(engine)
-    continuation_commands = ContinuationCommandService(engine)
     qa_requests = TransientRequestRepository(engine)
     qa_commands = InsightQACommandService(
         engine,
@@ -695,9 +694,10 @@ def create_insight_blueprint(
 
     @blueprint.post("/books/<book_id>/continuation/next")
     def start_next_continuation_episode(book_id: str):
-        body = _json_body(allowed_keys={"baseRevision"})
+        body = _json_body(allowed_keys={"projectId", "baseRevision"})
         return jsonify(continuation.start_next_episode(
             book_id=book_id,
+            expected_project_id=_required_string(body, "projectId") if "projectId" in body else None,
             base_revision=_required_integer(body, "baseRevision", minimum=1),
             idempotency_key=_require_idempotency_key(),
         )), 201
@@ -972,6 +972,7 @@ def create_insight_blueprint(
 
     @blueprint.post("/books/<book_id>/continuation/jobs")
     def create_continuation_job(book_id: str):
+        continuation_commands = ContinuationCommandService(engine, expected_project_id=_optional_query_string("projectId"))
         body = _json_body(
             allowed_keys={"kind", "ordinals", "format", "formId", "redraw", "version", "compositionGuide"}
         )
@@ -1104,6 +1105,8 @@ def create_insight_blueprint(
         continuation.clear(
             idempotency_key=idempotency_key,
             book_id=book_id,
+            expected_project_id=_optional_query_string("projectId"),
+            base_revision=_base_revision() if "baseRevision" in request.args else None,
         )
         return jsonify({"deleted": True})
 

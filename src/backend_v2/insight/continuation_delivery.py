@@ -258,15 +258,15 @@ def _insert_dialogue(connection, editor, page_id, image) -> None:
     editor.publish(connection, page_id, revision + 1, result)
 
 
-def continuation_export_images(connection: Connection, project) -> list[dict[str, Any]]:
-    """Export each adopted page with its current saved lettering, when present."""
+def adopted_pages(connection: Connection, project):
+    """Pair adopted artwork with the editor document for that same source."""
     chapter_id = json.loads(project["payload_json"]).get("typesettingChapterId")
     current_source, translated, document = (page_assets.alias(role) for role in ("source", "translated", "editor_document"))
     lettered = {
         row.logical_source_path: row
         for row in connection.execute(
             select(
-                pages.c.logical_source_path, current_source.c.asset_id.label("source_id"),
+                pages.c.id, pages.c.logical_source_path, current_source.c.asset_id.label("source_id"),
                 translated.c.asset_id.label("result_id"),
             )
             .join(current_source, (current_source.c.page_id == pages.c.id) & (current_source.c.role == "source"))
@@ -277,17 +277,26 @@ def continuation_export_images(connection: Connection, project) -> list[dict[str
             .where(pages.c.chapter_id == chapter_id)
         )
     } if chapter_id else {}
-    images = []
     for row in connection.execute(select(
         continuation_pages.c.ordinal, continuation_image_versions.c.asset_id,
         continuation_image_versions.c.dialogue_layout_json,
+        func.json_extract(continuation_image_versions.c.generation_json, "$.dialogueText").label("dialogue"),
     ).join(continuation_image_versions, continuation_image_versions.c.continuation_page_id == continuation_pages.c.id)
         .where(continuation_pages.c.project_id == project["id"], continuation_image_versions.c.is_active.is_(True))
         .order_by(continuation_pages.c.ordinal)):
         rendered = lettered.get(typesetting_page_path(row.ordinal))
-        if rendered is not None and rendered.source_id != row.asset_id and row.dialogue_layout_json is None:
+        if rendered is not None and rendered.source_id != row.asset_id:
+            if row.dialogue_layout_json is not None:
+                raise InsightConflict(f"第 {row.ordinal} 页排字与采用的画面不一致，请打开排字页同步后再继续")
             rendered = None
-        if rendered is not None and (rendered.source_id != row.asset_id or not rendered.result_id):
+        yield row, rendered
+
+
+def continuation_export_images(connection: Connection, project) -> list[dict[str, Any]]:
+    """Export each adopted page with its current saved lettering, when present."""
+    images = []
+    for row, rendered in adopted_pages(connection, project):
+        if rendered is not None and not rendered.result_id:
             raise InsightConflict(f"第 {row.ordinal} 页排字尚未出图，请保存出图后再导出")
         images.append({"ordinal": row.ordinal, "assetId": rendered.result_id if rendered else row.asset_id})
     return images

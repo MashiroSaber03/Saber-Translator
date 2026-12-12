@@ -1,7 +1,7 @@
 export type NoteType = 'text' | 'qa'
 
 export interface NoteData {
-  citations: Array<{ page: number; content: string }>
+  citations: Array<{ page: number; content: string; pageId?: string }>
   comment?: string
   content: string
   createdAt: string

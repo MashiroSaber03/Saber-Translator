@@ -59,9 +59,8 @@ export function useImageGeneration(
     isGenerating.value = true
     generationProgress.value = 5
     try {
-      await continuationApi.savePages(activeBookId, pages)
       const jobId = await continuationApi.generateAllPageImages(
-        activeBookId,
+        state.currentProject(),
         pending.map(page => page.page_number)
       )
       state.showMessage('批量生图任务已进入任务中心，关闭浏览器也会继续运行', 'info')
@@ -117,7 +116,7 @@ export function useImageGeneration(
     isGenerating.value = true
     generationProgress.value = 5
     try {
-      const jobId = await continuationApi.regeneratePageImage(activeBookId, pageNumber, page)
+      const jobId = await continuationApi.regeneratePageImage(state.currentProject(), pageNumber)
       state.showMessage('生图任务已进入任务中心', 'info')
       const job = await taskCenterStore.waitForJob(jobId, {
         onProgress: progress => {

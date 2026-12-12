@@ -114,7 +114,7 @@ async function saveNote(): Promise<void> {
   try {
     if (editedNote) {
       await insightStore.updateNote(
-        editedNote.id,
+        editedNote,
         editedNote.type === 'qa'
           ? { title: newNoteTitle.value || undefined }
           : {
@@ -153,7 +153,8 @@ async function saveNote(): Promise<void> {
   }
 }
 
-async function deleteNote(noteId: string): Promise<void> {
+async function deleteNote(note: NoteData): Promise<void> {
+  const noteId = note.id
   const bookId = insightStore.currentBookId
   if (!bookId || deletingNoteIds.value.has(noteId)) return
   deletingNoteIds.value = new Set(deletingNoteIds.value).add(noteId)
@@ -166,7 +167,7 @@ async function deleteNote(noteId: string): Promise<void> {
       tone: 'danger',
     })
     if (!confirmed || insightStore.currentBookId !== bookId) return
-    await insightStore.deleteNote(noteId)
+    await insightStore.deleteNote(note)
   } catch (error) {
     if (insightStore.currentBookId === bookId) {
       showToast(

@@ -2203,7 +2203,7 @@ def test_note_revision_and_citation_snapshots(insight_platform) -> None:
         citations=[{"pageId": platform["page_ids"][0]}],
     )
     assert updated["revision"] == 2
-    with pytest.raises(InsightConflict, match="revision"):
+    with pytest.raises(InsightConflict, match="笔记已在其他窗口更新"):
         repository.update_note(
             idempotency_key="note-revision-stale-update",
             note_id=str(note["noteId"]),
@@ -6311,6 +6311,7 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     )["jobIds"]
     assert 6 in jobs.get_job(export_id)["target"]["pendingDialoguePages"]
     finish()
+    draft_before_next = repository.bootstrap(book_id=book_id)["project"]
     next_episode = repository.start_next_episode(
         book_id=book_id, base_revision=current["revision"], idempotency_key="episode-next",
     )
@@ -6318,6 +6319,32 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     finish()
     assert next_episode["episode"] == 2 and next_episode["projectId"] != current["projectId"]
     assert next_episode["config"]["direction"] == ""
+    with pytest.raises(InsightConflict, match="切换续写草稿"):
+        ContinuationCommandService(engine, expected_project_id=current["projectId"]).create_script_job(
+            book_id=book_id, idempotency_key="stale-job",
+        )
+    with pytest.raises(InsightConflict, match="下一话"):
+        old_character = draft_before_next["characters"][0]
+        repository.delete_character(character_id=old_character["characterId"],
+                                    base_revision=old_character["revision"], idempotency_key="stale-delete")
+    with pytest.raises(InsightConflict, match="下一话"):
+        repository.delete_form(form_id=outfit["formId"], base_revision=1, idempotency_key="stale-form")
+    with pytest.raises(InsightConflict, match="下一话"):
+        repository.update_project(project_id=current["projectId"], base_revision=current["revision"],
+                                  config={**current["config"], "pageCount": 1}, idempotency_key="stale-project")
+    with pytest.raises(InsightConflict, match="下一话"):
+        repository.update_script(project_id=current["projectId"], base_revision=draft_before_next["script"]["revision"],
+                                 content="旧窗口的脚本", idempotency_key="stale-script")
+    with pytest.raises(InsightConflict, match="下一话"):
+        old_page = draft_before_next["pages"][-1]
+        repository.update_page(page_id=old_page["continuationPageId"], base_revision=old_page["revision"],
+                               payload=old_page["payload"], idempotency_key="stale-page")
+    with pytest.raises(InsightConflict, match="已变化"):
+        repository.clear(book_id=book_id, expected_project_id=current["projectId"],
+                         base_revision=next_episode["revision"], idempotency_key="stale-clear")
+    with pytest.raises(InsightConflict, match="已更新"):
+        repository.start_next_episode(book_id=book_id, expected_project_id=current["projectId"],
+                                      base_revision=next_episode["revision"], idempotency_key="stale-next")
     assert algorithms.script_contexts[-1]["previousEpisode"]["assetId"] == candidate["assetId"]
     assert algorithms.script_contexts[-1]["previousEpisode"]["ending"][-1]["dialogueText"] == "你好"
     assert open_typesetting_chapter(engine, platform["data_root"], book_id, episode=1)["chapterId"] == delivery["chapterId"]
@@ -6713,7 +6740,20 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
     guide_id = finished["pages"][0]["imageVersions"][-1]["guideUrl"].rsplit("/", 1)[1]
     jobs.clear_history()
     assert storage.collect_garbage(asset_ids={guide_id}, grace_seconds=0).marked == 0
+    repository.switch_image_version(continuation_page_id=page1["continuationPageId"], version=baked["version"],
+                                    idempotency_key="production-finish-baked")
+    content.mutate_page_document(
+        page_id=reopened["pageId"], base_revision=saved_dialogue["documentRevision"],
+        mutations=[{"op": "patch", "bubbleId": saved_dialogue["bubbles"][0]["bubbleId"],
+                    "clientMutationId": "old-lettering", "fields": {"translatedText": "旧版排字"}}],
+        idempotency_key="old-lettering",
+    )
     next_episode = repository.start_next_episode(book_id=book_id, base_revision=finished["revision"], idempotency_key="production-next")
+    previous = json.loads(repository.project_by_book(book_id)["payload_json"])["previousEpisode"]
+    assert "旧版排字" not in previous["ending"][0]["dialogueText"]
+    assert "第1页先盖章" in previous["ending"][0]["dialogueText"]
+    assert "第2页先盖章" in previous["ending"][1]["dialogueText"]
+    assert "这句话属于新分镜" not in previous["ending"][1]["dialogueText"]
     assert next_episode["sceneReferences"] == finished["sceneReferences"]
 
 

@@ -744,11 +744,8 @@ describe('insight v2 api', () => {
     })
   })
 
-  it('reads the current note revision before every mutation and reuses stable citation IDs', async () => {
-    getMock
-      .mockResolvedValueOnce({ items: [note], nextCursor: null })
-      .mockResolvedValueOnce({ ...note, revision: 9 })
-      .mockResolvedValueOnce({ ...note, revision: 10 })
+  it('uses the viewed note revision and stable citation IDs without re-reading another edit', async () => {
+    getMock.mockResolvedValueOnce({ items: [note], nextCursor: null })
     patchMock.mockResolvedValueOnce({
       ...note,
       revision: 10,
@@ -763,10 +760,10 @@ describe('insight v2 api', () => {
     const { deleteNote, getNotes, updateNote } = await import('@/api/insight')
 
     const loaded = await getNotes('book/id one', 'text')
-    await updateNote('book/id one', 'note/id one', {
+    const updated = await updateNote('book/id one', loaded.items[0]!, {
       citations: [{ page: 2, content: 'updated evidence' }],
     })
-    await deleteNote('note/id one')
+    await deleteNote(updated)
 
     expect(loaded.items[0]).toMatchObject({
       id: 'note/id one',
@@ -780,12 +777,11 @@ describe('insight v2 api', () => {
         kind: 'text',
       },
     })
-    expect(getMock).toHaveBeenNthCalledWith(2, '/api/v2/insight/notes/note%2Fid%20one')
-    expect(getMock).toHaveBeenNthCalledWith(3, '/api/v2/insight/notes/note%2Fid%20one')
+    expect(getMock).toHaveBeenCalledTimes(1)
     expect(patchMock).toHaveBeenCalledWith(
       '/api/v2/insight/notes/note%2Fid%20one',
       expect.objectContaining({
-        baseRevision: 9,
+        baseRevision: 7,
         citations: [{ pageId: 'page-2', excerpt: 'updated evidence' }],
         question: null,
         comment: null,
@@ -816,9 +812,9 @@ describe('insight v2 api', () => {
         },
       ],
     })
-    const { updateNote } = await import('@/api/insight')
+    const { getNoteDetail, updateNote } = await import('@/api/insight')
 
-    await updateNote('book/id one', 'note/id one', { pageNum: 1 })
+    await updateNote('book/id one', await getNoteDetail('note/id one'), { pageNum: 1 })
 
     expect(patchMock).toHaveBeenCalledWith(
       '/api/v2/insight/notes/note%2Fid%20one',

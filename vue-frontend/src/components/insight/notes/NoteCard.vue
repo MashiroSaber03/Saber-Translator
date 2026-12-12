@@ -19,7 +19,7 @@ const props = withDefaults(defineProps<{
 })
 
 const emit = defineEmits<{
-  (event: 'delete', noteId: string): void
+  (event: 'delete', note: NoteData): void
   (event: 'edit', note: NoteData): void
   (event: 'showPage', pageNum: number): void
 }>()
@@ -120,7 +120,7 @@ function showPage(id: string | number): void {
         variant="danger"
         size="sm"
         :disabled="busy || editing"
-        @click.stop="emit('delete', note.id)"
+        @click.stop="emit('delete', note)"
       >
         <UiIcon name="trash" />
       </UiIconButton>

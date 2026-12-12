@@ -1,9 +1,11 @@
-import { getCurrentInstance, onBeforeUnmount, ref, readonly, type Ref } from 'vue'
-import type { CharacterProfile, ChapterScript, PageContent } from '@/api/continuation'
+import { getCurrentInstance, onBeforeUnmount, ref, shallowRef, readonly, type Ref } from 'vue'
+import type { CharacterProfile, ChapterScript, PageContent, SavedContinuationData } from '@/api/continuation'
 import * as continuationApi from '@/api/continuation'
-import type { V2ContinuationSceneReference, V2ContinuationScriptAlternative } from '@/api/v2/continuation'
+import type { V2ContinuationProject, V2ContinuationSceneReference, V2ContinuationScriptAlternative } from '@/api/v2/continuation'
 
 export interface ContinuationState {
+    project: Readonly<Ref<V2ContinuationProject | null>>
+    currentProject: () => V2ContinuationProject
     isLoading: Readonly<Ref<boolean>>
     isDataReady: Readonly<Ref<boolean>>
     missingAnalysis: Readonly<Ref<readonly string[]>>
@@ -43,6 +45,12 @@ export interface ContinuationState {
 
 export function useContinuationState(bookId: Ref<string | undefined>): ContinuationState {
     const isLoading = ref(false)
+    const project = shallowRef<V2ContinuationProject | null>(null)
+    function currentProject() {
+        if (!project.value || project.value.bookId !== bookId.value) throw new Error('续写草稿尚未就绪，请重新打开')
+        return project.value
+    }
+
     const isDataReady = ref(false)
     const missingAnalysis = ref<string[]>([])
     const isSyncingAnalysis = ref(false)
@@ -77,6 +85,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
     let isMounted = true
 
     function resetLoadedContinuationData(): void {
+        project.value = null
         isDataReady.value = false
         missingAnalysis.value = []
         isSyncingAnalysis.value = false
@@ -131,14 +140,11 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
     }
 
     async function loadCharactersForBook(
-        activeBookId: string,
         persistentError: boolean,
         isCurrentRequest: () => boolean
     ): Promise<boolean> {
-        if (!activeBookId) return false
-
         try {
-            const charactersResult = await continuationApi.getCharacters(activeBookId)
+            const charactersResult = await continuationApi.getCharacters(currentProject())
             if (!isCurrentRequest()) {
                 return false
             }
@@ -192,7 +198,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         const requestId = ++formPageRequestId
         isLoadingMoreCharacterForms.value = true
         try {
-            const charactersResult = await continuationApi.getCharacters(activeBookId, cursor)
+            const charactersResult = await continuationApi.getCharacters(currentProject(), cursor)
             if (!isMounted || requestId !== formPageRequestId || bookId.value !== activeBookId) {
                 return
             }
@@ -212,22 +218,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         }
     }
 
-    function applySavedContinuationData(data: {
-        episode?: number
-        script: ChapterScript | null
-        script_alternatives?: V2ContinuationScriptAlternative[]
-        pages: PageContent[]
-        config: {
-            page_count?: number
-            style_reference_pages?: number
-            continuation_direction?: string
-            source_page?: number
-            editable_dialogue?: boolean
-        } | null
-        reference_tokens?: string[]
-        scene_references?: V2ContinuationSceneReference[]
-        image_size?: string
-    }): void {
+    function applySavedContinuationData(data: SavedContinuationData): void {
         chapterScript.value = data.script
         scriptAlternatives.value = data.script_alternatives ?? []
         pages.value = data.pages || []
@@ -241,6 +232,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         imageSize.value = data.image_size ?? '1024x1536'
         sourcePage.value = data.config?.source_page
         editableDialogue.value = data.config?.editable_dialogue ?? false
+        project.value = data.project
     }
 
     function applyPreparationResult(result: {
@@ -289,7 +281,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
             applySavedContinuationData(result.saved_data)
             applyPreparationResult(result)
             if (result.ready || result.saved_data.has_data) {
-                await loadCharactersForBook(activeBookId, true, isCurrentRequest)
+                await loadCharactersForBook(true, isCurrentRequest)
             }
         } catch (error) {
             if (isCurrentRequest()) {
@@ -318,8 +310,9 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
                 return
             }
 
+            applySavedContinuationData(result.saved_data)
             applyPreparationResult(result)
-            const charactersLoaded = await loadCharactersForBook(activeBookId, true, isCurrentRequest)
+            const charactersLoaded = await loadCharactersForBook(true, isCurrentRequest)
 
             if (!result.ready) {
                 return
@@ -375,6 +368,8 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
     }
 
     return {
+        project,
+        currentProject,
         isLoading: readonly(isLoading),
         isDataReady: readonly(isDataReady),
         missingAnalysis: readonly(missingAnalysis),
