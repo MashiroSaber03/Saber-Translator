@@ -2,6 +2,7 @@ import { getCurrentInstance, nextTick, onUnmounted, ref, watch } from 'vue'
 import { useRoute } from 'vue-router'
 import { useBookTranslationConstraintsStore } from '@/stores/bookTranslationConstraintsStore'
 import { useSettingsStore } from '@/stores/settings'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import { useImageStore } from '@/stores/imageStore'
 import { useBubbleStore } from '@/stores/bubbleStore'
 import { showToast } from '@/utils/toast'
@@ -85,6 +86,13 @@ export function useTranslateInit() {
     fingerprint: string
   } | null = null
   let settingsMemoryWritePromise: Promise<boolean> | null = null
+
+  const models = useOnlineModelsStore()
+  watch(() => models.lastRemoval, removed => {
+    if (!settingsMemoryChapterId) return
+    const change = removed?.unbound.find(row => row.chapterId === settingsMemoryChapterId)
+    if (change?.revision === settingsMemoryRevision + 1) settingsMemoryRevision = change.revision
+  }, { flush: 'sync' })
 
   function clearLoadedChapterContext(): void {
     isContextReady.value = false

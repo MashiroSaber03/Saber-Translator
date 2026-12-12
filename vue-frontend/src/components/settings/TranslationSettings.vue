@@ -188,7 +188,7 @@
 </template>
 <script setup lang="ts">
 import OnlineModelSelect from './OnlineModelSelect.vue'
-import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
@@ -272,7 +272,7 @@ const translationModeHint = computed(() =>
     : '逐气泡翻译：每个气泡单独翻译，更稳定，适合小模型或格式敏感场景'
 )
 function handleProviderSelect(value: UiSelectValue) {
-  if (typeof value !== 'string' || !providerSupportsCapability(value, 'translation')) return
+  if (typeof value !== 'string') return
   const newProvider = normalizeProviderId(value)
   if (!providerSupportsCapability(newProvider, 'translation')) return
   invalidateModelFetchRequests()
@@ -291,8 +291,9 @@ function handlePromptModeSelect(value: UiSelectValue) {
 }
 
 function selectOnlineModel(model: OnlineModelChoice) {
-  handleProviderSelect(onlineModelProvider(model.connection.provider))
-  settingsStore.updateTranslationService({ ...settingsStore.getModelOptions('translation', model.id), ...onlineSelection(model) })
+  invalidateModelFetchRequests()
+  settingsStore.setTranslationProvider(model)
+  settingsStore.setTranslatePromptMode(translationSettings.value.openaiOptions.request.forceJsonOutput)
 }
 
 function updateTranslationNumber(

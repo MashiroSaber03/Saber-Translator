@@ -14,12 +14,14 @@ import OnlineModelTags from './OnlineModelTags.vue'
 const props = withDefaults(defineProps<ModelPickerProps & {
   showLocalGroup?: boolean
   localError?: string
+  retryLocal?: () => void
 }>(), { models: () => [], placeholder: '选择模型', size: 'md', addLabel: '添加在线模型' })
 
 const emit = defineEmits<{
   open: []
   close: []
   add: []
+  retry: []
   select: [model: OnlineModelChoice]
   local: [value: UiSelectValue]
 }>()
@@ -206,6 +208,14 @@ function add() {
         </div>
 
         <div class="model-picker__list">
+          <p v-if="role && loading" class="model-picker__note" role="status">正在读取在线模型…</p>
+          <p v-else-if="role && error" class="model-picker__note" role="alert">
+            {{ error }}
+            <UiButton class="model-picker__retry" variant="link" @click="emit('retry')">重试</UiButton>
+          </p>
+          <p v-else-if="role && !visibleModels.length && !visibleLocal.length" class="model-picker__note" role="status">
+            {{ filter ? '没有匹配的模型' : '还没有符合要求的在线模型' }}
+          </p>
           <UiButton
             v-for="model in visibleModels" :key="model.id" variant="card-action"
             class="model-picker__row" :aria-pressed="model.id === modelId"
@@ -221,13 +231,12 @@ function add() {
             <span v-if="model.id === modelId" class="model-picker__check" aria-hidden="true">✓</span>
           </UiButton>
 
-          <p v-if="role && !visibleModels.length" class="model-picker__note" role="status">
-            {{ loading ? '正在读取在线模型…' : error || (query ? '没有匹配的在线模型' : '还没有符合要求的在线模型') }}
-          </p>
-
           <div v-if="visibleLocal.length" class="model-picker__local">
             <p v-if="role && showLocalGroup" class="model-picker__note">本地模型</p>
-            <p v-if="localError" class="model-picker__note" role="alert">{{ localError }}</p>
+            <p v-if="localError" class="model-picker__note" role="alert">
+              {{ localError }}
+              <UiButton v-if="retryLocal" class="model-picker__retry" variant="link" @click="retryLocal()">重试</UiButton>
+            </p>
             <div v-for="model in visibleLocal" :key="model.value" class="model-picker__local-row">
               <UiButton
                 variant="card-action" class="model-picker__row" :aria-pressed="model.value === localProvider"
@@ -255,7 +264,7 @@ function add() {
         </div>
 
         <div v-if="role" class="model-picker__footer">
-          <UiButton variant="card-action" class="model-picker__add" @click="add">
+          <UiButton variant="card-action" class="model-picker__add" :disabled="loading || !!error" @click="add">
             <span class="model-picker__plus" aria-hidden="true">+</span> {{ addLabel }}
           </UiButton>
         </div>
@@ -499,6 +508,24 @@ function add() {
 .model-picker__note {
   margin: 8px;
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.model-picker__note[role="alert"] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  color: var(--color-status-error, var(--s-danger));
+}
+
+.model-picker__retry {
+  --ui-button-link-color: var(--picker-accent);
+  --ui-button-link-hover-color: var(--picker-accent);
+  --ui-button-link-font-size: 13px;
+
+  flex: none;
+  padding: 6px 8px;
 }
 
 .model-picker__local {

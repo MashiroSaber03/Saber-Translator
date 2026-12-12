@@ -1,6 +1,5 @@
 import type { HybridOcrEngine, HybridOcrSettings, OcrEngine } from '@/types/settings'
 
-export const SUPPORTED_HYBRID_OCR_ENGINES: HybridOcrEngine[] = ['48px_ocr', 'manga_ocr']
 export const RECOMMENDED_HYBRID_PRIMARY_ENGINE: HybridOcrEngine = '48px_ocr'
 export const RECOMMENDED_HYBRID_SECONDARY_ENGINE: HybridOcrEngine = 'manga_ocr'
 

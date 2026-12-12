@@ -827,6 +827,7 @@ def test_online_model_cards_keep_independent_credentials_and_frozen_jobs(platfor
     ])
     assert result.status_code == 200, result.json
     entry = repository.load(domains=("translation",))["settings"][0]
+    assert result.json["modelUnbindings"] == [{"domain": "translation", "revision": entry["revision"]}]
     assert "onlineModelId" not in entry["payload"]["translation"]
     assert entry["payload"]["aiVisionOcr"]["onlineModelId"] == vision_card["id"]
     entry["payload"]["translation"]["provider"] = other_card["id"]
@@ -1114,6 +1115,7 @@ def test_removing_middle_proofreading_round_prunes_only_current_provider_setting
 
     updated = deepcopy(payload)
     updated["proofreading"]["rounds"].pop(1)
+    updated["proofreading"]["rounds"][0]["provider"] = cards[1]
     repository.save_transaction(
         settings=(SettingMutation("translation", updated, 1),),
     )
@@ -1124,6 +1126,8 @@ def test_removing_middle_proofreading_round_prunes_only_current_provider_setting
         for row in loaded["providerSettings"]
         if str(row["domain"]).startswith("proofreading_")
     } == {domains[0], domains[2]}
+    assert {row["payload"]["onlineModelId"] for row in loaded["providerSettings"]
+            if row["domain"] == domains[0]} == {cards[0], cards[1]}
     assert len(loaded["credentials"]) == len(cards)
     assert repository.resolve_secret(
         str(stale_credential["credentialVersionId"])

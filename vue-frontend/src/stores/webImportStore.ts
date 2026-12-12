@@ -1,4 +1,4 @@
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { defineStore } from 'pinia'
 import type {
   AgentLog,
@@ -18,6 +18,7 @@ import {
 import { deepClone } from '@/utils/deepClone'
 import { appendProviderSettingChange, boundProviderCredential, mergeCredentialSummaries } from '@/utils/providerSettings'
 import { modelSelectionValue } from '@/config/onlineModels'
+import { useOnlineModelsStore } from './onlineModelsStore'
 import {
   createDefaultWebImportProviderConfigs,
   createDefaultWebImportSettings,
@@ -132,6 +133,20 @@ export const useWebImportStore = defineStore('webImport', () => {
         serializeWebImportSettingsValue(draftProviderConfigs.value)
     )
   })
+
+  const models = useOnlineModelsStore()
+  watch(() => models.lastRemoval, removed => {
+    if (!removed) return
+    const change = removed.unbound.find(row => row.domain === 'web_import')
+    if (change?.revision === settingsRevision + 1) settingsRevision = change.revision
+    for (const { agent } of [settings.value, draftSettings.value]) {
+      if (agent.onlineModelId && removed.ids.has(agent.onlineModelId)) {
+        delete agent.onlineModelId
+        agent.modelName = ''
+        agent.customBaseUrl = ''
+      }
+    }
+  }, { flush: 'sync' })
 
   function syncDraftFromCommitted(): void {
     draftSettings.value = deepClone(settings.value)
@@ -250,7 +265,6 @@ export const useWebImportStore = defineStore('webImport', () => {
           'web_import_agent',
           provider,
           {
-            ...(config.onlineModelId ? { onlineModelId: config.onlineModelId } : {}),
             modelName: config.modelName,
             customBaseUrl: config.customBaseUrl,
           },

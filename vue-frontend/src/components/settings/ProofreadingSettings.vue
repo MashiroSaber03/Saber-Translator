@@ -235,10 +235,9 @@ import {
 import { useSettingsStore } from '@/stores/settings'
 import { fetchModels as fetchV2Models, testAiTranslateConnection } from '@/api/v2/diagnostics'
 import { useToast } from '@/utils/toast'
-import {
-  DEFAULT_HQ_TRANSLATION_MAX_RETRIES,
-  DEFAULT_PROOFREADING_PROMPT,
-} from '@/constants'
+import { DEFAULT_PROOFREADING_PROMPT } from '@/constants'
+import { DEFAULT_HQ_TRANSLATION } from '@/stores/settings/defaults'
+import { cloneOpenAiOptions } from '@/utils/openaiOptions'
 import type { ProofreadingRound } from '@/types/settings'
 import {
   newProofreadingRoundId,
@@ -328,11 +327,21 @@ function updateRoundString(
   settingsStore.updateProofreadingRound(index, { [field]: String(value) })
 }
 
+function roundOptions(round?: ProofreadingRound, selector?: string) {
+  return {
+    openaiOptions: cloneOpenAiOptions(DEFAULT_HQ_TRANSLATION.openaiOptions),
+    batchSize: DEFAULT_HQ_TRANSLATION.batchSize,
+    prompt: DEFAULT_PROOFREADING_PROMPT,
+    ...(round && selector ? settingsStore.getModelOptions(proofreadingProviderDomain(round.id), selector) : {}),
+  }
+}
+
 function selectOnlineModel(index: number, model: OnlineModelChoice): void {
   const round = proofreadingRounds.value[index]
-  if (round) roundModelDiscoveries.get(round.id)?.invalidate()
+  if (!round || round.onlineModelId === model.id) return
+  roundModelDiscoveries.get(round.id)?.invalidate()
   settingsStore.updateProofreadingRound(index, {
-    ...(round ? settingsStore.getModelOptions(`proofreading_${round.id}`, model.id) : {}),
+    ...roundOptions(round, model.id),
     provider: onlineModelProvider(model.connection.provider) as ProofreadingRound['provider'],
     ...onlineSelection(model),
   })
@@ -372,6 +381,7 @@ function handleRoundProviderChange(index: number, round: ProofreadingRound, valu
   if (round.provider === value) return
   getRoundModelDiscovery(round).invalidate()
   settingsStore.updateProofreadingRound(index, {
+    ...roundOptions(round, value),
     provider: value as ProofreadingRound['provider'],
     onlineModelId: undefined,
     apiKey: '',
@@ -430,19 +440,7 @@ function addRound() {
     apiKey: '',
     modelName: '',
     customBaseUrl: '',
-    openaiOptions: {
-      request: {
-        forceJsonOutput: false,
-      },
-      execution: {
-        useStream: true,
-        rpmLimit: 7,
-        transportRetries: 3,
-        businessRetries: DEFAULT_HQ_TRANSLATION_MAX_RETRIES,
-      },
-    },
-    batchSize: 3,
-    prompt: DEFAULT_PROOFREADING_PROMPT,
+    ...roundOptions(),
   }
   settingsStore.addProofreadingRound(newRound)
   toast.success('已添加新的校对轮次')

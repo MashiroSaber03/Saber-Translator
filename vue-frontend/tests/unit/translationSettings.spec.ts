@@ -169,14 +169,42 @@ describe('TranslationSettings', () => {
     expect(store.settings.translation.translationMode).toBe('single')
   })
 
-  it('restores prompt mode, translation mode, and prompt when switching providers', async () => {
+  it('isolates options across two cards from the same provider, including quick switches', () => {
+    const store = useSettingsStore()
+    const other = { ...onlineChoice, id: 'other', modelName: 'other', extraBody: { seed: 22 } }
+    for (const [select, section] of [
+      [store.setTranslationProvider, store.settings.translation],
+      [store.setHqProvider, store.settings.hqTranslation],
+      [store.setAiVisionOcrProvider, store.settings.aiVisionOcr],
+      [store.setPluginAgentProvider, store.settings.pluginAgent],
+    ] as const) {
+      const defaults = JSON.parse(JSON.stringify(section.openaiOptions))
+      select(onlineChoice)
+      section.openaiOptions.request.extraBody = { seed: 11 }
+      section.openaiOptions.execution.rpmLimit = 45
+      section.openaiOptions.execution.useStream = !defaults.execution.useStream
+      select(other)
+      expect(section.onlineModelId).toBe(other.id)
+      expect(section.openaiOptions).toEqual(defaults)
+      section.openaiOptions.execution.rpmLimit = 31
+      select(onlineChoice)
+      expect(section.openaiOptions.request.extraBody).toEqual({ seed: 11 })
+      expect(section.openaiOptions.execution.rpmLimit).toBe(45)
+      select(other)
+      expect(section.openaiOptions.execution.rpmLimit).toBe(31)
+      expect(section.openaiOptions.request.extraBody).toBeUndefined()
+    }
+  })
+
+  it('restores prompt mode, translation mode, and prompt when switching cards', async () => {
     const store = useSettingsStore()
     const cachedOptions = JSON.parse(
       JSON.stringify(store.settings.translation.openaiOptions),
     ) as typeof store.settings.translation.openaiOptions
     cachedOptions.request.forceJsonOutput = true
     store.settings.translation.singleJsonPrompt = 'cached single JSON prompt'
-    store.providerConfigs.translation.deepseek = {
+    store.providerConfigs.translation[onlineChoice.id] = {
+      onlineModelId: onlineChoice.id,
       apiKey: '',
       modelName: 'deepseek-chat',
       customBaseUrl: '',

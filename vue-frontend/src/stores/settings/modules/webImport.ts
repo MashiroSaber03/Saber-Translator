@@ -1,14 +1,15 @@
 import type { Ref } from 'vue'
 import type { WebImportProviderConfigs, WebImportSettings } from '@/types/webImport'
 import { DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT } from '@/constants'
-import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
-import { normalizeProviderId, providerSupportsCapability } from '@/config/aiProviders'
+import type { OnlineModelChoice } from '@/config/onlineModels'
+import { isLocalProviderId, normalizeProviderId, providerSupportsCapability } from '@/config/aiProviders'
 import {
   applyProviderCredentials,
   clearProviderCredentials,
   restoreProviderCacheEntry,
   saveProviderCacheEntry,
   snapshotProviderCredentials,
+  switchModel,
 } from '../providerConfigCache'
 
 export function createDefaultWebImportSettings(): WebImportSettings {
@@ -92,20 +93,9 @@ export function useWebImportSettings(
     webImportSettings.value.firecrawl.apiKey = apiKey
   }
 
-  function setAgentProvider(provider: string): void {
-    const canonicalProvider = toWebImportAgentProvider(provider)
-    if (!canonicalProvider) return
-    const previousProvider = webImportSettings.value.agent.provider
-    if (previousProvider === canonicalProvider) return
-
-    saveAgentProviderConfig(previousProvider)
-    webImportSettings.value.agent.provider = canonicalProvider
-    restoreAgentProviderConfig(canonicalProvider)
-  }
-
-  function selectOnlineModel(model: OnlineModelChoice): void {
-    setAgentProvider(onlineModelProvider(model.connection.provider))
-    Object.assign(webImportSettings.value.agent, onlineSelection(model))
+  function setAgentProvider(selection: string | OnlineModelChoice): void {
+    if (typeof selection === 'string' && !isWebImportAgentProvider(selection)) return
+    switchModel(webImportSettings.value.agent, selection, saveAgentProviderConfig, restoreAgentProviderConfig)
   }
 
   function setAgentModelName(modelName: string): void {
@@ -213,6 +203,7 @@ export function useWebImportSettings(
   }
 
   function saveAgentProviderConfig(provider: string): void {
+    if (!isLocalProviderId(provider)) return
     saveProviderCacheEntry({
       provider,
       cache: providerConfigs.value.agent,
@@ -228,7 +219,7 @@ export function useWebImportSettings(
       applyCached: cached => {
         applyProviderCredentials(webImportSettings.value.agent, cached)
       },
-      applyMissing: () => {
+      resetToDefaults: () => {
         clearProviderCredentials(webImportSettings.value.agent)
       },
       normalizeProvider: toWebImportAgentProvider,
@@ -238,7 +229,7 @@ export function useWebImportSettings(
   return {
     setFirecrawlApiKey,
     setAgentProvider,
-    selectOnlineModel,
+    selectOnlineModel: setAgentProvider,
     setAgentModelName,
     setAgentUseStream,
     setAgentForceJsonOutput,

@@ -20,6 +20,7 @@ function document() {
           textDetector: 'default',
           ocrEngine: 'manga_ocr',
           pluginAgent: { provider: 'siliconflow' },
+          imageTranslation: { provider: 'openai', onlineModelId: 'image-card' },
           proofreading: { enabled: true, rounds: [{ id: 'keep' }] },
           translation: {
             provider: 'ollama',
@@ -163,20 +164,51 @@ it('persists a saved model by ID and restores the local model when switching bac
     id: 'cloud', modelName: 'cloud-model', operation: 'text' as const,
     connection: { id: 'account', provider: 'siliconflow', baseUrl: '' }, extraBody: {},
   }
-  state.selectOnlineModel('translation', choice)
+  state.selectProvider('translation', choice)
   state.selectProvider('translation', 'ollama')
   expect(state.settings.value!.translation.modelName).toBe('cached-model')
-  state.selectOnlineModel('translation', choice)
+  state.selectProvider('translation', choice)
   expect(state.settings.value!.translation.onlineModelId).toBe(choice.id)
   expect(await state.save()).toBe(true)
   const body = api.mock.calls.find(call => call[1] === 'PUT')![2]
   expect(body.settings[0].payload.translation.onlineModelId).toBeUndefined()
+  expect(body.settings[0].payload.imageTranslation).toEqual({ provider: 'image-card' })
+  expect(JSON.stringify(body.settings)).not.toMatch(/"(?:apiKey|secretKey|onlineModelId)":/)
   expect(body.settings[0].payload.translation.provider).toBe(choice.id)
   expect(body.credentialEdits).toEqual([])
   expect(body.providerSettings).toEqual([expect.objectContaining({
     domain: 'translation', provider: choice.id,
   })])
   expect(body.providerSettings[0].payload.modelName).toBeUndefined()
+})
+
+it.each([
+  ['translation', 0],
+  ['hqTranslation', 7],
+  ['aiVisionOcr', 0],
+] as const)('switches %s options by card ID even within a single supplier', async (key, rpm) => {
+  const api = vi.fn(async (_path, method, body) => method === 'PUT' ? result(body) : document())
+  await mount(api)
+  const first = {
+    id: 'card-a', modelName: 'first', operation: 'vision' as const,
+    connection: { id: 'account-a', provider: 'openai', baseUrl: '' }, extraBody: {},
+  }
+  const other = { ...first, id: 'card-b', modelName: 'second', extraBody: { seed: 22 } }
+  state.selectProvider(key, first)
+  const config = state.settings.value![key]
+  config.openaiOptions.execution.rpmLimit = 45
+  config.openaiOptions.request.extraBody = { seed: 11 }
+  state.change(key)
+  state.selectProvider(key, other)
+  expect(config.openaiOptions.execution.rpmLimit).toBe(rpm)
+  expect(config.openaiOptions.request.extraBody).toBeUndefined()
+  expect(await state.save()).toBe(true)
+  const body = api.mock.calls.at(-1)![2]
+  expect(body.settings[0].payload[key].provider).toBe(other.id)
+  expect(body.settings[0].payload[key]).not.toHaveProperty('apiKey')
+  state.selectProvider(key, first)
+  expect(config.openaiOptions.execution.rpmLimit).toBe(45)
+  expect(config.openaiOptions.request.extraBody).toEqual({ seed: 11 })
 })
 
 it('does not create provider drafts or save when selecting the current provider', async () => {
@@ -191,7 +223,7 @@ it('does not create provider drafts or save when selecting the current provider'
 it('binds the Baidu variant card without changing the OCR language', async () => {
   const api = vi.fn(async (_path, method, body) => method === 'PUT' ? result(body) : document())
   await mount(api)
-  state.selectOnlineModel('baiduOcr', {
+  state.selectBaiduOcr({
     id: 'baidu-ocr', modelName: 'high_precision',
     operation: 'ocr', extraBody: {},
     connection: { id: 'baidu', provider: 'baidu_ocr', baseUrl: '' },

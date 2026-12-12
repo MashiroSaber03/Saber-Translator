@@ -76,6 +76,7 @@ def capture_session_settings(connection: Connection, book_id: str) -> None:
                     value["runtimeProvider"], payload, version = catalog.materialize(
                         value["domain"], model_id, payload, runtime=True,
                     )
+                    value["providerDisplayName"] = catalog.models[model_id].get("providerDisplayName")
                 value.update(
                     provider=row["provider"],
                     payload=payload,

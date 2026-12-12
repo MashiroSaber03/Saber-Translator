@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue'
-import { normalizeProviderId } from '@/config/aiProviders'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import type {
   TranslationSettings,
   HqTranslationSettings,
@@ -18,6 +18,7 @@ import {
   restoreProviderCacheEntry,
   saveProviderCacheEntry,
   snapshotProviderCredentials,
+  switchModel,
 } from '../providerConfigCache'
 import { createDefaultSettings } from '../defaults'
 
@@ -30,17 +31,8 @@ export function useHqTranslationSettings(
   const hqProvider = computed(() => settings.value.hqTranslation.provider)
   const defaultHqTranslation = createDefaultSettings().hqTranslation
 
-  function setHqProvider(provider: HqTranslationProvider): void {
-    provider = normalizeProviderId(provider) as HqTranslationProvider
-    const previousProvider = settings.value.hqTranslation.provider
-    if (previousProvider === provider) return
-
-    saveHqProviderConfig(previousProvider)
-
-    settings.value.hqTranslation.provider = provider
-
-    restoreHqProviderConfig(provider)
-
+  function setHqProvider(selection: HqTranslationProvider | OnlineModelChoice): void {
+    switchModel(settings.value.hqTranslation, selection, saveHqProviderConfig, restoreHqProviderConfig)
   }
 
   function updateHqTranslation(updates: HqTranslationUiUpdates): void {
@@ -81,7 +73,7 @@ export function useHqTranslationSettings(
         }
         if (cached.prompt !== undefined) settings.value.hqTranslation.prompt = cached.prompt
       },
-      applyMissing: () => {
+      resetToDefaults: () => {
         clearProviderCredentials(settings.value.hqTranslation)
         settings.value.hqTranslation.openaiOptions = cloneOpenAiOptions(
           defaultHqTranslation.openaiOptions,

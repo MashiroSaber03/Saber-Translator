@@ -1,10 +1,5 @@
 import { apiClient } from '@/api/client'
-import type { V2SettingsDocument } from '@/api/v2/settings'
-import type {
-  V2CredentialEdit,
-  V2CredentialSummary,
-  V2SettingsTransaction,
-} from '@/api/v2/settings'
+import type { V2CredentialSummary, V2SettingsDocument, V2SettingsTransaction } from '@/api/v2/settings'
 import { ONLINE_CONNECTION_DOMAIN, ONLINE_MODELS_DOMAIN, type OnlineModelCatalog } from '@/config/onlineModels'
 
 const DATABASE_NAME = 'saber-public-credentials'
@@ -85,6 +80,7 @@ async function loadRecords(): Promise<BrowserCredentialRecord[]> {
 }
 
 async function uploadLease(record: BrowserCredentialRecord): Promise<void> {
+  if (record.ownerUserId !== ownerUserId) throw new Error('设置会话已切换')
   await apiClient.put(
     `/api/v2/browser-credentials/${encodeURIComponent(record.domain)}/${encodeURIComponent(record.provider)}`,
     { secret: record.secret },
@@ -153,48 +149,46 @@ async function migrateBrowserModels(document: V2SettingsDocument, records: Brows
       if (!(error instanceof DOMException) || error.name !== 'ConstraintError') throw error
     }
   }
-
 }
 
-export async function restoreBrowserCredentialLeases(document?: V2SettingsDocument): Promise<V2CredentialSummary[]> {
+export async function restoreBrowserCredentialLeases(document: V2SettingsDocument): Promise<V2CredentialSummary[]> {
+  if (!usesBrowserCredentials()) return []
+  const owner = ownerUserId
+  const catalog = document.settings.find(row => row.domain === ONLINE_MODELS_DOMAIN)?.payload as OnlineModelCatalog | undefined
+  const pending = new Set(document.pendingCredentialRefs)
   let records = await loadRecords()
-  if (document && records.some(record => record.domain !== ONLINE_CONNECTION_DOMAIN)) {
+  if (owner !== ownerUserId) return []
+  if (catalog && records.some(record => record.domain !== ONLINE_CONNECTION_DOMAIN)) {
     await migrateBrowserModels(document, records)
     records = await loadRecords()
   }
-  // The legacy preset key is copied into a model lease during migration.
-  const runtimeRecords = records.filter(record => record.domain !== 'custom_ai_profile')
-  await Promise.all(runtimeRecords.map(uploadLease))
-  return runtimeRecords.map(summary)
+  if (owner !== ownerUserId) return []
+  const active = new Set(catalog?.models.map(model => model.connection.id))
+  const prefill = new Set(Object.values(catalog?.providerDefaults ?? {}).map(connection => connection.id))
+  const visible: V2CredentialSummary[] = []
+  const leases = records.filter(record => {
+    const connection = record.domain === ONLINE_CONNECTION_DOMAIN
+    const inUse = connection && active.has(record.provider)
+    if (inUse || (connection && prefill.has(record.provider))) visible.push(summary(record))
+    return inUse || pending.has(`browser:${record.domain}:${record.provider}`)
+  })
+  await Promise.all(leases.map(uploadLease))
+  return visible
 }
 
-async function saveCredentialEdit(edit: V2CredentialEdit): Promise<BrowserCredentialRecord> {
-  const record: BrowserCredentialRecord = {
+export function prepareBrowserCredentialTransaction(transaction: V2SettingsTransaction) {
+  if (!usesBrowserCredentials()) return { transaction, commit: async () => [] as V2CredentialSummary[] }
+  const records = (transaction.credentialEdits ?? []).map(edit => ({
     key: recordKey(edit.domain, edit.provider),
     ownerUserId,
     domain: edit.domain,
     provider: edit.provider,
     secret: validatedSecret(edit.secret),
-  }
-  await transact<IDBValidKey>('readwrite', store => store.put(record))
-  await uploadLease(record)
-  return record
-}
-
-export async function prepareBrowserCredentialTransaction(
-  transaction: V2SettingsTransaction,
-): Promise<{
-  transaction: V2SettingsTransaction
-  summaries: V2CredentialSummary[]
-}> {
-  if (!usesBrowserCredentials()) return { transaction, summaries: [] }
-  const records = await Promise.all(
-    (transaction.credentialEdits ?? []).map(saveCredentialEdit),
-  )
+  }))
   return {
     transaction: {
       ...transaction,
-      providerSettings: (transaction.providerSettings ?? []).map(row => {
+      providerSettings: transaction.providerSettings?.map(row => {
         const clean = { ...row }
         delete clean.credentialEditRef
         delete clean.credentialVersionId
@@ -202,6 +196,14 @@ export async function prepareBrowserCredentialTransaction(
       }),
       credentialEdits: [],
     },
-    summaries: records.map(summary),
+    async commit(): Promise<V2CredentialSummary[]> {
+      // A rejected settings revision must never replace a local key or its live lease.
+      for (const record of records) {
+        if (record.ownerUserId !== ownerUserId) throw new Error('设置会话已切换')
+        await transact<IDBValidKey>('readwrite', store => store.put(record))
+        await uploadLease(record)
+      }
+      return records.map(summary)
+    },
   }
 }

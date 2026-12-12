@@ -21,19 +21,20 @@
   >
     <template #title>
       <span class="settings-modal__title">
-        <span aria-hidden="true">⚙️</span>
+        <UiIcon name="settings" size="20" />
         <span>设置</span>
       </span>
     </template>
 
     <ProductStatusBanner
-      v-if="!settingsStore.isBackendReady"
+      v-if="contentReady && !settingsStore.isBackendReady"
       class="settings-modal__restricted"
       tone="danger"
       role="alert"
       title="设置加载失败"
     >
-      {{ backendUnavailableMessage }}
+      {{ settingsStore.backendError || '暂时无法读取设置。' }}
+      <UiButton variant="link" @click="handleOpen">重试</UiButton>
     </ProductStatusBanner>
 
     <fieldset
@@ -50,7 +51,7 @@
         @update:active-tab="setActiveTab"
       />
 
-      <div v-if="contentReady" class="settings-modal__tab-content">
+      <div v-if="contentReady && settingsStore.isBackendReady" class="settings-modal__tab-content">
         <div
           v-if="hasVisitedTab('ocr')"
           v-show="activeTab === 'ocr'"
@@ -131,7 +132,7 @@
           <MoreSettings :active="isOpen && activeTab === 'more'" />
         </div>
       </div>
-      <p v-else class="settings-modal__loading">正在读取后端设置…</p>
+      <p v-else-if="!contentReady" role="status" class="settings-modal__loading">正在读取后端设置…</p>
     </fieldset>
 
     <template #footer>
@@ -140,8 +141,12 @@
           保存失败，部分修改尚未保存。可以继续编辑并重试；仍然关闭可能丢失未保存的修改。
         </ProductStatusBanner>
         <ProductActionRow aria-label="设置状态" variant="dialog">
-          <span v-if="activeTab !== 'online-models' || isSaving || closeSaveFailed" class="settings-modal__save-status">
-            {{ isSaving ? '正在保存…' : closeSaveFailed ? '上次关闭时保存失败' : '修改后自动保存' }}
+          <span
+            v-if="contentReady && settingsStore.isBackendReady && (activeTab !== 'online-models' || isSaving || closeSaveFailed)"
+            class="settings-modal__save-status"
+            role="status"
+          >
+            {{ isSaving ? '正在保存…' : closeSaveFailed ? '上次关闭时保存失败' : saveStatus }}
           </span>
           <UiButton v-if="closeSaveFailed" variant="secondary" :disabled="isSaving" @click="closeModal(true)">仍然关闭</UiButton>
           <UiButton variant="primary" :disabled="isSaving" @click="handleClose">完成</UiButton>
@@ -157,6 +162,7 @@ import { useSettingsStore } from '@/stores/settings'
 import { useRuntimeStore } from '@/stores/runtimeStore'
 import BaseModal from '@/components/common/BaseModal.vue'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import ProductSegmentedTabs from '@/components/product/ProductSegmentedTabs.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
@@ -203,7 +209,7 @@ type SettingsTabId =
 const activeTab = ref<SettingsTabId>('ocr')
 const visitedTabs = ref<Set<SettingsTabId>>(new Set(['ocr']))
 const contentReady = ref(false)
-const { isSaving: globalSaving, hasUnsavedChanges, persistChanges } = useSettingsAutoSave({
+const { isSaving: globalSaving, saveStatus, hasUnsavedChanges, persistChanges } = useSettingsAutoSave({
   source: () => [settingsStore.settings, settingsStore.textStyleDefaults,
     settingsStore.exportPreferences, settingsStore.providerConfigs, settingsStore.fontMatchingProvider],
   ready: () => isOpen.value && contentReady.value,
@@ -218,10 +224,6 @@ const closeSaveFailed = ref(false)
 const pluginSaving = ref(false)
 const isSaving = computed(() => globalSaving.value || pluginSaving.value)
 const browserExtensionSettings = ref<InstanceType<typeof BrowserExtensionSettings>>()
-const backendUnavailableMessage = computed(
-  () =>
-    settingsStore.backendError || '正在读取后端设置；完成前不展示或写入配置，也不调用 Provider。'
-)
 let openRequestId = 0
 
 const allTabs = [

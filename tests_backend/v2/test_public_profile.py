@@ -1386,6 +1386,40 @@ def test_only_assets_are_quota_limited_and_admin_can_change_the_limit(
     assert "assetQuotaOverrideBytes" not in usage
 
 
+def test_public_settings_only_request_leases_for_owned_unfinished_jobs(public_platform):
+    from src.backend_v2.content.repository import ContentRepository
+
+    engine = public_platform["engine"]
+    queue = JobQueueRepository(engine)
+    client, _ = _login(public_platform["app"], "alice", ALICE_PASSWORD)
+    other, _ = _login(public_platform["app"], "bob", BOB_PASSWORD)
+    ref = f"browser:online_model_connection:{uuid4()}"
+    url = "/api/v2/settings?domains=online_models"
+    with owner_scope(str(public_platform["alice"]["id"])):
+        content = ContentRepository(engine)
+        book = content.create_book(title="test book")
+        chapter = content.create_chapter(book_id=book["id"], title="test chapter")
+        job_id = queue.create_batch(display_name="lease test", specs=[JobSpec(
+            kind="translation", chapter_id=chapter["id"], book_id=book["id"],
+            config={"translation": {"credentialVersionId": ref}},
+            items=(JobItemSpec(page_id=None, step_kinds=("translate",)),),
+        )])["jobIds"][0]
+        worker = str(uuid4())
+        ProcessEpochRepository(engine).register(
+            EpochRegistration(epoch_id=worker, token="pending-lease", role="worker", pid=123)
+        )
+        assert queue.claim_next(worker_epoch_id=worker).job_id == job_id
+        queue.request_pause(job_id)
+    assert client.get(url, base_url=PUBLIC_BASE).get_json()["pendingCredentialRefs"] == [ref]
+    assert client.get("/api/v2/settings", base_url=PUBLIC_BASE).get_json()["pendingCredentialRefs"] == [ref]
+    translation = client.get("/api/v2/settings?domains=translation", base_url=PUBLIC_BASE).get_json()
+    assert "pendingCredentialRefs" not in translation
+    assert other.get(url, base_url=PUBLIC_BASE).get_json()["pendingCredentialRefs"] == []
+    with owner_scope(str(public_platform["alice"]["id"])):
+        queue.request_cancel(job_id)
+    assert client.get(url, base_url=PUBLIC_BASE).get_json()["pendingCredentialRefs"] == []
+
+
 def test_browser_credentials_are_memory_only_and_owner_scoped(
     public_platform,
     monkeypatch,

@@ -4,6 +4,7 @@ import OnlineModelControl from './OnlineModelControl.vue'
 import SelectControl from './SelectControl.vue'
 import NumberControl from './NumberControl.vue'
 import { getProviderManifest } from '../../../vue-frontend/src/config/aiProviders'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import ServiceFields, { type ServiceConfig } from './ServiceFields.vue'
 import { serviceDomains, useTranslatorSettings, type ServiceKey } from './useTranslatorSettings'
 import type { PluginSettingsApi } from '../../../vue-frontend/src/types/browserExtensionSettings'
@@ -36,7 +37,7 @@ const {
   globalApi,
   change,
   selectProvider,
-  selectOnlineModel,
+  selectBaiduOcr,
   onlineModels,
   load,
   save,
@@ -78,7 +79,7 @@ function patchService(patch: Partial<ServiceConfig>) {
     s.value!.translatePrompt = s.value!.translation[promptKey.value]
   change(serviceKey.value)
 }
-function provider(value: string) {
+function provider(value: string | OnlineModelChoice) {
   selectProvider(serviceKey.value, value)
   if (serviceKey.value === 'translation')
     s.value!.translatePrompt = s.value!.translation[promptKey.value]
@@ -223,7 +224,7 @@ const expansions = [
           <h3>百度 OCR</h3>
           <OnlineModelControl
             :api="api" role="ocr" :models="onlineModels" :model-id="s.baiduOcr.onlineModelId"
-            @select="selectOnlineModel('baiduOcr', $event)"
+            @select="selectBaiduOcr"
           />
           <label class="field"
             >源语言<SelectControl
@@ -254,7 +255,7 @@ const expansions = [
           :online-models="onlineModels"
           @provider="provider"
           @change="patchService"
-          @select-online="selectOnlineModel(serviceKey, $event)"
+          @select-online="provider"
         />
         <template v-if="section === 'ocr'"
           ><NumberControl

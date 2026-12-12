@@ -1833,6 +1833,7 @@ def test_web_and_extension_edit_the_same_plugin_settings(browser_platform):
 
 def test_plugin_snapshot_keeps_credentials_until_page_is_discarded(browser_platform):
     from src.backend_v2.browser_extension.settings import capture_session_settings
+    from src.backend_v2.settings.resolver import SettingsResolver
     from src.backend_v2.storage.platform_repositories import (
         SettingsRepository, SettingMutation, RevisionConflict,
     )
@@ -1841,6 +1842,9 @@ def test_plugin_snapshot_keeps_credentials_until_page_is_discarded(browser_platf
     _root, engine, app = browser_platform
     settings = SettingsRepository(engine)
     card = add_model_card(settings, "siliconflow", "test-model", "text", api_key="snapshot-test-key")
+    catalog = settings.load(domains=("online_models",))["settings"][0]
+    catalog["payload"]["models"][0]["providerDisplayName"] = "插件测试"
+    settings.save_transaction(settings=(SettingMutation("online_models", catalog["payload"], catalog["revision"]),))
     translation = settings.load(domains=("translation",))["settings"][0]
     translation["payload"]["translation"]["provider"] = card
     settings.save_transaction(settings=(SettingMutation("translation", translation["payload"], translation["revision"]),))
@@ -1852,6 +1856,10 @@ def test_plugin_snapshot_keeps_credentials_until_page_is_discarded(browser_platf
     catalog = settings.load(domains=("online_models",))["settings"][0]
     catalog["payload"]["models"] = []
     settings.save_transaction(settings=(SettingMutation("online_models", catalog["payload"], catalog["revision"]),))
+    resolved = SettingsResolver(engine).resolve_translation(
+        chapter_id=session["chapterId"], command={"mode": "standard", "executionMode": "sequential", "skipCompleted": False},
+    )
+    assert resolved["translation"]["providerDisplayName"] == "插件测试"
     with pytest.raises(RevisionConflict, match="referenced"):
         settings.delete_credential(credential["credentialId"])
     assert client.post(f"/api/v2/browser-extension/sessions/{session['id']}/discard", headers=HEADERS).status_code == 204

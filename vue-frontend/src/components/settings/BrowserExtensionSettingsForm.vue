@@ -76,6 +76,7 @@
 
 <script setup lang="ts">
 import { useId, watch } from 'vue'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import type { PluginSettingsApi } from '@/types/browserExtensionSettings'
 import { useBrowserExtensionSettings } from '@/composables/useBrowserExtensionSettings'
 import TextStyleForm from './TextStyleForm.vue'
@@ -112,10 +113,15 @@ const {
   changeProvider,
   markProvider,
   load,
+  refresh,
   save,
   fetchModels,
   testConnection,
 } = useBrowserExtensionSettings(props.api)
+const onlineModels = useOnlineModelsStore()
+watch(() => onlineModels.lastRemoval, removed => {
+  if (removed?.unbound.some(row => row.domain === 'browser_dom_agent')) void refresh()
+})
 watch([busy, saving], ([loading, submitting]) => emit('saving', loading || submitting), {
   flush: 'sync',
 })

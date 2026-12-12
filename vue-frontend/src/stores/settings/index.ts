@@ -1,5 +1,5 @@
 import { defineStore } from 'pinia'
-import { ref } from 'vue'
+import { ref, watch } from 'vue'
 import type { TextStyleSettings, TranslationSettings } from '@/types/settings'
 import { modelSelectionValue, onlineModelProvider } from '@/config/onlineModels'
 import { STORAGE_KEY_THEME } from '@/constants'
@@ -28,10 +28,7 @@ import {
   providerSettingIdentity,
   sameSettingValue,
 } from '@/utils/providerSettings'
-import {
-  prepareBrowserCredentialTransaction,
-  restoreBrowserCredentialLeases,
-} from '@/services/browserCredentials'
+import { prepareBrowserCredentialTransaction } from '@/services/browserCredentials'
 import {
   normalizeTextStyleSettings,
   parseCompleteTextStyleSettings,
@@ -48,6 +45,7 @@ import {
 } from './schema'
 import { useThemePreference } from './useThemePreference'
 import { proofreadingProviderDomain } from './proofreadingIdentity'
+import { modelSections, persistModelSelections, sanitizedSettingsPayload } from './modelBindings'
 import { useOnlineModelsStore } from '../onlineModelsStore'
 import {
   useOcrSettings,
@@ -178,42 +176,6 @@ function proofreadingProviderPayload(
   return payload as unknown as Record<string, unknown>
 }
 
-function modelSections(value: TranslationSettings) {
-  return [
-    ['translation', value.translation], ['hq', value.hqTranslation], ['plugin_agent', value.pluginAgent],
-    ['image_translation', value.imageTranslation],
-    ['ai_vision_ocr', value.aiVisionOcr], ['ocr', value.baiduOcr],
-    ...value.proofreading.rounds.map(round => [proofreadingProviderDomain(round.id), round] as const),
-  ] as const
-}
-
-function persistModelSelections(value: TranslationSettings): void {
-  for (const [, section] of modelSections(value)) {
-    const selector = modelSelectionValue(section)
-    Object.assign(section, { provider: selector })
-    delete section.onlineModelId
-  }
-}
-
-function sanitizedSettingsPayload(
-  value: TranslationSettings,
-): Record<string, unknown> {
-  const payload = deepClone(value) as TranslationSettings
-  delete (payload.translation as Partial<typeof payload.translation>).apiKey
-  delete (payload.hqTranslation as Partial<typeof payload.hqTranslation>).apiKey
-  delete (payload.pluginAgent as Partial<typeof payload.pluginAgent>).apiKey
-  delete (payload.aiVisionOcr as Partial<typeof payload.aiVisionOcr>).apiKey
-  delete (payload.baiduOcr as Partial<typeof payload.baiduOcr>).apiKey
-  delete (payload.baiduOcr as Partial<typeof payload.baiduOcr>).secretKey
-  persistModelSelections(payload)
-  payload.proofreading.rounds.forEach((round) => {
-    delete (round as Partial<typeof round>).apiKey
-  })
-  const backendPayload = payload as unknown as Record<string, unknown>
-  delete backendPayload.textStyle
-  return backendPayload
-}
-
 function parseBackendTranslationPayload(
   value: Record<string, unknown>,
   textStyle: TextStyleSettings,
@@ -337,6 +299,34 @@ export const useSettingsStore = defineStore('settings', () => {
   const promptsModule = usePromptsSettings(settings)
   const miscModule = useMiscSettings(settings)
 
+  const onlineModels = useOnlineModelsStore()
+  watch(() => onlineModels.lastRemoval, removed => {
+    if (!removed) return
+    // Only advance revisions we actually held. A newer edit from a different
+    // settings window must still conflict rather than being overwritten.
+    for (const { domain, revision, bookId, chapterId } of removed.unbound) {
+      if (bookId || chapterId) continue
+      if (domain === 'translation' && settingsRevision + 1 === revision) settingsRevision = revision
+      if (domain === 'font_matching' && fontMatchingRevision + 1 === revision) fontMatchingRevision = revision
+    }
+    for (const [identity, entry] of providerEntries) {
+      if (removed.ids.has(providerSettingIdentity(entry))) providerEntries.delete(identity)
+    }
+    for (const cache of Object.values(providerConfigs.value)) {
+      for (const [key, entry] of Object.entries(cache)) {
+        if (entry.onlineModelId && removed.ids.has(entry.onlineModelId)) delete cache[key]
+      }
+    }
+    for (const [, section] of modelSections(settings.value)) {
+      if (!section.onlineModelId || !removed.ids.has(section.onlineModelId)) continue
+      delete section.onlineModelId
+      if ('modelName' in section) {
+        section.modelName = ''
+        section.customBaseUrl = ''
+      }
+    }
+  }, { flush: 'sync' })
+
   function initSettings(): void {
     loadThemeFromStorage()
   }
@@ -426,9 +416,9 @@ export const useSettingsStore = defineStore('settings', () => {
     providerEntries = new Map(document.providerSettings.map(row => [credentialIdentity(row.domain, providerSettingIdentity(row)), deepClone(row)]))
     for (const row of document.providerSettings) {
       const cacheDomain = CACHE_BY_PROVIDER_DOMAIN[row.domain]
-      const id = row.payload.onlineModelId
-      if (cacheDomain && (!id || (cacheDomain === 'fontMatching' && id === fontModelId))) {
-        providerConfigs.value[cacheDomain][row.provider] = {
+      const key = providerSettingIdentity(row)
+      if (cacheDomain && (cacheDomain !== 'fontMatching' || !row.payload.onlineModelId || key === fontModelId)) {
+        providerConfigs.value[cacheDomain][cacheDomain === 'fontMatching' ? row.provider : key] = {
           ...deepClone(row.payload),
           apiKey: credentialText(
             document.credentials,
@@ -448,10 +438,12 @@ export const useSettingsStore = defineStore('settings', () => {
     }
     hydrateCredentialInputs()
     snapshotProviderConfigs()
+    // Only active form values have been normalized. Other cards already have their own server rows.
     for (const [cacheDomain, domain] of Object.entries(PROVIDER_DOMAIN_BY_CACHE) as Array<[ProviderCacheDomain, string]>) {
-      for (const [provider, config] of Object.entries(providerConfigs.value[cacheDomain])) {
-        seedProviderEntry(domain, provider, withoutApiKey(deepClone(config) as Record<string, unknown>))
-      }
+      if (cacheDomain === 'fontMatching') continue
+      const selection = settings.value[cacheDomain]
+      const config = providerConfigs.value[cacheDomain][selection.onlineModelId ?? selection.provider]
+      if (config) seedProviderEntry(domain, selection.provider, withoutApiKey(deepClone(config) as Record<string, unknown>))
     }
     seedProviderEntry('ocr', 'baidu', {
       version: settings.value.baiduOcr.version, sourceLanguage: settings.value.baiduOcr.sourceLanguage,
@@ -468,7 +460,10 @@ export const useSettingsStore = defineStore('settings', () => {
   function seedProviderEntry(domain: string, provider: string, payload: Record<string, unknown>): void {
     const identity = credentialIdentity(domain, providerSettingIdentity({ provider, payload }))
     const stored = providerEntries.get(identity)
-    providerEntries.set(identity, { domain, provider, payload, revision: stored?.revision ?? 0, credentialVersionId: stored?.credentialVersionId ?? null })
+    providerEntries.set(identity, {
+      domain, provider: stored?.provider ?? provider, payload, revision: stored?.revision ?? 0,
+      credentialVersionId: stored?.credentialVersionId ?? null,
+    })
   }
 
   function chapterWorkStatePayload(): Record<string, unknown> {
@@ -575,14 +570,8 @@ export const useSettingsStore = defineStore('settings', () => {
     loadPromise = (async () => {
       try {
         const document = await getV2Settings()
-        const browserCredentials = await restoreBrowserCredentialLeases(document)
-        document.credentials = mergeCredentialSummaries(
-          document.credentials,
-          browserCredentials,
-        )
-        const hydrated = hydrateFromBackendDocument(document)
-        if (!hydrated) return false
-        return true
+        await onlineModels.hydrate(document)
+        return hydrateFromBackendDocument(document)
       } catch (error) {
         isBackendReady.value = false
         backendError.value = error instanceof Error ? error.message : '设置加载失败'
@@ -659,13 +648,13 @@ export const useSettingsStore = defineStore('settings', () => {
       const updated = result.credentials.find(row => row.domain === entry.domain && row.provider === entry.provider)
       const identity = credentialIdentity(entry.domain, entry.provider)
       const baseline = providerEntries.get(identity)
-      const model = useOnlineModelsStore().choices.find(card => card.id === entry.provider)
+      const model = onlineModels.choices.find(card => card.id === entry.provider)
       const fields = model ? {
         onlineModelId: model.id,
         ...(entry.domain === 'ocr' ? { version: model.modelName }
           : { modelName: model.modelName, customBaseUrl: model.connection.baseUrl }),
       } : {}
-      providerEntries.set(credentialIdentity(entry.domain, entry.provider), {
+      providerEntries.set(identity, {
         domain: entry.domain, provider: model ? onlineModelProvider(model.connection.provider) : baseline?.provider ?? entry.provider,
         revision: entry.revision,
         payload: { ...deepClone(baseline?.payload ?? {}), ...deepClone(change.payload), ...fields },
@@ -701,7 +690,7 @@ export const useSettingsStore = defineStore('settings', () => {
     } = {},
   ): void {
     const selector = providerSettingIdentity({ provider, payload: rawPayload })
-    if (selector === provider && modelSelectionValue({ provider }) === 'online') return
+    if (!rawPayload.onlineModelId && modelSelectionValue({ provider }) === 'online') return
     appendProviderSettingChange(providerSettings, credentialEdits, {
       domain, provider, payload: withoutApiKey(rawPayload), secret,
       stored: providerEntries.get(credentialIdentity(domain, selector)),
@@ -805,12 +794,12 @@ export const useSettingsStore = defineStore('settings', () => {
         backendError.value = null
         return true
       }
-      const prepared = await prepareBrowserCredentialTransaction(submitted)
+      const prepared = prepareBrowserCredentialTransaction(submitted)
       const result = await saveV2SettingsTransaction(prepared.transaction)
       applyTransactionResult(result, submitted)
       credentialSummaries.value = mergeCredentialSummaries(
         credentialSummaries.value,
-        prepared.summaries,
+        await prepared.commit(),
       )
       backendError.value = null
       return true
@@ -885,7 +874,7 @@ export const useSettingsStore = defineStore('settings', () => {
         credentialEdits,
       }
       if (!submitted.settings?.length && !submitted.providerSettings?.length) return true
-      const prepared = await prepareBrowserCredentialTransaction(submitted)
+      const prepared = prepareBrowserCredentialTransaction(submitted)
       const result = await saveV2SettingsTransaction(prepared.transaction)
 
       credentialSummaries.value = mergeCredentialSummaries(
@@ -895,7 +884,7 @@ export const useSettingsStore = defineStore('settings', () => {
       applyTransactionResult(result, submitted)
       credentialSummaries.value = mergeCredentialSummaries(
         credentialSummaries.value,
-        prepared.summaries,
+        await prepared.commit(),
       )
       backendError.value = null
       return true

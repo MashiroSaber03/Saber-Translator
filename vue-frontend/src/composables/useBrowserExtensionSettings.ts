@@ -5,6 +5,8 @@ import type { components } from '../api/generated/v2'
 import type { PluginSettingsApi } from '../types/browserExtensionSettings'
 import type { TextStyleSettings } from '../types/textStyleSettings'
 import { parseCompleteTextStyleSettings } from '../defaults/textStyleDefaults'
+import { deepClone } from '../utils/deepClone'
+import { createDefaultOpenAiOptions } from '../utils/openaiOptions'
 import { appendProviderSettingChange, findProviderSetting, providerSettingIdentity, sameSettingValue } from '../utils/providerSettings'
 export function useBrowserExtensionSettings(api: PluginSettingsApi) {
   type Schema = components['schemas']
@@ -75,8 +77,10 @@ export function useBrowserExtensionSettings(api: PluginSettingsApi) {
     drafts.value[value] = {
       modelName: active ? String(initial.modelName) : '',
       customBaseUrl: active ? String(initial.customBaseUrl) : '',
-      openaiOptions: structuredClone(initial.openaiOptions) as Record<string, unknown>,
-      ...structuredClone(stored?.payload ?? {}),
+      openaiOptions: active
+        ? structuredClone(initial.openaiOptions) as Record<string, unknown>
+        : { ...createDefaultOpenAiOptions({ request: { forceJsonOutput: true } }) },
+      ...deepClone(stored?.payload ?? {}),
     }
   }
   function changeProvider(value: string | number) {

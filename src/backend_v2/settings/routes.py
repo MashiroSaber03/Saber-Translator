@@ -134,12 +134,9 @@ def create_settings_blueprint(
         document = settings_repository().load(
             domains=domains,
             book_id=request.args.get("book_id"),
+            browser_credentials=profile.browser_credentials,
         )
         public_access.apply_settings_document(document)
-        if profile.browser_credentials:
-            document["credentials"] = []
-            for row in document.get("providerSettings", []):
-                row["credentialVersionId"] = None
         return jsonify(document)
 
     @blueprint.delete("/credentials/<credential_id>")

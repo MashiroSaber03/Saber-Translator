@@ -156,7 +156,7 @@
 
 <script setup lang="ts">
 import OnlineModelSelect from './OnlineModelSelect.vue'
-import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
@@ -232,8 +232,8 @@ function updateHqString(
 }
 
 function selectOnlineModel(model: OnlineModelChoice) {
-  handleProviderChange(onlineModelProvider(model.connection.provider))
-  settingsStore.updateHqTranslation({ ...settingsStore.getModelOptions('hq', model.id), ...onlineSelection(model) })
+  modelDiscovery.invalidate()
+  settingsStore.setHqProvider(model)
 }
 
 function updateHqModel(value: UiSelectValue): void {

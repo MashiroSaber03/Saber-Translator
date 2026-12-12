@@ -22,9 +22,11 @@ from sqlalchemy.exc import IntegrityError
 
 from src.backend_v2.auth.credential_broker import (
     credential_reference,
+    parse_credential_reference,
     resolve_credential_reference,
 )
 from src.backend_v2.auth.ownership import effective_owner_id
+from src.backend_v2.redaction import credential_version_references
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.backend_v2.serialization import canonical_json as _canonical_json
 from src.backend_v2.timestamps import utcnow as _utcnow
@@ -47,6 +49,7 @@ from src.backend_v2.storage.defaults import FACTORY_PROMPTS, DEFAULT_FONT_ID
 from src.backend_v2.storage.font_files import DISPLAY_NAMES, FONT_NAMESPACE, bundled_font_files, font_path, scan_font_files
 from src.backend_v2.settings.scope import SettingsScope
 from src.backend_v2.storage.schema import (
+    NONTERMINAL_JOB_STATUSES,
     PROMPT_TYPES,
     app_settings,
     book_settings,
@@ -59,6 +62,7 @@ from src.backend_v2.storage.schema import (
     fonts,
     pages,
     idempotency_records,
+    jobs,
     provider_rate_limits,
     provider_settings,
     prompts,
@@ -452,8 +456,7 @@ class SettingsRepository:
             )
         for mutation in (*settings, *book_settings_edits):
             prepare_model_options(connection, mutation.domain, mutation.payload, scope=self.scope)
-        if previous_catalog is not None:
-            self._update_online_model_bindings(connection, previous_catalog)
+        unbound = self._update_online_model_bindings(connection, previous_catalog) if previous_catalog is not None else []
         prompt_results = [
             _update_prompt(connection, mutation) for mutation in prompt_edits
         ]
@@ -463,11 +466,12 @@ class SettingsRepository:
             "providerSettings": provider_results,
             "credentials": credential_results,
             "prompts": prompt_results,
+            **({"modelUnbindings": unbound} if unbound else {}),
         }
 
     def _update_online_model_bindings(
         self, connection: Connection, previous: dict[str, Any],
-    ) -> None:
+    ) -> list[dict[str, object]]:
         catalog = online_models.OnlineModels(connection)
         for key, saved in online_models.connection_index(previous).items():
             current = catalog.connections.get(key)
@@ -491,7 +495,8 @@ class SettingsRepository:
                 provider_settings.c.provider == model_id,
             ))
         if not removed:
-            return
+            return []
+        changed_bindings: list[dict[str, object]] = []
         owned_books = select(books.c.id).where(books.c.owner_user_id == effective_owner_id())
         for table, owner, field, revision_field in (
             (app_settings, app_settings.c.owner_user_id == effective_owner_id(), "payload_json", "revision"),
@@ -507,10 +512,17 @@ class SettingsRepository:
                         selected["provider"] = online_models.SLOT
                         changed = True
                 if changed:
+                    revision = row[revision_field] + 1
                     connection.execute(update(table).where(
                         *(column == row[column.name] for column in table.primary_key.columns)
-                    ).values({field: _canonical_json(payload), revision_field: row[revision_field] + 1,
-                              "updated_at": _utcnow()}))
+                    ).values({field: _canonical_json(payload), revision_field: revision, "updated_at": _utcnow()}))
+                    entry = {"domain": domain, "revision": revision}
+                    if table is chapters:
+                        entry["chapterId"] = row["id"]
+                    elif table is book_settings:
+                        entry["bookId"] = row["book_id"]
+                    changed_bindings.append(entry)
+        return changed_bindings
 
     @staticmethod
     def _prune_proofreading_provider_settings(
@@ -536,23 +548,13 @@ class SettingsRepository:
                 "proofreading provider settings must belong to active rounds"
             )
 
-        stored_provider_pairs = connection.execute(
-            select(provider_settings.c.domain, provider_settings.c.provider).where(
-                provider_settings.c.domain.like("proofreading_%"),
-                provider_settings.c.owner_user_id == effective_owner_id(),
-            )
-        ).all()
-        for domain, provider in stored_provider_pairs:
-            pair = (str(domain), str(provider))
-            if pair in active_pairs:
-                continue
-            connection.execute(
-                delete(provider_settings).where(
-                    provider_settings.c.domain == pair[0],
-                    provider_settings.c.provider == pair[1],
-                    provider_settings.c.owner_user_id == effective_owner_id(),
-                )
-            )
+        # Switching cards must not discard another card's options in the same round.
+        active_rounds = {domain for domain, _ in active_pairs}
+        connection.execute(delete(provider_settings).where(
+            provider_settings.c.owner_user_id == effective_owner_id(),
+            provider_settings.c.domain.startswith("proofreading_", autoescape=True),
+            provider_settings.c.domain.not_in(active_rounds),
+        ))
 
     @staticmethod
     def _validate_transaction_keys(
@@ -610,6 +612,7 @@ class SettingsRepository:
         domains: tuple[str, ...] = (),
         book_id: str | None = None,
         runtime: bool = False,
+        browser_credentials: bool = False,
     ) -> dict[str, object]:
         if self.scope.browser_extension and book_id:
             raise ValueError("插件配置不包含书籍设置")
@@ -679,7 +682,7 @@ class SettingsRepository:
                 provider_payloads[(domain, provider)] = payload
                 configured_rows.append({
                     "domain": domain, "provider": actual_provider, "revision": row["revision"],
-                    "credentialVersionId": version,
+                    "credentialVersionId": None if browser_credentials else version,
                     "payload": {**payload, **({online_models.REFERENCE: model_id} if model_id else {})},
                 })
             card_views = {
@@ -707,7 +710,7 @@ class SettingsRepository:
                 if book_id
                 else []
             )
-            credential_rows = self._credential_summaries_from_connection(
+            credential_rows = [] if browser_credentials else self._credential_summaries_from_connection(
                 connection,
                 domains=(*scoped_domains, online_models.CREDENTIAL_DOMAIN) if online_models.DOMAIN in scoped_domains
                 else scoped_domains,
@@ -716,6 +719,18 @@ class SettingsRepository:
                     for row in configured_rows if row["credentialVersionId"] is not None
                 ),
             )
+            # Read the catalog and its remaining job references from the same snapshot.
+            pending_refs = None
+            if browser_credentials and (not domains or online_models.DOMAIN in domains):
+                pending = connection.scalars(select(jobs.c.config_json).where(
+                    jobs.c.owner_user_id == effective_owner_id(),
+                    jobs.c.status.in_(NONTERMINAL_JOB_STATUSES),
+                ))
+                pending_refs = sorted({
+                    ref for config in pending
+                    for ref in credential_version_references(json.loads(config)).values()
+                    if parse_credential_reference(ref) is not None
+                })
         document = {
             "settings": [
                 {
@@ -744,6 +759,8 @@ class SettingsRepository:
             "credentials": credential_rows,
         }
 
+        if pending_refs is not None:
+            document["pendingCredentialRefs"] = pending_refs
         self.scope.add_factory_defaults(document, domains)
         for row in document["settings"]:
             composed = compose_editable_settings(row["domain"], row["payload"], provider_payloads)

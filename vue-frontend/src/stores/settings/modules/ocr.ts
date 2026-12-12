@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue'
-import { normalizeProviderId } from '@/config/aiProviders'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import type {
   TranslationSettings,
   BaiduOcrSettings,
@@ -28,6 +28,7 @@ import {
   restoreProviderCacheEntry,
   saveProviderCacheEntry,
   snapshotProviderCredentials,
+  switchModel,
 } from '../providerConfigCache'
 import { createDefaultSettings } from '../defaults'
 
@@ -87,16 +88,8 @@ export function useOcrSettings(
     settings.value.hybridOcr = normalized.hybrid
   }
 
-  function setAiVisionOcrProvider(provider: string): void {
-    provider = normalizeProviderId(provider)
-    const previousProvider = settings.value.aiVisionOcr.provider
-    if (previousProvider === provider) return
-
-    saveAiVisionOcrProviderConfig(previousProvider)
-
-    settings.value.aiVisionOcr.provider = provider
-
-    restoreAiVisionOcrProviderConfig(provider)
+  function setAiVisionOcrProvider(selection: string | OnlineModelChoice): void {
+    switchModel(settings.value.aiVisionOcr, selection, saveAiVisionOcrProviderConfig, restoreAiVisionOcrProviderConfig)
 
     if (settings.value.aiVisionOcr.promptMode === 'paddleocr_vl') {
       settings.value.paddleOcrVl.sourceLanguage = inferPaddleOcrVlPromptLanguage(
@@ -150,7 +143,7 @@ export function useOcrSettings(
         }
         if (cached.minImageSize !== undefined) settings.value.aiVisionOcr.minImageSize = cached.minImageSize
       },
-      applyMissing: () => {
+      resetToDefaults: () => {
         clearProviderCredentials(settings.value.aiVisionOcr)
         settings.value.aiVisionOcr.openaiOptions = cloneOpenAiOptions(
           defaultAiVisionOcr.openaiOptions,

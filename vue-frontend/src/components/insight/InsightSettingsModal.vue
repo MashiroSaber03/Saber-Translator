@@ -43,7 +43,7 @@ const messageTone = computed(() => (testMessageType.value === 'error' ? 'danger'
 let messageTimer: ReturnType<typeof setTimeout> | null = null
 let savedConfig: ReturnType<typeof insightStore.getConfigForApi> | null = null
 let isMounted = true
-const { isSaving, persistChanges } = useSettingsAutoSave({
+const { isSaving, saveStatus, persistChanges } = useSettingsAutoSave({
   source: () => insightStore.getConfigForApi(),
   ready: () => backendConfigReady.value,
   save: async () => {
@@ -54,18 +54,14 @@ const { isSaving, persistChanges } = useSettingsAutoSave({
 })
 
 const settingsTabs = [
-  { id: 'vlm', label: 'VLM 多模态', glyph: '🖼️' },
-  { id: 'llm', label: 'LLM 对话', glyph: '💬' },
-  { id: 'batch', label: '批量分析', glyph: '📊' },
-  { id: 'embedding', label: '向量模型', glyph: '🔢' },
-  { id: 'reranker', label: '重排序', glyph: '🔄' },
-  { id: 'imagegen', label: '生图模型', glyph: '🎨' },
-  { id: 'prompts', label: '提示词', glyph: '📝' },
-] satisfies Array<{ id: InsightSettingsTabId; label: string; glyph: string }>
-
-function settingsTabGlyph(tabId: string): string {
-  return settingsTabs.find(tab => tab.id === tabId)?.glyph ?? ''
-}
+  { id: 'vlm', label: 'VLM 多模态' },
+  { id: 'llm', label: 'LLM 对话' },
+  { id: 'batch', label: '批量分析' },
+  { id: 'embedding', label: '向量模型' },
+  { id: 'reranker', label: '重排序' },
+  { id: 'imagegen', label: '生图模型' },
+  { id: 'prompts', label: '提示词' },
+] satisfies Array<{ id: InsightSettingsTabId; label: string }>
 
 function isInsightSettingsTabId(value: string): value is InsightSettingsTabId {
   return settingsTabs.some(tab => tab.id === value)
@@ -122,7 +118,9 @@ function showMessage(message: string, type: 'success' | 'error'): void {
   }, 3000)
 }
 
-onMounted(async () => {
+async function loadConfig() {
+  isLoadingConfig.value = true
+  testMessage.value = ''
   try {
     const loaded = await insightApi.getGlobalConfig()
     if (!isMounted) return
@@ -130,11 +128,13 @@ onMounted(async () => {
     savedConfig = loaded
     backendConfigReady.value = true
   } catch (error) {
-    showMessage(error instanceof Error ? error.message : '加载后端配置失败', 'error')
+    testMessage.value = error instanceof Error ? error.message : '加载后端配置失败'
   } finally {
     if (isMounted) isLoadingConfig.value = false
   }
-})
+}
+
+onMounted(loadConfig)
 
 onBeforeUnmount(() => {
   isMounted = false
@@ -157,20 +157,21 @@ onBeforeUnmount(() => {
       {{ testMessage }}
     </ProductStatusBanner>
 
-    <p v-if="isLoadingConfig" class="insight-settings-loading">正在读取后端配置…</p>
-    <ProductStatusBanner v-else-if="!backendConfigReady" tone="danger" title="设置加载失败">
-      {{ testMessage || '请关闭并重新打开设置后再编辑。' }}
+    <p v-if="isLoadingConfig" role="status" class="insight-settings-loading">正在读取后端配置…</p>
+    <ProductStatusBanner v-else-if="!backendConfigReady" tone="danger" role="alert" title="设置加载失败">
+      {{ testMessage }}
+      <UiButton variant="link" @click="loadConfig">重试</UiButton>
     </ProductStatusBanner>
     <fieldset v-else class="insight-settings-fields">
       <ProductSegmentedTabs
         :tabs="settingsTabs"
         :active-tab="activeSettingsTab"
         aria-label="漫画分析设置分类"
+        appearance="underline"
+        layout="scroll"
         class="insight-settings-tabs"
         @update:active-tab="updateSettingsTab"
-      >
-        <template #tabIcon="{ tab }">{{ settingsTabGlyph(tab.id) }}</template>
-      </ProductSegmentedTabs>
+      />
 
       <VlmSettingsTab
         v-if="hasVisitedSettingsTab('vlm')"
@@ -230,7 +231,9 @@ onBeforeUnmount(() => {
           保存失败，部分修改尚未保存。可以继续编辑并重试；仍然关闭可能丢失未保存的修改。
         </ProductStatusBanner>
         <ProductActionRow aria-label="漫画分析设置操作" variant="dialog">
-          <span class="insight-settings-save-status">{{ isSaving ? '正在保存…' : closeSaveFailed ? '上次关闭时保存失败' : '修改后自动保存' }}</span>
+          <span v-if="backendConfigReady" class="insight-settings-save-status" role="status">
+            {{ closeSaveFailed && !isSaving ? '上次关闭时保存失败' : saveStatus }}
+          </span>
           <UiButton v-if="closeSaveFailed" variant="secondary" :disabled="isSaving" @click="closeModal">仍然关闭</UiButton>
           <UiButton variant="primary" :disabled="isSaving" @click="handleClose">完成</UiButton>
         </ProductActionRow>
@@ -254,16 +257,10 @@ onBeforeUnmount(() => {
 }
 
 .insight-settings-tabs {
-  --product-segmented-tabs-active-background: var(--color-surface-brand);
-  --product-segmented-tabs-active-text: var(--color-text-inverse);
-  --product-segmented-tabs-active-shadow: none;
-  --product-segmented-tabs-background: transparent;
-  --product-segmented-tabs-padding: 0 0 8px;
-  --product-segmented-tabs-radius: 0;
-  --product-segmented-tabs-tab-radius: 4px;
+  --product-segmented-tabs-tab-padding: 12px;
+  --product-segmented-tabs-tab-font-size: 14px;
 
   margin-bottom: 16px;
-  border-width: 0 0 1px;
 }
 
 .insight-settings-message {

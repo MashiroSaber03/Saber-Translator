@@ -215,7 +215,7 @@
 <script setup lang="ts">
 import OnlineModelSelect from './OnlineModelSelect.vue'
 import ModelPicker from './ModelPicker.vue'
-import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
@@ -234,6 +234,7 @@ import {
   providerSupportsCapability,
 } from '@/config/aiProviders'
 import { useSettingsStore } from '@/stores/settings'
+import { DEFAULT_BAIDU_OCR } from '@/stores/settings/defaults'
 import {
   fetchModels as fetchV2Models,
   testAiVisionOcrConnection,
@@ -343,12 +344,18 @@ function updateBaiduLanguage(value: UiSelectValue): void {
 }
 function selectOcrModel(model: OnlineModelChoice): void {
   if (model.connection.provider === 'baidu_ocr') {
-    settingsStore.updateBaiduOcr({ onlineModelId: model.id, version: model.modelName, apiKey: '', secretKey: '' })
+    if (model.id !== settingsStore.settings.baiduOcr.onlineModelId) {
+      settingsStore.updateBaiduOcr({
+        sourceLanguage: DEFAULT_BAIDU_OCR.sourceLanguage,
+        ...settingsStore.getModelOptions('ocr', model.id),
+        onlineModelId: model.id, version: model.modelName, apiKey: '', secretKey: '',
+      })
+    }
     settingsStore.setOcrEngine('baidu_ocr')
     return
   }
-  handleAiVisionProviderChange(onlineModelProvider(model.connection.provider))
-  settingsStore.updateAiVisionOcr({ ...settingsStore.getModelOptions('ai_vision_ocr', model.id), ...onlineSelection(model) })
+  aiVisionModelDiscovery.invalidate()
+  settingsStore.setAiVisionOcrProvider(model)
   settingsStore.setOcrEngine('ai_vision')
 }
 function updateAiVisionModel(value: UiSelectValue): void {

@@ -71,10 +71,6 @@ export function providerRequiresBaseUrl(provider: string): boolean {
   return Boolean(getProviderManifest(provider)?.requiresBaseUrl)
 }
 
-export function providerRequiresApiKey(provider: string): boolean {
-  return Boolean(getProviderManifest(provider)?.requiresApiKey)
-}
-
 export function isLocalAiServiceUrl(baseUrl?: string | null): boolean {
   if (!baseUrl) return false
   try {

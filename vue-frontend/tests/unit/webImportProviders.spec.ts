@@ -34,30 +34,34 @@ describe('web import provider settings', () => {
     expect(settings.value.agent.provider).toBe('custom')
   })
 
-  it('remembers the selected online model when switching providers', () => {
+  it('selects the explicit card across suppliers and restores only the local service by provider', () => {
     const settings = ref(createDefaultWebImportSettings())
     const providerConfigs = ref(createDefaultWebImportProviderConfigs())
-    const { selectOnlineModel, setAgentProvider } = useWebImportSettings(settings, providerConfigs)
-    selectOnlineModel({
+    const { selectOnlineModel, setAgentProvider, setAgentModelName } = useWebImportSettings(settings, providerConfigs)
+    const first = {
       id: '11111111-1111-4111-8111-111111111111',
-      connection: { id: 'local-test-connection', provider: 'openai', baseUrl: 'https://openai.example/v1' },
-      modelName: 'gpt-web-import', operation: 'tools', extraBody: {},
+      connection: { id: 'connection-a', provider: 'openai', baseUrl: 'https://openai.example/v1' },
+      modelName: 'gpt-web-import', operation: 'tools' as const, extraBody: {},
+    }
+    const second = {
+      ...first, id: '22222222-2222-4222-8222-222222222222',
+      connection: { ...first.connection, id: 'connection-b', baseUrl: 'https://second.example/v1' },
+    }
+    setAgentProvider('ollama')
+    setAgentModelName('offline')
+    selectOnlineModel(first)
+    selectOnlineModel(second)
+    expect(settings.value.agent).toMatchObject({
+      onlineModelId: second.id, apiKey: '', modelName: second.modelName, customBaseUrl: second.connection.baseUrl,
     })
-
-    setAgentProvider('deepseek')
-
-    expect(providerConfigs.value.agent.openai).toEqual({
-      onlineModelId: '11111111-1111-4111-8111-111111111111',
-      apiKey: '',
-      modelName: 'gpt-web-import',
-      customBaseUrl: 'https://openai.example/v1',
-    })
-    expect(settings.value.agent.apiKey).toBe('')
-    expect(settings.value.agent.modelName).toBe('')
-    expect(settings.value.agent.customBaseUrl).toBe('')
+    setAgentProvider('ollama')
     expect(settings.value.agent.onlineModelId).toBeUndefined()
-    setAgentProvider('openai')
-    expect(settings.value.agent.onlineModelId).toBe('11111111-1111-4111-8111-111111111111')
+    expect(settings.value.agent.modelName).toBe('offline')
+    expect(settings.value.agent.customBaseUrl).toBe('')
+    selectOnlineModel(first)
+    expect(settings.value.agent.onlineModelId).toBe(first.id)
+    expect(settings.value.agent.customBaseUrl).toBe(first.connection.baseUrl)
+    expect(Object.keys(providerConfigs.value.agent)).toEqual(['ollama'])
   })
 
   it('accepts only the current web-import payload schema and providers', () => {

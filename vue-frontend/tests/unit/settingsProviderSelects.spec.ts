@@ -170,6 +170,35 @@ describe('settings provider select contracts', () => {
     wrapper.unmount()
   })
 
+  it('retries the same model when the catalog was saved but the browser credential failed', async () => {
+    const store = useOnlineModelsStore()
+    const save = vi.spyOn(store, 'save').mockImplementationOnce(async next => {
+      store.catalog = next
+      throw new Error('凭据暂不可用')
+    }).mockResolvedValueOnce()
+    const options = globalMountOptions(pinia)
+    const wrapper = mount(OnlineModelEditor, {
+      props: { role: 'font_matching' },
+      global: { ...options.global, stubs: { ...options.global.stubs, Teleport: true } },
+    })
+    await flushPromises()
+    wrapper.findAllComponents(UiSelect)[0]!.vm.$emit('change', 'gemini_decisions')
+    await flushPromises()
+    await wrapper.get('#online-model-api_key').setValue('test-only')
+    const add = wrapper.findAll('button').find(button => button.text() === '添加')!
+    await add.trigger('click')
+    await flushPromises()
+    expect(wrapper.text()).toContain('凭据暂不可用')
+    expect(wrapper.emitted('saved')).toBeUndefined()
+    await add.trigger('click')
+    await flushPromises()
+    expect(save).toHaveBeenCalledTimes(2)
+    expect(save.mock.calls[1]).toEqual(save.mock.calls[0])
+    expect(save.mock.calls[1]![0].models).toHaveLength(1)
+    expect(wrapper.emitted('saved')).toHaveLength(1)
+    wrapper.unmount()
+  })
+
   it('uses fixed select primitives for flat OCR enum fields', () => {
     const wrapper = mount(OcrSettings, globalMountOptions(pinia))
     const optionValues = mountedSelectOptionValues(wrapper)

@@ -27,7 +27,7 @@ import { useTaskCenterStore } from '@/stores/taskCenterStore'
 import type { V2JobEvent } from '@/api/v2/jobs'
 import type { PluginAgentProvider } from '@/types/settings'
 import { isLocalProviderId, providerRequiresApiKeyForBaseUrl } from '@/config/aiProviders'
-import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import { sanitizeHtml } from '@/utils/sanitizeHtml'
 import { useToast } from '@/utils/toast'
 import {
@@ -423,8 +423,7 @@ export function usePluginAgentModal(props: PluginAgentModalProps, emit: PluginAg
 
   function selectOnlineModel(choice: OnlineModelChoice): void {
     modelDiscovery.invalidate()
-    settingsStore.setPluginAgentProvider(onlineModelProvider(choice.connection.provider) as PluginAgentProvider)
-    settingsStore.updatePluginAgent({ ...settingsStore.getModelOptions('plugin_agent', choice.id), ...onlineSelection(choice) })
+    settingsStore.setPluginAgentProvider(choice)
   }
 
   function updateAgentNumber(

@@ -54,12 +54,9 @@ import {
   type V2InsightPageDetail,
   type V2InsightPageSummary,
 } from '@/api/v2/insight'
-import {
-  prepareBrowserCredentialTransaction,
-  restoreBrowserCredentialLeases,
-} from '@/services/browserCredentials'
+import { prepareBrowserCredentialTransaction } from '@/services/browserCredentials'
 import { deepClone } from '@/utils/deepClone'
-import { appendProviderSettingChange, boundProviderCredential, findProviderSetting, mergeCredentialSummaries, providerSettingIdentity, sameSettingValue } from '@/utils/providerSettings'
+import { appendProviderSettingChange, boundProviderCredential, findProviderSetting, providerSettingIdentity, sameSettingValue } from '@/utils/providerSettings'
 import { getProviderDefaultModel } from '@/config/aiProviders'
 import { modelSelectionValue } from '@/config/onlineModels'
 import {
@@ -1493,10 +1490,6 @@ const INSIGHT_MODEL_SECTIONS = ['vlm', 'chat', 'embedding', 'reranker', 'imageGe
 
 export async function getGlobalConfig(): Promise<InsightSettingsSnapshot> {
   const [document, prompts] = await Promise.all([getV2Settings(INSIGHT_DOMAINS), listV2Prompts()])
-  document.credentials = mergeCredentialSummaries(
-    document.credentials,
-    await restoreBrowserCredentialLeases(),
-  )
   const appEntry = document.settings.find(row => row.domain === 'insight')
   if (!appEntry) throw new Error('后端 Insight 设置缺失')
   const app = requireInsightAppPayload(appEntry.payload)
@@ -1643,10 +1636,6 @@ export async function saveGlobalConfig(
     getV2Settings(INSIGHT_DOMAINS),
     listV2Prompts(),
   ])
-  document.credentials = mergeCredentialSummaries(
-    document.credentials,
-    await restoreBrowserCredentialLeases(),
-  )
   const currentApp = document.settings.find(row => row.domain === 'insight')
   if (!currentApp) throw new Error('后端 Insight 设置缺失')
   const { config, providerDrafts } = snapshot
@@ -1801,8 +1790,9 @@ export async function saveGlobalConfig(
     promptEdits,
   }
   if (transaction.settings?.length || providerSettings.length || promptEdits.length) {
-    const prepared = await prepareBrowserCredentialTransaction(transaction)
+    const prepared = prepareBrowserCredentialTransaction(transaction)
     await saveV2SettingsTransaction(prepared.transaction)
+    await prepared.commit()
   }
   return deepClone(snapshot)
 }

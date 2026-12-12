@@ -84,7 +84,6 @@ export interface WebImportSettings {
 }
 
 export interface WebImportAgentProviderConfig {
-  onlineModelId?: string
   apiKey: string
   modelName: string
   customBaseUrl: string

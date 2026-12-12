@@ -6238,6 +6238,10 @@ components:
       additionalProperties: false
       required: [settings, bookSettings, providerSettings, credentials]
       properties:
+        pendingCredentialRefs:
+          description: Browser credential references still needed by this user's unfinished tasks.
+          type: array
+          items: {type: string}
         settings:
           type: array
           items: {$ref: "#/components/schemas/SettingEntry"}
@@ -6342,12 +6346,17 @@ components:
         domain: {type: string}
         provider: {type: string}
         bookId: {$ref: "#/components/schemas/Uuid"}
+        chapterId: {$ref: "#/components/schemas/Uuid"}
         revision: {type: integer, minimum: 1}
     SettingsTransactionResult:
       type: object
       additionalProperties: false
       required: [settings, bookSettings, providerSettings, credentials, prompts]
       properties:
+        modelUnbindings:
+          description: Revisions advanced by removing a selected online model in this transaction.
+          type: array
+          items: {$ref: "#/components/schemas/SettingMutationResult"}
         settings:
           type: array
           items: {$ref: "#/components/schemas/SettingMutationResult"}

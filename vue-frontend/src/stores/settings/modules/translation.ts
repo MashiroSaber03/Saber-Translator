@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue'
-import { normalizeProviderId } from '@/config/aiProviders'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import type {
   TranslationSettings,
   TranslationServiceSettings,
@@ -18,6 +18,7 @@ import {
   restoreProviderCacheEntry,
   saveProviderCacheEntry,
   snapshotProviderCredentials,
+  switchModel,
 } from '../providerConfigCache'
 import { createDefaultSettings } from '../defaults'
 
@@ -30,17 +31,8 @@ export function useTranslationSettings(
   const translationProvider = computed(() => settings.value.translation.provider)
   const defaultTranslation = createDefaultSettings().translation
 
-  function setTranslationProvider(provider: TranslationProvider): void {
-    provider = normalizeProviderId(provider) as TranslationProvider
-    const previousProvider = settings.value.translation.provider
-    if (previousProvider === provider) return
-
-    saveTranslationProviderConfig(previousProvider)
-
-    settings.value.translation.provider = provider
-
-    restoreTranslationProviderConfig(provider)
-
+  function setTranslationProvider(selection: TranslationProvider | OnlineModelChoice): void {
+    switchModel(settings.value.translation, selection, saveTranslationProviderConfig, restoreTranslationProviderConfig)
   }
 
   function updateTranslationService(updates: TranslationServiceUiUpdates): void {
@@ -107,7 +99,7 @@ export function useTranslationSettings(
         }
         if (cached.translationMode !== undefined) settings.value.translation.translationMode = cached.translationMode
       },
-      applyMissing: () => {
+      resetToDefaults: () => {
         clearProviderCredentials(settings.value.translation)
         settings.value.translation.openaiOptions = cloneOpenAiOptions(
           defaultTranslation.openaiOptions,

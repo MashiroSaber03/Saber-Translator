@@ -3,6 +3,7 @@ import { createPinia, setActivePinia } from 'pinia'
 
 import type { V2SettingsDocument, V2SettingsTransaction } from '@/api/v2/settings'
 import { useSettingsStore } from '@/stores/settings'
+import { useOnlineModelsStore } from '@/stores/onlineModelsStore'
 import { createDefaultSettings } from '@/stores/settings/defaults'
 import { parseCurrentSettings } from '@/stores/settings/schema'
 import { deepClone } from '@/utils/deepClone'
@@ -66,6 +67,40 @@ describe('settings store current schema boundaries', () => {
       credentials: [],
       prompts: [],
     })
+  })
+
+  it.each([[9, 9], [11, 8]])('handles model deletion at revision %i without replacing other edits', async (deletedAt, expected) => {
+    const store = useSettingsStore()
+    const models = useOnlineModelsStore()
+    const card = (id: string) => ({
+      id, modelName: id, operation: 'vision' as const, extraBody: {},
+      connection: { id, provider: 'openai', baseUrl: '' },
+    })
+    const a = card('11111111-1111-4111-8111-111111111111')
+    const b = card('22222222-2222-4222-8222-222222222222')
+    const initial = createDefaultSettings()
+    initial.translation.provider = 'openai'
+    initial.translation.onlineModelId = a.id
+    initial.translation.modelName = a.modelName
+    expect(store.hydrateFromBackendDocument(settingsDocument(initial))).toBe(true)
+    models.catalog = { providerDefaults: {}, models: [a, b] }
+    models.loaded = true
+    store.settings.targetLanguage = 'en'
+    settingsApiMocks.saveV2SettingsTransaction.mockResolvedValueOnce({
+      settings: [{ domain: 'online_models', revision: 2 }],
+      credentials: [],
+      modelUnbindings: [{ domain: 'translation', revision: deletedAt }],
+    })
+    await models.save({ providerDefaults: {}, models: [b] })
+    expect(store.settings.translation.onlineModelId).toBeUndefined()
+    store.setTranslationProvider(b)
+    await store.saveToBackend()
+    const sent = settingsApiMocks.saveV2SettingsTransaction.mock.calls.at(-1)![0] as V2SettingsTransaction
+    expect(sent.settings).toContainEqual(expect.objectContaining({
+      domain: 'translation', baseRevision: expected,
+      payload: expect.objectContaining({ targetLanguage: 'en', translation: expect.objectContaining({ provider: b.id }) }),
+    }))
+    expect(JSON.stringify(sent)).not.toContain(a.id)
   })
 
   it('uses factory runtime options for a provider with no saved memory', () => {

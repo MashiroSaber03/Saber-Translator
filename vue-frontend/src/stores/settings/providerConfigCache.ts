@@ -1,4 +1,5 @@
 import { normalizeProviderId } from '@/config/aiProviders'
+import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
 
 export type ProviderCredentialConfig = {
   onlineModelId?: string
@@ -14,13 +15,31 @@ export type ProviderCredentialTarget = {
   customBaseUrl: string
 }
 
+export function switchModel(
+  target: ProviderCredentialTarget & { provider: string },
+  selection: string | OnlineModelChoice,
+  save: (provider: string) => void,
+  restore: (key: string) => void,
+): boolean {
+  const provider = typeof selection === 'string'
+    ? normalizeProviderId(selection)
+    : onlineModelProvider(selection.connection.provider)
+  const key = typeof selection === 'string' ? provider : selection.id
+  if ((target.onlineModelId ?? target.provider) === key) return false
+
+  save(target.provider)
+  target.provider = provider
+  restore(key)
+  if (typeof selection !== 'string') Object.assign(target, onlineSelection(selection))
+  return true
+}
+
 type NormalizeProvider = (provider: string) => string | null
 
 type SaveProviderCacheEntryOptions<TConfig> = {
   provider: string
   cache: Record<string, TConfig>
   buildConfig: () => TConfig
-  persist?: () => void
   normalizeProvider?: NormalizeProvider
 }
 
@@ -28,12 +47,8 @@ type RestoreProviderCacheEntryOptions<TConfig> = {
   provider: string
   cache: Record<string, TConfig>
   applyCached: (config: TConfig) => void
-  applyMissing: () => void
+  resetToDefaults: () => void
   normalizeProvider?: NormalizeProvider
-}
-
-function defaultNormalizeProvider(provider: string): string {
-  return normalizeProviderId(provider)
 }
 
 function getProviderCacheKey(provider: string, normalizeProvider: NormalizeProvider): string | null {
@@ -70,35 +85,30 @@ export function clearProviderCredentials(target: ProviderCredentialTarget): void
   target.customBaseUrl = ''
 }
 
-export function saveProviderCacheEntry<TConfig>({
+export function saveProviderCacheEntry<TConfig extends ProviderCredentialConfig>({
   provider,
   cache,
   buildConfig,
-  persist,
-  normalizeProvider = defaultNormalizeProvider,
+  normalizeProvider = normalizeProviderId,
 }: SaveProviderCacheEntryOptions<TConfig>): void {
   const providerKey = getProviderCacheKey(provider, normalizeProvider)
   if (!providerKey) return
 
-  cache[providerKey] = buildConfig()
-  persist?.()
+  const config = buildConfig()
+  cache[config.onlineModelId ?? providerKey] = config
 }
 
 export function restoreProviderCacheEntry<TConfig>({
   provider,
   cache,
   applyCached,
-  applyMissing,
-  normalizeProvider = defaultNormalizeProvider,
+  resetToDefaults,
+  normalizeProvider = normalizeProviderId,
 }: RestoreProviderCacheEntryOptions<TConfig>): void {
   const providerKey = getProviderCacheKey(provider, normalizeProvider)
   if (!providerKey) return
 
   const cached = cache[providerKey]
-  if (cached) {
-    applyCached(cached)
-    return
-  }
-
-  applyMissing()
+  resetToDefaults()
+  if (cached) applyCached(cached)
 }

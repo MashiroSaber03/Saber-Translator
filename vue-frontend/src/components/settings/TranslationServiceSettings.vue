@@ -42,4 +42,11 @@ function setActiveTab(id: string) {
   max-width: 100%;
   margin-bottom: 16px;
 }
+
+@media (--breakpoint-md-down) {
+  .translation-service-settings__tabs {
+    --product-segmented-tabs-tab-font-size: 14px;
+    --product-segmented-tabs-tab-padding: 8px;
+  }
+}
 </style>

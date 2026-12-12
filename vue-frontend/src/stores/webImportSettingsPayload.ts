@@ -224,19 +224,14 @@ function parseCurrentWebImportSettings(value: unknown): WebImportSettings | null
 }
 
 function parseCurrentAgentProviderConfig(value: unknown): WebImportAgentProviderConfig | null {
-  if (!isPlainRecord(value)) return null
-  const { onlineModelId, ...config } = value
-  if ((onlineModelId !== undefined && typeof onlineModelId !== 'string')
-    || !hasExactKeys(config, ['apiKey', 'modelName', 'customBaseUrl'])) {
-    return null
-  }
+  if (!isPlainRecord(value) || !hasExactKeys(value, ['apiKey', 'modelName', 'customBaseUrl'])) return null
   const apiKey = parseString(value.apiKey)
   const modelName = parseString(value.modelName)
   const customBaseUrl = parseString(value.customBaseUrl)
   if (apiKey === null || modelName === null || customBaseUrl === null) {
     return null
   }
-  return { apiKey, modelName, customBaseUrl, ...(onlineModelId ? { onlineModelId } : {}) }
+  return { apiKey, modelName, customBaseUrl }
 }
 
 function parseCurrentProviderConfigs(value: unknown): WebImportProviderConfigs | null {

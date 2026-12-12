@@ -14,7 +14,7 @@ export const useLocalModelsStore = defineStore('localModels', () => {
   const submission = ref<string[] | null>(null)
   const readError = ref('')
   const actionError = ref('')
-  const error = computed(() => actionError.value || readError.value)
+  const error = computed(() => readError.value || actionError.value)
   const task = computed(() => catalog.value?.task)
   const activeTask = computed(() => {
     const current = task.value
@@ -90,5 +90,5 @@ export const useLocalModelsStore = defineStore('localModels', () => {
     return run([], cancelLocalModelInstall)
   }
 
-  return { catalog, source, loading, busy, progress, error, submission, submitting, task, activeTask, observe, refresh, install, cancel }
+  return { catalog, source, loading, busy, progress, error, readError, submission, submitting, task, activeTask, observe, refresh, install, cancel }
 })

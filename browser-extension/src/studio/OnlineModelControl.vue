@@ -54,7 +54,7 @@ async function addOnlineModel() {
       :models="catalog ?? models" :model-id="modelId"
       :local-provider="localProvider" :local-options="localOptions"
       :loading="loading" :error="error" add-label="在 Saber 添加在线模型"
-      @open="refresh" @add="addOnlineModel"
+      @open="refresh" @retry="refresh" @add="addOnlineModel"
       @select="emit('select', $event)" @local="emit('local', String($event))" />
   </div>
 </template>

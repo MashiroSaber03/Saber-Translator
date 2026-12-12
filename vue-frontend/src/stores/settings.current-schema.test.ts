@@ -243,6 +243,8 @@ describe('useSettingsStore backend-first loading', () => {
     expect(store.hydrateChapterWorkState('chapter-1', {
       translation: { provider: '11111111-1111-4111-8111-111111111111' },
     })).toBe(true)
+    expect(store.settings.translation.provider).toBe('siliconflow')
+    expect(store.settings.translation.onlineModelId).toBe('11111111-1111-4111-8111-111111111111')
 
     settingsApiMocks.getV2Settings.mockResolvedValueOnce({
       ...document,

@@ -208,12 +208,13 @@ describe('SettingsModal', () => {
       expect(wrapper.findAll('button').some(button => button.text().includes('保存设置'))).toBe(
         false
       )
-      expect(wrapper.text()).toContain('修改后自动保存')
+      expect(wrapper.text()).toContain('等待保存…')
 
       await vi.advanceTimersByTimeAsync(450)
       await flushPromises()
 
       expect(saveToBackendMock).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('已保存')
     } finally {
       vi.useRealTimers()
     }
@@ -273,7 +274,7 @@ describe('SettingsModal', () => {
 
       const doneButton = wrapper.findAll('button').find(button => button.text() === '完成')
       expect(doneButton?.attributes('disabled')).toBeUndefined()
-      expect(wrapper.text()).toContain('修改后自动保存')
+      expect(wrapper.text()).toContain('保存失败，修改尚未保存')
     } finally {
       vi.useRealTimers()
     }

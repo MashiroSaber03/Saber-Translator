@@ -142,6 +142,31 @@ describe('model management', () => {
     expect(api.getLocalModels).toHaveBeenCalledTimes(1)
   })
 
+  it('retries failed catalogs in place without changing the selection or installing a model', async () => {
+    vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
+    api.getLocalModels.mockRejectedValueOnce(new Error('无法读取安装状态'))
+    const wrapper = mount(ModelPicker, { props: {
+      label: 'OCR', role: 'ocr_picker', error: '在线模型读取失败',
+      localModelKeys: DETECTOR_MODEL_KEYS,
+      localOptions: [{ value: 'default', label: 'Default' }],
+    } })
+    await togglePicker(wrapper, true)
+    const errors = wrapper.findAll('[role="alert"]')
+    expect(errors[0]!.text()).toContain('在线模型读取失败')
+    expect(errors[1]!.text()).toContain('无法读取安装状态')
+    await errors[0]!.get('button').trigger('click')
+    expect(wrapper.emitted('retry')).toHaveLength(1)
+    await wrapper.setProps({ error: '' })
+    await errors[1]!.get('button').trigger('click')
+    await flushPromises()
+    expect(wrapper.find('[role="alert"]').exists()).toBe(false)
+    expect(wrapper.get('.model-picker__local-row button').attributes('disabled')).toBeUndefined()
+    expect(wrapper.text()).not.toContain('没有匹配')
+    expect(api.installLocalModels).not.toHaveBeenCalled()
+    expect(wrapper.emitted('local')).toBeUndefined()
+    wrapper.unmount()
+  })
+
   it('downloads selected detector dependencies through the shared task and waits for validation', async () => {
     vi.stubGlobal('IntersectionObserver', class { observe() {} disconnect() {} })
     const state = catalog()

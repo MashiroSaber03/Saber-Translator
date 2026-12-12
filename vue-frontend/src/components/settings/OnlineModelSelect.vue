@@ -40,7 +40,8 @@ function useCreatedModel(model: OnlineModelChoice) {
       :local-provider="localProvider" :local-options="localOptions" :local-model-keys="localModelKeys"
       :disabled="disabled"
       :loading="store.loading" :error="store.error"
-      @open="role && store.load()" @select="emit('select', $event)" @local="emit('local', String($event))"
+      @open="role && store.load()" @retry="store.load(true)"
+      @select="emit('select', $event)" @local="emit('local', String($event))"
       @add="adding = true"
     />
     <OnlineModelEditor v-if="adding && role" :role="role" @close="adding = false" @saved="useCreatedModel" />

@@ -4144,6 +4144,8 @@ export interface components {
             models: components["schemas"]["OnlineModel"][];
         };
         SettingsDocument: {
+            /** @description Browser credential references still needed by this user's unfinished tasks. */
+            pendingCredentialRefs?: string[];
             settings: components["schemas"]["SettingEntry"][];
             bookSettings: components["schemas"]["BookSettingEntry"][];
             providerSettings: components["schemas"]["ProviderSettingEntry"][];
@@ -4206,11 +4208,14 @@ export interface components {
             domain: string;
             provider?: string;
             bookId?: components["schemas"]["Uuid"];
+            chapterId?: components["schemas"]["Uuid"];
             revision: number;
         } & {
             [key: string]: unknown;
         };
         SettingsTransactionResult: {
+            /** @description Revisions advanced by removing a selected online model in this transaction. */
+            modelUnbindings?: components["schemas"]["SettingMutationResult"][];
             settings: components["schemas"]["SettingMutationResult"][];
             bookSettings: components["schemas"]["SettingMutationResult"][];
             providerSettings: components["schemas"]["SettingMutationResult"][];

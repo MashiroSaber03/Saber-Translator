@@ -12,6 +12,7 @@ import UiModelPicker from '@/components/ui/UiModelPicker.vue'
 import UiPasswordField from '@/components/ui/UiPasswordField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import { fetchV2ModelCatalog, runV2ConnectionTest } from '@/api/v2/settings'
+import { baiduVersionOptions } from '@/config/ocrChoices'
 import { getProviderManifest, isLocalAiServiceUrl } from '@/config/aiProviders'
 import {
   FIXED_TRANSLATION_SERVICES, ONLINE_MODEL_LABELS, ONLINE_SUPPLIERS,
@@ -29,6 +30,7 @@ const props = defineProps<{ model?: OnlineModelChoice; role?: OnlineModelRole }>
 const emit = defineEmits<{ saved: [model: OnlineModelChoice]; close: [] }>()
 
 const store = useOnlineModelsStore()
+const modelId = props.model?.id ?? createUuid()
 const suppliers = computed(() => ONLINE_SUPPLIERS.filter(
   option => !props.role || supportsOnlineModelRole(option.value, props.role),
 ))
@@ -66,10 +68,6 @@ const canSetAddress = computed(() => !!provider.value && !fixedTranslation.value
 const canFetch = computed(() => isDecision.value || !!getProviderManifest(provider.value)?.capabilities.includes('modelFetch'))
 const hasExtraBody = computed(() => ['vision', 'text', 'tools'].includes(draft.value.operation))
 const secretFields = computed(() => connectionSecretFields(provider.value))
-const ocrVariants = [
-  { value: 'standard', label: '标准版' },
-  { value: 'high_precision', label: '高精度版' },
-]
 
 async function initialize(force = false) {
   await store.load(force)
@@ -116,6 +114,13 @@ function setProvider(value: string | number) {
 function credentials(fields: Record<string, string>) {
   return Object.fromEntries(secretFields.value.map(({ key }) => [key, fields[key]?.trim() ?? '']))
 }
+
+// Saving the catalog can succeed before the browser credential is ready.
+// Retrying the same draft must keep both identities.
+const draftCredential = computed(() => ({
+  connection: { id: createUuid(), provider: provider.value, baseUrl: normalizedAddress.value },
+  fields: credentials(draft.value.secret),
+}))
 
 const diagnostic = computed(() => {
   if (!provider.value || !draft.value.operation || (!fixedTranslation.value && !draft.value.modelName.trim())) return
@@ -178,7 +183,7 @@ function save() {
   const operation = draft.value.operation
   if (!operation) return
   void run('save', async () => {
-    const fields = credentials(draft.value.secret)
+    const { fields, connection: newConnection } = draftCredential.value
     if (!isLocalAiServiceUrl(address.value) && Object.values(fields).some(value => !value)) {
       throw new Error('请填写此连接的凭据')
     }
@@ -187,12 +192,10 @@ function save() {
     // Existing cards and running jobs can still refer to the saved credential.
     const reuseCredential = current && normalizedAddress.value === current.baseUrl
       && sameSettingValue(credentials(store.secret(current.id)), fields)
-    const connection = reuseCredential ? current : {
-      id: createUuid(), provider: provider.value, baseUrl: normalizedAddress.value,
-    }
+    const connection = reuseCredential ? current : newConnection
     const displayName = draft.value.providerDisplayName.trim()
     const model: OnlineModelChoice = {
-      id: props.model?.id ?? createUuid(),
+      id: modelId,
       connection,
       modelName: draft.value.modelName.trim(),
       operation,
@@ -205,8 +208,8 @@ function save() {
       providerDefaults: props.model ? catalog.providerDefaults : {
         ...catalog.providerDefaults, [provider.value]: connection,
       },
-      models: props.model
-        ? catalog.models.map(row => row.id === model.id ? model : row)
+      models: catalog.models.some(row => row.id === modelId)
+        ? catalog.models.map(row => row.id === modelId ? model : row)
         : [...catalog.models, model],
     }, reuseCredential ? undefined : { id: connection.id, secret: fields })
     emit('saved', model)
@@ -284,7 +287,7 @@ async function remove() {
       </UiField>
       <UiField v-if="!fixedTranslation" class="online-model-editor__field" variant="settings" label="模型" control-id="online-model-name">
         <UiSelect
-          v-if="isBaiduOcr" id="online-model-name" v-model="draft.modelName" :options="ocrVariants"
+          v-if="isBaiduOcr" id="online-model-name" v-model="draft.modelName" :options="baiduVersionOptions"
           :disabled="!!pending"
         />
         <UiModelPicker

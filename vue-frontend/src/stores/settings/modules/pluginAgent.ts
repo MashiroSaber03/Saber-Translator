@@ -1,5 +1,5 @@
 import { computed, type Ref } from 'vue'
-import { normalizeProviderId } from '@/config/aiProviders'
+import type { OnlineModelChoice } from '@/config/onlineModels'
 import { createDefaultSettings } from '../defaults'
 import {
   applyOpenAiOptionsPatch,
@@ -18,6 +18,7 @@ import {
   restoreProviderCacheEntry,
   saveProviderCacheEntry,
   snapshotProviderCredentials,
+  switchModel,
 } from '../providerConfigCache'
 
 export function usePluginAgentSettings(
@@ -32,14 +33,8 @@ export function usePluginAgentSettings(
     createDefaultSettings().pluginAgent.openaiOptions,
   )
 
-  function setProvider(provider: PluginAgentProvider): void {
-    provider = normalizeProviderId(provider) as PluginAgentProvider
-    const previousProvider = settings.value.pluginAgent.provider
-    if (previousProvider === provider) return
-
-    saveProviderConfig(previousProvider)
-    settings.value.pluginAgent.provider = provider
-    restoreProviderConfig(provider)
+  function setProvider(selection: PluginAgentProvider | OnlineModelChoice): void {
+    switchModel(settings.value.pluginAgent, selection, saveProviderConfig, restoreProviderConfig)
   }
 
   function updateAgent(updates: AgentUiUpdates): void {
@@ -70,11 +65,11 @@ export function usePluginAgentSettings(
       cache: providerConfigs.value.pluginAgent,
       applyCached: (cached) => {
         applyProviderCredentials(settings.value.pluginAgent, cached)
-        settings.value.pluginAgent.openaiOptions = cached.openaiOptions !== undefined
-          ? cloneOpenAiOptions(cached.openaiOptions)
-          : getDefaultOpenAiOptions()
+        if (cached.openaiOptions !== undefined) {
+          settings.value.pluginAgent.openaiOptions = cloneOpenAiOptions(cached.openaiOptions)
+        }
       },
-      applyMissing: () => {
+      resetToDefaults: () => {
         clearProviderCredentials(settings.value.pluginAgent)
         settings.value.pluginAgent.openaiOptions = getDefaultOpenAiOptions()
       },

@@ -16,6 +16,7 @@ const props = defineProps<ModelPickerProps & {
 const emit = defineEmits<{
   open: []
   add: []
+  retry: []
   select: [model: OnlineModelChoice]
   local: [value: UiSelectValue]
 }>()
@@ -96,7 +97,8 @@ function localRow(option: ModelPickerOption): ModelPickerOption {
   <ModelPickerPanel
     v-bind="panelProps" :local-options="options" :show-local-group="!!localModelKeys"
     :local-error="watchesCatalog ? localModels.error : undefined"
-    @open="onOpen" @close="open = false" @add="emit('add')"
+    :retry-local="localModels.readError ? localModels.refresh : undefined"
+    @open="onOpen" @retry="emit('retry')" @close="open = false" @add="emit('add')"
     @select="emit('select', $event)" @local="emit('local', $event)"
   />
 </template>

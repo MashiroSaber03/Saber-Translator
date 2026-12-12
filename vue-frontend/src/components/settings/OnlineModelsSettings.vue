@@ -59,7 +59,7 @@ function closeEditor() {
       />
       <UiButton
         class="online-models__add" variant="primary" size="sm" type="button"
-        :disabled="!store.loaded" @click="editing = null"
+        :disabled="!store.loaded || store.loading || !!store.error" @click="editing = null"
       >
         <UiIcon name="plus" size="16" />
         添加模型
@@ -81,8 +81,8 @@ function closeEditor() {
         <OnlineModelTags class="online-models__card-tags" :operation="model.operation" />
       </UiButton>
     </div>
-    <p v-else class="online-models__empty">
-      {{ store.loading ? '正在加载…' : query || filters.length ? '没有符合条件的模型' : '尚未添加在线模型' }}
+    <p v-else class="online-models__empty" role="status">
+      {{ store.loading ? '正在读取在线模型…' : query || filters.length ? '没有符合条件的模型' : '尚未添加在线模型' }}
     </p>
 
     <OnlineModelEditor
