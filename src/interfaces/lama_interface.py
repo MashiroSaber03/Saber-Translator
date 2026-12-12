@@ -1,7 +1,7 @@
 import os
 import logging
 import math
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager, nullcontext
 from threading import Lock
 import numpy as np
 import cv2
@@ -18,7 +18,7 @@ logger = logging.getLogger("LAMAInterface")
 import torch
 
 _lama_load_lock = Lock()
-
+_regional_fft_lock = Lock()
 
 
 # ============================================================
@@ -350,6 +350,20 @@ def lama_clean_object(image, mask, lama_model='lama_mpe', disable_resize=False):
     return Image.fromarray(result)
 
 
+@contextmanager
+def _regional_fft_cache():
+    # The cuFFT limit is shared by all crops on this device. Restore it before
+    # another regional repair reads it, including when inference fails.
+    with _regional_fft_lock:
+        cache = torch.backends.cuda.cufft_plan_cache
+        previous = cache.max_size
+        cache.max_size = min(previous, 32)
+        try:
+            yield
+        finally:
+            cache.max_size = previous
+
+
 def _clean_lama_regions(image, mask, lama_model, disable_resize):
     """Repair independent local targets from the same source, in FP32."""
     from src.interfaces.lama_mpe_interface import inpaint_with_model
@@ -364,12 +378,7 @@ def _clean_lama_regions(image, mask, lama_model, disable_resize):
         return Image.fromarray(output)
     inpainter = _loaded_lama_inpainter(lama_model)
     cuda = str(inpainter._device).startswith('cuda')
-    # Different crop shapes otherwise retain large CUDA/FFT caches for a whole page.
-    if cuda:
-        fft_cache = torch.backends.cuda.cufft_plan_cache
-        previous_cache_limit = fft_cache.max_size
-        fft_cache.max_size = min(previous_cache_limit, 32)
-    try:
+    with _regional_fft_cache() if cuda else nullcontext():
         for label in range(1, count):
             x, y, w, h = stats[label, :4]
             local = target[y:y+h, x:x+w] & (labels[y:y+h, x:x+w] == label)
@@ -394,9 +403,6 @@ def _clean_lama_regions(image, mask, lama_model, disable_resize):
                     inpainting_size=limit, disable_resize=disable_resize, use_bf16=False,
                 )
             output[top:bottom, left:right][local] = repaired[local]
-    finally:
-        if cuda:
-            fft_cache.max_size = previous_cache_limit
     return Image.fromarray(output)
 
 

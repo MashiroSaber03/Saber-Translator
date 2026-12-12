@@ -275,9 +275,7 @@ def test_model_release_includes_loaded_paddle_onnx_sessions(monkeypatch) -> None
     ("ocr", {"ocr": {
         "ocr_engine": "ai_vision", "enable_hybrid_ocr": True, "secondary_ocr_engine": "paddleocr_vl",
     }}, 1),
-    ("repair", {"inpainting": {"method": "lama"}}, 3),
-    ("repair", {"inpainting": {"method": "lama", "regional_inpainting": True}}, 1),
-    ("repair", {"inpainting": {"method": "flux3"}}, 1),
+    ("repair", {"inpainting": {"regional_inpainting": True}}, 3),
 ])
 def test_stage_concurrency_keeps_shared_inference_state_exclusive(kind, config, expected) -> None:
     assert WorkerModelLifecycle.stage_concurrency(kind, config, 3) == expected

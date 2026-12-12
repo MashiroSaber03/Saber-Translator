@@ -343,13 +343,8 @@ class WorkerModelLifecycle:
                 or detector.get("enable_saber_yolo_refine")
             ):
                 return 1
-        if kind == "repair":
-            repair = config.get("inpainting", {})
-            # FLUX.3 owns a single subprocess slot; regional LaMA adjusts the cuFFT cache.
-            if repair.get("method") == "flux3" or (
-                repair.get("method") == "lama" and repair.get("regional_inpainting")
-            ):
-                return 1
+        # Repair methods are selected per page. FLUX and CUDA regional LaMa
+        # guard their shared state at inference time.
         return requested
 
     def model_concurrency(self, config: Mapping[str, Any], requested: int) -> int:

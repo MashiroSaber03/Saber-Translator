@@ -1,3 +1,5 @@
+from concurrent.futures import ThreadPoolExecutor
+from threading import Event
 from types import SimpleNamespace
 
 import numpy as np
@@ -41,6 +43,50 @@ def test_regions_preserve_small_targets_and_use_unchanged_context(monkeypatch, m
     assert all(shape[0] < 600 and shape[1] < 900 for shape, _ in calls)
     assert np.all(actual[mask == 0] == 203)
     assert np.array_equal(actual[mask == 255], source[mask == 255])
+
+
+def test_regional_cuda_pages_restore_shared_cache_even_after_failure(monkeypatch):
+    cache = SimpleNamespace(max_size=4096)
+    gpu = SimpleNamespace(_device="cuda:0", _model=object())
+    first_active, second_ready, second_active, release = Event(), Event(), Event(), Event()
+    monkeypatch.setattr(lama_interface.torch.backends.cuda, "cufft_plan_cache", cache)
+    monkeypatch.setattr(lama_interface.torch.cuda, "empty_cache", lambda: None)
+
+    def load(model):
+        if model == "lama_manga":
+            second_ready.set()
+        return gpu
+
+    def predict(_model, _device, crop, mask, **kwargs):
+        assert cache.max_size == 32
+        if not first_active.is_set():
+            first_active.set()
+            assert release.wait(5)
+            raise RuntimeError("interrupted")
+        second_active.set()
+        return crop
+
+    def repair(model):
+        with Image.new("RGB", (48, 48)) as source, Image.new("L", source.size) as mask:
+            with lama_interface.clean_image_with_lama(source, mask, model, regional_inpainting=True) as result:
+                assert result.size == source.size
+
+    monkeypatch.setattr(lama_interface, "_loaded_lama_inpainter", load)
+    monkeypatch.setattr(lama_mpe_interface, "inpaint_with_model", predict)
+    with ThreadPoolExecutor(max_workers=2) as pool:
+        first = pool.submit(repair, "lama_mpe")
+        assert first_active.wait(5)
+        second = pool.submit(repair, "lama_manga")
+        try:
+            assert second_ready.wait(5)
+            assert not second_active.wait(0.1)
+        finally:
+            release.set()
+        with pytest.raises(RuntimeError, match="interrupted"):
+            first.result(timeout=5)
+        second.result(timeout=5)
+    assert second_active.is_set()
+    assert cache.max_size == 4096
 
 
 def test_automatic_mask_closes_holes_before_user_protection(monkeypatch):
