@@ -35,9 +35,10 @@ from src.backend_v2.jobs.repository import (
     JobConflict,
     JobQueueRepository,
 )
+from src.backend_v2.editing.native import NativeEditor
 from src.backend_v2.rendering.service import publish_png_asset
 from src.backend_v2.storage.database import read_transaction
-from src.backend_v2.storage.assets import AssetRecord, AssetStorageService
+from src.backend_v2.storage.assets import AssetRecord, AssetStorageService, is_image_translation_pointer
 from src.backend_v2.storage.defaults import image_translation_options
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.settings.online_models import apply_provider_secret
@@ -175,14 +176,6 @@ class TranslationAlgorithms(Protocol):
         user_mask: Image.Image | None = None,
         check_active: Callable[[], None] | None = None,
     ) -> Image.Image: ...
-
-    def render(
-        self,
-        clean_image: Image.Image,
-        bubble_payloads: list[dict[str, Any]],
-        config: Mapping[str, Any],
-    ) -> Image.Image: ...
-
 
 def _openai_options(value: object):
     from src.shared.openai_options import OpenAICompatibleOptions
@@ -1518,18 +1511,6 @@ class CoreTranslationAlgorithms:
         )
         return repaired
 
-    def render(
-        self,
-        clean_image: Image.Image,
-        bubble_payloads: list[dict[str, Any]],
-        config: Mapping[str, Any],
-    ) -> Image.Image:
-        from src.backend_v2.editing.native import NativeEditor
-
-        if config:
-            raise ValueError("render configuration fields are invalid")
-        return NativeEditor.render_image(clean_image, bubble_payloads)
-
 
 class TranslationPipelineService:
     def __init__(
@@ -1544,6 +1525,7 @@ class TranslationPipelineService:
         self.engine = engine
         self.jobs = jobs
         self.storage = AssetStorageService(data_root, engine)
+        self.editor = NativeEditor(self.storage)
         self.credentials = SettingsRepository(engine)
         self.algorithms = algorithms or CoreTranslationAlgorithms()
         self.plugin_runtime = plugin_runtime
@@ -1848,22 +1830,8 @@ class TranslationPipelineService:
         raw_content_value = result.get("rawContent")
         if not isinstance(raw_content_value, str) or not raw_content_value:
             raise JobConflict("HQ batch rawContent must be a non-empty string")
-        raw_content = raw_content_value
         batch_id = str(uuid.uuid4())
-        raw_asset = self.storage.publish_bytes(
-            raw_content.encode("utf-8"),
-            extension="json",
-            mime_type="application/json",
-            bind=lambda connection, asset_id: connection.execute(
-                insert(job_step_asset_outputs)
-                .values(
-                    job_step_id=str(prepared[0][0]["stepId"]),
-                    role="model_raw",
-                    asset_id=asset_id,
-                )
-                .prefix_with("OR REPLACE")
-            ),
-        )
+        raw_asset_id: str | None = None
 
         completed = 0
         for step, snapshot, requested_bubbles in prepared:
@@ -1936,7 +1904,7 @@ class TranslationPipelineService:
                 round_index=round_index,
                 constraints=constraints,
             )
-            self._publish_bubble_update(
+            checkpoint = self._publish_bubble_update(
                 fence,
                 step,
                 snapshot,
@@ -1946,12 +1914,14 @@ class TranslationPipelineService:
                     "batchSize": len(prepared),
                     "mode": mode,
                     "roundIndex": round_index,
-                    "rawAssetId": raw_asset.id,
+                    "rawAssetId": raw_asset_id,
                     "parsedBubbleCount": len(translated_by_id),
                     "constraintWarnings": warnings,
                     "inputFingerprint": fingerprint,
                 },
+                raw_content=raw_content_value if raw_asset_id is None else None,
             )
+            raw_asset_id = checkpoint["rawAssetId"]
             with user_log_context(
                 job_id=fence.job_id,
                 page_number=_step_page_number(step),
@@ -1977,7 +1947,7 @@ class TranslationPipelineService:
             "__already_published__": True,
             "batchId": batch_id,
             "completed": completed,
-            "rawAssetId": raw_asset.id,
+            "rawAssetId": raw_asset_id,
         }
 
     def _detect(
@@ -2089,15 +2059,11 @@ class TranslationPipelineService:
             finally:
                 stored_mask.close()
         new_revision = snapshot.document_revision + 1
-        from src.backend_v2.editing.native import NativeEditor
-
         documents = [dict(bubbleId=str(uuid.uuid4()), fontId=task_font_id, payload=payload) for payload in payloads]
-        if type(self.algorithms) is CoreTranslationAlgorithms:
-            with read_transaction(self.engine) as connection:
-                publish_document = NativeEditor(self.storage).prepare_commit(connection, page_id, new_revision,
-                    documents, job_step_id=str(step["stepId"]))
-        else:
-            publish_document = lambda connection: NativeEditor._publish_bubbles(connection, page_id, new_revision, documents)
+        with read_transaction(self.engine) as connection:
+            publish_document = self.editor.prepare_commit(
+                connection, page_id, new_revision, documents, job_step_id=str(step["stepId"])
+            )
 
         def publish(connection: Connection) -> None:
             self._assert_revision(
@@ -2506,31 +2472,18 @@ class TranslationPipelineService:
             raise JobConflict(
                 "automatic term extraction rawContent must be a string"
             )
-        raw_content = raw_content_value
-        raw_asset = self.storage.publish_bytes(
-            raw_content.encode("utf-8"),
-            extension="json",
-            mime_type="application/json",
-            bind=lambda connection, asset_id: connection.execute(
-                insert(job_step_asset_outputs)
-                .values(
-                    job_step_id=str(step["stepId"]),
-                    role="model_raw",
-                    asset_id=asset_id,
-                )
-                .prefix_with("OR REPLACE")
-            ),
-        )
         checkpoint = {
             "baselineRevision": baseline_revision,
             "candidateCount": len(candidates),
             "duplicateCount": duplicate_count,
             "addedCount": added_count,
             "delta": delta,
-            "rawAssetId": raw_asset.id,
         }
 
         def publish(connection: Connection) -> None:
+            checkpoint["rawAssetId"] = self._publish_model_response(
+                connection, str(step["stepId"]), raw_content_value
+            )
             if not delta:
                 return
             book_id = connection.execute(
@@ -2881,20 +2834,27 @@ class TranslationPipelineService:
         )
         record = self._asset_record(clean_asset_id)
 
-        native_editor = native_result = None
-        if type(self.algorithms) is CoreTranslationAlgorithms:
-            from src.backend_v2.editing.native import NativeEditor
-
-            upscale = bool(self._config(step).get("upscale2x"))
-            native_editor = NativeEditor(self.storage)
-            background = self.storage.resolve_relative_path(record.relative_path).read_bytes()
-            with self.engine.connect() as connection:
-                native_result = native_editor.prepare(connection, page_id, background=background,
-                                                       render=step.get("jobKind") == "remove_text",
-                                                       clean_only=upscale)
-            if native_result.clean is not None and upscale:
+        remove_text = step["jobKind"] == "remove_text"
+        background = self.storage.resolve_relative_path(record.relative_path).read_bytes()
+        with read_transaction(self.engine) as connection:
+            # A direct image translation belongs to the source. Only recompose
+            # editable text here; settle_page reuses the clean image for empty pages.
+            render = remove_text and any(b["translatedText"].strip() for b in snapshot.bubbles)
+            if render:
+                render = connection.scalar(select(page_assets.c.asset_id).where(
+                    page_assets.c.page_id == page_id, is_image_translation_pointer(page_assets),
+                    page_assets.c.input_source_revision == snapshot.source_revision,
+                )) is None
+            native_result = self.editor.prepare(
+                connection, page_id, background=background, render=render,
+                clean_only=remove_text or bool(self._config(step).get("upscale2x")),
+            )
+        if native_result.clean is not None:
+            if native_result.clean_asset_id is not None:
+                record = self._asset_record(native_result.clean_asset_id)
+            elif native_result.clean != background:
                 record = self._publish_working_image(step, native_result.clean, mode="RGB")
-                native_result = replace(native_result, clean=None)
+            native_result = replace(native_result, clean=None, clean_asset_id=None)
 
         def publish(connection: Connection) -> None:
             self._assert_revision(
@@ -2909,10 +2869,9 @@ class TranslationPipelineService:
                 document_revision=snapshot.document_revision,
                 step_id=str(step["stepId"]),
             )
-            if native_result is not None:
-                native_editor.publish(connection, page_id, snapshot.document_revision,
-                                      native_result if step.get("jobKind") == "remove_text" else replace(native_result, translated=None),
-                                      job_step_id=str(step["stepId"]))
+            self.editor.publish(
+                connection, page_id, snapshot.document_revision, native_result, job_step_id=str(step["stepId"]),
+            )
 
         checkpoint = {
             "cleanAssetId": record.id,
@@ -3045,10 +3004,6 @@ class TranslationPipelineService:
             render_payload
             for _bubble_id, _payload, render_payload in projected
         ]
-        persisted_payloads = [
-            (bubble_id, payload)
-            for bubble_id, payload, _render_payload in projected
-        ]
         if job_kind in {"translation", "remove_text"}:
             input_asset = self._bound_asset(
                 fence,
@@ -3106,55 +3061,38 @@ class TranslationPipelineService:
         render_config = before.get("renderConfig")
         if not isinstance(render_config, Mapping):
             raise JobConflict("render plugin configuration is invalid")
-        native_result = None
-        native_editor = None
-        if type(self.algorithms) is CoreTranslationAlgorithms:
-            from src.backend_v2.editing.native import NativeEditor
-
-            if render_config:
-                raise ValueError("render configuration fields are invalid")
-            native_editor = NativeEditor(self.storage)
-            documents = []
-            for (bubble_id, _, _), render_payload in zip(projected, render_bubbles, strict=True):
-                value = dict(render_payload)
-                value.pop("fontFamily")
-                documents.append(dict(bubbleId=bubble_id, fontId=task_font_id if has_task_text_style else font_ids.get(bubble_id), payload=value))
-            image_record = self._asset_record(input_asset_id)
-            clean_size = (image_record.width, image_record.height)
-            background = None
-            if upscaled_id is None and input_asset_id != str(input_asset["id"]):
-                from io import BytesIO
-
-                with self._open_asset(input_asset_id, "RGB") as image, BytesIO() as output:
-                    image.save(output, format="PNG")
-                    background = output.getvalue()
-            stored_documents = [dict(bubbleId=bubble_id, fontId=font_ids.get(bubble_id), payload=payload)
-                                for bubble_id, payload in zip(snapshot.bubble_ids, snapshot.bubbles, strict=True)]
-            fields = native_editor.changed_fields(stored_documents, documents)
-            with read_transaction(self.engine) as connection:
-                native_result = native_editor.prepare(connection, page_id, documents=documents, render=True,
-                                                      background=background, fields=fields,
-                                                      upscaled_asset_id=input_asset_id if upscaled_id else None,
-                                                      reuse_upscale=job_kind != "translation" or config.get("mode") == "proofread")
-            rendered = native_result.translated
-            rendered_size = native_result.translated_size
-        else:
-            with self._open_asset(input_asset_id, "RGB") as clean:
-                clean_size = clean.size
-                rendered = self.algorithms.render(clean, render_bubbles, dict(render_config))
-                rendered_size = rendered.size if isinstance(rendered, Image.Image) else None
-        if not isinstance(rendered, (Image.Image, bytes)):
+        if render_config:
+            raise ValueError("render configuration fields are invalid")
+        documents = []
+        for (bubble_id, _, _), render_payload in zip(projected, render_bubbles, strict=True):
+            value = dict(render_payload)
+            value.pop("fontFamily")
+            documents.append(dict(bubbleId=bubble_id, fontId=task_font_id if has_task_text_style else font_ids.get(bubble_id), payload=value))
+        image_record = self._asset_record(input_asset_id)
+        clean_size = (image_record.width, image_record.height)
+        background = None
+        if upscaled_id is None and input_asset_id != str(input_asset["id"]):
+            with self._open_asset(input_asset_id, "RGB") as image, BytesIO() as output:
+                image.save(output, format="PNG")
+                background = output.getvalue()
+        stored_documents = [dict(bubbleId=bubble_id, fontId=font_ids.get(bubble_id), payload=payload)
+                            for bubble_id, payload in zip(snapshot.bubble_ids, snapshot.bubbles, strict=True)]
+        fields = self.editor.changed_fields(stored_documents, documents)
+        with read_transaction(self.engine) as connection:
+            native_result = self.editor.prepare(
+                connection, page_id, documents=documents, render=True,
+                background=background, fields=fields,
+                upscaled_asset_id=input_asset_id if upscaled_id else None,
+                reuse_upscale=job_kind != "translation" or config.get("mode") == "proofread",
+            )
+        if native_result.translated is None:
             raise JobConflict("renderer did not return an image")
-        try:
-            expected_size = clean_size
-            if upscaled_id is None and native_result is not None and native_result.upscaled_asset_id is not None:
-                expected_size = (clean_size[0] * 2, clean_size[1] * 2)
-            if rendered_size != expected_size:
-                raise JobConflict("render result size does not match input image")
-            translated = self._publish_working_image(step, rendered, mode="RGB")
-        finally:
-            if isinstance(rendered, Image.Image):
-                rendered.close()
+        expected_size = clean_size
+        if upscaled_id is None and native_result.upscaled_asset_id is not None:
+            expected_size = (clean_size[0] * 2, clean_size[1] * 2)
+        if native_result.translated_size != expected_size:
+            raise JobConflict("render result size does not match input image")
+        translated = self._publish_working_image(step, native_result.translated, mode="RGB")
         after = self._atomic_hook(
             fence,
             phase="after",
@@ -3176,19 +3114,14 @@ class TranslationPipelineService:
             self._assert_revision(
                 connection, page_id, snapshot.document_revision
             )
-            if native_result is not None and native_editor is not None:
-                native_editor.publish(connection, page_id, snapshot.document_revision,
-                                      replace(native_result, translated=None), job_step_id=str(step["stepId"]))
-                if native_result.upscaled_asset_id is not None:
-                    connection.execute(insert(job_step_asset_outputs).values(
-                        job_step_id=str(step["stepId"]), role="upscaled", asset_id=native_result.upscaled_asset_id,
-                    ))
-            else:
-                from src.backend_v2.editing.native import NativeEditor
-
-                NativeEditor._publish_bubbles(connection, page_id, snapshot.document_revision,
-                    [dict(bubbleId=bubble_id, fontId=task_font_id if has_task_text_style else font_ids.get(bubble_id), payload=payload)
-                     for bubble_id, payload in persisted_payloads])
+            self.editor.publish(
+                connection, page_id, snapshot.document_revision,
+                replace(native_result, translated=None), job_step_id=str(step["stepId"]),
+            )
+            if native_result.upscaled_asset_id is not None:
+                connection.execute(insert(job_step_asset_outputs).values(
+                    job_step_id=str(step["stepId"]), role="upscaled", asset_id=native_result.upscaled_asset_id,
+                ))
             connection.execute(
                 insert(job_step_asset_outputs).values(
                     job_step_id=str(step["stepId"]),
@@ -3411,6 +3344,19 @@ class TranslationPipelineService:
             step_id=step_id, parent_asset_id=source_asset_id,
         )
 
+    def _publish_model_response(self, connection: Connection, step_id: str, content: str) -> str:
+        """Bind the raw response only after the step's attempt fence has passed."""
+        asset = self.storage.publish_bytes(
+            content.encode("utf-8"), extension="json", mime_type="application/json",
+            connection=connection,
+        )
+        connection.execute(
+            insert(job_step_asset_outputs)
+            .values(job_step_id=step_id, role="model_raw", asset_id=asset.id)
+            .prefix_with("OR REPLACE")
+        )
+        return asset.id
+
     def _publish_bubble_update(
         self,
         fence: AttemptFence,
@@ -3418,9 +3364,10 @@ class TranslationPipelineService:
         snapshot: PageSnapshot,
         payloads: list[dict[str, Any]],
         checkpoint: dict[str, Any],
+        *,
+        raw_content: str | None = None,
     ) -> Mapping[str, Any]:
         new_revision = snapshot.document_revision + 1
-        from src.backend_v2.editing.native import NativeEditor
 
         with read_transaction(self.engine) as connection:
             self._assert_revision(connection, snapshot.page_id, snapshot.document_revision)
@@ -3437,11 +3384,9 @@ class TranslationPipelineService:
             if len(payloads) != len(snapshot.bubble_ids):
                 raise JobConflict("bubble result count changed before publication")
             documents = [dict(bubbleId=row.id, fontId=row.font_id, payload=payload) for row, payload in zip(rows, payloads, strict=True)]
-            if type(self.algorithms) is CoreTranslationAlgorithms:
-                publish_document = NativeEditor(self.storage).prepare_commit(connection, snapshot.page_id, new_revision,
-                    documents, job_step_id=str(step["stepId"]))
-            else:
-                publish_document = lambda writer: NativeEditor._publish_bubbles(writer, snapshot.page_id, new_revision, documents)
+            publish_document = self.editor.prepare_commit(
+                connection, snapshot.page_id, new_revision, documents, job_step_id=str(step["stepId"])
+            )
 
         def publish(connection: Connection) -> None:
             self._assert_revision(
@@ -3461,6 +3406,10 @@ class TranslationPipelineService:
             if changed.rowcount != 1:
                 raise JobConflict("page revision changed during step publication")
             publish_document(connection)
+            if raw_content is not None:
+                checkpoint["rawAssetId"] = self._publish_model_response(
+                    connection, str(step["stepId"]), raw_content
+                )
 
         checkpoint = {**checkpoint, "documentRevision": new_revision}
         self.jobs.complete_step(

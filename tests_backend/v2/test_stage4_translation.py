@@ -22,6 +22,7 @@ from src.backend_v2.api.app import ApiSettings, create_api_app
 from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.content.repository import ContentRepository
 from src.backend_v2.content.translation_constraints import empty_translation_constraints
+from src.backend_v2.editing.native import NativeEditor
 from src.backend_v2.jobs.repository import AttemptFenced, JobConflict, JobQueueRepository
 from src.backend_v2.jobs.retry import JobRetryService
 from src.backend_v2.jobs.worker_loop import JobWorkerLoop
@@ -429,46 +430,14 @@ def test_redetection_matches_original_detection_after_typesetting_moves_frame() 
     assert [bubble["coords"] for bubble in reconciled] == [bubble["coords"] for bubble in detected]
 
 
-def test_core_translation_render_supports_vertical_ascii_blocks() -> None:
-    source = Image.new("RGB", (160, 180), "white")
-    try:
-        payload = BubbleState().to_dict()
-        payload.update(
-            {
-                "translatedText": "AB 12",
-                "coords": [20, 20, 130, 160],
-                "fontSize": 32,
-                "textDirection": "vertical",
-            }
-        )
-        rendered = CoreTranslationAlgorithms().render(
-            source,
-            [payload],
-            {},
-        )
-        try:
+def test_native_render_supports_vertical_ascii_blocks() -> None:
+    payload = BubbleState().to_dict()
+    payload.update(
+        translatedText="AB 12", coords=[20, 20, 130, 160], fontSize=32, textDirection="vertical",
+    )
+    with Image.new("RGB", (160, 180), "white") as source:
+        with NativeEditor.render_image(source, [payload]) as rendered:
             assert rendered.tobytes() != source.tobytes()
-        finally:
-            rendered.close()
-    finally:
-        source.close()
-
-
-def test_core_translation_render_propagates_core_failure(
-    monkeypatch: pytest.MonkeyPatch,
-) -> None:
-    from src.backend_v2.editing.native import NativeEditor
-
-    def fail_render(_image, _states):
-        raise RuntimeError("render failed")
-
-    monkeypatch.setattr(NativeEditor, "render_image", fail_render)
-    source = Image.new("RGB", (32, 32), "white")
-    try:
-        with pytest.raises(RuntimeError, match="render failed"):
-            CoreTranslationAlgorithms().render(source, [], {})
-    finally:
-        source.close()
 
 
 class PluginMutationAlgorithms(DeterministicFakeProvider):
@@ -528,21 +497,6 @@ class WrongSizedDetectionMaskAlgorithms(DeterministicFakeProvider):
 class WrongSizedRepairAlgorithms(DeterministicFakeProvider):
     def repair(self, _image, _payloads, _config, *, precise_mask=None, user_mask=None, check_active=None):
         return Image.new("RGB", (8, 8), "white")
-
-
-class WrongSizedRenderAlgorithms(DeterministicFakeProvider):
-    def render(self, _image, _payloads, _config):
-        return Image.new("RGB", (8, 8), "white")
-
-
-class RenderCloseTrackingAlgorithms(DeterministicFakeProvider):
-    def __init__(self) -> None:
-        super().__init__()
-        self.rendered_image: Image.Image | None = None
-
-    def render(self, image, payloads, config):
-        self.rendered_image = super().render(image, payloads, config)
-        return self.rendered_image
 
 
 class RepairCloseTrackingAlgorithms(DeterministicFakeProvider):
@@ -633,7 +587,6 @@ class PageStyleRecordingAlgorithms(DeterministicFakeProvider):
         super().__init__()
         self.repair_configs: list[dict[str, Any]] = []
         self.repair_masks: list[tuple[str, tuple[int, int], int] | None] = []
-        self.render_payloads: list[list[dict[str, Any]]] = []
 
     def repair(self, image, payloads, config, *, precise_mask=None, user_mask=None, check_active=None):
         self.repair_configs.append(dict(config))
@@ -653,9 +606,18 @@ class PageStyleRecordingAlgorithms(DeterministicFakeProvider):
             precise_mask=precise_mask,
         )
 
-    def render(self, image, payloads, config):
-        self.render_payloads.append([dict(payload) for payload in payloads])
-        return super().render(image, payloads, config)
+@pytest.fixture
+def native_render_payloads(monkeypatch):
+    payloads = []
+    prepare = NativeEditor.prepare
+
+    def record(self, *args, **kwargs):
+        if kwargs.get("render") and kwargs.get("documents"):
+            payloads.append([dict(doc["payload"]) for doc in kwargs["documents"]])
+        return prepare(self, *args, **kwargs)
+
+    monkeypatch.setattr(NativeEditor, "prepare", record)
+    return payloads
 
 
 class ConstraintAwareFakeAlgorithms(DeterministicFakeProvider):
@@ -1092,6 +1054,7 @@ def test_translation_job_executes_all_steps_and_publishes_each_page(
         "thumbnail_source",
         "text_mask",
         "clean",
+        "editor_document",
         "translated",
     }
 
@@ -1241,8 +1204,11 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         assert len(received) == 5
 
         command.create_chapter_job(chapter_id=chapter, config={"mode": "remove_text"}, page_ids=[page], idempotency_key="clean-only")
-        _run_translation_job(platform, algorithms)
-        assert content.get_page_summary(page)["translatedUrl"] == output["translatedUrl"]
+        clean_job = _run_translation_job(platform, algorithms)
+        assert queue.get_job(clean_job)["status"] == "completed"
+        after_cleanup = content.get_page_summary(page)
+        assert after_cleanup["isImageTranslation"] and after_cleanup["translatedUrl"] == output["translatedUrl"]
+        assert client.get(after_cleanup["translatedUrl"]).data == response_bytes
 
         command.create_chapter_job(chapter_id=chapter, config={"mode": "standard"}, page_ids=[page], idempotency_key="normal-after")
         _run_translation_job(platform, algorithms)
@@ -1301,9 +1267,13 @@ def test_remove_text_uses_the_dedicated_plan_endpoint(
     assert detail["progress"]["executionMode"] == "parallel"
 
 
-def test_translation_render_closes_image_when_asset_publication_fails(
-    translation_platform,
-    monkeypatch: pytest.MonkeyPatch,
+@pytest.mark.parametrize("failure", [
+    "render failed",
+    "render result size does not match input image",
+    "translated publication failed",
+])
+def test_translation_does_not_publish_failed_render(
+    translation_platform, monkeypatch: pytest.MonkeyPatch, failure: str,
 ) -> None:
     from src.backend_v2.translation import pipeline as pipeline_module
 
@@ -1314,29 +1284,32 @@ def test_translation_render_closes_image_when_asset_publication_fails(
         page_ids=None,
         idempotency_key="translated-publication-failure",
     )
-    algorithms = RenderCloseTrackingAlgorithms()
+    prepare = NativeEditor.prepare
     publish_png = pipeline_module.publish_png_asset
 
-    def fail_translated_publication(storage, image, *, mode, bind=None):
-        if image is algorithms.rendered_image:
-            raise RuntimeError("translated publication failed")
+    def render(self, *args, **kwargs):
+        if kwargs.get("render") and failure == "render failed":
+            raise RuntimeError(failure)
+        result = prepare(self, *args, **kwargs)
+        if result.translated is not None and failure.startswith("render result size"):
+            result.width += 1
+        return result
+
+    def publish(storage, image, *, mode, bind=None):
+        if isinstance(image, bytes) and failure == "translated publication failed":
+            raise RuntimeError(failure)
         return publish_png(storage, image, mode=mode, bind=bind)
 
-    monkeypatch.setattr(
-        pipeline_module,
-        "publish_png_asset",
-        fail_translated_publication,
-    )
-    job_id = _run_translation_job(platform, algorithms)
-
+    monkeypatch.setattr(NativeEditor, "prepare", render)
+    monkeypatch.setattr(pipeline_module, "publish_png_asset", publish)
+    job_id = _run_translation_job(platform, DeterministicFakeProvider())
     detail = JobQueueRepository(platform["engine"]).get_job(job_id)
     assert detail["status"] == "completed_with_errors"
-    assert detail["items"][0]["error"]["message"] == (
-        "translated publication failed"
-    )
-    assert algorithms.rendered_image is not None
-    with pytest.raises(ValueError, match="closed image"):
-        algorithms.rendered_image.getpixel((0, 0))
+    assert detail["items"][0]["error"]["message"] == failure
+    with platform["engine"].connect() as connection:
+        assert connection.scalar(select(page_assets.c.asset_id).where(
+            page_assets.c.page_id == platform["page_id"], page_assets.c.role == "translated",
+        )) is None
 
 
 def test_translation_repair_closes_image_when_asset_publication_fails(
@@ -1627,10 +1600,6 @@ def test_translation_rejects_provider_result_count_mismatch(
             WrongSizedRepairAlgorithms(),
             "inpainting result size does not match source image",
         ),
-        (
-            WrongSizedRenderAlgorithms(),
-            "render result size does not match input image",
-        ),
     ),
 )
 def test_translation_rejects_misaligned_atomic_results(
@@ -1729,6 +1698,7 @@ def test_translation_rejects_plugin_string_instead_of_text_array(
 @pytest.mark.parametrize("method", ["lama_mpe", "litelama", "lama_manga"])
 def test_translation_uses_current_page_layout_and_inpainting_defaults(
     translation_platform,
+    native_render_payloads,
     method: str,
 ) -> None:
     platform = translation_platform
@@ -1786,16 +1756,16 @@ def test_translation_uses_current_page_layout_and_inpainting_defaults(
     assert payload["inlineAlign"] == "end"
     assert payload["blockAlign"] == "center"
     assert payload["inpaintMethod"] == method
-    assert algorithms.render_payloads[0][0]["textColor"] == "#000000"
-    assert algorithms.render_payloads[0][0]["fillColor"] == "#123456"
-    assert algorithms.render_payloads[0][0]["textDirection"] == "horizontal"
-    assert algorithms.render_payloads[0][0]["fontSize"] == 37
-    assert algorithms.render_payloads[0][0]["strokeEnabled"] is False
-    assert algorithms.render_payloads[0][0]["strokeColor"] == "#AABBCC"
-    assert algorithms.render_payloads[0][0]["strokeWidth"] == 1.2
-    assert algorithms.render_payloads[0][0]["lineSpacing"] == 1.4
-    assert algorithms.render_payloads[0][0]["inlineAlign"] == "end"
-    assert algorithms.render_payloads[0][0]["blockAlign"] == "center"
+    assert native_render_payloads[0][0]["textColor"] == "#000000"
+    assert native_render_payloads[0][0]["fillColor"] == "#123456"
+    assert native_render_payloads[0][0]["textDirection"] == "horizontal"
+    assert native_render_payloads[0][0]["fontSize"] == 37
+    assert native_render_payloads[0][0]["strokeEnabled"] is False
+    assert native_render_payloads[0][0]["strokeColor"] == "#AABBCC"
+    assert native_render_payloads[0][0]["strokeWidth"] == 1.2
+    assert native_render_payloads[0][0]["lineSpacing"] == 1.4
+    assert native_render_payloads[0][0]["inlineAlign"] == "end"
+    assert native_render_payloads[0][0]["blockAlign"] == "center"
     assert algorithms.repair_configs == [
         {
             "disable_resize": False,
@@ -2130,6 +2100,7 @@ def test_translation_style_materialization_rejects_stale_bubble_revision(
 @pytest.mark.parametrize("execution_mode", ("sequential", "parallel"))
 def test_translation_freezes_one_source_page_style_for_every_target_page(
     translation_platform,
+    native_render_payloads,
     execution_mode: str,
 ) -> None:
     platform = translation_platform
@@ -2228,14 +2199,14 @@ def test_translation_freezes_one_source_page_style_for_every_target_page(
         and "fill_color" not in config
         for config in algorithms.repair_configs
     )
-    assert len(algorithms.render_payloads) == 2
+    assert len(native_render_payloads) == 2
     assert all(
         payloads[0]["fontSize"] == 39
         and payloads[0]["textDirection"] == "horizontal"
         and payloads[0]["textColor"] == "#102030"
         and payloads[0]["fillColor"] == "#405060"
         and payloads[0]["inpaintMethod"] == "litelama"
-        for payloads in algorithms.render_payloads
+        for payloads in native_render_payloads
     )
     completed_target_document = ContentRepository(
         platform["engine"]
@@ -2385,7 +2356,7 @@ def test_translation_applies_extracted_colors_only_when_auto_color_is_enabled(
 
     assert payload["autoFgColor"] == [10, 20, 30]
     assert payload["autoBgColor"] == [245, 246, 247]
-    assert payload["textColor"] == "#0A141E"
+    assert payload["textColor"].upper() == "#0A141E"
     assert payload["fillColor"] == "#F5F6F7"
 
 
@@ -4132,8 +4103,6 @@ def _run_translation_job(
 def test_native_jobs_keep_clean_projection_and_paint_in_sync(
     translation_platform, tmp_path, monkeypatch, mode,
 ):
-    from src.backend_v2.editing.native import NativeEditor
-
     platform = translation_platform
     content = ContentRepository(platform['engine'])
     storage = AssetStorageService(platform['data_root'], platform['engine'])
@@ -4171,10 +4140,6 @@ def test_native_jobs_keep_clean_projection_and_paint_in_sync(
         return result
 
     monkeypatch.setattr(NativeEditor, "prepare", prepare)
-    for name in ('detect', 'ocr', 'colors', 'translate', 'repair'):
-        method = getattr(fake, name)
-        monkeypatch.setattr(CoreTranslationAlgorithms, name,
-            lambda _self, *args, _method=method, **kwargs: _method(*args, **kwargs))
     if mode == 'detect':
         AuxiliaryTranslationCommands(platform['engine'], profile=LOCAL_PROFILE).create_detect_job(
             chapter_id=str(platform['chapter']['id']), page_ids=[page], idempotency_key='native-detect')
@@ -4182,7 +4147,7 @@ def test_native_jobs_keep_clean_projection_and_paint_in_sync(
         TranslationJobCommandService(platform['engine'], profile=LOCAL_PROFILE).create_chapter_job(
             chapter_id=str(platform['chapter']['id']), page_ids=[page],
             config=dict(mode=mode, executionMode='sequential'), idempotency_key='native-job')
-    job_id = _run_translation_job(platform, CoreTranslationAlgorithms())
+    job_id = _run_translation_job(platform, fake)
     assert JobQueueRepository(platform['engine']).get_job(job_id)['status'] == 'completed'
     if mode == 'remove_text':
         page_state = content.get_page_summary(page)
@@ -4338,8 +4303,25 @@ def test_cancelled_translation_settles_the_page_without_disturbing_a_live_attemp
     assert ContentRepository(platform['engine']).get_page_summary(platform['page_id'])['renderStatus'] == 'stale'
     repository.request_cancel(accepted['jobIds'][0])
     page = ContentRepository(platform['engine']).get_page_summary(platform['page_id'])
-    assert page['renderStatus'] == 'not_rendered'
     assert repository.get_job(fence.job_id)['status'] == 'cancelled'
+    # Detection already committed an editable document. Only the current
+    # revision may render, and it must not execute the cancelled repair.
+    from src.backend_v2.rendering.service import AuthoritativeRenderService
+
+    assert page['translatedUrl'] is None and page['cleanUrl'] is None
+    engine = platform["engine"]
+    api_epoch = str(uuid.uuid4())
+    ProcessEpochRepository(engine).register(EpochRegistration(api_epoch, "api", "api", 777))
+    requests = RenderRequestRepository(engine)
+    pending = requests.claim_next(api_epoch_id=api_epoch)
+    assert pending.page_id == platform["page_id"] and pending.rendering_revision == page["documentRevision"]
+    renderer = AuthoritativeRenderService(engine=engine, data_root=platform["data_root"])
+    assert requests.complete(pending, publisher=renderer.prepare(pending))
+    assert requests.claim_next(api_epoch_id=api_epoch) is None
+    settled = ContentRepository(engine).get_page_summary(platform["page_id"])
+    assert settled["renderStatus"] == "ready"
+    assert settled["renderedRevision"] == page["documentRevision"]
+    assert repository.get_job(fence.job_id)["items"][0]["steps"][1]["status"] == "cancelled"
 
 
 def test_remove_text_uses_existing_bubbles_without_running_detection(
@@ -4392,6 +4374,7 @@ def test_remove_text_uses_existing_bubbles_without_running_detection(
     assert page["renderStatus"] == "ready"
     assert page["renderedRevision"] == page["documentRevision"]
     assert page["translatedUrl"] == page["cleanUrl"]
+    assert page["cleanUrl"].endswith(detail["items"][0]["steps"][0]["checkpoint"]["cleanAssetId"])
     with platform["engine"].connect() as connection:
         assert connection.execute(select(render_requests.c.id).where(
             render_requests.c.page_id == platform["page_id"])).first() is None
@@ -4660,6 +4643,74 @@ def test_translation_uses_reading_order_and_commits_to_original_bubbles(translat
         assert [row["payload"]["textboxText"] for row in document["bubbles"]] == [
             f"{marker}|textbox" for marker in markers
         ]
+
+
+@pytest.mark.parametrize("kind", ["auto_terms", "hq_translate", "proofread"])
+def test_late_model_response_cannot_replace_resumed_step_asset(translation_platform, kind):
+    platform = translation_platform
+    engine = platform["engine"]
+    _configure_hq_and_proofreading(platform)
+    if kind == "auto_terms":
+        constraints = empty_translation_constraints()
+        constraints["glossary"].update(enabled=True, autoExtractEnabled=True)
+        ContentRepository(engine).update_constraints(
+            book_id=platform["book"]["id"], base_revision=1, payload=constraints,
+        )
+    queue = JobQueueRepository(engine)
+    command = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    algorithms = ConstraintAwareFakeAlgorithms()
+    service = TranslationPipelineService(
+        data_root=platform["data_root"], engine=engine, jobs=queue, algorithms=algorithms,
+    )
+
+    def submit(mode):
+        return command.create_chapter_job(
+            chapter_id=platform["chapter"]["id"], config={"mode": mode},
+            page_ids=None, idempotency_key=mode,
+        )["jobIds"][0]
+
+    if kind == "proofread":
+        assert submit("standard") == _run_translation_job(platform, algorithms)
+    job_id = submit({"proofread": "proofread", "hq_translate": "hq", "auto_terms": "standard"}[kind])
+    first = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+    step = queue.next_step(first)
+    while step["stepKind"] != kind:
+        service.handler(first, step)
+        step = queue.next_step(first)
+
+    def run(fence, pending):
+        if kind == "auto_terms":
+            return service.handler(fence, pending)
+        return service.batch_handler(fence, [pending])
+
+    method = "extract_terms" if kind == "auto_terms" else "translate_batch"
+    answer = getattr(algorithms, method)
+
+    def delayed(*args, **kwargs):
+        response = answer(*args, **kwargs)
+        queue.request_pause(job_id)
+        queue.resume(job_id)
+        second = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+        resumed = queue.next_step(second)
+        assert second.attempt_id != first.attempt_id and resumed["stepId"] == step["stepId"]
+        with mock.patch.object(algorithms, method, return_value={**response, "rawContent": '"B"'}):
+            run(second, resumed)
+        return {**response, "rawContent": '"A"'}
+
+    with mock.patch.object(algorithms, method, delayed), pytest.raises(JobConflict):
+        run(first, step)
+    with engine.connect() as connection:
+        output = job_step_asset_outputs
+        asset_id, path = connection.execute(
+            select(assets.c.id, assets.c.relative_path)
+            .join(output, output.c.asset_id == assets.c.id)
+            .where(output.c.job_step_id == step["stepId"], output.c.role == "model_raw")
+        ).one()
+        checkpoint = json.loads(connection.scalar(
+            select(job_steps.c.checkpoint_json).where(job_steps.c.id == step["stepId"])
+        ))
+        assert checkpoint["rawAssetId"] == asset_id
+        assert service.storage.resolve_relative_path(path).read_bytes() == b'"B"'
 
 
 @pytest.mark.parametrize("parallel_batches", (1, 2))

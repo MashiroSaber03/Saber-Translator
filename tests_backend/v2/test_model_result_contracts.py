@@ -67,7 +67,12 @@ def test_result_field_validation_uses_configured_retries(insight_platform, respo
         "overview": {"title": "Title", "content": "Story"},
         "compressed": {"summary": {"events": ["Story"]}},
         "script": {"script": "Story"},
-        "page": {"storyText": "Story", "continuityText": "", "dialogueText": "", "characters": [], "finalPrompt": "Draw story"},
+        "page": {
+            "storyText": "Story", "continuityText": "", "characters": [], "readingOrder": "rtl",
+            "panels": [{"action": "Look", "frame": [20, 20, 960, 980], "dialogue": [
+                {"speaker": "", "text": "Here", "direction": "vertical", "box": [700, 80, 800, 300]},
+            ]}],
+        },
         "summary": {"summary": "Story"},
         "terms": {"terms": [{"source": " A ", "target": " B "}]},
     }[kind]
@@ -96,7 +101,10 @@ def test_result_field_validation_uses_configured_retries(insight_platform, respo
         if kind == "terms":
             assert result["candidates"] == [{"source": "A", "target": "B", "note": "", "matchMode": "text"}]
         elif kind == "page":
-            assert result == {**valid, "status": "ready"}
+            assert result == {
+                **valid, "status": "ready", "dialogueText": "Here", "finalPrompt": "",
+                "lettering": [{"text": "Here", "direction": "vertical", "box": [700, 80, 800, 300]}],
+            }
         elif kind == "script":
             assert result == "Story"
         else:

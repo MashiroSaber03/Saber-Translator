@@ -7,7 +7,7 @@ from contextlib import contextmanager
 import json
 from typing import Any, Callable
 
-from PIL import Image, ImageDraw
+from PIL import Image
 
 from src.shared import ai_providers as provider_registry
 from src.shared.ai_providers import (
@@ -152,8 +152,3 @@ class DeterministicFakeProvider:
 
     def repair(self, image, _payloads, _config, *, precise_mask=None, user_mask=None, check_active=None):
         return image.copy()
-
-    def render(self, clean_image, _payloads, _config):
-        rendered = clean_image.copy()
-        ImageDraw.Draw(rendered).rectangle((5, 5, 10, 10), fill=(0, 0, 0))
-        return rendered
