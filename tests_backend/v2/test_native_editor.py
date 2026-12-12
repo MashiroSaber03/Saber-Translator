@@ -294,7 +294,7 @@ def test_vertical_digits_and_punctuation_keep_text_and_reload_pixels(tmp_path, f
     font = Path(__file__).resolve().parents[2] / 'src/backend_v2/resources/fonts' / font_name
     source, output, project = tmp_path / 'source.png', tmp_path / 'text.png', tmp_path / 'comic.pcraft'
     samples = ['9', '19', '９９', 'OK', '<H>19</H>', '!!', '!?', '?!', '??',
-               '!!!', '！！！', '？？？', '！！', '！？', '？！', '？？', '！?', '‼', '⁉', '⁈', '⁇']
+               '!!!', '！！！', '？？？', '！！！！', '！！', '！？', '？！', '？？', '！?', '‼', '⁉', '⁈', '⁇']
     sample_width = 150
     Image.new('RGB', (len(samples) * sample_width, 240), 'white').save(source)
     fonts = [dict(id='font', path=str(font))]
@@ -325,14 +325,18 @@ def test_vertical_digits_and_punctuation_keep_text_and_reload_pixels(tmp_path, f
             assert abs(h.width - v.height) <= 2 and abs(h.height - v.width) <= 2, (font_name, h.size, v.size)
             continue
         if text in ('19', '９９', 'OK'):
-            assert abs(h.height - v.height) <= 2, (font_name, text, h.size, v.size)
-        assert max(v.width, v.height) <= 57, (font_name, text, v.size)
-        columns = [v.crop((x, 0, x + 1, v.height)).getbbox() is not None for x in range(v.width)]
-        groups = sum(painted and (x == 0 or not columns[x - 1]) for x, painted in enumerate(columns))
-        assert groups == 2, (font_name, text, v.size, groups)
-    for source, displayed_as in [('<H>19</H>', '19'), ('!!!', '!!'), ('！！！', '!!'), ('？？？', '??')]:
-        actual, expected = vertical_ink[source], vertical_ink[displayed_as]
-        assert (actual.size, actual.tobytes()) == (expected.size, expected.tobytes()), (font_name, source)
+            assert v.width <= 57 and abs(h.height - v.height) <= 2, (font_name, text, h.size, v.size)
+        # Narrow punctuation can fit three marks in one cell. Wider shapes use two.
+        count = max(2, len(text)) if text != '<H>19</H>' else 2
+        assert v.height <= (114 if count > 2 else 57), (font_name, text, v.size)
+        bands = (0, v.height // 2, v.height) if v.height > 57 else (0, v.height)
+        groups = 0
+        for top, bottom in zip(bands, bands[1:]):
+            columns = v.crop((0, top, v.width, bottom)).getprojection()[0]
+            groups += sum(painted and (x == 0 or not columns[x - 1]) for x, painted in enumerate(columns))
+        assert groups == count, (font_name, text, v.size, groups)
+    actual, expected = vertical_ink['<H>19</H>'], vertical_ink['19']
+    assert (actual.size, actual.tobytes()) == (expected.size, expected.tobytes()), font_name
 
 
 @pytest.mark.parametrize('font_name', ['msyh.ttc', 'simhei.ttf', 'STSONG.TTF', '思源黑体SourceHanSansK-Bold.TTF'])

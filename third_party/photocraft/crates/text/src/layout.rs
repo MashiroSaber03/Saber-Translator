@@ -93,12 +93,17 @@ fn cross_scale(style: &CharStyle, vertical: bool) -> f32 {
 
 // East Asian line composition keeps inseparable marks together and treats directional
 // quotes as opening and closing punctuation next to ideographs. Other boundaries use ICU.
-fn cjk_line_break(cx: parley::LineBreakContext) -> Option<bool> {
+fn cjk_line_break(cx: parley::LineBreakContext, vertical: bool) -> Option<bool> {
     use LineBreak as Break;
 
     let breaks = CodePointMapData::<Break>::new();
     let categories = CodePointMapData::<GeneralCategory>::new();
-    match (breaks.get(cx.before), breaks.get(cx.after)) {
+    let before = breaks.get(cx.before);
+    // Keep the preceding glyph in the current column when only the full stop overflows.
+    if vertical && cx.after == '。' && !matches!(before, Break::OpenPunctuation | Break::WordJoiner | Break::Glue | Break::ZWJ) {
+        return Some(true);
+    }
+    match (before, breaks.get(cx.after)) {
         (Break::Ideographic, Break::Inseparable) => Some(true),
         (Break::Ideographic, Break::Quotation) if categories.get(cx.after) == GeneralCategory::InitialPunctuation => Some(true),
         (Break::Quotation, Break::Ideographic) if categories.get(cx.before) == GeneralCategory::FinalPunctuation => Some(true),
@@ -666,6 +671,7 @@ impl Layouter {
         let runs = t.char_runs();
         let paras = t.paragraph_runs();
         let vertical = t.orientation == Orientation::Vertical;
+        let line_break = move |context| cjk_line_break(context, vertical);
         let mut out = TextLayout { px_per_pt: k, vertical, ..Default::default() };
         // Resolve families (PostScript names from PSDs, unknown families).
         for r in &runs {
@@ -902,7 +908,7 @@ impl Layouter {
              -> Layout<RunBrush> {
                 let mut b = lcx.ranged_builder(fcx, &ptext, 1.0, false);
                 if is_box {
-                    b.set_line_break_override(Some(&cjk_line_break));
+                    b.set_line_break_override(Some(&line_break));
                     // Fall back to grapheme boundaries only when a whole segment is too wide.
                     if !contextual_wrap {
                         b.push_default(StyleProperty::OverflowWrap(OverflowWrap::BreakWord));

@@ -74,6 +74,28 @@ fn sideways_runs_keep_font_advances_and_source_carets() {
 }
 
 #[test]
+fn vertical_box_can_start_a_column_with_an_ideographic_full_stop() {
+    let mut engine = TextEngine::new();
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
+    let Ok(bytes) = std::fs::read(path) else { return };
+    let families = engine.fonts.register_font_data(bytes);
+    let family = &families[0];
+    for (orientation, sample, expected) in [
+        (Orientation::Vertical, "记处等你。", ["记处等你", "。"]),
+        (Orientation::Vertical, "记处等你，", ["记处等", "你，"]),
+        (Orientation::Horizontal, "记处等你。", ["记处等", "你。"]),
+    ] {
+        let mut layer = vertical(sample, family, 28.0);
+        layer.orientation = orientation;
+        layer.shape = TextShape::Box { x: 0.0, y: 0.0, width: 116.0, height: 116.0 };
+        let layout = engine.layout(&layer, 72.0);
+        let lines: Vec<_> = layout.lines.iter().map(|line| &sample[line.range.clone()]).collect();
+        assert_eq!(lines, expected, "{orientation:?} {sample}");
+    }
+}
+
+#[test]
 fn font_punctuation_metrics_drive_wrap_and_carets_in_both_directions() {
     use photocraft_doc::text::FontFeature;
 
