@@ -14,18 +14,6 @@ export interface JobProgressCounts {
   total: number
 }
 
-export interface JobPoolProjection {
-  kind: string
-  total: number
-  waiting: number
-  processing: number
-  completed: number
-  failed: number
-  skipped: number
-  cancelled: number
-  lockWaiting: boolean
-}
-
 export function groupJobsByBatch(jobs: V2Job[]): JobBatchProjection[] {
   const groups = new Map<string, JobBatchProjection>()
   for (const job of jobs) {
@@ -126,17 +114,6 @@ export function currentStepLabel(job: V2Job): string {
   return `第 ${current.itemOrdinal} 项 · ${stepKindLabel(current.kind)}`
 }
 
-export function poolProgress(job: V2Job): JobPoolProjection[] {
-  if (job.progress.executionMode !== 'parallel') return []
-  return job.progress.pools.map(pool => ({
-    kind: pool.kind,
-    total: pool.total,
-    waiting: pool.waiting,
-    processing: pool.processing,
-    completed: pool.completed,
-    failed: pool.failed,
-    skipped: pool.skipped,
-    cancelled: pool.cancelled,
-    lockWaiting: pool.lockWaiting,
-  }))
+export function poolProgress(job: V2Job) {
+  return job.progress.executionMode === 'parallel' ? job.progress.pools : []
 }

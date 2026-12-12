@@ -187,19 +187,7 @@ describe('task center projection', () => {
     })
 
     expect(currentStepLabel(running)).toBe('第 3 项 · 文本翻译')
-    expect(poolProgress(running)).toEqual([
-      {
-        kind: 'translate',
-        total: 8,
-        waiting: 2,
-        processing: 1,
-        completed: 4,
-        failed: 1,
-        skipped: 0,
-        cancelled: 0,
-        lockWaiting: true,
-      },
-    ])
+    expect(poolProgress(running)).toBe(running.progress.pools)
   })
 
   it('does not coerce string target counts into current page totals', () => {

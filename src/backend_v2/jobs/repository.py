@@ -48,6 +48,8 @@ from src.backend_v2.redaction import (
     secret_values_from_json,
 )
 from src.backend_v2.plugins.snapshots import enabled_plugin_snapshots
+from src.backend_v2.settings.online_models import DEDICATED_TRANSLATION
+from src.shared.ai_providers import provider_display_name
 from src.backend_v2.storage.database import immediate_transaction, read_transaction
 from src.backend_v2.storage.schema import (
     CURRENT_JOB_STATUSES,
@@ -596,6 +598,14 @@ def _validate_progress_graph(
         raise JobDataInvalid(
             "jobs.latest_progress_json.currentStep does not match the job graph"
         )
+
+
+def _legacy_translation_secret(config: Mapping[str, Any]) -> str | None:
+    # Before model cards, machine translation stored the app secret in model_name.
+    channel = config.get("translation")
+    if isinstance(channel, Mapping) and channel.get("provider") in DEDICATED_TRANSLATION:
+        return channel.get("model_name")
+    return None
 
 
 def _job_secret_values(connection: Connection, job_id: str) -> tuple[str, ...]:
@@ -1347,14 +1357,15 @@ class JobQueueRepository:
 
     def job_secret_values(self, job_id: str) -> tuple[str, ...]:
         with read_transaction(self.engine) as connection:
-            if connection.scalar(
-                select(jobs.c.id).where(
-                    jobs.c.id == job_id,
-                    jobs.c.owner_user_id == effective_owner_id(),
-                )
-            ) is None:
+            config = connection.scalar(select(jobs.c.config_json).where(
+                jobs.c.id == job_id,
+                jobs.c.owner_user_id == effective_owner_id(),
+            ))
+            if config is None:
                 raise JobNotFound("job not found")
-            return _job_secret_values(connection, job_id)
+            values = _job_secret_values(connection, job_id)
+            legacy_secret = _legacy_translation_secret(json.loads(config))
+            return (*values, legacy_secret) if legacy_secret else values
 
     def events_after(
         self,
@@ -4977,6 +4988,7 @@ class JobQueueRepository:
                 key: section[key]
                 for key in (
                     "provider",
+                    "providerDisplayName",
                     "model",
                     "model_name",
                     "method",
@@ -4987,7 +4999,9 @@ class JobQueueRepository:
                 if key in section
                 and isinstance(section[key], (str, int, float, bool, list))
             }
-            if "model_name" in safe_section and "model" not in safe_section:
+            if section_name == "translation" and _legacy_translation_secret(value):
+                safe_section.pop("model_name")
+            elif "model_name" in safe_section and "model" not in safe_section:
                 safe_section["model"] = safe_section.pop("model_name")
             if safe_section:
                 summary[section_name] = safe_section
@@ -5049,6 +5063,12 @@ class JobQueueRepository:
             row["target_display_json"],
             "jobs.target_display_json",
         )
+        if row["kind"] == "translation" and row["status"] == "paused":
+            channel = JobQueueRepository._config_summary(decode_job_config(row)).get("translation")
+            if isinstance(channel, Mapping) and channel.get("provider"):
+                name = channel.get("providerDisplayName") or provider_display_name(channel["provider"])
+                model = channel.get("model")
+                target["translationChannel"] = f"{name} / {model}" if model else name
         blocked_by_job_id = row["blocked_by_job_id"]
         blocking_label = (
             "blocked_by_job"

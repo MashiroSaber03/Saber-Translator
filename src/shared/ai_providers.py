@@ -326,6 +326,12 @@ def get_provider_manifest(provider: Optional[str]) -> ProviderManifest:
     return _PROVIDERS[canonical]
 
 
+def provider_display_name(provider: str) -> str:
+    """Historical jobs can refer to a provider no longer in the manifest."""
+    manifest = _PROVIDERS.get(normalize_provider_id(provider))
+    return manifest.display_name if manifest else provider
+
+
 def provider_supports_capability(provider: Optional[str], capability: str) -> bool:
     canonical = normalize_provider_id(provider)
     manifest = _PROVIDERS.get(canonical)

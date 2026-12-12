@@ -33,6 +33,7 @@ from src.backend_v2.storage.schema import (
     pages,
     render_requests,
 )
+from src.backend_v2.settings.online_models import DEDICATED_TRANSLATION
 from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.public_policy import PublicUserPolicyAccess
 from src.backend_v2.runtime_profile import RuntimeProfile
@@ -823,7 +824,7 @@ def refresh_translation_channel(
         if field in previous:
             channel[field] = previous[field]
     updated = {**config, "translation": channel}
-    validate_translation_job_requirements(updated, (step,))
+    validate_translation_job_requirements(updated, [kind for kind in waiting_steps if kind in (step, "auto_terms")])
     version = channel.get("credentialVersionId")
     if version:
         try:
@@ -863,6 +864,9 @@ def validate_translation_job_requirements(
             capability=capability,
             label="翻译服务",
         )
+    if "auto_terms" in steps and config["translationConstraints"]["glossary"]["autoExtractEnabled"]:
+        if config["translation"]["provider"] in DEDICATED_TRANSLATION:
+            raise ValueError("机器翻译无法自动添加术语。请在术语表中关闭“自动添加术语”，或选择文本或视觉模型。")
     if "proofread" in steps:
         rounds = config.get("proofreadingRounds")
         if not isinstance(rounds, Sequence) or isinstance(rounds, (str, bytes)):

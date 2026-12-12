@@ -46,7 +46,7 @@ from src.backend_v2.storage.schema import (
     web_import_drafts,
 )
 from src.backend_v2.translation.auxiliary import AuxiliaryTranslationCommands
-from src.backend_v2.translation.commands import TranslationJobCommandService
+from src.backend_v2.translation.commands import TranslationJobCommandService, validate_translation_job_requirements
 from src.backend_v2.transfer.commands import (
     TransferDataInvalid,
     validate_container_config,
@@ -1160,6 +1160,8 @@ class JobRetryService:
         )
         config = _json_object(source.get("config_json"))
         if source["kind"] == "translation" and config.get("mode") in {"standard", "hq"}:
+            if any("auto_terms" in item.step_kinds for item in item_specs):
+                validate_translation_job_requirements(config, ("auto_terms",))
             # The frozen config selects the active version. Log redaction also retains earlier keys.
             credentials.pop("translation", None)
         if str(source["kind"]) in {

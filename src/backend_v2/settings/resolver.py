@@ -137,6 +137,7 @@ def _resolved_provider_rows(
             resolved["runtimeProvider"], resolved["payload"], resolved["credentialVersionId"] = catalog.materialize(
                 domain, model_id, resolved["payload"], runtime=True,
             )
+            resolved["providerDisplayName"] = catalog.models[model_id].get("providerDisplayName")
         result[(domain, provider)] = resolved
     return result
 
@@ -407,12 +408,10 @@ class SettingsResolver:
                 chapter_row = {**chapter_row, "settings_memory_json": "{}"}
                 provider_rows = {
                     (row["domain"], row["provider"]): {
+                        **row,
                         "payload": validate_provider_setting_payload(
                             row["domain"], row.get("runtimeProvider", row["provider"]), row["payload"],
                         ),
-                        "credentialVersionId": row["credentialVersionId"],
-                        "revision": row["revision"],
-                        **({"runtimeProvider": row["runtimeProvider"]} if "runtimeProvider" in row else {}),
                     }
                     for row in snapshot["providerSettings"]
                 }
@@ -588,6 +587,8 @@ class SettingsResolver:
     ) -> dict[str, Any]:
         payload = _provider_payload(domain=domain, selected=selected, provider_rows=provider_rows)
         section = _provider_section(domain=domain, payload=payload, provider_rows=provider_rows)
+        if name := provider_rows.get((domain, selected["provider"]), {}).get("providerDisplayName"):
+            section["providerDisplayName"] = name
         section["prompt_content"] = self._translation_prompt(payload, mode=mode)
         return section
 

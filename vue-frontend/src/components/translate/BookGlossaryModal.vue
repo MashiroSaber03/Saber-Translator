@@ -23,7 +23,7 @@
       />
       <ProductStatusBanner class="constraint-modal-body__description" tone="neutral" role="note">
         仅书架模式生效。开启后会在当前页正式翻译前，自动从 OCR
-        结果中提取专有名词和人名并写入本书术语表。
+        结果中提取专有名词和人名并写入本书术语表。需要文本或视觉模型，使用机器翻译时请关闭此项。
       </ProductStatusBanner>
       <UiField
         variant="dialog"

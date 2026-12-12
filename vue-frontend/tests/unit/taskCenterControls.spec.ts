@@ -5,6 +5,7 @@ import UiCheckbox from '@/components/ui/UiCheckbox.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import TaskBatchAnalysisModal from '@/components/task-center/TaskBatchAnalysisModal.vue'
 import TaskCenterDrawer from '@/components/task-center/TaskCenterDrawer.vue'
+import TaskCenterLauncher from '@/components/task-center/TaskCenterLauncher.vue'
 import TaskStatusBadge from '@/components/task-center/TaskStatusBadge.vue'
 import { useBookshelfStore } from '@/stores/bookshelfStore'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
@@ -101,6 +102,14 @@ describe('task center controls', () => {
     await flushPromises()
 
     expect(document.body.textContent).toContain('书籍服务暂不可用')
+  })
+
+  it('opens the queue from the launcher without treating the click as a job target', async () => {
+    const store = useTaskCenterStore()
+    const open = vi.spyOn(store, 'open').mockImplementation(() => {})
+    wrapper = mount(TaskCenterLauncher, { attachTo: document.body, global: { plugins: [pinia] } })
+    document.body.querySelector<HTMLButtonElement>('.task-center-launcher')!.click()
+    expect(open).toHaveBeenCalledWith()
   })
 
   it('keeps durable interrupted counts after the task snapshot loads', () => {
@@ -237,10 +246,14 @@ describe('task center controls', () => {
     })
     await flushPromises()
 
-    const labels = [...document.body.querySelectorAll('button')].map(button =>
+    const actions = () => [...document.body.querySelectorAll('button')].map(button =>
       button.textContent?.trim()
     )
-    expect(labels).toContain('全部继续')
+    expect(actions()).not.toContain('全部继续')
+    expect(actions()).toContain('继续')
+    store.history = [{ ...store.queue[0]!, jobId: 'interrupted-job', status: 'interrupted' }]
+    await flushPromises()
+    expect(actions()).toContain('全部继续')
   })
 
   it('shows every durable outcome in a parallel step pool', async () => {
@@ -296,9 +309,25 @@ describe('task center controls', () => {
     })
     await flushPromises()
 
-    expect(document.body.querySelector('.task-job__pools')?.textContent).toContain(
-      '完成 4 / 8 · 失败 1 · 跳过 1 · 取消 0 · 处理中 1 · 等待 1'
-    )
+    const pool = document.body.querySelector('.task-job__pools')
+    expect(pool?.textContent?.replace(/\s+/g, ' ')).toContain('完成 4 / 8 · 失败 1 · 跳过 1 · 处理中 1 · 等待 1')
+    expect(pool?.textContent).not.toContain('取消 0')
+
+    const job = store.queue[0]!
+    job.status = 'paused'
+    job.target.translationChannel = 'custom / old-translation'
+    await flushPromises()
+    const card = document.body.querySelector('.task-job')!
+    expect(card.querySelector('.task-job__pools')).toBeNull()
+    expect(card.textContent).toContain('原渠道 · custom / old-translation')
+    expect(card.textContent).toContain('按原渠道继续')
+    expect(card.textContent).toContain('按新渠道继续')
+
+    job.progress.pools[0]!.waiting = 0
+    store.selectedDetailJobId = job.jobId
+    await flushPromises()
+    expect(card.textContent).not.toContain('按新渠道继续')
+    expect(card.querySelector('.task-job__pools')).not.toBeNull()
   })
 
   it('uses page progress in Insight details instead of counting the finalization item', async () => {

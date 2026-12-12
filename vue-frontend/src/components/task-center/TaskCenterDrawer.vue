@@ -115,12 +115,17 @@ watch(
   [
     () => store.drawerOpen,
     () => store.focusTarget,
-    () => store.queue.length,
-    () => store.history.length,
+    () => store.loading,
+    () => store.queue,
+    () => store.history,
   ],
-  async () => {
-    const target = store.focusTarget
-    if (!store.drawerOpen || !target) return
+  async ([open, target, loading], [wasOpen]) => {
+    if (!open) return
+    if (!target) {
+      if (!wasOpen) tab.value = 'queue'
+      return
+    }
+    if (loading) return
     const allJobs = [...store.queue, ...store.history]
     const focusedJob = target.jobId
       ? allJobs.find(job => job.jobId === target.jobId)
@@ -186,8 +191,17 @@ function canResumeWithNewChannel(job: V2Job) {
   )
 }
 
-function hasBatchContinuations(jobs: V2Job[]) {
-  return jobs.some(job => ['paused', 'interrupted'].includes(job.status))
+function isResumable(job: V2Job) {
+  return job.status === 'paused' || job.status === 'interrupted'
+}
+
+const resumableBatches = computed(() => {
+  const members = [...store.queue, ...store.history].filter(job => job.batchId && isResumable(job))
+  return new Set(groupJobsByBatch(members).filter(group => group.jobs.length > 1).map(group => group.batchId))
+})
+
+function hasBatchContinuations(group: TaskGroupView) {
+  return resumableBatches.value.has(group.batchId) && group.jobs.some(isResumable)
 }
 
 async function runAction(action: () => Promise<unknown>, success?: string) {
@@ -599,7 +613,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
               v-if="tab === 'queue' && store.currentJobs.some(job => job.status === 'paused')"
               class="task-center__paused"
             >
-              有任务已暂停；正在处理的步骤已放弃，恢复后会从最近检查点重新执行。
+              已完成的进度会保留，恢复时从最近的检查点继续。
             </div>
 
             <p v-if="tab === 'history' && !groups.length" class="task-center__empty">
@@ -639,7 +653,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                   v-if="
                     group.batchId &&
                       ((group.zone === 'waiting' && group.jobs.length > 1) ||
-                        hasBatchContinuations(group.jobs))
+                        hasBatchContinuations(group))
                   "
                   class="task-batch__actions"
                 >
@@ -657,7 +671,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                     整批置顶
                   </UiButton>
                   <UiButton
-                    v-if="hasBatchContinuations(group.jobs)"
+                    v-if="hasBatchContinuations(group)"
                     size="xs"
                     variant="ghost"
                     @click="
@@ -717,23 +731,32 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                       </span>
                       <span v-if="currentStepLabel(job)">当前：{{ currentStepLabel(job) }}</span>
                     </div>
-                    <div v-if="poolProgress(job).length" class="task-job__pools">
+                    <div
+                      v-if="(job.status === 'running' || store.selectedDetailJobId === job.jobId) && poolProgress(job).length"
+                      class="task-job__pools"
+                    >
                       <div v-for="pool in poolProgress(job)" :key="pool.kind">
                         <strong :title="pool.kind">{{ stepKindLabel(pool.kind) }}</strong>
                         <span>
-                          完成 {{ pool.completed }} / {{ pool.total }} · 失败 {{ pool.failed }} ·
-                          跳过 {{ pool.skipped }} · 取消 {{ pool.cancelled }} · 处理中 {{ pool.processing }} · 等待
-                          {{ pool.waiting }}
+                          完成 {{ pool.completed }} / {{ pool.total }}
+                          <template v-if="pool.failed"> · 失败 {{ pool.failed }}</template>
+                          <template v-if="pool.skipped"> · 跳过 {{ pool.skipped }}</template>
+                          <template v-if="pool.cancelled"> · 取消 {{ pool.cancelled }}</template>
+                          <template v-if="pool.processing"> · 处理中 {{ pool.processing }}</template>
+                          <template v-if="pool.waiting"> · 等待 {{ pool.waiting }}</template>
                           <template v-if="pool.lockWaiting"> · 等待深度学习锁</template>
                         </span>
                       </div>
                     </div>
+                    <p v-if="canResumeWithNewChannel(job)" class="task-job__hint">
+                      <strong v-if="job.target.translationChannel">原渠道 · {{ job.target.translationChannel }}</strong>
+                      新渠道使用「翻译服务」中已保存的设置，仅用于剩余翻译。
+                    </p>
                     <div class="task-job__actions">
                       <UiButton
                         v-if="canDownloadArtifact(job)"
                         size="xs"
-                        variant="secondary"
-                        class="task-job__action"
+                        variant="primary"
                         :disabled="downloading.has(job.jobId)"
                         @click="downloadArtifact(job)"
                       >
@@ -742,7 +765,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                       <UiButton
                         v-if="job.status === 'running'"
                         size="xs"
-                        variant="secondary"
+                        variant="primary"
                         @click="runAction(() => store.pause(job.jobId), '任务已暂停；当前步骤将在恢复后重做')"
                       >
                         暂停
@@ -750,10 +773,10 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                       <UiButton
                         v-if="job.status === 'paused'"
                         size="xs"
-                        variant="secondary"
+                        variant="primary"
                         @click="runAction(() => store.resume(job.jobId), '任务已继续排队')"
                       >
-                        继续
+                        {{ canResumeWithNewChannel(job) ? '按原渠道继续' : '继续' }}
                       </UiButton>
                       <UiButton
                         v-if="canResumeWithNewChannel(job)"
@@ -769,7 +792,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                       <UiButton
                         v-if="job.status === 'interrupted'"
                         size="xs"
-                        variant="secondary"
+                        variant="primary"
                         @click="runAction(() => store.continueJob(job.jobId), '任务已从检查点继续')"
                       >
                         从检查点继续
@@ -801,7 +824,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                       <UiButton
                         v-if="job.status === 'failed' || job.status === 'completed_with_errors'"
                         size="xs"
-                        variant="secondary"
+                        variant="primary"
                         @click="retryJob(job, job.kind === 'style_apply' ? 'original' : 'current')"
                       >
                         {{ job.status === 'completed_with_errors' ? '重试失败项' : '重试任务' }}
@@ -1003,8 +1026,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
 }
 
 .task-center__close,
-.task-center__tab,
-.task-job__action {
+.task-center__tab {
   padding: 7px 10px;
   color: var(--color-text-default);
   font: inherit;
@@ -1017,7 +1039,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
 
 .task-center__offline {
   padding: 9px 24px;
-  color: var(--color-status-warning);
+  color: var(--color-text-default);
   font-size: 12px;
   background: var(--color-status-warning-surface);
 }
@@ -1103,7 +1125,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
 .task-center__paused {
   margin: 0 0 12px;
   padding: 10px 12px;
-  color: var(--color-status-warning);
+  color: var(--color-text-default);
   font-size: 12px;
   background: var(--color-status-warning-surface);
   border-radius: 8px;
@@ -1170,7 +1192,13 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
 
 .task-job__top > div {
   display: grid;
+  min-width: 0;
   gap: 2px;
+  overflow-wrap: anywhere;
+}
+
+.task-job__status {
+  flex-shrink: 0;
 }
 
 .task-job__top span,
@@ -1185,6 +1213,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
 }
 
 .task-job__status[data-status='failed'],
+.task-job__status[data-status='completed_with_errors'],
 .task-job__status[data-status='interrupted'] {
   color: var(--color-status-error);
 }
@@ -1236,6 +1265,13 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
 
 .task-job__hint {
   margin: 0 0 10px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
+
+.task-job__hint strong {
+  display: block;
+  color: var(--color-text-default);
 }
 
 .task-job__actions {

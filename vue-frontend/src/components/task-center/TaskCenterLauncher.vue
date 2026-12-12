@@ -13,7 +13,7 @@ const store = useTaskCenterStore()
       variant="ghost"
       size="sm"
       :aria-label="`打开任务中心，${store.activeCount} 个当前任务，${store.queuedCount} 个排队中，${store.interruptedCount} 个中断待处理`"
-      @click="store.open"
+      @click="store.open()"
     >
       <span
         class="task-center-launcher__signal"

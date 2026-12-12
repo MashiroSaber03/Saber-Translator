@@ -2246,6 +2246,34 @@ def test_worker_rss_remains_bounded_for_large_durable_job_graphs(
     )
 
 
+@pytest.mark.parametrize(("provider", "label"), [
+    ("baidu_translate", "百度翻译"), ("youdao_translate", "有道翻译"),
+])
+def test_legacy_translation_secret_is_not_a_display_model(job_platform, tmp_path, provider, label):
+    from src.backend_v2.jobs.log_export import build_job_log
+
+    _, queue, _, chapter, worker = job_platform
+    marker = "legacy-app-secret"
+    job_id = queue.create_batch(display_name="legacy", specs=[JobSpec(
+        kind="translation", chapter_id=chapter["id"],
+        config={"mode": "standard", "translation": {"provider": provider, "model_name": marker}},
+        items=(JobItemSpec(page_id=None, step_kinds=("translate",)),),
+    )])["jobIds"][0]
+    assert queue.claim_next(worker_epoch_id=worker).job_id == job_id
+    queue.request_pause(job_id)
+    card = queue.list_jobs()["items"][0]
+    detail = queue.get_job(job_id)
+    (tmp_path / "logs").mkdir()
+    (tmp_path / "logs" / "saber-worker-jobs.jsonl").write_text(
+        json.dumps([job_id, 1.0, f"legacy identifier {marker}"]) + "\n", encoding="utf-8",
+    )
+    log = build_job_log(queue, tmp_path, job_id, browser_credentials=False).getvalue().decode()
+    assert "legacy identifier [REDACTED]" in log
+    assert marker not in json.dumps([card, detail, log])
+    assert card["target"]["translationChannel"] == label
+    assert detail["configSummary"]["translation"] == {"provider": provider}
+
+
 def test_job_failures_never_expose_frozen_credentials(job_platform, tmp_path: Path) -> None:
     engine, repository, _book, _chapter, worker_epoch_id = job_platform
     canary = "CANARY-JOB-API-KEY-18462"

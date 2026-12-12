@@ -5144,6 +5144,62 @@ def test_hq_hard_pause_discards_and_retries_the_active_batch(
     assert [len(call["pageIds"]) for call in algorithms.batch_calls] == [2, 2, 1]
 
 
+@pytest.mark.parametrize("provider", ["baidu_translate", "youdao_translate", "caiyun"])
+def test_machine_translation_checks_only_pending_automatic_terms(translation_platform, provider):
+    from src.backend_v2.storage.platform_repositories import CredentialEdit
+
+    platform = translation_platform
+    engine = platform["engine"]
+    settings = SettingsRepository(engine)
+    content = ContentRepository(engine)
+    constraints = empty_translation_constraints()
+    constraints["glossary"].update(enabled=True, autoExtractEnabled=True)
+    content.update_constraints(book_id=platform["book"]["id"], base_revision=1, payload=constraints)
+    commands = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    queue = JobQueueRepository(engine)
+
+    def submit(key):
+        return commands.create_chapter_job(
+            chapter_id=platform["chapter"]["id"], config={"mode": "standard"},
+            page_ids=None, idempotency_key=key,
+        )["jobIds"][0]
+
+    job_id = submit("initial-ai")
+    fence = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+    assert fence
+    queue.request_pause(job_id)
+    card = add_model_card(settings, provider, "", "translation")
+    model = settings.load(domains=("online_models",))["settings"][0]["payload"]["models"][-1]
+    secret = {"api_key": "test"}
+    if provider != "caiyun":
+        secret["app_secret"] = "test-secret"
+    translation = settings.load(domains=("translation",))["settings"][0]
+    translation["payload"]["translation"].pop("onlineModelId")
+    translation["payload"]["translation"]["provider"] = card
+    settings.save_transaction(
+        settings=(SettingMutation("translation", translation["payload"], translation["revision"]),),
+        credentials_edits=(CredentialEdit("online_model_connection", model["connection"]["id"], secret, 0),),
+    )
+    with pytest.raises(ValueError, match="自动添加术语"):
+        submit("new-machine")
+    with pytest.raises(ValueError, match="自动添加术语"):
+        queue.resume(job_id, use_current_translation_channel=True)
+    assert queue.get_job(job_id)["status"] == "paused"
+    queue.resume(job_id)
+    fence = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+    assert queue.attempt_config(fence)["translation"]["provider"] != provider
+    while step := queue.next_step(fence, allowed_kinds=("detect", "ocr", "color", "auto_terms")):
+        queue.complete_step(fence, step_id=step["stepId"], checkpoint={})
+    queue.request_pause(job_id)
+    queue.resume(job_id, use_current_translation_channel=True)
+    fence = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+    assert queue.attempt_config(fence)["translation"]["provider"] == provider
+    queue.request_cancel(job_id)
+    constraints["glossary"]["autoExtractEnabled"] = False
+    content.update_constraints(book_id=platform["book"]["id"], base_revision=2, payload=constraints)
+    assert submit("manual-glossary")
+
+
 @pytest.mark.parametrize("mode, section, operation", (
     ("standard", "translation", "text"),
     ("hq", "hqTranslation", "vision"),
@@ -5162,6 +5218,11 @@ def test_resume_can_refresh_only_the_pending_text_translation_channel(
         api_key="new-channel-secret", base_url="https://replacement.invalid/v1",
         extra_body={"seed": 42},
     )
+
+    catalog = settings.load(domains=("online_models",))["settings"][0]
+    card = next(row for row in catalog["payload"]["models"] if row["id"] == replacement)
+    card["providerDisplayName"] = "新渠道"
+    settings.save_transaction(settings=(SettingMutation("online_models", catalog["payload"], catalog["revision"]),))
 
     def select_channel(card_id: str) -> None:
         saved = settings.load(domains=("translation",))["settings"][0]
@@ -5196,6 +5257,9 @@ def test_resume_can_refresh_only_the_pending_text_translation_channel(
 
     repository.request_pause(job_id)
     paused = repository.get_job(job_id)
+    channel = original["translation"]
+    assert paused["target"]["translationChannel"] == f"Deterministic Fake Provider / {channel['model_name']}"
+    assert original_secret not in str(paused["target"])
     select_channel(missing_key)
     invalid = client.post(endpoint, json=request)
     assert invalid.status_code == 422
@@ -5227,5 +5291,7 @@ def test_resume_can_refresh_only_the_pending_text_translation_channel(
     assert new_channel["openai_options"]["request"]["extra_body"] == {"seed": 42}
     assert new_channel["credentialVersionId"] != old_channel["credentialVersionId"]
     assert set(repository.job_secret_values(job_id)) == {original_secret, "new-channel-secret"}
+    repository.request_pause(job_id)
+    assert repository.get_job(job_id)["target"]["translationChannel"] == "新渠道 / new-channel"
     if mode == "hq":
         assert new_channel["batch_size"] == new_channel["batchSize"] == old_channel["batchSize"] == 2

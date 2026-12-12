@@ -6717,6 +6717,10 @@ components:
           $ref: "#/components/schemas/JobProgress"
         target:
           type: object
+          properties:
+            translationChannel:
+              type: string
+              description: 暂停时原翻译渠道的供应商和模型名称。
           additionalProperties: true
         createdAt:
           type: string

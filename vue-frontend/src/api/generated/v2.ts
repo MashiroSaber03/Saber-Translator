@@ -4380,6 +4380,9 @@ export interface components {
             blockedByJobId: components["schemas"]["Uuid"] | null;
             progress: components["schemas"]["JobProgress"];
             target: {
+                /** @description 暂停时原翻译渠道的供应商和模型名称。 */
+                translationChannel?: string;
+            } & {
                 [key: string]: unknown;
             };
             /** Format: date-time */
