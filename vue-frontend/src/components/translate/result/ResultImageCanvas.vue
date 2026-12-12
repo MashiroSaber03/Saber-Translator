@@ -107,8 +107,6 @@ watch(() => props.imageUrl, () => {
 
 <style scoped>
 .result-image-canvas {
-  --result-image-canvas-frame-shadow: var(--shadow-soft);
-
   display: flex;
   justify-content: center;
   width: 100%;
@@ -118,7 +116,6 @@ watch(() => props.imageUrl, () => {
   border: 1px solid var(--color-border-muted);
   border-radius: 8px;
   background-color: var(--color-surface-app);
-  box-shadow: 0 2px 8px var(--result-image-canvas-frame-shadow);
   text-align: center;
 }
 
@@ -160,12 +157,5 @@ watch(() => props.imageUrl, () => {
   stroke: var(--color-status-error);
   stroke-width: 2;
   vector-effect: non-scaling-stroke;
-}
-
-@media (--breakpoint-md-down) {
-  .result-image-canvas__image-frame {
-    max-width: 280px;
-    margin-top: 25px;
-  }
 }
 </style>

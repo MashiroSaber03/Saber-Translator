@@ -31,12 +31,13 @@ defineEmits<{
   <ProductActionRow
     class="result-toolbar"
     aria-label="图片查看操作"
+    variant="toolbar"
     justify="center"
   >
     <UiButton
       v-if="hasProcessedImage"
-      class="result-toolbar__control"
-      variant="primary"
+      size="sm"
+      variant="secondary"
       @click="$emit('toggleImageView')"
     >
       {{ showOriginal ? `查看${processedImageLabel}` : '查看原图' }}
@@ -44,7 +45,7 @@ defineEmits<{
 
     <UiButton
       v-if="hasUpscaledImage"
-      class="result-toolbar__control"
+      size="sm"
       variant="secondary"
       :aria-pressed="showUpscaled"
       @click="$emit('toggleUpscaled')"
@@ -54,8 +55,8 @@ defineEmits<{
 
     <UiButton
       v-if="editModeAvailable"
-      class="result-toolbar__control"
-      :class="{ 'result-toolbar__control--active': isEditMode }"
+      size="sm"
+      :aria-pressed="isEditMode"
       variant="primary"
       @click="$emit('toggleEditMode')"
     >
@@ -83,7 +84,7 @@ defineEmits<{
 
     <UiButton
       v-if="failedImageCount > 0"
-      class="result-toolbar__retry"
+      size="sm"
       variant="danger"
       title="重新翻译仍失败的图片"
       @click="$emit('retryFailed')"
@@ -96,54 +97,26 @@ defineEmits<{
 <style scoped>
 .result-toolbar {
   width: 100%;
-  margin-bottom: 15px;
-  gap: 20px;
-}
-
-.result-toolbar__control {
-  --ui-button-padding: 10px 18px;
-  --ui-button-font-size: 0.95em;
-  --ui-button-primary-background: linear-gradient(135deg, var(--color-action-primary-fill-hover, var(--color-action-primary-hover)) 0%, var(--color-action-primary-fill, var(--color-action-primary)) 100%);
-  --ui-button-primary-hover-background: linear-gradient(135deg, color-mix(in srgb, var(--color-action-primary-fill-hover, var(--color-action-primary-hover)) 82%, var(--color-overlay-backdrop-solid)) 0%, var(--color-action-primary-fill, var(--color-action-primary)) 100%);
-  --ui-button-primary-shadow: 0 2px 6px color-mix(in srgb, var(--color-action-primary) 20%, transparent);
-  --ui-button-primary-hover-shadow: 0 4px 10px color-mix(in srgb, var(--color-action-primary) 30%, transparent);
-}
-
-.result-toolbar__control--active {
-  --ui-button-primary-background: linear-gradient(135deg, var(--color-action-success-fill, var(--color-surface-success)) 0%, var(--color-action-success-fill-strong, var(--color-action-success-strong)) 100%);
-  --ui-button-primary-hover-background: linear-gradient(135deg, color-mix(in srgb, var(--color-action-success-fill, var(--color-surface-success)) 82%, var(--color-overlay-backdrop-solid)) 0%, var(--color-action-success-fill-strong, var(--color-action-success-strong)) 100%);
-  --ui-button-primary-shadow: 0 2px 6px color-mix(in srgb, var(--color-surface-success) 20%, transparent);
-  --ui-button-primary-hover-shadow: 0 4px 10px color-mix(in srgb, var(--color-surface-success) 30%, transparent);
-}
-
-.result-toolbar__retry {
-  --ui-button-padding: 10px 18px;
-  --ui-button-font-size: 0.95em;
-  --ui-button-danger-background: linear-gradient(135deg, var(--color-status-warning-hover) 0%, var(--color-status-warning) 100%);
-  --ui-button-danger-hover-background: linear-gradient(135deg, color-mix(in srgb, var(--color-status-warning-hover) 82%, var(--color-overlay-backdrop-solid)) 0%, var(--color-status-warning) 100%);
-  --ui-button-danger-shadow: 0 2px 6px color-mix(in srgb, var(--color-status-warning) 20%, transparent);
-  --ui-button-danger-hover-shadow: 0 4px 10px color-mix(in srgb, var(--color-status-warning) 30%, transparent);
+  margin-bottom: 10px;
+  gap: 8px;
 }
 
 .result-toolbar__image-size {
   display: flex;
   align-items: center;
-  gap: 10px;
+  gap: 6px;
 }
 
 .result-toolbar__slider {
-  width: 120px;
+  width: clamp(80px, 9vw, 128px);
   cursor: pointer;
 }
 
 .result-toolbar__image-size-value {
-  min-width: 45px;
-  color: var(--color-text-muted);
-  font-size: 14px;
+  min-width: 38px;
+  color: var(--color-text-secondary);
+  font-size: 13px;
+  font-variant-numeric: tabular-nums;
   text-align: right;
-}
-
-[data-theme="dark"] .result-toolbar__retry {
-  --ui-button-danger-color: var(--color-text-on-warning);
 }
 </style>

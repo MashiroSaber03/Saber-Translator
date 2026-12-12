@@ -80,8 +80,12 @@ describe('ImageUpload', () => {
     expect(openModal).toHaveBeenCalled()
   })
 
-  it('uploads ordinary images directly into the backend chapter', async () => {
+  it.each([false, true])('uploads ordinary images with compact=%s', async (compact) => {
     const wrapper = mountImageUpload()
+    const zone = wrapper.getComponent(ProductFileDropzone).element
+    await wrapper.setProps({ compact })
+    expect(wrapper.getComponent(ProductFileDropzone).element).toBe(zone)
+    expect(wrapper.text().includes('拖入图片')).toBe(!compact)
     const file = new File(['image'], '001.png', { type: 'image/png' })
 
     wrapper.getComponent(ProductFileDropzone).vm.$emit('select', [file])

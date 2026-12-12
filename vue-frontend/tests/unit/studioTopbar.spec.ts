@@ -11,12 +11,10 @@ function cssRule(style: string, selector: string): string {
 }
 
 describe('StudioTopbar compact layout', () => {
-  it('renders a compact title block without the large subtitle banner copy', () => {
+  it('keeps the book context and common actions visible without repeating the character summary', async () => {
     const wrapper = mount(StudioTopbar, {
       props: {
         bookTitle: '五等分',
-        documentTitle: '上杉风太郎',
-        documentOrigin: '分析生成',
         hasDocument: true,
         busy: true,
         busyLabel: '正在保存角色文档',
@@ -25,13 +23,14 @@ describe('StudioTopbar compact layout', () => {
       },
     })
 
-    expect(wrapper.find('.studio-topbar__title-row').exists()).toBe(true)
-    expect(wrapper.find('.studio-topbar__meta-row').exists()).toBe(true)
-    expect(wrapper.text()).toContain('角色工坊 2.0')
-    expect(wrapper.text()).toContain('当前书籍：五等分')
-    expect(wrapper.text()).toContain('当前角色：上杉风太郎')
-    expect(wrapper.text()).toContain('分析生成')
-    expect(wrapper.text()).toContain('正在保存角色文档')
+    expect(wrapper.get('h1').text()).toBe('角色工坊')
+    expect(wrapper.get('.studio-topbar__book').text()).toBe('五等分')
+    expect(wrapper.get('[role="status"]').text()).toBe('正在保存角色文档')
+    const actions = wrapper.findAllComponents(ProductHeaderAction)
+    for (const [index, event] of ['back', 'open-resource', 'open-export', 'validate', 'save'].entries()) {
+      await actions[index]!.trigger('click')
+      expect(wrapper.emitted(event)).toHaveLength(1)
+    }
     expect(wrapper.text()).not.toContain('编辑区优先')
     expect(wrapper.text()).not.toContain('漫画分析 / 角色工坊')
     expect(wrapper.findAllComponents(ProductHeaderAction)).toHaveLength(5)
@@ -62,11 +61,9 @@ describe('StudioTopbar compact layout', () => {
       'studio-topbar__left',
       'studio-topbar__right',
       'studio-topbar__title-block',
-      'studio-topbar__title-row',
       'studio-topbar__title',
-      'studio-topbar__meta-row',
-      'studio-topbar__status-pill',
-      'studio-topbar__status-pill--busy',
+      'studio-topbar__book',
+      'studio-topbar__status',
     ]) {
       expect(source).toContain(ownerClass)
     }
@@ -81,7 +78,7 @@ describe('StudioTopbar compact layout', () => {
     )
 
     expect(source).not.toMatch(/#[0-9A-Fa-f]{3,8}\b|rgba?\(/)
-    expect(source).toContain('--studio-topbar-backdrop-background: color-mix')
+    expect(source).toContain('background: var(--color-surface-card)')
     expect(source).toContain('--product-header-action-context-solid-surface')
     expect(source).not.toMatch(/--product-header-action-(background|border|text|hover-background|hover-border|hover-text|solid-background|solid-shadow|solid-text)\b/)
   })
@@ -95,7 +92,7 @@ describe('StudioTopbar compact layout', () => {
       .replace(/\r\n/g, '\n')
 
     expect(cssRule(compactRules, '.studio-topbar')).toContain('flex-wrap: wrap')
-    expect(cssRule(compactRules, '.studio-topbar__left,\n  .studio-topbar__right')).toContain('min-width: 0')
-    expect(compactRules).toContain('.studio-topbar__right {\n    justify-content: flex-start;')
+    expect(cssRule(compactRules, '.studio-topbar__left')).toContain('flex: 1 1 180px')
+    expect(compactRules).toContain('@media (--breakpoint-md-down)')
   })
 })

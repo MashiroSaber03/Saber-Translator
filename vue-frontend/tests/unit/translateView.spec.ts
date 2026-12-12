@@ -316,6 +316,14 @@ describe('TranslateView', () => {
       settingsStore.settings.textStyle,
     )
     expect(wrapper.getComponent(ImageUpload).props('disabled')).toBe(false)
+    expect(wrapper.getComponent(ImageUpload).props('compact')).toBe(false)
+    useImageStore().setImages([{
+      id: 'page-1', chapterId: 'chapter-1', fileName: '1.png', bubbleStates: [],
+      sourceAssetUrl: '/source', cleanAssetUrl: null, thumbnailSourceUrl: '/thumb',
+      translatedAssetUrl: null, translationStatus: 'pending', hasUnsavedChanges: false,
+    }])
+    await nextTick()
+    expect(wrapper.getComponent(ImageUpload).props('compact')).toBe(true)
   })
 
   it('does not duplicate the editor submission with an outer deep autosave watcher', async () => {

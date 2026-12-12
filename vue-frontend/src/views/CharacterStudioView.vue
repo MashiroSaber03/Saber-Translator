@@ -2,8 +2,6 @@
   <AppShell class="studio-page" viewport-mode="immersive">
     <StudioTopbar
       :book-title="currentBookTitle"
-      :document-title="store.currentDocument?.meta.title || ''"
-      :document-origin="currentDocumentOrigin"
       :has-document="!!store.currentDocument"
       :busy="store.hasBusyAction"
       :busy-label="store.activeActionLabel"
@@ -199,14 +197,6 @@ const currentBookTitle = computed(() => {
   if (!props.bookId) return ''
   const book = bookshelfStore.books.find(item => item.id === props.bookId)
   return book?.title || props.bookId
-})
-
-const currentDocumentOrigin = computed(() => {
-  const origin = store.currentDocument?.origin.type
-  if (origin === 'analysis') return '分析生成'
-  if (origin === 'imported') return '外部导入'
-  if (origin === 'manual') return '手工创建'
-  return ''
 })
 
 const avatarUrl = computed(() => {
@@ -472,8 +462,6 @@ watch(
   --studio-surface-soft: color-mix(in srgb, var(--color-surface-page) 92%, transparent);
   --studio-surface-tint: color-mix(in srgb, var(--color-action-primary) 10%, transparent);
   --studio-surface-tint-muted: color-mix(in srgb, var(--color-action-primary) 6%, transparent);
-  --studio-surface-tint-strong: color-mix(in srgb, var(--color-action-primary) 14%, transparent);
-  --studio-surface-muted: color-mix(in srgb, var(--color-text-heading) 7%, transparent);
   --studio-text-strong: var(--color-text-heading);
   --studio-text-default: var(--color-text-default);
   --studio-text-muted: var(--color-text-supporting);
@@ -502,29 +490,16 @@ watch(
   --ui-textarea-studio-color: var(--studio-form-control-color);
   --ui-textarea-studio-font-size: var(--studio-form-control-font-size);
   --ui-textarea-studio-line-height: 1.7;
-  --studio-view-accent-primary: color-mix(in srgb, var(--color-action-primary) 8%, transparent);
-  --studio-view-accent-secondary: var(--color-surface-page);
-  --studio-view-accent-muted: color-mix(
-    in srgb,
-    var(--color-surface-page) 55%,
-    var(--color-surface-base)
-  );
-  --studio-view-accent-strong: var(--color-surface-quiet);
-  --studio-view-text-primary: var(--color-text-heading);
+  --product-segmented-tabs-tab-font-size: 13px;
+  --product-segmented-tabs-tab-padding: 10px 8px;
+  --product-segmented-tabs-tab-gap: 5px;
 
   margin: 0;
   display: flex;
   flex-direction: column;
   overflow: hidden;
-  background:
-    radial-gradient(circle at top right, var(--studio-view-accent-primary), transparent 24%),
-    linear-gradient(
-      180deg,
-      var(--studio-view-accent-secondary) 0%,
-      var(--studio-view-accent-muted) 48%,
-      var(--studio-view-accent-strong) 100%
-    );
-  color: var(--studio-view-text-primary);
+  background: var(--color-surface-page);
+  color: var(--color-text-heading);
 }
 
 .studio-page__workspace-root {
@@ -552,7 +527,7 @@ watch(
 .studio-page__workspace-shell {
   flex: 1;
   min-height: 0;
-  padding: 18px 20px 20px;
+  padding: 12px 16px;
 }
 
 .studio-page__workspace-slot-content {
@@ -612,7 +587,7 @@ watch(
 
 @media (--breakpoint-studio-down) {
   .studio-page__workspace-shell {
-    padding: 14px;
+    padding: 8px;
   }
 }
 

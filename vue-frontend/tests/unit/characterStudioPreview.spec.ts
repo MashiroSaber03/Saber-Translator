@@ -492,7 +492,7 @@ describe('CharacterStudioPreview workspace', () => {
     await wrapper.get('textarea[aria-label="聊天消息内容"]').setValue('等待当前操作完成')
     const toolbarButtons = wrapper.findAll('.session-toolbar__actions button')
     const messageButtons = wrapper.findAll('.studio-message-list__actions button')
-    expect(toolbarButtons).toHaveLength(6)
+    expect(toolbarButtons).toHaveLength(3)
     expect(messageButtons.length).toBeGreaterThan(0)
     expect([...toolbarButtons, ...messageButtons].every(button => (button.element as HTMLButtonElement).disabled)).toBe(true)
     expect((wrapper.get('[data-testid="chat-upload-trigger"]').element as HTMLButtonElement).disabled).toBe(true)
@@ -500,6 +500,11 @@ describe('CharacterStudioPreview workspace', () => {
     await wrapper.setProps({ chatBusy: false })
     expect([...toolbarButtons, ...messageButtons].every(button => !(button.element as HTMLButtonElement).disabled)).toBe(true)
     expect((wrapper.get('[data-testid="chat-send-trigger"]').element as HTMLButtonElement).disabled).toBe(false)
+    await wrapper.get('.session-toolbar__actions [aria-expanded]').trigger('click')
+    const more = wrapper.get('[aria-label="更多会话操作"]')
+    expect(more.findAll('button').map(item => item.text())).toEqual(['手动总结', '导出聊天', '导入聊天'])
+    await wrapper.setProps({ chatBusy: true })
+    expect(more.findAll('button').every(item => (item.element as HTMLButtonElement).disabled)).toBe(true)
   })
 
   it('disables archived session controls if the chat becomes busy while the list is open', async () => {
@@ -520,6 +525,7 @@ describe('CharacterStudioPreview workspace', () => {
     { name: 'new messages after a summary', session: { ...conversationSessionStub, summary_through_message_id: 'msg-open' }, enabled: true },
   ])('only enables manual summary for pending messages: $name', async ({ session, enabled }) => {
     const wrapper = mountPreview({ session })
+    await wrapper.get('.session-toolbar__actions [aria-expanded]').trigger('click')
     const button = wrapper.findAll('button').find(item => item.text() === '手动总结')!
     expect((button.element as HTMLButtonElement).disabled).toBe(!enabled)
     await button.trigger('click')
@@ -1280,7 +1286,7 @@ describe('CharacterStudioPreview workspace', () => {
     expect(document.body.textContent).toContain('今天也一起推进计划吧。')
   })
 
-  it('disables both greeting actions when no greeting is available', () => {
+  it('disables the greeting picker when no greeting is available', () => {
     const wrapper = mountPreview({
       availableGreetings: [],
       document: {
@@ -1297,9 +1303,7 @@ describe('CharacterStudioPreview workspace', () => {
       (wrapper.get('[data-testid="greeting-picker-trigger"]').element as HTMLButtonElement)
         .disabled,
     ).toBe(true)
-    const reselect = wrapper.findAll('button').find(button => button.text() === '重选开场白')
-    expect(reselect).toBeDefined()
-    expect((reselect!.element as HTMLButtonElement).disabled).toBe(true)
+    expect(wrapper.findAll('button[title="重选开场白"]')).toHaveLength(1)
   })
 
   it('emits the backend greeting id selected in the picker', async () => {

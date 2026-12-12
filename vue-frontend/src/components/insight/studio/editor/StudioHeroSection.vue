@@ -35,56 +35,58 @@ function selectAvatar(files: File[]) {
 <template>
   <section class="studio-hero-section">
     <div class="studio-hero-section__main">
-      <div class="studio-hero-section__portrait">
-        <ProductAvatar
-          class="studio-hero-section__avatar"
-          :image-src="avatarUrl"
-          label="角色头像"
-          :fallback-text="document.identity.name"
-          size="hero"
-          shape="portrait"
-        />
-        <UiButton
-          variant="secondary"
-          size="sm"
-          :disabled="avatarBusy || pendingState.deleting"
-          @click="avatarInput?.click()"
-        >
-          {{ avatarBusy ? '保存图片中...' : avatarUrl ? '更换图片' : '上传图片' }}
-        </UiButton>
-        <UiButton
-          v-if="avatarUrl"
-          variant="secondary"
-          size="sm"
-          :disabled="avatarBusy || pendingState.deleting"
-          @click="emit('update-avatar', null)"
-        >
-          移除图片
-        </UiButton>
-        <UiFileInput
-          ref="avatarInput"
-          hidden
-          accept="image/*"
-          aria-label="上传角色图片"
-          :disabled="avatarBusy || pendingState.deleting"
-          @files-change="selectAvatar"
-        />
-      </div>
+      <ProductAvatar
+        class="studio-hero-section__avatar"
+        :image-src="avatarUrl"
+        label="角色头像"
+        :fallback-text="document.identity.name"
+        size="hero"
+        shape="portrait"
+      />
       <div class="studio-hero-section__copy">
-        <div class="studio-hero-section__kicker">当前角色</div>
-        <h2 class="studio-hero-section__title">{{ document.meta.title || document.identity.name }}</h2>
-        <p class="studio-hero-section__description">{{ document.identity.description || '当前角色还没有完善简介，建议先使用“AI 一键补全整卡”，再回到分区里精修。' }}</p>
-        <div class="studio-hero-section__meta">
+        <div class="studio-hero-section__heading">
+          <h2 class="studio-hero-section__title">{{ document.meta.title || document.identity.name }}</h2>
           <span class="studio-hero-section__meta-pill">{{ formatOrigin(document.origin.type) }}</span>
-          <span v-if="document.origin.source_character" class="studio-hero-section__meta-pill">来源: {{ document.origin.source_character }}</span>
-          <span v-if="document.meta.tags.length > 0" class="studio-hero-section__meta-pill">{{ document.meta.tags.length }} 个标签</span>
-          <span v-if="document.status.frozen_sections.length > 0" class="studio-hero-section__meta-pill">已钉住 {{ document.status.frozen_sections.length }} 区块</span>
+        </div>
+        <p class="studio-hero-section__description" :title="document.identity.description">
+          {{ document.identity.description || '可在角色设定中填写简介，或让 AI 根据原作补全。' }}
+        </p>
+        <div class="studio-hero-section__meta">
+          <span v-if="document.origin.source_character">来自「{{ document.origin.source_character }}」</span>
+          <span v-if="document.meta.tags.length">{{ document.meta.tags.length }} 个标签</span>
+          <span v-if="document.status.frozen_sections.length">已保护 {{ document.status.frozen_sections.length }} 项</span>
+          <UiButton
+            variant="link"
+            size="xs"
+            :disabled="avatarBusy || pendingState.deleting"
+            @click="avatarInput?.click()"
+          >
+            {{ avatarBusy ? '保存图片中...' : avatarUrl ? '更换图片' : '上传图片' }}
+          </UiButton>
+          <UiButton
+            v-if="avatarUrl"
+            variant="link"
+            size="xs"
+            :disabled="avatarBusy || pendingState.deleting"
+            @click="emit('update-avatar', null)"
+          >
+            移除图片
+          </UiButton>
+          <UiFileInput
+            ref="avatarInput"
+            hidden
+            accept="image/*"
+            aria-label="上传角色图片"
+            :disabled="avatarBusy || pendingState.deleting"
+            @files-change="selectAvatar"
+          />
         </div>
       </div>
     </div>
-    <ProductActionRow appearance="accent" class="studio-hero-section__actions" aria-label="角色概览操作">
+    <ProductActionRow justify="start" class="studio-hero-section__actions" aria-label="角色概览操作">
       <UiButton
         variant="primary"
+        size="sm"
         :disabled="isGenerationLocked"
         @click="$emit('generate', 'full')"
       >
@@ -92,13 +94,16 @@ function selectAvatar(files: File[]) {
       </UiButton>
       <UiButton
         variant="secondary"
+        size="sm"
         :disabled="isGenerationLocked"
         @click="$emit('generate', 'review')"
       >
         {{ isGenerating('review') ? '审查中...' : 'AI 审查当前角色' }}
       </UiButton>
       <UiButton
-        variant="secondary"
+        class="studio-hero-section__delete"
+        variant="link"
+        size="xs"
         tone="danger"
         :disabled="pendingState.deleting"
         @click="$emit('delete')"
@@ -111,87 +116,68 @@ function selectAvatar(files: File[]) {
 
 <style scoped>
 .studio-hero-section {
-  display: flex;
-  justify-content: space-between;
-  gap: 18px;
-  padding: 22px;
-  border: 1px solid var(--studio-border-default);
-  border-radius: 28px;
-  background: color-mix(in srgb, var(--color-surface-card) 88%, transparent);
-  box-shadow: 0 26px 42px var(--studio-shadow-floating);
+  display: grid;
+  gap: 12px;
+  min-width: 0;
 }
 
 .studio-hero-section__main {
   display: flex;
-  gap: 18px;
-  min-width: 0;
+  gap: 14px;
+  align-items: center;
 }
 
 .studio-hero-section__avatar {
-  --product-avatar-background: linear-gradient(180deg, var(--studio-surface-tint-strong), color-mix(in srgb, var(--color-text-heading) 4%, transparent));
+  --product-avatar-width: 68px;
+  --product-avatar-height: 88px;
+  --product-avatar-radius: 8px;
+  --product-avatar-font-size: 24px;
+  --product-avatar-background: var(--studio-surface-tint);
   --product-avatar-color: var(--color-text-link-strong);
-}
-
-.studio-hero-section__portrait {
-  display: flex;
-  flex: 0 0 auto;
-  flex-direction: column;
-  align-items: center;
-  gap: 8px;
 }
 
 .studio-hero-section__copy {
   min-width: 0;
 }
 
-.studio-hero-section__kicker {
-  color: color-mix(in srgb, var(--color-action-primary) 27%, color-mix(in srgb, var(--color-action-brand-strong) 17.808%, var(--color-text-subtle)));
-  font-size: 11px;
-  letter-spacing: 0;
-  text-transform: uppercase;
-}
-
-.studio-hero-section__title {
-  margin: 10px 0 0;
-  color: var(--color-text-heading);
-  font-size: 30px;
-}
-
-.studio-hero-section__description {
-  margin: 12px 0 0;
-  color: var(--studio-text-muted);
-  line-height: 1.8;
-}
-
+.studio-hero-section__heading,
 .studio-hero-section__meta {
   display: flex;
   flex-wrap: wrap;
-  gap: 8px;
-  margin-top: 14px;
+  align-items: center;
+  gap: 4px 10px;
+  font-size: 12px;
+  color: var(--studio-text-muted);
+}
+
+.studio-hero-section__title {
+  margin: 0;
+  font-size: 20px;
+  color: var(--color-text-heading);
+  overflow-wrap: anywhere;
+}
+
+.studio-hero-section__description {
+  display: -webkit-box;
+  margin: 4px 0;
+  overflow: hidden;
+  color: var(--studio-text-default);
+  font-size: 13px;
+  line-height: 1.55;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
 }
 
 .studio-hero-section__meta-pill {
-  padding: 5px 10px;
-  border-radius: 999px;
-  background: var(--studio-surface-muted);
-  color: var(--studio-text-default);
-  font-size: 11px;
+  border-inline-start: 1px solid var(--studio-border-strong);
+  padding-inline-start: 10px;
 }
 
 .studio-hero-section__actions {
-  align-content: flex-start;
-  justify-content: flex-end;
+  gap: 6px;
 }
 
-@media (--breakpoint-studio-down) {
-  .studio-hero-section {
-    flex-direction: column;
-  }
-}
-
-@media (--breakpoint-preview-down) {
-  .studio-hero-section__main {
-    flex-direction: column;
-  }
+.studio-hero-section__delete {
+  margin-inline-start: auto;
 }
 </style>

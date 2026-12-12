@@ -3,11 +3,10 @@
     <ProductSegmentedTabs
       :active-tab="activeTab"
       aria-label="角色工坊预览工作区"
-      :tabs="tabs"
+      :tabs="studioPreviewTabs"
+      appearance="underline"
       @update:active-tab="selectTab"
-    >
-      <template #tabIcon="{ tab }">{{ previewTabGlyph(tab.id) }}</template>
-    </ProductSegmentedTabs>
+    />
 
     <ChatWorkspace
       v-if="activeTab === 'chat'"
@@ -145,16 +144,6 @@ const emit = defineEmits<{
   (event: 'update:activeTab', value: 'chat' | 'assistant' | 'runtime'): void
 }>()
 
-const tabs = studioPreviewTabs.map(tab => ({
-  id: tab.value,
-  iconName: tab.iconName,
-  label: tab.label,
-}))
-const previewTabGlyphs = new Map(studioPreviewTabs.map(tab => [tab.value, tab.glyph]))
-
-function previewTabGlyph(tabId: string): string {
-  return previewTabGlyphs.get(tabId as (typeof studioPreviewTabs)[number]['value']) ?? ''
-}
 const agentInput = ref('')
 const pendingAgentValue = ref<string | null>(null)
 const pendingAgentMessageCount = ref(0)
@@ -251,9 +240,9 @@ function sendAgent() {
 }
 
 function selectTab(tabId: string) {
-  const tab = studioPreviewTabs.find(item => item.value === tabId)
+  const tab = studioPreviewTabs.find(item => item.id === tabId)
   if (!tab) return
-  emit('update:activeTab', tab.value)
+  emit('update:activeTab', tab.id)
 }
 
 function openImagePreview(attachment: CharacterStudioChatAttachment) {
@@ -264,35 +253,16 @@ function openImagePreview(attachment: CharacterStudioChatAttachment) {
 
 <style scoped>
 .character-studio-preview {
-  --product-segmented-tabs-background: color-mix(
-    in srgb,
-    var(--color-surface-card) 94%,
-    transparent
-  );
-  --product-segmented-tabs-border: var(--studio-border-default);
-  --product-segmented-tabs-active-background: color-mix(
-    in srgb,
-    var(--color-action-brand) 12%,
-    var(--color-surface-card)
-  );
-  --product-segmented-tabs-active-text: var(--studio-text-strong);
-  --product-segmented-tabs-text: var(--studio-text-muted);
-  --product-segmented-tabs-gap: 8px;
-  --product-segmented-tabs-padding: 6px;
-  --product-segmented-tabs-radius: 20px;
-  --product-segmented-tabs-shadow: 0 18px 32px var(--studio-shadow-floating);
-  --product-segmented-tabs-tab-padding: 10px 14px;
-  --product-segmented-tabs-tab-radius: 14px;
-  --product-segmented-tabs-active-shadow: inset 0 0 0 1px
-    color-mix(in srgb, var(--color-action-brand) 24%, transparent);
-
   display: flex;
   flex-direction: column;
-  gap: 12px;
+  gap: 10px;
   width: 100%;
   max-width: none;
   height: 100%;
   min-height: 0;
-  padding: 0;
+  padding: 12px;
+  border: 1px solid var(--studio-border-default);
+  border-radius: 12px;
+  background: var(--color-surface-card);
 }
 </style>

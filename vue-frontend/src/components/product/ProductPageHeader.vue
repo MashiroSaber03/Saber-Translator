@@ -307,22 +307,15 @@ withDefaults(defineProps<{
   .product-page-header--default {
     width: 100%;
     max-width: none;
-    padding: 8px 10px;
+    padding: 6px 52px 6px 10px;
   }
 
   .product-page-header--default .product-page-header__content {
-    flex-wrap: wrap;
-    justify-content: center;
-    width: auto;
-    gap: 10px 8px;
+    justify-content: space-between;
+    gap: 6px;
     background: transparent;
     box-shadow: none;
-    padding: 9px 0 1px;
-  }
-
-  .product-page-header--default .product-page-header__brand {
-    flex: 1 1 100%;
-    justify-content: center;
+    padding: 0;
   }
 
   .product-page-header--default .product-page-header__logo {
@@ -336,12 +329,7 @@ withDefaults(defineProps<{
 
   .product-page-header--default .product-page-header__nav,
   .product-page-header--default .product-page-header__actions {
-    flex: 0 0 auto;
-    flex-wrap: wrap;
-    justify-content: center;
-    width: 100%;
-    max-width: 360px;
-    gap: 10px 8px;
+    gap: 4px;
   }
 
   .product-page-header--fixed {

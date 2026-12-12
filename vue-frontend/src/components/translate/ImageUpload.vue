@@ -24,6 +24,7 @@ import type { TextStyleSettings } from '@/types/settings'
 
 const props = withDefaults(defineProps<{
   chapterId: string | null
+  compact?: boolean
   disabled?: boolean
   textStyle: TextStyleSettings
 }>(), {
@@ -242,7 +243,7 @@ watch(() => props.chapterId, () => {
 })
 </script>
 <template>
-  <div class="image-upload">
+  <div class="image-upload" :class="{ 'image-upload--compact': compact }">
     <ProductFileDropzone
       input-id="imageUpload"
       class="image-upload__dropzone"
@@ -250,20 +251,16 @@ watch(() => props.chapterId, () => {
       accept="image/*,application/pdf,.zip,.cbz,.mobi,.azw,.azw3"
       multiple
       :disabled="disabled || isLoading"
+      title="拖入图片、压缩包、PDF 或电子书，也可以点击选择文件"
       @select="handleFileSelect"
-    >
-      <template #default>
-        <span aria-hidden="true" />
-      </template>
-    </ProductFileDropzone>
+    />
     <ProductActionRow
       class="image-upload__drop-title"
       aria-label="其他导入方式"
       justify="center"
     >
-      拖拽图片、PDF或MOBI文件到这里，或
-      <span class="image-upload__select-link">选择文件</span>
-      <span class="image-upload__separator">|</span>
+      <span v-if="!compact" class="image-upload__hint">拖入图片、压缩包、PDF 或电子书</span>
+      <span class="image-upload__select-link"><UiIcon name="upload" :size="15" />选择文件</span>
       <UiButton
         class="image-upload__inline-action"
         variant="link"
@@ -275,7 +272,6 @@ watch(() => props.chapterId, () => {
         <UiIcon name="folder-open" size="15" />
         <span>选择文件夹</span>
       </UiButton>
-      <span v-if="runtimeStore.capabilities?.features.webImport !== false" class="image-upload__separator" aria-hidden="true">|</span>
       <UiButton
         v-if="runtimeStore.capabilities?.features.webImport !== false"
         class="image-upload__inline-action"
@@ -335,66 +331,66 @@ watch(() => props.chapterId, () => {
 <style scoped>
 .image-upload {
   /* owner tokens: image-upload */
-  --image-upload-drop-title: var(--color-text-default);
-  --product-file-dropzone-padding: 40px;
-  --product-file-dropzone-radius: 12px;
-  --product-file-dropzone-background: var(--color-surface-app);
+  --product-file-dropzone-padding: 0;
+  --product-file-dropzone-radius: 10px;
+  --product-file-dropzone-background: var(--color-surface-card);
   --product-file-dropzone-background-hover: var(--color-surface-interactive-hover);
   --product-file-dropzone-border: var(--color-border-default);
   --product-file-dropzone-border-hover: var(--color-border-accent);
   --product-file-dropzone-color: var(--color-text-secondary);
 
-  position: relative;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
   width: 100%;
+  row-gap: 8px;
+}
+
+.image-upload__dropzone,
+.image-upload__drop-title {
+  grid-area: 1 / 1;
 }
 
 .image-upload__dropzone {
-  width: 85%;
-  min-height: 160px;
-  margin: 0 auto 15px;
+  min-height: 186px;
 }
 
 .image-upload__drop-title {
-  position: absolute;
-  top: 80px;
-  left: 50%;
-  z-index: var(--z-local);
-  width: calc(85% - 80px);
-  margin: 0;
-  color: var(--image-upload-drop-title);
-  font-size: 1.1em;
-  font-weight: 400;
-  line-height: 1.6;
-  transform: translate(-50%, -50%);
+  align-self: center;
+  padding: 16px 8px;
+  gap: 8px 20px;
   pointer-events: none;
+  z-index: var(--z-local);
+}
+
+.image-upload__hint {
+  flex-basis: 100%;
+  color: var(--color-text-default);
+  text-align: center;
 }
 
 .image-upload__select-link,
 .image-upload__inline-action {
-  color: var(--color-action-primary);
-  font-weight: 700;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  color: var(--color-text-link-strong);
+  font-size: 14px;
+  font-weight: 500;
 }
 
 .image-upload__inline-action {
-  --ui-button-link-color: var(--color-action-primary);
-  --ui-button-link-font-size: 1em;
-  --ui-button-link-font-weight: 700;
-  --ui-button-link-text-decoration: underline;
+  --ui-button-link-text-decoration: none;
 
-  display: inline-flex;
-  gap: 4px;
-  vertical-align: baseline;
   pointer-events: auto;
 }
 
-.image-upload__select-link {
-  text-decoration: underline;
+.image-upload--compact .image-upload__dropzone {
+  min-height: 40px;
+  border-width: 1px;
 }
 
-.image-upload__separator {
-  margin: 0 4px;
-  color: var(--color-border-default);
-  font-weight: 400;
+.image-upload--compact .image-upload__drop-title {
+  padding-block: 2px;
 }
 
 .image-upload__error-banner {
@@ -407,14 +403,14 @@ watch(() => props.chapterId, () => {
 }
 
 @media (--breakpoint-md-down) {
-  .image-upload__dropzone {
-    width: 100%;
-    min-height: 150px;
+  .image-upload__drop-title {
+    column-gap: 12px;
   }
 
-  .image-upload__drop-title {
-    top: 75px;
-    width: calc(100% - 80px);
+  .image-upload__select-link,
+  .image-upload__inline-action {
+    gap: 3px;
+    font-size: 13px;
   }
 }
 </style>

@@ -22,35 +22,27 @@ defineProps<{
 
 <style scoped>
 .studio-editor-section-panel {
-  border-radius: 22px;
-  border: 1px solid var(--studio-border-default);
-  background: color-mix(in srgb, var(--color-surface-card) 82%, transparent);
-  padding: 18px;
+  min-width: 0;
 }
 
 .studio-editor-section-panel__head {
   display: flex;
   justify-content: space-between;
-  gap: 16px;
-  align-items: flex-start;
+  gap: 8px;
+  flex-wrap: wrap;
+  align-items: center;
 }
 
 .studio-editor-section-panel__title {
   margin: 0;
-  font-size: 18px;
+  font-size: 15px;
   color: var(--color-text-heading);
 }
 
 .studio-editor-section-panel__description {
-  margin: 6px 0 0;
+  margin: 3px 0 0;
   color: var(--studio-text-muted);
   font-size: 13px;
   line-height: 1.7;
-}
-
-@media (--breakpoint-lg-down) {
-  .studio-editor-section-panel__head {
-    flex-direction: column;
-  }
 }
 </style>

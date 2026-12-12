@@ -254,6 +254,6 @@ describe('ProductPageHeader', () => {
     expect(launcherSource).toContain('task-center-launcher__label')
     expect(launcherSource).toMatch(/@media \(--breakpoint-md-down\)[\s\S]*\.task-center-launcher__label\s*\{[^}]*display:\s*none/)
     expect(studioTopbarSource).toContain('padding: 10px 156px 10px 20px')
-    expect(studioTopbarSource).toMatch(/@media \(--breakpoint-md-down\)[\s\S]*padding-right:\s*84px/)
+    expect(studioTopbarSource).toMatch(/@media \(--breakpoint-md-down\)[\s\S]*padding:\s*8px 56px 8px 10px/)
   })
 })

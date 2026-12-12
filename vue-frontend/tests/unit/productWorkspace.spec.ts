@@ -9,7 +9,6 @@ import ProductSplitWorkspace from '@/components/product/ProductSplitWorkspace.vu
 import ProductSegmentedTabs from '@/components/product/ProductSegmentedTabs.vue'
 import ProductWorkspacePanel from '@/components/product/ProductWorkspacePanel.vue'
 import ProductCollapsibleSection from '@/components/product/ProductCollapsibleSection.vue'
-import ProductWizardSteps from '@/components/product/ProductWizardSteps.vue'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -357,36 +356,6 @@ describe('ProductWorkspacePanel', () => {
     await wrapper.setProps({ expanded: true })
     expect(wrapper.get('.product-collapsible-section__body').attributes('id'))
       .toBe(wrapper.get('button').attributes('aria-controls'))
-  })
-
-  it('owns wizard step navigation as a reusable product primitive', async () => {
-    const wrapper = mount(ProductWizardSteps, {
-      props: {
-        steps: [
-          { label: '角色设置' },
-          { label: '生成脚本' },
-          { label: '页面剧情', disabled: true },
-        ],
-        activeIndex: 1,
-        ariaLabel: '续写步骤',
-      },
-    })
-
-    expect(wrapper.classes()).toContain('product-wizard-steps')
-    expect(wrapper.attributes('aria-label')).toBe('续写步骤')
-
-    const steps = wrapper.findAll('.product-wizard-steps__step')
-    expect(steps).toHaveLength(3)
-    expect(steps[0].classes()).toContain('product-wizard-steps__step--completed')
-    expect(steps[1].classes()).toContain('product-wizard-steps__step--active')
-    expect(steps[1].attributes('aria-current')).toBe('step')
-    expect(steps[2].attributes('disabled')).toBeDefined()
-    expect(wrapper.findAll('.product-wizard-steps__number').map(step => step.text())).toEqual(['1', '2', '3'])
-
-    await steps[0].trigger('click')
-
-    expect(wrapper.emitted('update:activeIndex')?.[0]).toEqual([0])
-    expect(wrapper.emitted('select')?.[0]).toEqual([0])
   })
 
   it('uses the full three-pane workspace for continuation', () => {

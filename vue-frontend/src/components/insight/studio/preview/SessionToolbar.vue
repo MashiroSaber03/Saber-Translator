@@ -39,6 +39,7 @@ const emit = defineEmits<{
 }>()
 
 const sessionListOpen = ref(false)
+const showTools = ref(false)
 const sessionDropdownRef = ref<HTMLElement | null>(null)
 const sessionListPanelRef = ref<HTMLElement | null>(null)
 const sessionListTriggerRef = ref<InstanceType<typeof UiButton> | null>(null)
@@ -195,6 +196,7 @@ onUnmounted(() => {
         <UiButton
           variant="toolbar"
           data-testid="greeting-picker-trigger"
+          title="重选开场白"
           class="session-toolbar__trigger session-toolbar__trigger--inline"
           :disabled="!canUseGreeting || chatBusy"
           @click="$emit('open-greeting-picker')"
@@ -210,7 +212,6 @@ onUnmounted(() => {
       </div>
     </div>
     <ProductActionRow
-      appearance="accent"
       class="session-toolbar__actions"
       aria-label="聊天会话操作"
       justify="start"
@@ -234,13 +235,16 @@ onUnmounted(() => {
         {{ chatPromptLoading ? '加载中...' : '查看提示词' }}
       </UiButton>
       <UiButton
-        variant="secondary"
-        :disabled="!canUseGreeting || chatBusy"
+        variant="ghost"
         size="sm"
-        @click="$emit('open-greeting-picker')"
+        :aria-expanded="showTools"
+        :disabled="chatBusy"
+        @click="showTools = !showTools"
       >
-        重选开场白
+        更多操作 <UiIcon :name="showTools ? 'chevron-up' : 'chevron-down'" size="14" />
       </UiButton>
+    </ProductActionRow>
+    <ProductActionRow v-if="showTools" variant="toolbar" justify="start" aria-label="更多会话操作">
       <UiButton
         variant="secondary"
         :disabled="!canSummarize || chatBusy"
@@ -276,27 +280,27 @@ onUnmounted(() => {
   flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 10px 12px;
+  gap: 6px 10px;
   width: 100%;
   margin-bottom: 4px;
 }
 
 .session-toolbar__triggers {
   display: flex;
-  flex: 1 1 440px;
+  flex: 1 1 100%;
   flex-wrap: wrap;
-  gap: 10px;
+  gap: 8px;
   min-width: 0;
 }
 
 .session-toolbar__trigger-stack {
   position: relative;
-  flex: 1 1 220px;
+  flex: 1 1 146px;
   min-width: 0;
 }
 
 .session-toolbar__trigger-stack--wide {
-  flex: 1 1 260px;
+  flex: 1.4 1 172px;
 }
 
 .session-toolbar__trigger {
@@ -304,22 +308,13 @@ onUnmounted(() => {
   align-items: center;
   justify-content: space-between;
   width: 100%;
-  padding: 12px 14px;
-  border: 1px solid color-mix(in srgb, var(--color-border-default) 70%, transparent);
-  border-radius: 16px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--color-surface-card) 96%, transparent),
-    var(--studio-surface-soft)
-  );
-  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--color-surface-card) 50%, transparent);
+  min-height: 36px;
+  padding: 7px 10px;
+  border: 1px solid var(--studio-border-strong);
+  border-radius: 8px;
+  background: var(--studio-surface-soft);
   color: var(--studio-text-strong);
   cursor: pointer;
-}
-
-.session-toolbar__trigger--inline {
-  min-height: 46px;
-  padding: 10px 14px;
 }
 
 .session-toolbar__trigger:disabled {
@@ -356,14 +351,6 @@ onUnmounted(() => {
   white-space: nowrap;
 }
 
-.session-toolbar__trigger-tag {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  padding: 4px 8px;
-  border-radius: 999px;
-  background: color-mix(in srgb, var(--color-action-brand) 10%, transparent);
-}
 
 .session-toolbar__trigger-meta {
   overflow: hidden;
@@ -471,20 +458,6 @@ onUnmounted(() => {
 
 .session-toolbar__actions {
   flex: 0 0 auto;
-}
-
-@media (--breakpoint-studio-down) {
-  .session-toolbar {
-    align-items: stretch;
-    flex-direction: column;
-  }
-
-  .session-toolbar__triggers {
-    flex: 0 0 auto;
-  }
-
-  .session-toolbar__actions {
-    justify-content: flex-start;
-  }
+  gap: 6px;
 }
 </style>

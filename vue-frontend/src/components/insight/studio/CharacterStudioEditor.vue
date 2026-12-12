@@ -7,16 +7,16 @@
         icon-name="users"
         role="note"
         title="选择或创建角色文档"
-        description="先从左侧候选锁定角色名，或直接新建空白文档。创建后建议先使用 AI 一键补全整卡，再进入各分区精修。"
+        description="打开角色资源，从分析结果创建角色，也可以新建或导入角色卡。"
       />
       <div class="studio-editor__onboarding-tip-grid">
         <ProductRecordCard class="studio-editor__onboarding-tip-card">
           <strong class="studio-editor__onboarding-tip-title">从候选开始</strong>
-          <p class="studio-editor__onboarding-tip-description">如果当前书已有增强时间线，可以先从分析候选创建角色。候选只会预填角色名，后续由压缩摘要驱动的 AI 负责补完整张卡。</p>
+          <p class="studio-editor__onboarding-tip-description">生成增强时间线后，可从书中选择角色。AI 会根据原作摘要补全角色设定。</p>
         </ProductRecordCard>
         <ProductRecordCard class="studio-editor__onboarding-tip-card">
           <strong class="studio-editor__onboarding-tip-title">空白新建或导入</strong>
-          <p class="studio-editor__onboarding-tip-description">如果你想手工构建角色，或者直接导入外部角色卡，也可以从左侧工具区快速开始；空白卡同样能用 AI 一键补全。</p>
+          <p class="studio-editor__onboarding-tip-description">手动填写角色设定，或导入已有角色卡，再在聊天区试用。</p>
         </ProductRecordCard>
       </div>
     </section>
@@ -40,18 +40,16 @@
           :active-tab="activeTab"
           aria-label="角色工坊编辑分区"
           layout="scroll"
-          :tabs="tabItems"
+          :tabs="editorTabItems"
+          appearance="underline"
           @update:active-tab="$emit('update:activeTab', normalizeTab($event))"
-        >
-          <template #tabIcon="{ tab }">{{ editorTabGlyph(tab.id) }}</template>
-        </ProductSegmentedTabs>
+        />
 
         <StudioOverviewTab
           v-if="activeTab === 'overview'"
           :diagnostics="diagnostics"
           :document="localDocument"
           :flattened-lorebook-count="flattenedLorebookCount"
-          :format-origin="formatOrigin"
           :freeze-items="freezeItems"
           :is-frozen="isFrozen"
           :latest-review="latestReview"
@@ -64,7 +62,7 @@
         <section v-else-if="activeTab === 'character'" class="studio-editor__panel-stack">
           <StudioEditorSectionPanel
             title="角色设定"
-            description="聚合角色身份与世界观上下文，优先把角色基底写清楚，再去扩展运行时能力。"
+            description="填写身份、性格和场景。钉住后，AI 补全会保留这些设置。"
           >
             <template #actions>
               <ProductActionRow appearance="accent" aria-label="角色设定生成操作" justify="start">
@@ -134,7 +132,7 @@
 
           <StudioEditorSectionPanel
             title="对话元信息"
-            description="这里的系统提示词和示例对话会影响预览聊天和导出卡片的整体语气。"
+            description="系统提示词和示例对话会影响聊天语气，也会写入导出的角色卡。"
           >
             <UiFormGrid class="studio-editor__form-grid">
               <UiField class="studio-editor__field--full" variant="settings" label="示例对话" control-id="studioMessageExample">
@@ -162,7 +160,7 @@
         <section v-else-if="activeTab === 'lorebook'" class="studio-editor__panel-stack">
           <StudioEditorSectionPanel
             title="世界书"
-            description="把角色设定、关系、场景、专有名词沉淀成可命中的知识树。条目设计越清晰，预览聊天越稳定。"
+            description="添加人物关系、场景和专有名词。在聊天中提及关键词时载入对应内容。"
           >
             <template #actions>
               <UiCheckbox :model-value="isFrozen('lorebook')" class="studio-editor__toggle-chip" label="钉住世界书区" @change="toggleFrozen('lorebook', $event)" />
@@ -179,7 +177,7 @@
         <section v-else-if="activeTab === 'scripts'" class="studio-editor__panel-stack">
           <StudioEditorSectionPanel
             title="脚本与任务"
-            description="把运行时逻辑拆成两个子区：正则脚本负责输入输出变换，状态任务负责变量初始化与节奏控制。"
+            description="用正则脚本处理输入和输出，用状态任务管理对话变量。"
           >
             <template #actions>
               <UiCheckbox :model-value="isFrozen('regex') || isFrozen('state-tasks')" class="studio-editor__toggle-chip" label="统一钉住脚本区" @change="toggleScriptFreeze" />
@@ -189,11 +187,9 @@
               :active-tab="activeScriptTab"
               aria-label="脚本与任务分区"
               layout="scroll"
-              :tabs="scriptTabs"
+              :tabs="scriptTabItems"
               @update:active-tab="$emit('update:activeScriptTab', normalizeScriptTab($event))"
-            >
-              <template #tabIcon="{ tab }">{{ scriptTabGlyph(tab.id) }}</template>
-            </ProductSegmentedTabs>
+            />
 
             <div class="studio-editor__script-panel">
               <RegexWorkbench
@@ -226,7 +222,7 @@
         <section v-else class="studio-editor__panel-stack">
           <StudioEditorSectionPanel
             title="导出与诊断"
-            description="在这里完成结构诊断、上下文裁剪确认和最终导出。导出前建议先跑一遍诊断。"
+            description="导出前检查角色卡结构和上下文长度。"
           >
             <template #actions>
               <ProductActionRow appearance="accent" aria-label="导出与诊断操作" justify="start">
@@ -373,27 +369,6 @@ const emit = defineEmits<{
 const localDocument = ref<CharacterStudioDocument | null>(null)
 let syncing = false
 
-const tabItems = editorTabItems.map(item => ({
-  id: item.value,
-  label: item.label,
-  iconName: item.iconName,
-}))
-const scriptTabs = scriptTabItems.map(item => ({
-  id: item.value,
-  label: item.label,
-  iconName: item.iconName,
-}))
-const editorTabGlyphs = new Map(editorTabItems.map(item => [item.value, item.glyph]))
-const scriptTabGlyphs = new Map(scriptTabItems.map(item => [item.value, item.glyph]))
-
-function editorTabGlyph(tabId: string): string {
-  return editorTabGlyphs.get(tabId as typeof editorTabItems[number]['value']) ?? ''
-}
-
-function scriptTabGlyph(tabId: string): string {
-  return scriptTabGlyphs.get(tabId as typeof scriptTabItems[number]['value']) ?? ''
-}
-
 const flattenedLorebookCount = computed(() => {
   if (!localDocument.value) return 0
   const walk = (entries: CharacterStudioDocument['lorebook']['entries']): number =>
@@ -434,7 +409,7 @@ watch(() => localDocument.value?.identity.name, value => {
 }, { flush: 'sync' })
 
 function normalizeTab(value: string): 'overview' | 'character' | 'greetings' | 'lorebook' | 'scripts' | 'export' {
-  return tabItems.some(item => item.id === value) ? value as typeof props.activeTab : 'overview'
+  return editorTabItems.some(item => item.id === value) ? value as typeof props.activeTab : 'overview'
 }
 
 function normalizeScriptTab(value: string): 'regex' | 'tasks' {
@@ -602,27 +577,21 @@ function toggleScriptFreeze(checked: boolean) {
 .studio-editor {
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
   height: 100%;
   min-width: 0;
   min-height: 0;
   overflow-y: auto;
   overflow-x: hidden;
-  padding-right: 4px;
-  scrollbar-gutter: stable;
-}
-
-.studio-editor__onboarding,
-.studio-editor__shell {
-  border-radius: 28px;
-  background: color-mix(in srgb, var(--color-surface-card) 88%, transparent);
+  padding: 14px;
   border: 1px solid var(--studio-border-default);
-  box-shadow: 0 26px 42px var(--studio-shadow-floating);
+  border-radius: 12px;
+  background: var(--color-surface-card);
 }
 
 .studio-editor__onboarding {
   min-height: 320px;
-  padding: 36px;
+  padding: 12px;
 }
 
 .studio-editor__onboarding-empty-state {
@@ -670,10 +639,9 @@ function toggleScriptFreeze(checked: boolean) {
 }
 
 .studio-editor__shell {
-  padding: 18px;
   display: flex;
   flex-direction: column;
-  gap: 18px;
+  gap: 12px;
 }
 
 .studio-editor__panel-stack {

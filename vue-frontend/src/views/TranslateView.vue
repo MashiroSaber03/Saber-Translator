@@ -340,31 +340,32 @@ async function handleQuickWorkspacePromoted() {
         <ProductHeaderAction
           as="router-link"
           to="/"
-          variant="solid"
+          icon-name="book-marked"
           class="translate-header__back-link"
           title="返回书架"
           aria-label="返回书架"
           icon-only
-        >
-          <template #icon>📚</template>
-        </ProductHeaderAction>
+        />
         <ProductHeaderAction
           v-if="continuationLocation"
           as="router-link"
           :to="continuationLocation"
           label="返回续写"
           icon-name="chevron-left"
+          collapse-label-on-mobile
         />
         <ProductHeaderAction
           v-if="!isBookshelfMode && hasImages"
           label="新建快速翻译"
           icon-name="plus"
+          collapse-label-on-mobile
           @click="createNewQuickWorkspace"
         />
         <ProductHeaderAction
           v-if="!isBookshelfMode && hasImages"
           label="保存到书架"
           icon-name="book-open"
+          collapse-label-on-mobile
           @click="showQuickPromoteModal = true"
         />
       </template>
@@ -374,10 +375,9 @@ async function handleQuickWorkspacePromoted() {
           :class="{ 'translate-header__settings-button--highlighted': isSettingsButtonHighlighted }"
           title="打开设置"
           label="设置"
+          icon-name="settings"
           @click="openSettings()"
-        >
-          <template #icon>⚙️</template>
-        </ProductHeaderAction>
+        />
         <ProductHeaderAction
           as="a"
           href="http://www.mashirosaber.top"
@@ -385,14 +385,16 @@ async function handleQuickWorkspacePromoted() {
           rel="noopener noreferrer"
           class="translate-header__link translate-header__link--tutorial"
           label="使用教程"
+          icon-name="help-circle"
+          collapse-label-on-mobile
         />
         <ProductHeaderAction
           class="translate-header__link translate-header__link--donate"
-          aria-label="请作者喝奶茶"
-          title="请作者喝奶茶"
+          label="请作者喝奶茶"
+          collapse-label-on-mobile
           @click="openSponsor"
         >
-          <span>❤️ 请作者喝奶茶</span>
+          <template #icon>♥</template>
         </ProductHeaderAction>
         <ProductHeaderAction
           as="a"
@@ -445,17 +447,17 @@ async function handleQuickWorkspacePromoted() {
         />
       </template>
 
-      <main class="translate-workspace">
+      <main class="translate-workspace" :class="{ 'translate-workspace--loaded': hasImages }">
         <section class="translate-upload-card">
-          <div class="translate-upload-card__actions">
-            <ImageUpload
-              :chapter-id="currentChapterId || null"
-              :disabled="!isWorkspaceReady"
-              :text-style="settingsStore.settings.textStyle"
-              @content-import-accepted="handleContentImportAccepted"
-              @upload-complete="handleUploadComplete"
-            />
-          </div>
+          <ImageUpload
+            class="translate-upload-card__actions"
+            :compact="hasImages"
+            :chapter-id="currentChapterId || null"
+            :disabled="!isWorkspaceReady"
+            :text-style="settingsStore.settings.textStyle"
+            @content-import-accepted="handleContentImportAccepted"
+            @upload-complete="handleUploadComplete"
+          />
 
           <TranslationProgress
             :progress="translation.progress.value"
@@ -543,7 +545,7 @@ async function handleQuickWorkspacePromoted() {
 }
 
 .translate-workspace {
-  flex-grow: 2.4;
+  min-width: 0;
   padding: 20px;
   max-width: none;
   display: flex;
@@ -551,32 +553,14 @@ async function handleQuickWorkspacePromoted() {
   gap: 20px;
 }
 
+.translate-workspace--loaded {
+  gap: 10px;
+  padding-block-start: 0;
+}
+
 .translate-upload-card {
-  background-color: var(--color-surface-card);
-  border-radius: 12px;
-  box-shadow: 0 4px 12px var(--shadow-soft);
-  padding: 25px;
-  text-align: center;
-  flex: 0 0 auto;
-  min-height: 180px;
-  display: flex;
-  flex-direction: column;
-  align-items: center;
-  justify-content: center;
-  margin-bottom: 15px;
-  transition: box-shadow 0.2s ease;
-}
-
-.translate-upload-card:hover {
-  box-shadow: 0 8px 16px var(--shadow-medium);
-}
-
-.translate-upload-card__actions {
-  display: flex;
-  align-items: center;
-  width: 100%;
-  gap: 12px;
-  flex-wrap: wrap;
+  flex: none;
+  min-width: 0;
 }
 
 .translate-header__link--donate {
@@ -586,11 +570,6 @@ async function handleQuickWorkspacePromoted() {
   --product-header-action-line-height: 1.6;
   --product-header-action-font-size: 1rem;
   --product-header-action-font-weight: 400;
-}
-
-.translate-header__back-link {
-  --product-header-action-icon-only-width: 44px;
-  --product-header-action-min-height: 42px;
 }
 
 .translate-header__link--tutorial,
@@ -639,15 +618,8 @@ async function handleQuickWorkspacePromoted() {
     gap: 16px;
   }
 
-  .translate-upload-card {
-    min-height: 160px;
-    padding: 18px;
-    margin-bottom: 0;
-  }
-
-  .translate-upload-card__actions {
-    justify-content: center;
-    width: 100%;
+  .translate-workspace--loaded {
+    gap: 8px;
   }
 }
 </style>

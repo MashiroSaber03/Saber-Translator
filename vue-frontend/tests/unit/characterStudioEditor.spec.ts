@@ -315,14 +315,11 @@ describe('CharacterStudioEditor tabs', () => {
         file: 'src/components/insight/studio/editor/StudioOverviewTab.vue',
         required: [
           'studio-overview-tab',
-          'studio-overview-tab__summary-grid',
-          'studio-overview-tab__summary-card',
-          'studio-overview-tab__summary-value',
-          'studio-overview-tab__summary-description',
+          'studio-overview-tab__quick-grid',
           'studio-overview-tab__quick-card',
           'studio-overview-tab__quick-title',
           'studio-overview-tab__quick-description',
-          'studio-overview-tab__freeze-item',
+          'studio-overview-tab__freeze-grid',
         ],
         legacy: [
           'panel-stack',
@@ -667,7 +664,7 @@ describe('CharacterStudioEditor tabs', () => {
       role: 'note',
       title: '选择或创建角色文档',
     })
-    expect(wrapper.text()).toContain('先从左侧候选锁定角色名')
+    expect(wrapper.text()).toContain('打开角色资源')
     expect(wrapper.findAllComponents(ProductRecordCard).map(card => card.text())).toEqual([
       expect.stringContaining('从候选开始'),
       expect.stringContaining('空白新建或导入'),
@@ -953,7 +950,10 @@ describe('CharacterStudioEditor tabs', () => {
     expect(wrapper.text()).toContain('角色设定')
     expect(wrapper.text()).toContain('问候语')
     expect(wrapper.text()).toContain('脚本任务')
-    expect(wrapper.text()).toContain('来源摘要')
+    expect(wrapper.findAll('.studio-overview-tab__quick-card')).toHaveLength(4)
+    expect(wrapper.get('button[aria-label="打开世界书"]').text()).toContain('条知识')
+    expect(wrapper.get('button[aria-label="打开脚本任务"]').text()).toContain('个脚本')
+    expect(wrapper.findAll('.studio-hero-section__meta-pill')).toHaveLength(1)
   })
 
   it('preserves edited data when switching tabs', async () => {
@@ -1184,23 +1184,13 @@ describe('CharacterStudioEditor tabs', () => {
     expect(wrapper.text()).toContain('整卡补全中...')
   })
 
-  it('renders freeze settings as aligned rows with separate label and control cells', () => {
+  it('uses the checkbox label as a click target for each protected section', async () => {
     const wrapper = mountHarness()
-
-    const freezeItems = wrapper.findAll('.studio-overview-tab__freeze-item')
-    expect(freezeItems.length).toBeGreaterThan(0)
-    expect(freezeItems[0]?.element.tagName.toLowerCase()).toBe('div')
-    expect(freezeItems[0]?.find('.studio-overview-tab__freeze-item-label').exists()).toBe(true)
-    expect(freezeItems[0]?.find('.studio-overview-tab__freeze-item-control').exists()).toBe(true)
-
-    const checkbox = freezeItems[0]!.find('input[type="checkbox"]')
+    const first = wrapper.get('.studio-overview-tab__freeze-grid label')
+    const checkbox = first.get('input[type="checkbox"]')
     expect(checkbox.attributes('id')).toMatch(/^studio-freeze-/)
-    expect(checkbox.attributes('aria-label')).toContain('钉住')
-
-    const source = readFileSync(
-      resolve(process.cwd(), 'src/components/insight/studio/editor/StudioOverviewTab.vue'),
-      'utf8'
-    )
-    expect(source).not.toMatch(/<label\b/)
+    expect(checkbox.attributes('aria-label')).toBe(`钉住${first.text()}`)
+    await first.trigger('click')
+    expect((checkbox.element as HTMLInputElement).checked).toBe(true)
   })
 })

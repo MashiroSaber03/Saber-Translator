@@ -885,6 +885,12 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
     return
   }
 
+  if (method === 'PATCH' && path === '/api/v2/chapters/demo-chapter/last-visited-page') {
+    const { pageId } = route.request().postDataJSON() as V2Schema<'LastVisitedPageCommand'>
+    await fulfillJson({ chapterId: 'demo-chapter', lastVisitedPageId: pageId, revision: 1 })
+    return
+  }
+
   if (path === '/api/v2/chapters/demo-chapter/pages') {
     await fulfillJson({
       items: fixturePages,
@@ -1451,7 +1457,7 @@ async function sampleBrowserMemory(browser: Browser): Promise<BrowserMemorySnaps
   }
 }
 
-test('100/500/1000-page reader keeps requests, DOM, heap, and process memory bounded', async () => {
+test('100/500/1000-page reader keeps requests, DOM, heap, and process memory bounded', async ({ baseURL }) => {
   test.setTimeout(120_000)
   const measurements: Array<{
     domNodes: number
@@ -1471,6 +1477,7 @@ test('100/500/1000-page reader keeps requests, DOM, heap, and process memory bou
     })
     try {
       const context = await browser.newContext({
+        baseURL,
         viewport: { width: 1440, height: 1000 },
       })
       const page = await context.newPage()
@@ -1494,7 +1501,7 @@ test('100/500/1000-page reader keeps requests, DOM, heap, and process memory bou
 
       const pageSession = await context.newCDPSession(page)
       await pageSession.send('Performance.enable')
-      await page.goto('http://127.0.0.1:5173/reader?book=demo-book&chapter=demo-chapter')
+      await page.goto('/reader?book=demo-book&chapter=demo-chapter')
       await expect(page.locator('.reader-canvas__stream')).toBeVisible({ timeout: 15_000 })
 
       const stream = page.locator('.virtual-page-stream')
@@ -1564,7 +1571,7 @@ test('100/500/1000-page reader keeps requests, DOM, heap, and process memory bou
   })
 })
 
-test('100/500/1000-page thumbnail surfaces keep DOM and process memory bounded', async () => {
+test('100/500/1000-page thumbnail surfaces keep DOM and process memory bounded', async ({ baseURL }) => {
   test.setTimeout(process.env.PW_MEMORY_SURFACE ? 90_000 : 360_000)
   type Surface = {
     name: string
@@ -1592,7 +1599,7 @@ test('100/500/1000-page thumbnail surfaces keep DOM and process memory bounded',
     {
       name: 'translate-sidebar',
       setup: async page => {
-        await page.goto('http://127.0.0.1:5173/translate?book=demo-book&chapter=demo-chapter')
+        await page.goto('/translate?book=demo-book&chapter=demo-chapter')
         await expect(page.getByTestId('translation-result-display')).toBeVisible()
         return {
           itemSelector: '[data-product-thumbnail-id]',
@@ -1603,7 +1610,7 @@ test('100/500/1000-page thumbnail surfaces keep DOM and process memory bounded',
     {
       name: 'translate-edit-sidebar',
       setup: async page => {
-        await page.goto('http://127.0.0.1:5173/translate?book=demo-book&chapter=demo-chapter')
+        await page.goto('/translate?book=demo-book&chapter=demo-chapter')
         await expect(page.getByTestId('translation-result-display')).toBeVisible()
         await page.getByRole('button', { name: '切换编辑模式' }).click()
         await expect(page.locator('.edit-workspace')).toBeVisible()
@@ -1623,7 +1630,7 @@ test('100/500/1000-page thumbnail surfaces keep DOM and process memory bounded',
     {
       name: 'page-selection',
       setup: async page => {
-        await page.goto('http://127.0.0.1:5173/translate?book=demo-book&chapter=demo-chapter')
+        await page.goto('/translate?book=demo-book&chapter=demo-chapter')
         await expect(page.getByTestId('translation-result-display')).toBeVisible()
         await page.locator('#workflowModeSelect').click()
         await page
@@ -1648,7 +1655,7 @@ test('100/500/1000-page thumbnail surfaces keep DOM and process memory bounded',
     {
       name: 'insight-pages-tree',
       setup: async page => {
-        await page.goto('http://127.0.0.1:5173/insight?book=demo-book')
+        await page.goto('/insight?book=demo-book')
         await expect(page.locator('.pages-tree-panel')).toBeVisible()
         return {
           itemSelector: '[data-product-thumbnail-id]',
@@ -1670,6 +1677,7 @@ test('100/500/1000-page thumbnail surfaces keep DOM and process memory bounded',
       })
       try {
         const context = await browser.newContext({
+          baseURL,
           viewport: { width: 1440, height: 1000 },
         })
         const page = await context.newPage()
@@ -2852,7 +2860,8 @@ test('translation settings modal keeps its form styling contract', async ({ page
   const picker = page.getByRole('dialog', { name: '选择模型', exact: true })
   await expect(picker.getByRole('button', { name: /gpt-4o-mini/ })).toBeVisible()
   await expect(picker.getByRole('button', { name: '添加在线模型' })).toBeVisible()
-  await expect(settingsModal).toHaveScreenshot('translation-settings-modal.png', {
+  await expect(picker.getByRole('searchbox')).toBeInViewport({ ratio: 1 })
+  await expect(page).toHaveScreenshot('translation-settings-modal.png', {
     animations: 'disabled',
   })
 
@@ -2860,6 +2869,8 @@ test('translation settings modal keeps its form styling contract', async ({ page
   await page.setViewportSize({ width: 390, height: 700 })
   await model.click()
   await expect(picker).toBeVisible()
+  await expect(picker.getByRole('searchbox')).toBeInViewport({ ratio: 1 })
+  await expect(picker.getByRole('button', { name: '添加在线模型' })).toBeInViewport({ ratio: 1 })
   await settingsModal.locator('.settings-modal__tab-content').evaluate(content => {
     content.scrollTop = content.scrollHeight
   })
@@ -3262,12 +3273,12 @@ test('reader interaction audit: empty chapter has no active page navigation', as
   await expect(page.getByRole('slider', { name: '阅读进度' })).toHaveCount(0)
 })
 
-test('reader interaction audit: touch swipe respects direction and vertical pan does not turn pages', async ({ browser }) => {
-  const context = await browser.newContext({ viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
+test('reader interaction audit: touch swipe respects direction and vertical pan does not turn pages', async ({ browser, baseURL }) => {
+  const context = await browser.newContext({ baseURL, viewport: { width: 390, height: 844 }, isMobile: true, hasTouch: true })
   try {
     const page = await context.newPage()
     await prepareVisualPage(page, { pages: createDemoV2Pages(9) })
-    await page.goto('http://127.0.0.1:5173/reader?book=demo-book&chapter=demo-chapter')
+    await page.goto('/reader?book=demo-book&chapter=demo-chapter')
     await page.getByText('选择模式', { exact: true }).click()
     await page.getByRole('button', { name: '单页', exact: true }).click()
     await page.getByRole('button', { name: '收起阅读设置' }).click()
@@ -3330,7 +3341,8 @@ test('narrow continuation workspace fits the viewport and opens each side pane o
 }) => {
   await page.setViewportSize({ width: 820, height: 844 })
   await page.goto('/insight/continuation?book=demo-book')
-  await expect(page.getByRole('heading', { name: '章节脚本', exact: true })).toBeVisible()
+  await expect(page.getByRole('region', { name: '章节脚本' })).toBeVisible()
+  await expect(page.locator('.continuation-workbench__save-state')).toHaveText('已保存')
   const workspace = page.getByRole('main', { name: '漫画续写工作台' })
   const rail = page.getByRole('navigation', { name: '续写页面' })
   await expect(rail).toBeHidden()
@@ -3375,16 +3387,16 @@ test('character studio editor and preview keep split workspace contract', async 
   await expect(page.locator('.studio-page__workspace-shell')).toBeVisible()
   await expect(page.locator('.studio-editor')).toBeVisible()
   await expect(page.locator('.character-studio-preview')).toBeVisible()
-  await expect(page.locator('.studio-hero-section__kicker')).toHaveText('当前角色')
-  const heroKickerColor = await page
-    .locator('.studio-hero-section__kicker')
-    .evaluate(element => getComputedStyle(element).color)
-  expectCssColorNear(heroKickerColor, [111, 132, 162])
-  await expect(page.getByText('绫濑澪').first()).toBeVisible()
-  await expect(page.locator('.studio-hero-section')).toHaveCSS('border-radius', '28px')
-  await expect(
-    page.locator('.character-studio-preview .studio-preview-workspace-panel').first()
-  ).toHaveCSS('border-radius', '24px')
+  await expect(page.locator('.studio-hero-section__title')).toContainText('绫濑澪')
+  const preview = page.locator('.character-studio-preview')
+  await expect(preview.getByRole('button', { name: '新对话' })).toBeVisible()
+  const more = preview.getByRole('button', { name: '更多操作' })
+  const exportChat = preview.getByRole('button', { name: '导出聊天' })
+  await expect(exportChat).toBeHidden()
+  await more.click()
+  await expect(exportChat).toBeVisible()
+  await more.click()
+  await expect(exportChat).toBeHidden()
   await expect(page).toHaveScreenshot('character-studio-editor-preview.png', {
     fullPage: true,
     animations: 'disabled',

@@ -43,7 +43,6 @@
   --color-surface-brand: #6366f1;
   --color-surface-brand-strong: #4f46e5;
   --color-surface-accent: var(--color-action-primary);
-  --color-surface-success: #27ae60;
   --color-surface-danger-soft: rgba(217, 55, 55, .12);
   --color-surface-inverse: #1a1a2e;
   --color-surface-inverse-raised: #2d2d44;
@@ -134,7 +133,6 @@
   --color-surface-brand: #6366f1;
   --color-surface-brand-strong: #7c3aed;
   --color-surface-accent: var(--color-action-primary);
-  --color-surface-success: #047857;
   --color-surface-danger-soft: rgba(248, 113, 113, .16);
 
   --color-overlay-backdrop-solid: #020617;

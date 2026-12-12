@@ -220,23 +220,13 @@ function handleImportText(file: File): void {
 
 <style scoped>
 .image-result-display {
-  /* owner tokens: image-result-display */
-  --image-result-display-panel-shadow: var(--shadow-soft);
-
   display: flex;
   flex-direction: column;
   align-items: center;
   background-color: var(--color-surface-card);
   border-radius: 12px;
-  box-shadow: 0 4px 12px var(--image-result-display-panel-shadow);
-  padding: 25px;
+  border: 1px solid var(--color-border-muted);
+  padding: 12px;
   text-align: center;
-  transition:
-    transform 0.2s ease,
-    box-shadow 0.2s ease;
-}
-
-.image-result-display:hover {
-  box-shadow: var(--shadow-lg);
 }
 </style>

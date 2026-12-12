@@ -438,7 +438,8 @@ describe('ImageResultDisplay', () => {
 
     expect(styleBlock).not.toMatch(/#[0-9a-fA-F]{3,8}\b|rgba?\(/)
     expect(styleBlock).not.toMatch(/var\(--color-[a-z0-9-]+,\s*var\(--color-[a-z0-9-]+\)\)/)
-    expect(styleBlock).toContain('--shadow-soft')
+    expect(styleBlock).toContain('var(--color-border-muted)')
+    expect(styleBlock).toContain('var(--color-surface-card)')
   })
 
   it('keeps result toolbar canvas and export actions in explicit child owners', () => {
