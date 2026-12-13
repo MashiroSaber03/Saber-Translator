@@ -22,7 +22,7 @@ from PIL import Image, ImageOps
 from sqlalchemy import insert, select, update
 
 from src.backend_v2.rendering.fonts import (
-    character_font_style, resolve_font_path, resolve_font_paths,
+    character_font_style, editor_font_files, resolve_font_path,
 )
 from src.backend_v2.serialization import canonical_json
 from src.backend_v2.storage.assets import AssetStorageService, is_image_translation_pointer
@@ -86,10 +86,8 @@ class NativeEditor:
         with Image.open(reference_path) as reference:
             return reference.size == clean_size and reference.convert("RGBA").tobytes() == clean_pixels
 
-    def font_files(self, connection):
-        # The native FontDb keeps a file-backed catalog and chooses actual faces
-        # through the same shaper/fallback path used by the fine editor.
-        return resolve_font_paths(connection, self.storage)
+    def font_files(self, connection, page_id=None, documents=None):
+        return editor_font_files(connection, self.storage, page_id, documents)
 
     @staticmethod
     def _project_document(payload: bytes) -> dict:
@@ -229,7 +227,7 @@ class NativeEditor:
                         if documents is not None else self.read_document(connection, page_id))
             path.write_bytes(document)
             return self.invoke(dict(pageId=page_id, project=str(path),
-                fonts=self.font_files(connection), fitText=ids))["fontFits"]
+                fonts=self.font_files(connection, page_id, documents), fitText=ids))["fontFits"]
 
     @staticmethod
     def render_image(image, payloads):
@@ -264,7 +262,7 @@ class NativeEditor:
                 request.update(source=str(self.storage.resolve_relative_path(image_translation)), fonts=[])
             else:
                 (root / "document.pcraft").write_bytes(self.read_document(connection, page_id))
-                request.update(project=str(root / "document.pcraft"), fonts=self.font_files(connection))
+                request.update(project=str(root / "document.pcraft"), fonts=self.font_files(connection, page_id))
             self.invoke(request)
             return (root / "page.psd").read_bytes()
 
@@ -334,7 +332,7 @@ class NativeEditor:
         temporary_root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=temporary_root) as directory:
             root = Path(directory)
-            request = {"pageId": page_id, "fonts": self.font_files(connection),
+            request = {"pageId": page_id, "fonts": self.font_files(connection, page_id, documents),
                        "defaultFontId": page["default_font_id"]}
             if writing:
                 request["output"] = str(root / "document.pcraft")

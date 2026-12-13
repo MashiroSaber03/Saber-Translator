@@ -1715,9 +1715,11 @@ class FontRepository:
 
     def list(self) -> list[dict[str, object]]:
         # No process cache: refresh sees manually added and removed files.
-        files = scan_font_files(self.root, effective_owner_id())
+        current_owner = effective_owner_id()
+        files = scan_font_files(self.root, current_owner)
         with immediate_transaction(self.engine) as connection:
-            known = set(connection.execute(select(fonts.c.relative_path)).scalars())
+            visible = select(fonts).where(or_(fonts.c.owner_user_id.is_(None), fonts.c.owner_user_id == current_owner))
+            known = {row["relative_path"]: row for row in connection.execute(visible).mappings()}
             additions = [font for font in bundled_font_files() if font.relative_path not in known]
             # An existing record also remembers an administrator's removed font.
             # Install only newly bundled names; leave existing files and IDs alone.
@@ -1734,11 +1736,11 @@ class FontRepository:
                     if created:
                         destination.unlink(missing_ok=True)
                     raise
-                self._register(connection, font.relative_path, None, font.display_name, font_id=font.id)
+                known[font.relative_path] = self._register(connection, font.relative_path, None, font.display_name, font_id=font.id)
             if additions:
-                files = scan_font_files(self.root, effective_owner_id())
-            items = [self._dto(self._register(connection, relative, owner)) for relative, owner in files
-                     if font_path(self.root, relative, owner).is_file()]
+                files = scan_font_files(self.root, current_owner)
+            items = [self._dto(known.get(relative) or self._register(connection, relative, owner))
+                     for relative, owner in files]
         return sorted(items, key=lambda item: (not item["isDefault"], str(item["displayName"]).casefold(), item["id"]))
 
     def upload(self, *, filename: str, payload: bytes, display_name: str,

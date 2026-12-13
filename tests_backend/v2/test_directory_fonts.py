@@ -64,6 +64,37 @@ def test_manual_files_refresh_without_restart_and_missing_file_is_explicit(direc
     assert item in catalog.list()
 
 
+def test_large_catalog_reuses_metadata_and_notices_changed_files(directory_fonts, monkeypatch):
+    from fontTools import ttLib
+    from src.backend_v2.rendering.fonts import editor_font_files
+
+    root, engine, catalog, storage, payload = directory_fonts
+    catalog.list()
+    for number in range(150):
+        (root / f'fonts/shared/alias-{number}.ttf').write_bytes(payload)
+    catalog.list()
+    opened = []
+    original = ttLib.TTFont
+
+    def record(path, **kwargs):
+        opened.append(path)
+        return original(path, **kwargs)
+
+    monkeypatch.setattr(ttLib, 'TTFont', record)
+    with engine.connect() as connection:
+        files = editor_font_files(connection, storage)
+        assert len(files) == len(opened) == 151
+        for item in files:
+            style, _ = character_font_face(item['path'])
+            assert style['font_family'] in item['names']
+        assert len(opened) == 151
+        changed = Path(files[-1]['path'])
+        stamp = changed.stat().st_mtime_ns + 1_000_000_000
+        os.utime(changed, ns=(stamp, stamp))
+        editor_font_files(connection, storage)
+        assert opened[151:] == [str(changed)]
+
+
 def test_batch_paths_scan_once_and_observe_removal_on_next_request(directory_fonts, monkeypatch):
     root, _, _, _, payload = directory_fonts
     root = font_files.filesystem_path(root)

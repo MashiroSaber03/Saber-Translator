@@ -29,25 +29,38 @@ def character_font_style(path: str) -> dict[str, object]:
 
 def character_font_face(path: str) -> tuple[dict[str, object], tuple[str, ...]]:
     """Describe the first face, matching the shared native font registration."""
-    style, features = _character_font_face(path, Path(path).stat().st_mtime_ns)
+    style, features, _ = _font_metadata(path)
     return dict(style), features
 
 
-@lru_cache(maxsize=128)
-def _character_font_face(path: str, modified_ns: int) -> tuple[dict[str, object], tuple[str, ...]]:
-    from fontTools.ttLib import TTFont
+def _font_metadata(path: str) -> tuple[dict[str, object], tuple[str, ...], tuple[str, ...]]:
+    stat = Path(path).stat()
+    return _character_font_face(path, stat.st_mtime_ns, stat.st_size)
 
-    with TTFont(path, fontNumber=0, lazy=True) as font:
+
+# A complete editor catalog is walked in order. Keep the lightweight metadata
+# for large libraries across both the sidebar and the native page requests.
+@lru_cache(maxsize=2048)
+def _character_font_face(path: str, modified_ns: int, size: int):
+    from fontTools.ttLib import TTCollection, TTFont
+
+    collection = path.lower().endswith('.ttc')
+    with (TTCollection(path, lazy=True) if collection else TTFont(path, fontNumber=0, lazy=True)) as resource:
+        faces = resource.fonts if collection else [resource]
+        font = faces[0]
         names = font["name"]
+
+        def decoded_name(record) -> str:
+            try:
+                return record.toUnicode()
+            except UnicodeDecodeError:
+                return ""
 
         def english_name(name_id: int) -> str | None:
             for language in (0x409, 0):
                 for record in names.names:
                     if record.nameID == name_id and record.langID == language:
-                        try:
-                            value = record.toUnicode()
-                        except UnicodeDecodeError:
-                            continue
+                        value = decoded_name(record)
                         if value:
                             return value
             return None
@@ -65,7 +78,34 @@ def _character_font_face(path: str, modified_ns: int) -> tuple[dict[str, object]
             feature_list = font[table].table.FeatureList if table in font else None
             if feature_list is not None:
                 features.update(record.FeatureTag for record in feature_list.FeatureRecord)
-        return style, tuple(sorted(features))
+        # Collections can contribute fallback faces other than the menu face.
+        aliases = {decoded_name(entry) for face in faces for entry in face["name"].names
+                   if entry.nameID in (1, 6, 16)}
+        return style, tuple(sorted(features)), tuple(sorted(aliases - {""}))
+
+
+def editor_font_files(connection: Connection, storage: AssetStorageService, page_id=None, documents=None):
+    files = []
+    missing = {}
+    for item in resolve_font_paths(connection, storage):
+        try:
+            _, _, names = _font_metadata(item["path"])
+        except FileNotFoundError:
+            # Shared font IDs survive manual removal. Only a page depending on
+            # that ID needs to stop, and a font change can resolve the problem.
+            missing[item["id"]] = Path(item["path"]).name
+        else:
+            files.append({**item, "names": names})
+    if missing and page_id is not None:
+        required = {connection.scalar(select(pages.c.default_font_id).where(pages.c.id == page_id))}
+        if documents is None:
+            required.update(connection.scalars(select(bubbles.c.font_id).where(bubbles.c.page_id == page_id)))
+        else:
+            required.update(item["fontId"] for item in documents)
+        for font_id, name in missing.items():
+            if font_id in required:
+                raise LookupError(f'字体文件已移除：{name}')
+    return files
 
 
 def resolve_font_path(
@@ -88,7 +128,8 @@ def resolve_font_paths(connection: Connection, storage: AssetStorageService,
         raise LookupError("font not found")
     prepare_font_directory(storage.data_root)
     result = []
-    paths = font_paths(storage.data_root, [(row["relative_path"], row["owner_user_id"]) for row in rows], require_files=True)
+    paths = font_paths(storage.data_root, [(row["relative_path"], row["owner_user_id"]) for row in rows],
+                       require_files=font_ids is not None)
     for row, path in zip(rows, paths):
         result.append({"id": row["id"], "path": str(path)})
     return result
@@ -174,7 +215,7 @@ def materialize_render_payloads(
     if result and "fontSize" in initialize_auto_fields and style_defaults["autoFontSize"]:
         from src.backend_v2.editing.native import NativeEditor
 
-        fitted = NativeEditor.fit_payloads([render for _, _, render in result], fonts=NativeEditor(storage).font_files(connection))
+        fitted = NativeEditor.fit_payloads([render for _, _, render in result], fonts=editor_font_files(connection, storage))
         for index, (_, persisted, render) in enumerate(result):
             size = fitted.get(str(index))
             if size is not None:

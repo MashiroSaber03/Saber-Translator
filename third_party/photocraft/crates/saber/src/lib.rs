@@ -66,6 +66,45 @@ pub fn register_font(bytes: Vec<u8>) -> Result<Value> {
     Ok(json!({"family":face.family,"fontStyle":face.style,"postscriptName":face.postscript_name,"weight":face.weight,"italic":face.italic}))
 }
 
+/// A sparse edit can change the font of just one run. Include both the loaded
+/// layers and incoming styles, and let the normal shaper choose among siblings.
+#[cfg(not(target_arch = "wasm32"))]
+pub fn register_page_fonts(session: &Session, request: &Value) -> Result<Value> {
+    use std::collections::HashSet;
+    use photocraft_text::{cjk, fonts};
+
+    let catalog = request.get("fonts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
+    if request.get("commands").is_some() {
+        // Arbitrary fine-editor commands can select a font not used by this document yet.
+        return register_font_paths(catalog);
+    }
+    let mut names: HashSet<_> = fonts::fallback_candidates(&cjk::ui_script_order()).into_iter().map(str::to_lowercase).collect();
+    for (_, _, layer) in active(session)?.walk() {
+        if let LayerContent::Text(text) = &layer.content {
+            names.insert(text.font_family.to_lowercase());
+            for run in &text.runs {
+                names.insert(run.style.font_family.to_lowercase());
+                names.extend(run.style.postscript_name.as_deref().map(str::to_lowercase));
+            }
+        }
+    }
+    let mut ids: HashSet<_> = request.get("defaultFontId").and_then(Value::as_str).into_iter().collect();
+    for bubble in request.get("bubbles").and_then(Value::as_array).into_iter().flatten() {
+        ids.extend(bubble.get("fontId").and_then(Value::as_str));
+        for run in bubble.pointer("/payload/richText/runs").and_then(Value::as_array).into_iter().flatten() {
+            names.extend(run.pointer("/style/font_family").and_then(Value::as_str).map(str::to_lowercase));
+            names.extend(run.pointer("/style/postscript_name").and_then(Value::as_str).map(str::to_lowercase));
+        }
+    }
+    let selected: Vec<_> = catalog.iter().filter(|font| {
+        font.get("id").and_then(Value::as_str).is_some_and(|id| ids.contains(id))
+            || font.get("names").and_then(Value::as_array).is_none_or(|aliases| {
+                aliases.iter().filter_map(Value::as_str).any(|alias| names.contains(&alias.to_lowercase()))
+            })
+    }).cloned().collect();
+    register_font_paths(&selected)
+}
+
 /// File-backed registration is native-only; the browser keeps its existing byte
 /// registration. Both paths use the same FontDb and shaping/fallback rules.
 #[cfg(not(target_arch = "wasm32"))]

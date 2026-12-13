@@ -1,6 +1,8 @@
 """Exercise native font fallback and clean-image reuse against the real kernel."""
 
 from io import BytesIO
+import json
+from pathlib import Path
 
 from PIL import Image, ImageDraw
 import pytest
@@ -62,13 +64,17 @@ def test_native_catalog_keeps_mixed_fonts_compound_marks_and_reopened_pixels(con
         Image.new('RGB', (380, 380), 'white').save(tmp_path / 'source.png')
         request = dict(pageId='fonts', source=str(tmp_path / 'source.png'), bubbles=documents,
                        defaultFontId=DEFAULT_FONT_ID)
-        used = [item for item in catalog if item['id'] in {DEFAULT_FONT_ID, chinese['id'], latin['id']}]
-        for name, fonts in [('all', catalog), ('selected', used)]:
+        full_catalog = [dict(id=item['id'], path=item['path']) for item in catalog]
+        for name, fonts in [('all', full_catalog), ('selected', catalog)]:
             editor.invoke(dict(request, fonts=fonts, png=str(tmp_path / f'{name}.png'),
                                output=str(tmp_path / f'{name}.pcraft')))
+        project = editor._project_document((tmp_path / 'selected.pcraft').read_bytes())
+        registered = json.loads(dict(project['metadata']['text'])['saber.page'])['fonts']
+        for item in catalog:
+            assert (item['id'] in registered) == (not item['path'].endswith('STXIHEI.TTF'))
         with Image.open(tmp_path / 'all.png') as full, Image.open(tmp_path / 'selected.png') as subset:
             assert full.convert('RGBA').tobytes() == subset.convert('RGBA').tobytes()
-        editor.invoke(dict(pageId='fonts', fonts=catalog, project=str(tmp_path / 'all.pcraft'),
+        editor.invoke(dict(pageId='fonts', fonts=catalog, project=str(tmp_path / 'selected.pcraft'),
                            png=str(tmp_path / 'reopened.png')))
         with Image.open(tmp_path / 'all.png') as full, Image.open(tmp_path / 'reopened.png') as reopened:
             assert full.convert('RGBA').tobytes() == reopened.convert('RGBA').tobytes()
@@ -83,13 +89,36 @@ def test_native_catalog_still_uses_fallback_for_real_missing_characters(content_
     Image.new('RGB', (250, 300), 'white').save(tmp_path / 'source.png')
     documents = [dict(bubbleId='box', fontId=latin['id'], payload=_bubble_fields(
         translatedText='汉化', coords=[20, 20, 220, 280], fontSize=40))]
-    pixels = []
-    for name, fonts in [('all', catalog), ('without-fallback', [latin])]:
+    pixels = {}
+    full_catalog = [dict(id=item['id'], path=item['path']) for item in catalog]
+    for name, fonts in [('all', full_catalog), ('selected', catalog), ('without-fallback', [latin])]:
         editor.invoke(dict(pageId='fallback', source=str(tmp_path / 'source.png'), fonts=fonts,
             bubbles=documents, png=str(tmp_path / f'{name}.png')))
         with Image.open(tmp_path / f'{name}.png') as image:
-            pixels.append(image.convert('RGBA').tobytes())
-    assert pixels[0] != pixels[1]
+            pixels[name] = image.convert('RGBA').tobytes()
+    assert pixels['selected'] == pixels['all'] != pixels['without-fallback']
+
+
+def test_removed_font_only_blocks_pages_using_it(content_platform):
+    page, document, _, catalog = _text_page(content_platform)
+    _, engine, repository, storage, *_ = content_platform
+    editor = NativeEditor(storage)
+    unused = next(f for f in catalog if f['path'].endswith('STXIHEI.TTF'))
+    Path(unused['path']).unlink()
+    with engine.connect() as conn:
+        assert editor.prepare(conn, page, render=True).translated
+        assert editor.export_psd(conn, page).startswith(b'8BPS')
+
+    with pytest.raises(LookupError, match='STXIHEI.TTF'):
+        repository.mutate_page_document(page_id=page, base_revision=document['documentRevision'],
+            mutations=[dict(op='patch', clientMutationId='font', bubbleId=document['bubbles'][0]['bubbleId'],
+                            fields={'fontId': unused['id']})], idempotency_key='missing-font')
+    assert repository.get_page_document(page) == document
+
+    used = next(f for f in catalog if f['id'] == document['bubbles'][0]['fontId'])
+    Path(used['path']).unlink()
+    with engine.connect() as conn, pytest.raises(LookupError, match='字体文件已移除'):
+        editor.prepare(conn, page, render=True)
 
 
 @pytest.mark.parametrize('fine', [False, True])

@@ -4,7 +4,6 @@ use std::io::{Read, Write};
 fn process(request: Value) -> Result<Value, String> {
     let mut session = photocraft_engine::Session::new();
     let page = request.get("pageId").and_then(Value::as_str).ok_or("pageId required")?;
-    let mut fonts = photocraft_saber::register_font_paths(request.get("fonts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default())?;
     let read = |key: &str| -> Result<Vec<u8>, String> {
         std::fs::read(request.get(key).and_then(Value::as_str).ok_or_else(|| format!("{key} required"))?).map_err(|e| e.to_string())
     };
@@ -14,6 +13,7 @@ fn process(request: Value) -> Result<Value, String> {
         let clean = if request.get("base").and_then(Value::as_str).is_some() { Some(read("base")?) } else { None };
         photocraft_saber::create(&mut session, &read("source")?, clean.as_deref(), page)?;
     }
+    let mut fonts = photocraft_saber::register_page_fonts(&session, &request)?;
     if let Some(default) = request.get("defaultFontId").and_then(Value::as_str).and_then(|id| fonts.get(id)).cloned() {
         fonts["__default"] = default;
         fonts["__defaultId"] = request["defaultFontId"].clone();

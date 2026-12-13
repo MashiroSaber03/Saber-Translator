@@ -222,10 +222,8 @@ def scan_font_files(root: Path, owner: str) -> list[tuple[str, str | None]]:
             continue
         for path in sorted(folder.iterdir(), key=lambda p: p.name.casefold()):
             if path.suffix.lower() in SUPPORTED_FONT_SUFFIXES:
-                checked = font_path(root, f'{relative}/{path.name}', scope_owner)
-                if checked.is_file():
-                    found.append((f'{relative}/{path.name}', scope_owner))
-    return found
+                found.append((f'{relative}/{path.name}', scope_owner))
+    return [entry for entry, path in zip(found, font_paths(root, found)) if path.is_file()]
 
 
 def private_font_bytes(root: Path, owner: str) -> int:
