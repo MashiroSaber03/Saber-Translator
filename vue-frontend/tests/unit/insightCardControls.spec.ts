@@ -138,7 +138,6 @@ describe('Insight card-like controls', () => {
     requestProductTextInputMock.mockResolvedValue('收藏提示词')
     getDefaultPromptsMock.mockResolvedValue({
       batch_analysis: '默认提示词',
-      chapter_summary: '',
       qa_response: '',
       segment_summary: '',
     })
@@ -314,7 +313,6 @@ describe('Insight card-like controls', () => {
         prompts: {
           batch_analysis: '批量分析',
           segment_summary: '段落总结',
-          chapter_summary: '章节总结',
           qa_response: '问答响应',
         },
         library: [

@@ -288,72 +288,6 @@ def _insight_provider_factory_payload(
     }
 
 
-_INSIGHT_LAYER_PRESETS: dict[str, tuple[dict[str, Any], ...]] = {
-    "simple": (
-        {"name": "批量分析", "unitsPerGroup": 5, "alignToChapter": False},
-        {"name": "全书总结", "unitsPerGroup": 0, "alignToChapter": False},
-    ),
-    "standard": (
-        {"name": "批量分析", "unitsPerGroup": 5, "alignToChapter": False},
-        {"name": "段落总结", "unitsPerGroup": 5, "alignToChapter": False},
-        {"name": "全书总结", "unitsPerGroup": 0, "alignToChapter": False},
-    ),
-    "chapter_based": (
-        {"name": "批量分析", "unitsPerGroup": 5, "alignToChapter": True},
-        {"name": "章节总结", "unitsPerGroup": 0, "alignToChapter": True},
-        {"name": "全书总结", "unitsPerGroup": 0, "alignToChapter": False},
-    ),
-    "full": (
-        {"name": "批量分析", "unitsPerGroup": 5, "alignToChapter": False},
-        {"name": "小总结", "unitsPerGroup": 5, "alignToChapter": False},
-        {"name": "章节总结", "unitsPerGroup": 0, "alignToChapter": True},
-        {"name": "全书总结", "unitsPerGroup": 0, "alignToChapter": False},
-    ),
-}
-
-
-def _insight_layers(
-    preset: str,
-    custom_layers: object,
-) -> list[dict[str, Any]]:
-    if preset == "custom":
-        if not isinstance(custom_layers, list):
-            raise ValueError("Insight custom layers must be an array")
-        raw_layers: object = custom_layers
-    else:
-        try:
-            raw_layers = _INSIGHT_LAYER_PRESETS[preset]
-        except KeyError as exc:
-            raise ValueError("Insight architecture preset is invalid") from exc
-    result: list[dict[str, Any]] = []
-    for index, raw in enumerate(raw_layers):
-        if not isinstance(raw, Mapping):
-            raise ValueError("Insight layer definitions must be objects")
-        if set(raw) != {"name", "unitsPerGroup", "alignToChapter"}:
-            raise ValueError("Insight layer definition fields are invalid")
-        name_value = raw["name"]
-        if not isinstance(name_value, str) or not name_value.strip():
-            raise ValueError("Insight layer name is required")
-        name = name_value.strip()
-        units = raw["unitsPerGroup"]
-        if isinstance(units, bool) or not isinstance(units, int) or units < 0:
-            raise ValueError("Insight layer unitsPerGroup must be a nonnegative integer")
-        align = raw["alignToChapter"]
-        if not isinstance(align, bool):
-            raise ValueError("Insight layer alignToChapter must be boolean")
-        result.append(
-            {
-                "index": index,
-                "name": name,
-                "unitsPerGroup": units,
-                "alignToChapter": align,
-            }
-        )
-    if len(result) < 2:
-        raise ValueError("Insight architecture must contain at least 2 layers")
-    return result
-
-
 class SettingsResolver:
     """Read current backend facts once and freeze the effective task config."""
 
@@ -896,11 +830,9 @@ class SettingsResolver:
         prompt_types = (
             "batch_analysis",
             "segment_summary",
-            "chapter_summary",
             "book_overview",
             "group_summary",
             "qa_response",
-            "question_decompose",
             "analysis_system",
         )
         provider_domains = tuple(online_models.INSIGHT_ROLES.values())
@@ -1026,12 +958,8 @@ class SettingsResolver:
 
         analysis = dict(effective["analysis"])
         batch = dict(analysis["batch"])
-        architecture_preset = batch["architecturePreset"]
-        layers = _insight_layers(
-            architecture_preset,
-            batch["customLayers"],
-        )
-        pages_per_batch = batch["pagesPerBatch"]
+        layers = [{"index": index, **layer} for index, layer in enumerate(batch["layers"])]
+        pages_per_batch = layers[0]["unitsPerGroup"]
         context_batch_count = batch["contextBatchCount"]
 
         sections = {key: provider(domain, key) for key, domain in online_models.INSIGHT_ROLES.items()}
@@ -1051,7 +979,6 @@ class SettingsResolver:
             "analysis": {
                 "pagesPerBatch": pages_per_batch,
                 "contextBatchCount": context_batch_count,
-                "architecturePreset": architecture_preset,
                 "layers": layers,
             },
             **sections,

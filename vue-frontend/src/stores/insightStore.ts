@@ -90,10 +90,12 @@ export const useInsightStore = defineStore('insight', () => {
     imageGen: normalizeInsightImageGenConfig(),
     imageEdit: normalizeInsightImageGenConfig(),
     batch: {
-      pagesPerBatch: 5,
       contextBatchCount: 3,
-      architecturePreset: 'standard',
-      customLayers: [],
+      layers: [
+        { name: '批量分析', unitsPerGroup: 5 },
+        { name: '段落总结', unitsPerGroup: 5 },
+        { name: '全书总结', unitsPerGroup: 0 },
+      ],
     },
     prompts: {},
   })

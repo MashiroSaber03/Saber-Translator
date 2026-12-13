@@ -43,7 +43,6 @@ const promptsImportInput = ref<InstanceType<typeof UiFileInput> | null>(null)
 const defaultPrompts = ref<Record<PromptType, string>>({
   batch_analysis: '',
   segment_summary: '',
-  chapter_summary: '',
   qa_response: ''
 })
 

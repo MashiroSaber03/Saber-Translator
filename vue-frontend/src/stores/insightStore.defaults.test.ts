@@ -49,21 +49,18 @@ describe('useInsightStore factory defaults', () => {
     const store = useInsightStore()
     const snapshot = store.getConfigForApi()
     snapshot.config.batch = {
-      pagesPerBatch: 5,
       contextBatchCount: 3,
-      architecturePreset: 'custom',
-      customLayers: [
-        { name: '批量分析', units: 5, align: false },
-        { name: '全书总结', units: 0, align: false },
+      layers: [
+        { name: '批量分析', unitsPerGroup: 5 },
+        { name: '全书总结', unitsPerGroup: 0 },
       ],
     }
 
     store.setConfigFromApi(snapshot)
 
-    expect(store.config.batch.customLayers[1]).toEqual({
+    expect(store.config.batch.layers[1]).toEqual({
       name: '全书总结',
-      units: 0,
-      align: false,
+      unitsPerGroup: 0,
     })
   })
 

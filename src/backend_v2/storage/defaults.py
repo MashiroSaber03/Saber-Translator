@@ -107,10 +107,12 @@ DEFAULT_WEB_IMPORT_SETTINGS: dict[str, object] = {
 DEFAULT_INSIGHT_SETTINGS: dict[str, object] = {
     "analysis": {
         "batch": {
-            "pagesPerBatch": 5,
             "contextBatchCount": 3,
-            "architecturePreset": "standard",
-            "customLayers": [],
+            "layers": [
+                {"name": "批量分析", "unitsPerGroup": 5},
+                {"name": "段落总结", "unitsPerGroup": 5},
+                {"name": "全书总结", "unitsPerGroup": 0},
+            ],
         }
     },
     "vlm": {"provider": "gemini"},

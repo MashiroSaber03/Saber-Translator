@@ -609,11 +609,6 @@ class InsightRepository:
     ) -> str | int | None:
         if grouping == "global":
             return None
-        if grouping == "chapter":
-            return _optional_string(
-                row["chapter_id"],
-                "analysis run target current chapter id",
-            )
         if grouping == "contiguous":
             page_number = _required_integer(
                 row["page_number_snapshot"],
@@ -647,24 +642,6 @@ class InsightRepository:
                     "analysis run first target ordinal",
                     minimum=1,
                 )
-            }
-        if grouping == "chapter":
-            rows = connection.execute(
-                select(
-                    analysis_run_targets.c.chapter_id,
-                    func.min(analysis_run_targets.c.ordinal),
-                )
-                .where(analysis_run_targets.c.run_id == run_id)
-                .group_by(analysis_run_targets.c.chapter_id)
-            )
-            return {
-                _optional_string(chapter_id, "analysis run target chapter id"):
-                _required_integer(
-                    first_ordinal,
-                    "analysis run chapter first ordinal",
-                    minimum=1,
-                )
-                for chapter_id, first_ordinal in rows
             }
         if grouping == "contiguous":
             group_key = (
@@ -743,13 +720,7 @@ class InsightRepository:
                 analysis_run_targets.c.ordinal
                 < first_ordinal + pages_per_batch,
             ]
-            if grouping == "chapter":
-                conditions.append(
-                    analysis_run_targets.c.chapter_id.is_(None)
-                    if group is None
-                    else analysis_run_targets.c.chapter_id == group
-                )
-            elif grouping == "contiguous":
+            if grouping == "contiguous":
                 conditions.append(
                     analysis_run_targets.c.page_number_snapshot
                     - analysis_run_targets.c.ordinal

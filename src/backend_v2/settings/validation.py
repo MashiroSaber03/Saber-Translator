@@ -701,6 +701,35 @@ def _validate_web_import(payload: dict[str, Any]) -> None:
     )
 
 
+def _legacy_batch(batch: dict[str, Any]) -> dict[str, Any]:
+    """Read earlier app and book profiles. The next settings save writes only layers."""
+    _exact_keys(batch, {"architecturePreset", "customLayers", "pagesPerBatch", "contextBatchCount"},
+                "insight.analysis.batch")
+    preset = batch["architecturePreset"]
+    if preset == "custom":
+        previous = batch["customLayers"]
+        if not isinstance(previous, list) or len(previous) < 2:
+            raise ValueError("Insight architecture must contain at least 2 layers")
+        layers = []
+        for item in previous:
+            layer = _object(item, "insight custom layer")
+            layer.pop("alignToChapter", None)
+            if layer.get("unitsPerGroup") == 0:
+                layer["unitsPerGroup"] = 5
+            layers.append(layer)
+    elif preset in {"simple", "standard", "chapter_based", "full"}:
+        layers = deepcopy(DEFAULT_INSIGHT_SETTINGS["analysis"]["batch"]["layers"])
+        if preset == "simple":
+            del layers[1]
+        elif preset == "full":
+            layers.insert(1, {"name": "小总结", "unitsPerGroup": 5})
+    else:
+        raise ValueError("insight architecturePreset is invalid")
+    layers[0]["unitsPerGroup"] = batch["pagesPerBatch"]
+    layers[-1]["unitsPerGroup"] = 0
+    return {"contextBatchCount": batch["contextBatchCount"], "layers": layers}
+
+
 def _validate_insight(payload: dict[str, Any]) -> None:
     _exact_keys(
         payload,
@@ -710,58 +739,26 @@ def _validate_insight(payload: dict[str, Any]) -> None:
     analysis = _object(payload["analysis"], "insight.analysis")
     _exact_keys(analysis, {"batch"}, "insight.analysis")
     batch = _object(analysis["batch"], "insight.analysis.batch")
-    _exact_keys(
-        batch,
-        {
-            "pagesPerBatch",
-            "contextBatchCount",
-            "architecturePreset",
-            "customLayers",
-        },
-        "insight.analysis.batch",
-    )
-    _integer(
-        batch["pagesPerBatch"],
-        "insight.analysis.batch.pagesPerBatch",
-        minimum=1,
-    )
-    _integer(
-        batch["contextBatchCount"],
-        "insight.analysis.batch.contextBatchCount",
-        minimum=0,
-    )
-    if batch["architecturePreset"] not in {
-        "simple",
-        "standard",
-        "chapter_based",
-        "full",
-        "custom",
-    }:
-        raise ValueError("insight architecturePreset is invalid")
-    layers = batch["customLayers"]
-    if not isinstance(layers, list):
-        raise ValueError("insight customLayers must be an array")
-    if batch["architecturePreset"] == "custom" and len(layers) < 2:
-        raise ValueError("custom Insight architecture must contain at least 2 layers")
-    for index, layer_value in enumerate(layers):
-        layer = _object(
-            layer_value,
-            f"insight.analysis.batch.customLayers[{index}]",
-        )
-        _exact_keys(
-            layer,
-            {"name", "unitsPerGroup", "alignToChapter"},
-            f"insight.analysis.batch.customLayers[{index}]",
-        )
+    if "architecturePreset" in batch:
+        batch = _legacy_batch(batch)
+    _exact_keys(batch, {"contextBatchCount", "layers"}, "insight.analysis.batch")
+    _integer(batch["contextBatchCount"], "insight.analysis.batch.contextBatchCount", minimum=0)
+    layers = batch["layers"]
+    if not isinstance(layers, list) or len(layers) < 2:
+        raise ValueError("Insight architecture must contain at least 2 layers")
+    for index, layer in enumerate(layers):
+        label = f"insight.analysis.batch.layers[{index}]"
+        if not isinstance(layer, dict):
+            raise ValueError(f"{label} must be an object")
+        _exact_keys(layer, {"name", "unitsPerGroup"}, label)
         if not isinstance(layer["name"], str) or not layer["name"].strip():
-            raise ValueError("insight custom layer name is required")
-        _integer(
-            layer["unitsPerGroup"],
-            "insight custom layer unitsPerGroup",
-            minimum=0,
-        )
-        if not isinstance(layer["alignToChapter"], bool):
-            raise ValueError("insight custom layer alignToChapter must be boolean")
+            raise ValueError("insight layer name is required")
+        layer["name"] = layer["name"].strip()
+        last = index == len(layers) - 1
+        _integer(layer["unitsPerGroup"], f"{label}.unitsPerGroup", minimum=0 if last else 1)
+        if last and layer["unitsPerGroup"] != 0:
+            raise ValueError("全书总结必须汇总全部单元")
+    payload["analysis"] = {"batch": batch}
     capability_by_key = {
         "vlm": VLM_CAPABILITY,
         "chat": CHAT_CAPABILITY,

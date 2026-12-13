@@ -9,7 +9,7 @@ import json
 from pathlib import Path
 import sys
 import threading
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
 import uuid
 import zipfile
 
@@ -577,7 +577,7 @@ def test_analysis_keeps_successes_and_continues_after_postprocessing_failure(ins
         settings = json.loads(connection.execute(select(app_settings.c.payload_json).where(
             app_settings.c.domain == "insight",
         )).scalar_one())
-        settings["analysis"]["batch"]["pagesPerBatch"] = 1
+        settings["analysis"]["batch"]["layers"][0]["unitsPerGroup"] = 1
         connection.execute(update(app_settings).where(app_settings.c.domain == "insight")
                            .values(payload_json=json.dumps(settings)))
 
@@ -1141,7 +1141,7 @@ def test_full_analysis_passes_previous_batch_context_to_vlm(
         ).mappings().one()
         payload = json.loads(row["payload_json"])
         batch = payload.setdefault("analysis", {}).setdefault("batch", {})
-        batch["pagesPerBatch"] = 1
+        batch["layers"][0]["unitsPerGroup"] = 1
         batch["contextBatchCount"] = 2
         connection.execute(
             update(app_settings)
@@ -1170,7 +1170,7 @@ def test_full_analysis_passes_previous_batch_context_to_vlm(
     ]
 
 
-def test_full_analysis_respects_first_layer_chapter_alignment(
+def test_full_analysis_groups_by_page_across_chapters(
     insight_platform,
 ) -> None:
     platform = insight_platform
@@ -1195,8 +1195,7 @@ def test_full_analysis_respects_first_layer_chapter_alignment(
         ).mappings().one()
         payload = json.loads(row["payload_json"])
         batch = payload.setdefault("analysis", {}).setdefault("batch", {})
-        batch["pagesPerBatch"] = 3
-        batch["architecturePreset"] = "chapter_based"
+        batch["layers"][0]["unitsPerGroup"] = 3
         connection.execute(
             update(app_settings)
             .where(app_settings.c.domain == "insight")
@@ -1212,11 +1211,11 @@ def test_full_analysis_respects_first_layer_chapter_alignment(
     )
     algorithms = FakeInsightAlgorithms()
     assert _run_job(platform, algorithms) == "completed"
-    assert algorithms.batches == [(1, 2), (3, 4)]
-    assert algorithms.previous_batches == [(), ((1, 2),)]
+    assert algorithms.batches == [(1, 2, 3), (4,)]
+    assert algorithms.previous_batches == [(), ((1, 2, 3),)]
 
 
-def test_chapter_analysis_keeps_batches_separate_but_shares_previous_context(
+def test_adjacent_chapter_selection_shares_a_batch(
     insight_platform,
 ) -> None:
     platform = insight_platform
@@ -1246,8 +1245,8 @@ def test_chapter_analysis_keeps_batches_separate_but_shares_previous_context(
     )
     algorithms = FakeInsightAlgorithms()
     assert _run_job(platform, algorithms) == "completed"
-    assert algorithms.batches == [(1, 2), (3, 4)]
-    assert algorithms.previous_batches == [(), ((1, 2),)]
+    assert algorithms.batches == [(1, 2, 3, 4)]
+    assert algorithms.previous_batches == [()]
 
 
 def test_page_analysis_keeps_noncontiguous_targets_and_uses_previous_context(
@@ -1305,7 +1304,7 @@ def test_incremental_analysis_uses_prior_published_batches_as_initial_context(
         ).mappings().one()
         payload = json.loads(row["payload_json"])
         batch = payload.setdefault("analysis", {}).setdefault("batch", {})
-        batch["pagesPerBatch"] = 1
+        batch["layers"][0]["unitsPerGroup"] = 1
         batch["contextBatchCount"] = 2
         connection.execute(
             update(app_settings)
@@ -1390,7 +1389,7 @@ def test_local_analysis_uses_book_context_without_future_pages(insight_platform,
         settings = json.loads(connection.execute(select(app_settings.c.payload_json).where(
             app_settings.c.domain == "insight",
         )).scalar_one())
-        settings["analysis"]["batch"]["pagesPerBatch"] = 5
+        settings["analysis"]["batch"]["layers"][0]["unitsPerGroup"] = 5
         settings["analysis"]["batch"]["contextBatchCount"] = context_count
         connection.execute(update(app_settings).where(app_settings.c.domain == "insight")
                            .values(payload_json=json.dumps(settings)))
@@ -1570,7 +1569,7 @@ def test_full_analysis_failed_item_retry_refreshes_settings_and_republishes(
         ).mappings().one()
         payload = json.loads(settings_row["payload_json"])
         batch = payload.setdefault("analysis", {}).setdefault("batch", {})
-        batch["pagesPerBatch"] = 1
+        batch["layers"][0]["unitsPerGroup"] = 1
         batch["contextBatchCount"] = 1
         connection.execute(
             update(app_settings)

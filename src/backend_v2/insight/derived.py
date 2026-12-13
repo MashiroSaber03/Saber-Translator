@@ -2166,16 +2166,6 @@ class InsightDerivedRepository:
             layer.get("unitsPerGroup"),
             "frozen Insight layer unitsPerGroup",
         )
-        align_to_chapter = layer.get("alignToChapter")
-        if not isinstance(align_to_chapter, bool):
-            raise InsightConflict(
-                "frozen Insight layer alignToChapter must be boolean"
-            )
-        preserve_chapter_boundaries = any(
-            isinstance(value, Mapping)
-            and value.get("alignToChapter") is True
-            for value in raw_layers[layer_index:]
-        )
         if layer_index == 0:
             frozen = self.snapshot_for_run(run_id=run_id)
             source_units = [
@@ -2286,44 +2276,10 @@ class InsightDerivedRepository:
                 )
             group_size = units_per_group or len(source_units)
 
-        grouped: list[list[dict[str, Any]]] = []
-        if preserve_chapter_boundaries:
-            by_chapter: dict[str, list[dict[str, Any]]] = {}
-            chapter_order: list[str] = []
-            for source_index, unit in enumerate(source_units):
-                chapters_in_unit = {
-                    page.get("chapterId")
-                    for page in unit["pages"]
-                    if page.get("chapterId") is not None
-                }
-                if (
-                    len(chapters_in_unit) != 1
-                    or not all(
-                        isinstance(chapter_id, str) and chapter_id
-                        for chapter_id in chapters_in_unit
-                    )
-                ):
-                    raise InsightConflict(
-                        f"Insight source unit {source_index + 1} crosses chapter boundaries"
-                    )
-                chapter_key = next(iter(chapters_in_unit))
-                if chapter_key not in by_chapter:
-                    chapter_order.append(chapter_key)
-                    by_chapter[chapter_key] = []
-                by_chapter[chapter_key].append(unit)
-            for chapter_key in chapter_order:
-                chapter_units = by_chapter[chapter_key]
-                size = group_size or len(chapter_units)
-                grouped.extend(
-                    chapter_units[offset : offset + size]
-                    for offset in range(0, len(chapter_units), size)
-                )
-        else:
-            size = group_size or len(source_units)
-            grouped = [
-                source_units[offset : offset + size]
-                for offset in range(0, len(source_units), size)
-            ]
+        grouped = (
+            source_units[offset : offset + group_size]
+            for offset in range(0, len(source_units), group_size)
+        )
         result: list[dict[str, Any]] = []
         for unit_index, group in enumerate(grouped):
             covered_pages: list[dict[str, Any]] = []
@@ -2359,7 +2315,6 @@ class InsightDerivedRepository:
                         "promptType": _layer_prompt_type(
                             layer_index=layer_index,
                             layer_count=len(raw_layers),
-                            align_to_chapter=align_to_chapter,
                         ),
                     },
                 }
@@ -4629,14 +4584,11 @@ def _layer_prompt_type(
     *,
     layer_index: int,
     layer_count: int,
-    align_to_chapter: bool,
 ) -> str:
     if layer_index == 0:
         return "batch_analysis"
     if layer_index == layer_count - 1:
         return "book_overview"
-    if align_to_chapter:
-        return "chapter_summary"
     return "segment_summary"
 
 

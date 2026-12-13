@@ -461,7 +461,15 @@ def test_atomic_upgrade_preserves_insight_images_and_vlm_reuse(root):
                        imageGen={"provider": "openai"})
         db.execute("UPDATE app_settings SET payload_json=? WHERE domain='insight'", (json.dumps(payload),))
         book_payload = deepcopy(payload)
-        book_payload["analysis"]["batch"]["pagesPerBatch"] = 8
+        # The 3.5.9 profile predates the single layer list.
+        book_payload["analysis"]["batch"] = {
+            "architecturePreset": "custom", "pagesPerBatch": 8, "contextBatchCount": 2,
+            "customLayers": [
+                {"name": "批量分析", "unitsPerGroup": 8, "alignToChapter": True},
+                {"name": "阶段", "unitsPerGroup": 6, "alignToChapter": False},
+                {"name": "全书总结", "unitsPerGroup": 0, "alignToChapter": False},
+            ],
+        }
         db.execute("INSERT INTO book_settings(book_id,domain,payload_json) VALUES(?,'insight',?)",
                    (QUICK_WORKSPACE_BOOK_ID, json.dumps(book_payload)))
         db.execute("UPDATE app_settings SET payload_json=? WHERE domain='online_models'", (json.dumps(catalog),))
@@ -498,6 +506,8 @@ def test_atomic_upgrade_preserves_insight_images_and_vlm_reuse(root):
     try:
         config = SettingsResolver(engine).resolve_insight(book_id=QUICK_WORKSPACE_BOOK_ID, scope="book")
         assert config["analysis"]["pagesPerBatch"] == 8
+        assert config["analysis"]["contextBatchCount"] == 2
+        assert [layer["unitsPerGroup"] for layer in config["analysis"]["layers"]] == [8, 6, 0]
         assert config["chat"]["model_name"] == config["vlm"]["model_name"] == "vision-and-chat"
         assert config["imageGen"]["model_name"] == config["imageEdit"]["model_name"] == "same-image-model"
         repository = SettingsRepository(engine)

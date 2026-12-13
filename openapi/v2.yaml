@@ -6148,6 +6148,23 @@ components:
         status:
           type: string
           enum: [pending, running]
+    InsightBatchSettings:
+      type: object
+      description: "insight.analysis.batch for global and per-book settings. The first layer counts source pages. Intermediate layers count units from the preceding layer. Only the last layer uses zero to include all units."
+      additionalProperties: false
+      required: [contextBatchCount, layers]
+      properties:
+        contextBatchCount: {type: integer, minimum: 0, default: 3}
+        layers:
+          type: array
+          minItems: 2
+          items:
+            type: object
+            additionalProperties: false
+            required: [name, unitsPerGroup]
+            properties:
+              name: {type: string, minLength: 1}
+              unitsPerGroup: {type: integer, minimum: 0}
     SettingEntry:
       type: object
       additionalProperties: false

@@ -4088,6 +4088,15 @@ export interface components {
             /** @enum {string} */
             status: "pending" | "running";
         };
+        /** @description insight.analysis.batch for global and per-book settings. The first layer counts source pages. Intermediate layers count units from the preceding layer. Only the last layer uses zero to include all units. */
+        InsightBatchSettings: {
+            /** @default 3 */
+            contextBatchCount: number;
+            layers: {
+                name: string;
+                unitsPerGroup: number;
+            }[];
+        };
         SettingEntry: {
             domain: string;
             payload: {

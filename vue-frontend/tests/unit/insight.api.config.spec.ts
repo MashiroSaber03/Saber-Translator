@@ -25,10 +25,12 @@ const settingsDocument = {
       payload: {
         analysis: {
           batch: {
-            pagesPerBatch: 5,
             contextBatchCount: 3,
-            architecturePreset: 'standard',
-            customLayers: [],
+            layers: [
+              { name: '批量分析', unitsPerGroup: 5 },
+              { name: '段落总结', unitsPerGroup: 5 },
+              { name: '全书总结', unitsPerGroup: 0 },
+            ],
           },
         },
         vlm: { provider: 'gemini', onlineModelId: visionId },
@@ -86,7 +88,6 @@ const settingsDocument = {
 const insightFactoryPrompts = [
   ['batch_analysis', '默认批次分析'],
   ['segment_summary', '默认段落总结'],
-  ['chapter_summary', '默认章节总结'],
   ['qa_response', '默认问答响应'],
 ].map(([type, name]) => ({
   id: `factory-${type}`,
@@ -189,7 +190,7 @@ describe('insight v2 settings ownership', () => {
               revision: 1,
               isFactoryDefault: false,
             },
-            ...(['segment_summary', 'chapter_summary', 'qa_response'] as const).map(type => ({
+            ...(['segment_summary', 'qa_response'] as const).map(type => ({
               id: `factory-${type}`,
               name: `默认 ${type}`,
               content: `${type} 默认内容`,
@@ -273,7 +274,7 @@ describe('insight v2 settings ownership', () => {
                 analysis: {
                   batch: {
                     ...settingsDocument.settings[0]!.payload.analysis.batch,
-                    pagesPerBatch: '5',
+                    contextBatchCount: '5',
                   },
                 },
               },

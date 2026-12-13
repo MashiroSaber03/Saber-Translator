@@ -57,7 +57,7 @@ beforeEach(() => {
   store.updateEmbeddingConfig({ apiKey: 'stored-embedding-key' })
   store.updateRerankerConfig({ apiKey: 'stored-reranker-key' })
   store.updateImageGenConfig({ apiKey: 'stored-image-key' })
-  store.updatePrompts({ batch_analysis: 'batch', segment_summary: 'segment', chapter_summary: 'chapter', qa_response: 'QA' })
+  store.updatePrompts({ batch_analysis: 'batch', segment_summary: 'segment', qa_response: 'QA' })
   baseline = store.getConfigForApi()
   apiMocks.getGlobalConfig.mockReset().mockResolvedValue(deepClone(baseline))
   apiMocks.saveGlobalConfig.mockReset().mockImplementation(async snapshot => deepClone(snapshot))
@@ -150,17 +150,20 @@ describe('InsightSettingsModal automatic settings persistence', () => {
     await flushPromises()
     await wrapper.findAll('[role="tab"]').find(tab => tab.text().includes('批量分析'))!.trigger('click')
     wrapper.getComponent(stubs.BatchSettingsTab).vm.$emit('update:config', {
-      ...store.config.batch, pagesPerBatch: 8, contextBatchCount: 0,
+      layers: [{ name: '批量分析', unitsPerGroup: 8 }, { name: '全书总结', unitsPerGroup: 0 }],
+      contextBatchCount: 0,
     })
     await wrapper.findAll('[role="tab"]').find(tab => tab.text().includes('提示词'))!.trigger('click')
     wrapper.getComponent(stubs.PromptsSettingsTab).vm.$emit('update:prompts', {
-      batch_analysis: '', segment_summary: '', chapter_summary: '', qa_response: '',
+      batch_analysis: '', segment_summary: '', qa_response: '',
     })
     await wrapper.vm.$nextTick()
     await vi.advanceTimersByTimeAsync(450)
-    expect(apiMocks.saveGlobalConfig.mock.calls[0][0].config.batch).toMatchObject({ pagesPerBatch: 8, contextBatchCount: 0 })
+    expect(apiMocks.saveGlobalConfig.mock.calls[0][0].config.batch).toMatchObject({
+      layers: [{ unitsPerGroup: 8 }, { unitsPerGroup: 0 }], contextBatchCount: 0,
+    })
     expect(apiMocks.saveGlobalConfig.mock.calls[0][0].config.prompts).toEqual({
-      batch_analysis: '', segment_summary: '', chapter_summary: '', qa_response: '',
+      batch_analysis: '', segment_summary: '', qa_response: '',
     })
   })
 

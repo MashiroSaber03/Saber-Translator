@@ -35,12 +35,7 @@ export interface QAMessage {
   saved?: boolean
 }
 
-export interface BatchConfig {
-  pagesPerBatch: number
-  contextBatchCount: number
-  architecturePreset: string
-  customLayers: Array<{ name: string; units: number; align: boolean }>
-}
+export type BatchConfig = components['schemas']['InsightBatchSettings']
 
 export type StoreOpenAICompatibleOptions = OpenAICompatibleOptions
 

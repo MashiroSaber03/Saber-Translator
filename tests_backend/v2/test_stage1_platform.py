@@ -379,36 +379,51 @@ def test_storage_initialization_rejects_extra_nonformal_tables(
         initialize_database(data_root)
 
 
-def test_custom_insight_architecture_requires_at_least_two_layers() -> None:
+def test_insight_layers_use_one_page_count_and_a_fixed_final_summary():
     payload = deepcopy(DEFAULT_INSIGHT_SETTINGS)
-    payload["analysis"]["batch"]["architecturePreset"] = "custom"
-    payload["analysis"]["batch"]["customLayers"] = []
-
-    with pytest.raises(ValueError, match="must contain at least 2 layers"):
+    layers = payload["analysis"]["batch"]["layers"]
+    assert [x["unitsPerGroup"] for x in layers] == [5, 5, 0]
+    layers[0]["unitsPerGroup"] = 21
+    layers[1:2] = [{"name": f"Layer {i}", "unitsPerGroup": 101 + i} for i in range(7)]
+    validated = validate_setting_payload("insight", payload)
+    assert validated["analysis"]["batch"]["layers"] == layers
+    for index, units in ((0, 0), (1, 0), (-1, 1)):
+        bad = deepcopy(payload)
+        bad["analysis"]["batch"]["layers"][index]["unitsPerGroup"] = units
+        with pytest.raises(ValueError):
+            validate_setting_payload("insight", bad)
+    layers.clear()
+    with pytest.raises(ValueError, match="at least 2 layers"):
         validate_setting_payload("insight", payload)
 
 
-def test_custom_insight_architecture_has_no_arbitrary_size_gate() -> None:
+@pytest.mark.parametrize("preset,expected", [
+    ("simple", [8, 0]), ("standard", [8, 5, 0]), ("chapter_based", [8, 5, 0]),
+    ("full", [8, 5, 5, 0]), ("custom", [8, 10, 0]),
+])
+def test_existing_insight_batch_settings_load_as_layers(preset, expected):
     payload = deepcopy(DEFAULT_INSIGHT_SETTINGS)
-    payload["analysis"]["batch"].update(
-        {
-            "architecturePreset": "custom",
-            "pagesPerBatch": 21,
-            "contextBatchCount": 11,
-            "customLayers": [
-                {
-                    "name": f"Layer {index}",
-                    "unitsPerGroup": 101 + index,
-                    "alignToChapter": False,
-                }
-                for index in range(9)
-            ],
-        }
-    )
-
+    payload["analysis"]["batch"] = {
+        "architecturePreset": preset, "pagesPerBatch": 8, "contextBatchCount": 0,
+        "customLayers": [{"name": f"层{i}", "unitsPerGroup": n, "alignToChapter": True}
+                         for i, n in enumerate([5, 10, 0])],
+    }
     validated = validate_setting_payload("insight", payload)
+    batch = validated["analysis"]["batch"]
+    assert set(batch) == {"layers", "contextBatchCount"}
+    assert [x["unitsPerGroup"] for x in batch["layers"]] == expected
+    assert batch["contextBatchCount"] == 0
+    assert all(set(x) == {"name", "unitsPerGroup"} for x in batch["layers"])
 
-    assert len(validated["analysis"]["batch"]["customLayers"]) == 9
+
+def test_invalid_legacy_insight_layer_is_a_settings_error():
+    payload = deepcopy(DEFAULT_INSIGHT_SETTINGS)
+    payload["analysis"]["batch"] = {
+        "architecturePreset": "custom", "pagesPerBatch": 5, "contextBatchCount": 3,
+        "customLayers": [{"name": "批量分析", "unitsPerGroup": 5}, {}, {"name": "全书总结", "unitsPerGroup": 0}],
+    }
+    with pytest.raises(ValueError, match="layers"):
+        validate_setting_payload("insight", payload)
 
 
 @pytest.mark.parametrize("image_format", [None, "jpeg", "png"])

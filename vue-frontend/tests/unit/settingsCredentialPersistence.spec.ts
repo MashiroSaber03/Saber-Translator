@@ -146,14 +146,16 @@ describe('shared settings credential persistence', () => {
   it('does not copy a card key when Insight binds a different model', async () => {
     const doc = {
       settings: [{ domain: 'insight', revision: 1, payload: {
-        analysis: { batch: { pagesPerBatch: 5, contextBatchCount: 3, architecturePreset: 'standard', customLayers: [] } },
+        analysis: { batch: { contextBatchCount: 3, layers: [
+          { name: '批量分析', unitsPerGroup: 5 }, { name: '全书总结', unitsPerGroup: 0 },
+        ] } },
         vlm: { provider: 'gemini' }, chat: { provider: 'gemini' },
         embedding: { provider: 'openai' }, reranker: { provider: 'jina' },
         imageGen: { provider: 'gpt2api' }, imageEdit: { provider: 'gpt2api' },
       } }], providerSettings: [], credentials: [], bookSettings: [],
     }
     mocks.get.mockImplementation(async () => structuredClone(doc))
-    mocks.prompts.mockResolvedValue(['batch_analysis', 'segment_summary', 'chapter_summary', 'qa_response'].map(type => ({
+    mocks.prompts.mockResolvedValue(['batch_analysis', 'segment_summary', 'qa_response'].map(type => ({
       id: `factory-${type}`, name: `audit-${type}`, content: `audit-${type}`, type, revision: 1, isFactoryDefault: true,
     })))
     const { getGlobalConfig, saveGlobalConfig } = await import('@/api/insight')

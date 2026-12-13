@@ -185,10 +185,9 @@ class InsightAnalysisWorkerService:
             analysis_config.get("contextBatchCount"),
             "frozen Insight contextBatchCount",
         )
-        grouping = _analysis_batch_grouping(
-            scope=scope,
-            analysis_config=analysis_config,
-        )
+        if scope not in {"full", "incremental", "page", "chapter"}:
+            raise JobConflict("frozen Insight scope is invalid")
+        grouping = "global" if scope == "full" else "contiguous"
         batch_first_ordinal, batch = self.repository.batch_window(
             run_id=run_id,
             target=target,
@@ -282,9 +281,7 @@ class InsightAnalysisWorkerService:
                 before_page_number=page_numbers[0],
                 pages_per_batch=pages_per_batch,
                 batch_count=context_batch_count,
-                grouping=_analysis_batch_grouping(
-                    scope="full", analysis_config=analysis_config,
-                ),
+                grouping="global",
             )
             algorithm_config = self._with_vlm_credentials(config)
             raw = self.algorithms.analyze_batch(
@@ -617,29 +614,6 @@ def _required_nonnegative_integer(value: object, field: str) -> int:
     if isinstance(value, bool) or not isinstance(value, int) or value < 0:
         raise JobConflict(f"{field} must be a non-negative integer")
     return value
-
-
-def _analysis_batch_grouping(
-    *,
-    scope: str,
-    analysis_config: Mapping[str, Any],
-) -> str:
-    if scope == "chapter":
-        return "chapter"
-    if scope in {"incremental", "page"}:
-        return "contiguous"
-    if scope != "full":
-        raise JobConflict("frozen Insight scope is invalid")
-    layers = analysis_config.get("layers")
-    if not isinstance(layers, list) or not layers:
-        raise JobConflict("frozen Insight analysis layers are invalid")
-    first_layer = layers[0]
-    if not isinstance(first_layer, Mapping):
-        raise JobConflict("frozen Insight first analysis layer is invalid")
-    align_to_chapter = first_layer.get("alignToChapter")
-    if not isinstance(align_to_chapter, bool):
-        raise JobConflict("frozen Insight first-layer alignment is invalid")
-    return "chapter" if align_to_chapter else "global"
 
 
 def _format_previous_batches(

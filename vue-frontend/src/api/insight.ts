@@ -1,5 +1,6 @@
 import type { FetchModelsResponse } from '@/types'
 import type {
+  BatchConfig,
   InsightAnalysisSnapshot,
   ChapterInfo,
   InsightEmbeddingProviderDraft,
@@ -187,7 +188,6 @@ export interface QAStatusResponse {
 export const INSIGHT_PROMPT_TYPES = [
   'batch_analysis',
   'segment_summary',
-  'chapter_summary',
   'qa_response',
 ] as const
 
@@ -210,10 +210,6 @@ export const PROMPT_METADATA: Record<PromptType, PromptMetadata> = {
   segment_summary: {
     label: '段落总结提示词',
     hint: '用于汇总多个批次的分析结果生成段落总结。',
-  },
-  chapter_summary: {
-    label: '章节总结提示词',
-    hint: '用于生成章节级别的完整总结。',
   },
   qa_response: {
     label: '问答响应提示词',
@@ -1390,16 +1386,7 @@ type InsightProviderSelection = {
 
 type InsightAppPayload = {
   analysis: {
-    batch: {
-      pagesPerBatch: number
-      contextBatchCount: number
-      architecturePreset: string
-      customLayers: Array<{
-        name: string
-        unitsPerGroup: number
-        alignToChapter: boolean
-      }>
-    }
+    batch: BatchConfig
   }
   vlm: InsightProviderSelection
   chat: InsightProviderSelection
@@ -1434,39 +1421,25 @@ function requireInsightAppPayload(value: unknown): InsightAppPayload {
     throw new Error('后端 Insight 分析设置格式无效')
   }
   const batch = payload.analysis.batch
-  if (
-    !isRecord(batch) ||
-    !hasExactKeys(batch, [
-      'pagesPerBatch',
-      'contextBatchCount',
-      'architecturePreset',
-      'customLayers',
-    ])
-  ) {
+  if (!isRecord(batch) || !hasExactKeys(batch, ['layers', 'contextBatchCount'])) {
     throw new Error('后端 Insight 批量设置格式无效')
   }
-  const architecturePresets = new Set(['simple', 'standard', 'chapter_based', 'full', 'custom'])
+  const layers = batch.layers
   if (
-    typeof batch.pagesPerBatch !== 'number' ||
-    !Number.isSafeInteger(batch.pagesPerBatch) ||
-    batch.pagesPerBatch < 1 ||
     typeof batch.contextBatchCount !== 'number' ||
     !Number.isSafeInteger(batch.contextBatchCount) ||
     batch.contextBatchCount < 0 ||
-    typeof batch.architecturePreset !== 'string' ||
-    !architecturePresets.has(batch.architecturePreset) ||
-    !Array.isArray(batch.customLayers) ||
-    (batch.architecturePreset === 'custom' && batch.customLayers.length < 2) ||
-    batch.customLayers.some(
-      layer =>
+    !Array.isArray(layers) ||
+    layers.length < 2 ||
+    layers.some(
+      (layer, index) =>
         !isRecord(layer) ||
-        !hasExactKeys(layer, ['name', 'unitsPerGroup', 'alignToChapter']) ||
+        !hasExactKeys(layer, ['name', 'unitsPerGroup']) ||
         typeof layer.name !== 'string' ||
         !layer.name.trim() ||
         typeof layer.unitsPerGroup !== 'number' ||
         !Number.isSafeInteger(layer.unitsPerGroup) ||
-        layer.unitsPerGroup < 0 ||
-        typeof layer.alignToChapter !== 'boolean'
+        (index === layers.length - 1 ? layer.unitsPerGroup !== 0 : layer.unitsPerGroup < 1)
     )
   ) {
     throw new Error('后端 Insight 批量设置字段类型无效')
@@ -1526,16 +1499,7 @@ export async function getGlobalConfig(): Promise<InsightSettingsSnapshot> {
         provider: app.imageEdit.provider,
         ...activeProviderDraft(app.imageEdit, providerDrafts.imageEdit, defaultImageGenDraft),
       },
-      batch: {
-        pagesPerBatch: batch.pagesPerBatch,
-        contextBatchCount: batch.contextBatchCount,
-        architecturePreset: batch.architecturePreset,
-        customLayers: batch.customLayers.map(layer => ({
-          name: layer.name,
-          units: layer.unitsPerGroup,
-          align: layer.alignToChapter,
-        })),
-      },
+      batch: deepClone(batch),
       prompts: readInsightFactoryPrompts(prompts),
     },
     providerDrafts,
@@ -1607,18 +1571,7 @@ function modelBinding(config: InsightProviderSelection) {
 
 function serializeInsightApp(config: InsightSettingsSnapshot['config']): InsightAppPayload {
   return requireInsightAppPayload({
-    analysis: {
-      batch: {
-        pagesPerBatch: config.batch.pagesPerBatch,
-        contextBatchCount: config.batch.contextBatchCount,
-        architecturePreset: config.batch.architecturePreset,
-        customLayers: config.batch.customLayers.map(layer => ({
-          name: layer.name,
-          unitsPerGroup: layer.units,
-          alignToChapter: layer.align,
-        })),
-      },
-    },
+    analysis: { batch: deepClone(config.batch) },
     vlm: modelBinding(config.vlm),
     chat: modelBinding(config.llm),
     embedding: modelBinding(config.embedding),
