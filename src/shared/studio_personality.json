@@ -1,0 +1,24 @@
+{
+  "core": {
+    "temperament": "核心性格",
+    "reasoning": "思维与决策",
+    "values": "价值观与原则",
+    "emotions": "情感表达",
+    "speech": "语言风格与语气",
+    "social": "人际交往方式",
+    "conflicts": "缺点与内心矛盾"
+  },
+  "daily": {
+    "catchphrases": "标志性口癖",
+    "habits": "日常行为习惯",
+    "interests": "兴趣爱好",
+    "preferences": "具体喜好与厌恶"
+  },
+  "background": {
+    "skills": "知识与特长",
+    "appearance": "外貌与身体特征",
+    "identity": "身份与职业",
+    "history": "人生经历",
+    "relationships": "原作人物关系"
+  }
+}

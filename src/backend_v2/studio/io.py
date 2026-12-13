@@ -176,7 +176,7 @@ class StudioIOService:
     def export_png(self, document: Mapping[str, Any]) -> bytes:
         bundle = build_export_bundle(document)
         return write_card_png(
-            bundle["v3"],
+            bundle,
             base_image_path=self._asset_path(
                 document["avatarAssetId"]
             ),

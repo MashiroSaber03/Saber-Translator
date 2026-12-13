@@ -8059,6 +8059,7 @@ components:
             - $ref: "#/components/schemas/Uuid"
             - type: "null"
         avatarUrl: {type: [string, "null"]}
+        generationOperationId: {type: string, format: uuid, readOnly: true}
         origin: {$ref: "#/components/schemas/StudioDocumentOrigin"}
         status: {$ref: "#/components/schemas/StudioDocumentStatus"}
         meta: {$ref: "#/components/schemas/StudioDocumentMeta"}
@@ -8082,12 +8083,14 @@ components:
           required: [title]
           properties:
             title: {type: string, minLength: 1}
+            design: {$ref: "#/components/schemas/StudioCardDesign"}
         - type: object
           additionalProperties: false
           required: [candidateId]
           properties:
             candidateId: {$ref: "#/components/schemas/Uuid"}
             title: {type: string}
+            design: {$ref: "#/components/schemas/StudioCardDesign"}
     StudioDocumentImportCommand:
       type: object
       additionalProperties: false
@@ -8136,6 +8139,27 @@ components:
         tags:
           type: array
           items: {type: string}
+    StudioPersonalityFacet:
+      type: string
+      enum: [temperament, reasoning, values, emotions, speech, social, conflicts, catchphrases, habits, interests, preferences, skills, appearance, identity, history, relationships]
+    StudioCardDesign:
+      type: object
+      description: Creation preferences for typed cards. Omitted on legacy and ordinary imported cards.
+      additionalProperties: false
+      required: [kind]
+      properties:
+        kind: {type: string, enum: [story, personality]}
+        nameMode: {type: string, enum: [original, custom, unbound], default: original}
+        setting: {type: string, default: ""}
+        playerRole: {type: string, default: ""}
+        direction: {type: string, default: ""}
+        usePages: {type: boolean, default: true}
+        facets:
+          description: Personality cards only. Omission selects the seven transferable personality traits. Independent of the display name and the new role defined in direction.
+          type: array
+          minItems: 1
+          uniqueItems: true
+          items: {$ref: "#/components/schemas/StudioPersonalityFacet"}
     StudioDocumentIdentity:
       type: object
       additionalProperties: false
@@ -8148,6 +8172,7 @@ components:
         description: {type: string}
         personality: {type: string}
         scenario: {type: string}
+        design: {$ref: "#/components/schemas/StudioCardDesign"}
     StudioDocumentCoreMessages:
       type: object
       additionalProperties: false
@@ -8333,6 +8358,8 @@ components:
         documentId: {$ref: "#/components/schemas/Uuid"}
         title: {type: string}
         kind: {type: string, enum: [analysis, imported, manual]}
+        cardKind: {type: string, enum: [story, personality]}
+        lorebookName: {type: string}
         revision: {type: integer, minimum: 1}
         avatarAssetId:
           oneOf:
@@ -8538,7 +8565,7 @@ components:
       type: object
       additionalProperties: false
       required:
-        [documentId, indexRevision, sessions, activeSession, availableGreetings]
+        [documentId, indexRevision, sessions, activeSession, activeChatOperationId, availableGreetings]
       properties:
         documentId: {$ref: "#/components/schemas/Uuid"}
         indexRevision: {type: integer, minimum: 1}
@@ -8549,6 +8576,10 @@ components:
           oneOf:
             - $ref: "#/components/schemas/StudioChatSession"
             - type: "null"
+        activeChatOperationId:
+          type: [string, "null"]
+          format: uuid
+          description: 当前会话正在生成的回复操作，可在刷新后重新订阅其事件流。
         availableGreetings:
           type: array
           items: {$ref: "#/components/schemas/StudioGreeting"}

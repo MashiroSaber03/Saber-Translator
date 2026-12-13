@@ -5022,6 +5022,8 @@ export interface components {
             revision: number;
             avatarAssetId: components["schemas"]["Uuid"] | null;
             avatarUrl: string | null;
+            /** Format: uuid */
+            readonly generationOperationId?: string;
             origin: components["schemas"]["StudioDocumentOrigin"];
             status: components["schemas"]["StudioDocumentStatus"];
             meta: components["schemas"]["StudioDocumentMeta"];
@@ -5041,9 +5043,11 @@ export interface components {
         /** @description Provide a non-empty title for a manual document or select an active analysis candidate. */
         StudioDocumentCreateCommand: {
             title: string;
+            design?: components["schemas"]["StudioCardDesign"];
         } | {
             candidateId: components["schemas"]["Uuid"];
             title?: string;
+            design?: components["schemas"]["StudioCardDesign"];
         };
         StudioDocumentImportCommand: {
             payload: {
@@ -5073,12 +5077,35 @@ export interface components {
             title: string;
             tags: string[];
         };
+        /** @enum {string} */
+        StudioPersonalityFacet: "temperament" | "reasoning" | "values" | "emotions" | "speech" | "social" | "conflicts" | "catchphrases" | "habits" | "interests" | "preferences" | "skills" | "appearance" | "identity" | "history" | "relationships";
+        /** @description Creation preferences for typed cards. Omitted on legacy and ordinary imported cards. */
+        StudioCardDesign: {
+            /** @enum {string} */
+            kind: "story" | "personality";
+            /**
+             * @default original
+             * @enum {string}
+             */
+            nameMode: "original" | "custom" | "unbound";
+            /** @default  */
+            setting: string;
+            /** @default  */
+            playerRole: string;
+            /** @default  */
+            direction: string;
+            /** @default true */
+            usePages: boolean;
+            /** @description Personality cards only. Omission selects the seven transferable personality traits. Independent of the display name and the new role defined in direction. */
+            facets?: components["schemas"]["StudioPersonalityFacet"][];
+        };
         StudioDocumentIdentity: {
             name: string;
             aliases: string[];
             description: string;
             personality: string;
             scenario: string;
+            design?: components["schemas"]["StudioCardDesign"];
         };
         StudioDocumentCoreMessages: {
             first_message: string;
@@ -5185,6 +5212,9 @@ export interface components {
             title: string;
             /** @enum {string} */
             kind: "analysis" | "imported" | "manual";
+            /** @enum {string} */
+            cardKind?: "story" | "personality";
+            lorebookName?: string;
             revision: number;
             avatarAssetId: components["schemas"]["Uuid"] | null;
             hasAvatar: boolean;
@@ -5317,6 +5347,11 @@ export interface components {
             indexRevision: number;
             sessions: components["schemas"]["StudioSessionSummary"][];
             activeSession: components["schemas"]["StudioChatSession"] | null;
+            /**
+             * Format: uuid
+             * @description 当前会话正在生成的回复操作，可在刷新后重新订阅其事件流。
+             */
+            activeChatOperationId: string | null;
             availableGreetings: components["schemas"]["StudioGreeting"][];
         };
         StudioSessionIndexCommand: {

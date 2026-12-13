@@ -63,6 +63,7 @@ from src.backend_v2.studio.service import _apply_generated_section
 from src.backend_v2.studio.pure import (
     build_diagnostics_report,
     build_export_bundle,
+    card_design,
     create_empty_document,
     import_document_payload,
     run_state_tasks,
@@ -379,14 +380,17 @@ def test_invalid_studio_generation_stops_at_configured_retry_limit(monkeypatch):
     assert len(calls) == 2
 
 
-def test_studio_complete_respects_saved_nonstream_setting(
-    monkeypatch,
+@pytest.mark.parametrize("temperature", [None, 0.4])
+def test_studio_complete_respects_saved_request_options(
+    monkeypatch, temperature,
 ) -> None:
     from src.shared.ai_transport import OpenAICompatibleChatTransport
 
     captured: dict[str, Any] = {}
 
     def complete(self, request, **_kwargs) -> str:
+        captured["temperature"] = request.temperature
+        captured["extra_body"] = request.openai_options.request.extra_body
         captured["use_stream"] = (
             request.openai_options.execution.use_stream
         )
@@ -412,8 +416,8 @@ def test_studio_complete_respects_saved_nonstream_setting(
                 "openai_options": {
                     "request": {
                         "force_json_output": False,
-                        "temperature": None,
-                        "extra_body": {},
+                        "temperature": temperature,
+                        "extra_body": {"reasoning_effort": "medium"},
                     },
                     "execution": {
                         "use_stream": False,
@@ -424,12 +428,13 @@ def test_studio_complete_respects_saved_nonstream_setting(
                 },
             }
         },
-        temperature=0.3,
         force_json=True,
         on_chunk=lambda _chunk, _full: None,
     )
     assert result == "{}"
     assert captured == {
+        "temperature": temperature,
+        "extra_body": {"reasoning_effort": "medium"},
         "use_stream": False,
         "has_callback": True,
         "base_url": None,
@@ -619,7 +624,6 @@ def test_studio_chat_uses_vlm_for_image_attachments(monkeypatch) -> None:
         messages,
         *,
         config,
-        temperature,
         force_json,
         on_chunk,
         prefer_vlm=False,
@@ -663,7 +667,6 @@ def test_studio_chat_preserves_session_system_message_positions(monkeypatch) -> 
         messages,
         *,
         config,
-        temperature,
         force_json,
         on_chunk,
         prefer_vlm=False,
@@ -1217,6 +1220,7 @@ def test_chat_operation_persists_reply_after_request_lifecycle(
         config={},
         idempotency_key="chat-1",
     )
+    assert repository.chat_state(document["id"])["activeChatOperationId"] == accepted["operationId"]
     operations = OperationRepository(studio_platform["engine"])
     claimed = operations.claim_next(
         executor_role="api",
@@ -1234,6 +1238,7 @@ def test_chat_operation_persists_reply_after_request_lifecycle(
         ).handle(fence, operation)
     assert result["__already_published__"]
     restored = repository.get_session(str(session["sessionId"]))
+    assert repository.chat_state(document["id"])["activeChatOperationId"] is None
     assert [message["role"] for message in restored["messages"]] == [
         "user",
         "assistant",
@@ -2513,6 +2518,23 @@ def test_candidates_expose_timeline_page_counts_without_dialogue_scan(
     assert created["identity"]["name"] == "Saber"
     assert created["identity"]["aliases"] == []
     assert created["identity"]["description"] == ""
+    assert "design" not in created["identity"]
+    for mode, title, expected in [
+        ("original", "不使用这个名字", "Saber"),
+        ("custom", "林澄", "林澄"),
+        ("unbound", "不使用这个名字", "未命名角色"),
+    ]:
+        result = client.post(
+            f"/api/v2/studio/books/{studio_platform['book']['id']}/documents",
+            json={"candidateId": character_id, "title": title,
+                  "design": {"kind": "personality", "nameMode": mode}},
+            headers={"Idempotency-Key": f"candidate-document-{mode}"},
+        )
+        assert result.status_code == 201
+        body = result.get_json()
+        assert body["identity"]["name"] == expected
+        assert body["identity"]["design"]["nameMode"] == mode
+        assert body["origin"]["source_character"] == "Saber"
 
     forged_response = client.post(
         "/api/v2/studio/books/"
@@ -2956,6 +2978,107 @@ def test_studio_generate_route_freezes_ready_compressed_context(
     assert frozen["revision"] == 2
     assert frozen["dependencyFingerprint"] == "a" * 64
     assert frozen["payload"] == context_payload
+    url = f"/api/v2/studio/documents/{document['id']}"
+    client = app.test_client()
+    assert client.get(url).get_json()["generationOperationId"] == response.get_json()["operationId"]
+    assert client.get(url + "/export?format=v3").status_code == 423
+    assert client.post(
+        url + "/generate", json={"baseRevision": document["revision"], "section": "full"},
+        headers={"Idempotency-Key": "new-request-on-reload"},
+    ).status_code == 423
+
+
+def test_auto_memory_compacts_long_history_without_an_extra_request(studio_platform):
+    calls = []
+
+    class Conversation(FakeStudioAlgorithms):
+        def summarize(self, messages, *, config):
+            calls.append(messages)
+            return {"summary": "合并的摘要"}
+
+    service = StudioOperationService(engine=studio_platform["engine"], algorithms=Conversation())
+    window = [
+        {"messageId": str(i), "role": "user" if i % 2 else "assistant", "content": str(i)}
+        for i in range(24)
+    ]
+    previous = [{"summary": "起点" * 1000}, {"summary": "后来" * 1000}]
+    log = []
+    through, blocks = service._refresh_memory(window, previous, {}, log)
+    assert through == "16" and blocks == [{"summary": "合并的摘要"}]
+    assert len(log) == 1 and "合并" in log[0]["message"]
+    assert len(calls) == 1
+    assert "起点" in calls[0][0]["content"] and "后来" in calls[0][0]["content"]
+    assert calls[0][1:] == window[:17]
+
+
+@pytest.mark.parametrize("failure", [True, False])
+def test_studio_auto_memory_only_covers_finished_pairs_and_never_loses_a_reply(studio_platform, failure):
+    summaries = []
+    prompts = []
+
+    class Conversation(FakeStudioAlgorithms):
+        def chat(self, *, system, messages, **kwargs):
+            prompts.append((system, messages))
+            return "答复"
+
+        def summarize(self, messages, *, config):
+            summaries.append(messages)
+            if failure:
+                raise ValueError("summary service unavailable")
+            return {"summary": "旧约定" if len(summaries) == 1 else "新约定"}
+
+    engine = studio_platform["engine"]
+    repository = StudioRepository(engine)
+    operations = OperationRepository(engine)
+    service = StudioOperationService(engine=engine, repository=repository, algorithms=Conversation())
+    book = studio_platform["book"]["id"]
+    doc = create_empty_document(book, title="林")
+    doc["identity"]["design"] = card_design({"kind": "story"})
+    doc = repository.create_document(book_id=book, title="林", document=doc)
+    session = repository.create_session(document_id=doc["id"], title="长谈", base_index_revision=1, greeting="开场")
+
+    def finish():
+        claimed = operations.claim_next(
+            executor_role="api", executor_epoch_id=studio_platform["epoch_id"], allowed_kinds=("studio_chat",),
+        )
+        assert claimed is not None
+        service.handle(*claimed)
+        return repository.get_session(session["sessionId"])
+
+    def chat(n):
+        repository.send_message(
+            session_id=session["sessionId"], base_revision=session["revision"],
+            content=f"第{n}轮", asset_ids=[], config={}, idempotency_key=f"memory-{n}",
+        )
+        return finish()
+
+    for n in range(1, 14):
+        session = chat(n)
+    assert len(session["messages"]) == 27
+    assert len(summaries) == 1
+    assert summaries[0][-1]["role"] == "assistant"
+    assert summaries[0][-2]["content"] == "第8轮"
+    if failure:
+        assert not session["summaryBlocks"]
+        assert prompts[-1][1][0]["content"] == "开场"
+        return
+    assert session["summaryThroughMessageId"] == session["messages"][16]["messageId"]
+    assert "旧约定" in prompts[-1][0]
+    assert prompts[-1][1][0]["content"] == "第9轮"
+    for n in range(14, 23):
+        session = chat(n)
+    assert len(summaries) == 2 and summaries[1][0]["content"] == "第9轮"
+    assert session["summaryBlocks"] == [{"summary": "旧约定"}, {"summary": "新约定"}]
+    assert prompts[-1][0].index("旧约定") < prompts[-1][0].index("新约定")
+    assert prompts[-1][1][0]["content"] == "第18轮"
+    repository.edit_or_regenerate_message(
+        message_id=session["messages"][1]["messageId"], base_revision=session["revision"],
+        content="改约定", config={}, idempotency_key="edit-auto-memory",
+    )
+    rewritten = finish()
+    assert "旧约定" not in prompts[-1][0]
+    assert not rewritten["summaryBlocks"] and rewritten["summaryThroughMessageId"] is None
+    assert len(rewritten["messages"]) == 3
 
 
 @pytest.mark.parametrize("content", [None, "修改后的问题"])

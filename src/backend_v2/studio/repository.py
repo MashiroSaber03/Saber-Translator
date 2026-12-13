@@ -20,7 +20,7 @@ from src.backend_v2.operations.repository import (
     OperationRepository,
 )
 from src.backend_v2.timestamps import iso_utc, utcnow
-from src.backend_v2.storage.database import immediate_transaction
+from src.backend_v2.storage.database import immediate_transaction, read_transaction
 from src.backend_v2.storage.schema import (
     ACTIVE_OPERATION_STATUSES,
     assets,
@@ -42,8 +42,10 @@ from src.backend_v2.studio.model import (
     to_storage,
 )
 from src.backend_v2.studio.pure import (
+    render_names,
     run_state_tasks,
     select_provider_section,
+    summary_context,
 )
 
 
@@ -170,7 +172,19 @@ class StudioRepository:
             self._assert_book(connection, book_id)
             rows = list(
                 connection.execute(
-                    select(studio_documents)
+                    select(
+                        studio_documents.c.id,
+                        studio_documents.c.title,
+                        studio_documents.c.origin_type,
+                        studio_documents.c.revision,
+                        studio_documents.c.avatar_asset_id,
+                        studio_documents.c.source_character,
+                        studio_documents.c.tags_json,
+                        studio_documents.c.is_favorite,
+                        studio_documents.c.updated_at,
+                        func.json_extract(studio_documents.c.identity_json, "$.design.kind").label("card_kind"),
+                        func.json_extract(studio_documents.c.lorebook_json, "$.name").label("book_name"),
+                    )
                     .where(studio_documents.c.book_id == book_id)
                     .order_by(
                         studio_documents.c.updated_at.desc(),
@@ -189,6 +203,7 @@ class StudioRepository:
                     "avatarAssetId": row["avatar_asset_id"],
                     "hasAvatar": row["avatar_asset_id"] is not None,
                     "sourceCharacter": row["source_character"],
+                    **({"cardKind": row["card_kind"], "lorebookName": row["book_name"]} if row["card_kind"] else {}),
                     "tags": _load_string_array(
                         row["tags_json"],
                         "studio_documents.tags_json",
@@ -269,12 +284,14 @@ class StudioRepository:
         )
         return result
 
-    def get_document(self, document_id: str) -> dict[str, Any]:
-        with self.engine.connect() as connection:
-            return self._document_from_connection(
-                connection,
-                document_id,
-            )
+    def get_document(self, document_id: str, *, include_generation: bool = False) -> dict[str, Any]:
+        with read_transaction(self.engine) as connection:
+            document = self._document_from_connection(connection, document_id)
+            if include_generation:
+                active = self._active_operation(connection, document_id=document_id, kind="studio_generate")
+                if active:
+                    document["generationOperationId"] = active
+            return document
 
     def update_document(
         self,
@@ -999,7 +1016,8 @@ class StudioRepository:
         return str(value)
 
     def chat_state(self, document_id: str) -> dict[str, Any]:
-        with self.engine.connect() as connection:
+        # A reply and its operation status must come from the same snapshot.
+        with read_transaction(self.engine) as connection:
             document = self._assert_document(connection, document_id)
             message_count = (
                 select(func.count(studio_messages.c.id))
@@ -1073,6 +1091,11 @@ class StudioRepository:
                     if active is not None
                     else None
                 ),
+                "activeChatOperationId": (
+                    self._active_operation(connection, session_id=active["id"], kind="studio_chat")
+                    if active is not None
+                    else None
+                ),
             }
 
     def create_generate_operation(
@@ -1126,10 +1149,21 @@ class StudioRepository:
             if int(row["revision"]) != base_revision:
                 raise StudioConflict("studio document revision changed")
             document = from_storage(row)
+            if self._active_operation(connection, document_id=document_id, kind="studio_generate"):
+                raise StudioBusy("角色卡正在生成，请等待完成")
+            providers = _provider_snapshot(config)
+            sources = {}
+            if analysis_context and config.get("vlm", {}).get("provider"):
+                sources = {
+                    f"page:{page['number']}": page["sourceAssetId"]
+                    for page in analysis_context.get("samples", []) if "sourceAssetId" in page
+                }
+                if sources:
+                    providers["vlm"] = config["vlm"]
             request_payload = {
                 "section": section,
                 "document": document,
-                "config": _provider_snapshot(config),
+                "config": providers,
                 "analysisContext": (
                     dict(analysis_context)
                     if analysis_context is not None
@@ -1146,6 +1180,12 @@ class StudioRepository:
                 request_payload=request_payload,
                 now=now,
             )
+            if sources:
+                self._assert_assets(connection, list(set(sources.values())))
+                connection.execute(insert(operation_asset_inputs), [
+                    {"operation_id": response["operationId"], "role": role, "asset_id": asset_id}
+                    for role, asset_id in sources.items()
+                ])
             self._store_idempotency(
                 connection,
                 scope=scope,
@@ -1376,13 +1416,8 @@ class StudioRepository:
                 message_dtos.insert(
                     0,
                     {
-                        "messageId": "summary-context",
+                        **summary_context(existing_summaries),
                         "ordinal": 0,
-                        "role": "system",
-                        "content": (
-                            "已有会话摘要："
-                            + _json(existing_summaries)
-                        ),
                         "attachments": [],
                         "runtimeLog": [],
                         "variablesSnapshot": {},
@@ -2004,6 +2039,7 @@ class StudioRepository:
         runtime_log: Sequence[Mapping[str, Any]],
         variables: Mapping[str, Any],
         runtime_state: Mapping[str, Any],
+        memory: tuple[str, list[Mapping[str, str]]] | None = None,
     ) -> dict[str, Any]:
         result: dict[str, Any] = {}
 
@@ -2086,8 +2122,9 @@ class StudioRepository:
                     revision=revision,
                     variables_json=_json(dict(variables)),
                     runtime_state_json=_json(dict(runtime_state)),
-                    summary_blocks_json=_json(request["summaryBlocks"]),
-                    summary_through_message_id=request["summaryThroughMessageId"],
+                    summary_blocks_json=_json(memory[1] if memory else request["summaryBlocks"]),
+                    summary_through_message_id=memory[0] if memory else request["summaryThroughMessageId"],
+                    summary_generation=int(session["summary_generation"]) + int(memory is not None),
                     updated_at=utcnow(),
                 )
             )
@@ -2422,7 +2459,7 @@ class StudioRepository:
         else:
             desired = core["first_message"]
             source = {"type": "first_message", "index": 0}
-        desired = desired.strip()
+        desired = render_names(desired.strip(), document["identity"])
         changed = False
         if not messages and desired:
             connection.execute(
@@ -2480,7 +2517,8 @@ class StudioRepository:
         *,
         document_id: str | None = None,
         session_id: str | None = None,
-    ) -> bool:
+        kind: str | None = None,
+    ) -> str | None:
         query = select(operations.c.id).where(
             operations.c.status.in_(ACTIVE_OPERATION_STATUSES)
         )
@@ -2492,7 +2530,9 @@ class StudioRepository:
             query = query.where(
                 operations.c.studio_session_id == session_id
             )
-        return connection.execute(query.limit(1)).scalar_one_or_none() is not None
+        if kind is not None:
+            query = query.where(operations.c.kind == kind)
+        return connection.execute(query.limit(1)).scalar_one_or_none()
 
     @staticmethod
     def _summary_ordinal(

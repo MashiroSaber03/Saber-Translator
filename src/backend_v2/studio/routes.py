@@ -37,11 +37,15 @@ from src.backend_v2.studio.repository import (
     StudioRepository,
 )
 from src.backend_v2.studio.io import StudioIOService
+from src.backend_v2.studio.generation import character_context
 from src.backend_v2.studio.service import StudioOperationService
 from src.backend_v2.studio.pure import (
+    UNBOUND_NAME,
     build_export_bundle,
+    card_design,
     create_empty_document,
     import_document_payload,
+    render_names,
 )
 from src.backend_v2.public_policy import PublicUserPolicyAccess
 from src.backend_v2.runtime_profile import RuntimeProfile
@@ -150,7 +154,7 @@ def create_studio_blueprint(
     @blueprint.post("/books/<book_id>/documents")
     def create_document(book_id: str):
         idempotency_key = _idempotency_key()
-        body = _json_body(allowed_keys={"candidateId", "title"})
+        body = _json_body(allowed_keys={"candidateId", "title", "design"})
         candidate: Mapping[str, Any] | None = None
         candidate_id = body.get("candidateId")
         if candidate_id is not None:
@@ -172,15 +176,20 @@ def create_studio_blueprint(
         raw_title = body.get("title")
         if raw_title is not None and not isinstance(raw_title, str):
             raise ValueError("title must be a string")
-        title = (
-            (raw_title or "")
-            or (str(candidate.get("name", "")) if candidate else "")
-        ).strip()
+        design = card_design(body["design"]) if "design" in body else None
+        title = (raw_title or "").strip()
+        if design and design["nameMode"] == "unbound":
+            title = UNBOUND_NAME
+        elif design and design["nameMode"] == "custom" and not title:
+            raise ValueError("请填写自定义角色名")
+        elif candidate and (not title or (design and design["nameMode"] == "original")):
+            title = candidate["name"].strip()
         if not title:
             raise ValueError("title is required")
-        document = None
+        document = create_empty_document(book_id, title=title)
+        if design:
+            document["identity"]["design"] = design
         if candidate is not None:
-            document = create_empty_document(book_id, title=title)
             document["origin"] = {
                 "type": "analysis",
                 "source_character": candidate["name"],
@@ -200,7 +209,7 @@ def create_studio_blueprint(
 
     @blueprint.get("/documents/<document_id>")
     def get_document(document_id: str) -> Response:
-        return jsonify(repository.get_document(document_id))
+        return jsonify(repository.get_document(document_id, include_generation=True))
 
     @blueprint.put("/documents/<document_id>")
     def update_document(document_id: str) -> Response:
@@ -259,22 +268,24 @@ def create_studio_blueprint(
             kind="compressed_context",
             template="default",
         )
-        if compressed is None or compressed.get("status") not in {
-            "ready",
-            "degraded",
-        }:
+        section = _required_string(body, "section")
+        context = character_context(
+            derived, document, section,
+            compressed if compressed and compressed["status"] in {"ready", "degraded"} else None,
+        )
+        if context is None and section != "translate":
             raise ValueError(
                 "漫画分析的压缩上下文尚不可用；请先完成漫画分析并生成压缩概览"
             )
         response = repository.create_generate_operation(
             document_id=document_id,
             base_revision=_revision(body, "baseRevision"),
-            section=_required_string(body, "section"),
+            section=section,
             config=settings.resolve_insight(
                 book_id=str(document["bookId"]),
                 scope="full",
             ),
-            analysis_context=compressed,
+            analysis_context=context,
             idempotency_key=_idempotency_key(),
         )
         return jsonify(response), 202
@@ -524,9 +535,10 @@ def create_studio_blueprint(
 
     @blueprint.get("/documents/<document_id>/export")
     def export_document(document_id: str) -> Response:
-        document = repository.get_document(document_id)
+        document = repository.get_document(document_id, include_generation=True)
+        if document.get("generationOperationId"):
+            raise StudioBusy("角色卡正在生成，请等待完成后再导出")
         output_format = request.args.get("format", "v3")
-        bundle = build_export_bundle(document)
         if output_format not in {"v2", "v3", "png", "worldbook"}:
             raise ValueError("format must be v2, v3, png, or worldbook")
         if output_format == "png":
@@ -541,7 +553,7 @@ def create_studio_blueprint(
         return send_file(
             BytesIO(
                 json.dumps(
-                    bundle[output_format],
+                    build_export_bundle(document)[output_format],
                     ensure_ascii=False,
                     indent=2,
                 ).encode("utf-8")
@@ -803,7 +815,7 @@ def _greetings(document: dict[str, Any]) -> list[dict[str, Any]]:
             {
                 "greetingId": "first",
                 "label": "默认问候语",
-                "content": first,
+                "content": render_names(first, document["identity"]),
                 "source": {"type": "first_message", "index": 0},
             }
         )
@@ -816,7 +828,7 @@ def _greetings(document: dict[str, Any]) -> list[dict[str, Any]]:
                     {
                         "greetingId": f"alternate-{index}",
                         "label": f"备选问候语 {index + 1}",
-                        "content": content,
+                        "content": render_names(content, document["identity"]),
                         "source": {
                             "type": "alternate_greeting",
                             "index": index,

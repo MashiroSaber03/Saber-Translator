@@ -10,8 +10,20 @@ from copy import deepcopy
 from datetime import datetime
 from decimal import Decimal, InvalidOperation
 import hashlib
+import json
+from pathlib import Path
 import re
-from typing import Any, Mapping
+from typing import Any, Mapping, Sequence
+
+
+def summary_context(blocks: Sequence[Mapping[str, str]]) -> dict[str, str]:
+    """Keep previous summaries separate from the exchanges being summarized."""
+    return {
+        "messageId": "summary-context",
+        "role": "system",
+        "content": "已有会话摘要（发生在新增对话之前，从旧到新）：\n"
+                   + "\n\n".join(block["summary"] for block in blocks),
+    }
 
 
 def create_empty_document(book_id: str, *, title: str = "新角色") -> dict[str, Any]:
@@ -46,6 +58,53 @@ def create_empty_document(book_id: str, *, title: str = "新角色") -> dict[str
         "stateTasks": [],
         "exportArtifacts": {},
     }
+
+
+UNBOUND_NAME = "未命名角色"
+_PERSONALITY = json.loads((Path(__file__).parents[2] / "shared/studio_personality.json").read_text("utf-8"))
+CORE_FACETS = tuple(_PERSONALITY["core"])
+PERSONALITY_FACETS = {key: label for group in _PERSONALITY.values() for key, label in group.items()}
+
+
+def card_design(value: object) -> dict[str, Any]:
+    """Optional creation settings. Old cards have no design and keep their own instructions."""
+    raw = _exact_object(
+        value,
+        allowed={"kind", "nameMode", "setting", "playerRole", "direction", "usePages", "facets"},
+        required={"kind"},
+        label="角色卡生成设置",
+    )
+    kind = raw["kind"]
+    naming = raw.get("nameMode", "original")
+    if kind not in ("story", "personality"):
+        raise ValueError("请选择剧情角色卡或人格角色卡")
+    if naming not in ("original", "custom", "unbound") or (kind == "story" and naming != "original"):
+        raise ValueError("角色卡命名方式无效")
+    design = {
+        "kind": kind,
+        "nameMode": naming,
+        "setting": _string(raw.get("setting", ""), "故事起点").strip(),
+        "playerRole": _string(raw.get("playerRole", ""), "用户身份").strip(),
+        "direction": _string(raw.get("direction", ""), "创作要求").strip(),
+        "usePages": _boolean(raw.get("usePages", True), "查阅原作"),
+    }
+    if kind == "personality":
+        facets = _string_array(raw.get("facets", list(CORE_FACETS)), "人格提取范围")
+        if not facets or len(set(facets)) != len(facets) or set(facets).difference(PERSONALITY_FACETS):
+            raise ValueError("请至少选择一项有效的人格特征，且不要重复选择")
+        design["facets"] = [key for key in PERSONALITY_FACETS if key in facets]
+    elif "facets" in raw:
+        raise ValueError("只有人格卡可以配置提取范围")
+    return design
+
+
+def render_names(text: str, identity: Mapping[str, Any], *, user: str = "你") -> str:
+    # Only resolve the two portable role names. Never evaluate imported scripts.
+    name = identity["name"]
+    if name == UNBOUND_NAME and identity.get("design", {}).get("nameMode") == "unbound":
+        name = "我"
+    names = {"char": name, "user": user}
+    return re.sub(r"\{\{(char|user)\}\}", lambda m: names[m[1].lower()], text, flags=re.I)
 
 
 def select_provider_section(
@@ -185,7 +244,7 @@ def validate_current_document(
     )
     identity = _exact_object(
         raw["identity"],
-        allowed={"name", "aliases", "description", "personality", "scenario"},
+        allowed={"name", "aliases", "description", "personality", "scenario", "design"},
         required={"name", "aliases", "description", "personality", "scenario"},
         label="Studio document identity",
     )
@@ -263,6 +322,7 @@ def validate_current_document(
         },
         "identity": {
             "name": identity_name,
+            **({"design": card_design(identity["design"])} if "design" in identity else {}),
             "aliases": _string_array(
                 identity["aliases"],
                 "Studio document identity.aliases",
@@ -438,18 +498,14 @@ def _current_entries(value: object, *, label: str = "Studio lorebook entries") -
     ]
 
 
+_MATCH_FLAGS = {
+    "match_persona_description", "match_character_description", "match_character_personality",
+    "match_character_depth_prompt", "match_scenario",
+}
+
+
 def _current_entry(value: object, *, label: str) -> dict[str, Any]:
-    optional = {
-        "secondary_keys",
-        "probability",
-        "prevent_recursion",
-        "use_regex",
-        "match_persona_description",
-        "match_character_description",
-        "match_character_personality",
-        "match_character_depth_prompt",
-        "match_scenario",
-    }
+    optional = _MATCH_FLAGS | {"secondary_keys", "probability", "prevent_recursion", "use_regex"}
     required = {
         "id",
         "comment",
@@ -602,7 +658,13 @@ def build_export_bundle(document: Mapping[str, Any]) -> dict[str, Any]:
     identity = doc["identity"]
     core = doc["coreMessages"]
     lorebook = doc["lorebook"]
-    v3_entries = [_entry_v3(entry) for entry in lorebook["entries"]]
+    entries = _book_entries(lorebook["entries"], player_triggers="design" in identity)
+    default_book_name = f"{identity['name']} 世界书"
+    book_name = lorebook["name"].strip() or default_book_name
+    saber = {"aliases": identity["aliases"]}
+    if design := identity.get("design"):
+        # Export the play mode, not the original character or the user's drafting notes.
+        saber["design"] = {key: design[key] for key in ("kind", "nameMode", "facets") if key in design}
     shared = {
         "name": identity["name"],
         "description": identity["description"],
@@ -619,46 +681,29 @@ def build_export_bundle(document: Mapping[str, Any]) -> dict[str, Any]:
         "character_version": core["character_version"],
         "extensions": {
             "fav": doc["status"]["is_favorite"],
-            "saber": {"aliases": deepcopy(identity["aliases"])},
+            "saber": saber,
             "regex_scripts": deepcopy(doc["regexScripts"]),
             "xiaobaix-tasks": {
                 "tasks": deepcopy(doc["stateTasks"])
             },
         },
     }
-    v3_data = {
-        **shared,
-        "character_book": {
-            "name": lorebook["name"],
-            "entries": v3_entries,
-        },
-    }
-    v2_data = {
-        **shared,
-        "character_book": {
-            "name": lorebook["name"],
-            "entries": [
-                _entry_v2(entry, index)
-                for index, entry in enumerate(_flatten(lorebook["entries"]), 1)
-            ],
-        },
-    }
+    if entries:
+        shared["extensions"]["world"] = book_name
+    if entries or book_name != default_book_name:
+        shared["character_book"] = {"name": book_name, "entries": entries, "extensions": {}}
     return {
         "document": doc,
         "v3": {
-            "spec": "chara_card_v3",
-            "spec_version": "3.0",
-            "name": identity["name"],
-            "data": v3_data,
+            "spec": "chara_card_v3", "spec_version": "3.0", "name": identity["name"],
+            "data": {**shared, "group_only_greetings": []},
         },
         "v2": {
-            "spec": "chara_card_v2",
-            "spec_version": "2.0",
-            "data": v2_data,
+            "spec": "chara_card_v2", "spec_version": "2.0", "data": shared,
         },
         "worldbook": {
-            "name": lorebook["name"],
-            "entries": v3_entries,
+            "name": book_name,
+            "entries": {str(item["id"]): _standalone_entry(item) for item in entries},
         },
     }
 
@@ -754,6 +799,8 @@ def import_document_payload(
         saber = _external_object(
             extensions, "saber", label="Studio card extensions.saber", required=False,
         )
+        if "design" in saber:
+            doc["identity"]["design"] = card_design(saber["design"])
         doc["identity"]["aliases"] = _external_string_array(
             saber, "aliases", label="Studio card extensions.saber.aliases",
         )
@@ -785,12 +832,7 @@ def import_document_payload(
                 (book, "name", "Studio card character_book.name"),
                 fallback=f"{name} 世界书",
             ),
-            "entries": [
-                _entry_internal(entry, index)
-                for index, entry in enumerate(
-                    _entry_values(book.get("entries"))
-                )
-            ],
+            "entries": _import_entries(book.get("entries")),
         }
         return validate_current_document(doc, book_id=book_id)
     if "entries" in payload:
@@ -802,12 +844,7 @@ def import_document_payload(
         doc["origin"]["type"] = "imported"
         doc["lorebook"] = {
             "name": name,
-            "entries": [
-                _entry_internal(entry, index)
-                for index, entry in enumerate(
-                    _entry_values(payload.get("entries"))
-                )
-            ],
+            "entries": _import_entries(payload.get("entries")),
         }
         return validate_current_document(doc, book_id=book_id)
     raise ValueError("unable to recognize Studio import format")
@@ -829,8 +866,8 @@ def build_diagnostics_report(document: Mapping[str, Any]) -> dict[str, Any]:
             re.compile(pattern)
         except re.error as exc:
             errors.append(f"regexScripts[{index}] 正则非法: {exc}")
-    for index, entry in enumerate(_flatten(doc["lorebook"]["entries"])):
-        if not entry["keys"]:
+    for index, entry in enumerate(flatten_entries(doc["lorebook"]["entries"])):
+        if not entry["constant"] and not entry["keys"]:
             errors.append(f"lorebook.entries[{index}].keys 必须为非空数组")
     allowed_task_events = {
         "initialization",
@@ -912,35 +949,59 @@ def apply_regex_scripts(
 def match_lorebook(
     entries: list[Mapping[str, Any]],
     text: str,
+    *,
+    identity: Mapping[str, Any] | None = None,
+    depth_prompt: str = "",
+    action: str | None = None,
+    last_reply: str = "",
+    budget: int = 3200,
 ) -> list[dict[str, Any]]:
-    matched: list[dict[str, Any]] = []
-    for entry in _flatten(entries):
-        entry = dict(entry)
-        if not entry["enabled"]:
-            continue
-        keys = entry["keys"]
-        secondary = entry.get("secondary_keys", [])
-        use_regex = entry.get("use_regex", False)
-        primary_hit = _matches(text, keys, use_regex)
-        secondary_hit = _matches(
-            text,
-            secondary,
-            use_regex,
-        )
-        if entry["constant"]:
-            hit = True
-        elif secondary:
-            hit = (
-                primary_hit and secondary_hit
-                if entry["selective"]
-                else primary_hit or secondary_hit
-            )
-        else:
-            hit = primary_hit
-        if not hit or not _probability(entry, text):
-            continue
-        matched.append(entry)
-    return matched
+    """Resolve recent dialogue first, then links from entries that allow recursion."""
+    identity = identity or {}
+    fields = {
+        "match_character_description": identity.get("description", ""),
+        "match_character_personality": identity.get("personality", ""),
+        "match_character_depth_prompt": depth_prompt,
+        "match_scenario": identity.get("scenario", ""),
+        "match_persona_description": identity.get("design", {}).get("playerRole", ""),
+    }
+    pending = [entry for entry in flatten_entries(entries) if entry["enabled"]]
+    pending.sort(key=lambda entry: (entry["constant"], entry["priority"]), reverse=True)
+    matched = []
+    # Never split an entry halfway through a condition or discard a pinned rule.
+    for _ in range(3):
+        remaining, links = [], []
+        for entry in pending:
+            if not entry["constant"] and len(entry["content"]) > budget:
+                continue
+            scan = "\n".join([text, *(value for flag, value in fields.items() if entry.get(flag))])
+            regex = entry.get("use_regex", False)
+            keys = entry["keys"]
+            secondary = entry.get("secondary_keys", [])
+            if not entry["constant"]:
+                primary_hit = _matches(scan, keys, regex)
+                if secondary:
+                    secondary_hit = _matches(action if action is not None else scan, secondary, regex)
+                    # A reply can supply the object of "let me inspect it", never the player's action.
+                    if entry["selective"] and secondary_hit and last_reply and not primary_hit:
+                        primary_hit = _matches(last_reply, keys, regex)
+                    hit = primary_hit and secondary_hit if entry["selective"] else primary_hit or secondary_hit
+                else:
+                    hit = primary_hit
+                if not hit:
+                    remaining.append(entry)
+                    continue
+            if not _probability(entry, text):
+                continue
+            matched.append(entry)
+            budget -= len(entry["content"])
+            if not entry.get("prevent_recursion", True):
+                links.append(entry["content"])
+        if not remaining or not links:
+            break
+        pending = remaining
+        text += "\n" + "\n".join(links)
+    return sort_lorebook_hits(matched)
 
 
 def sort_lorebook_hits(entries: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
@@ -1042,56 +1103,70 @@ def _provider_section(
     return dict(value)
 
 
-def _flatten(entries: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
+def flatten_entries(entries: list[Mapping[str, Any]]) -> list[dict[str, Any]]:
     result: list[dict[str, Any]] = []
     for entry in entries:
         result.append(dict(entry))
-        result.extend(_flatten(entry["children"]))
+        result.extend(flatten_entries(entry["children"]))
     return result
 
 
-def _entry_v3(entry: Mapping[str, Any]) -> dict[str, Any]:
-    return {
-        "id": entry["id"],
-        "keys": entry["keys"],
-        "secondary_keys": entry.get("secondary_keys", []),
-        "comment": entry["comment"],
-        "content": entry["content"],
-        "constant": entry["constant"],
-        "selective": entry["selective"],
-        "insertion_order": entry["priority"],
-        "enabled": entry["enabled"],
-        "position": entry["position"],
-        "use_regex": entry.get("use_regex", False),
-        "extensions": {
+_POSITIONS = {"before_char": 0, "after_char": 1, "at_depth": 4}
+
+
+def _book_entries(entries, *, player_triggers=False):
+    """Character books are flat. Preserve the editor tree by referencing earlier rows."""
+    result = []
+
+    def append(entry, parent=None):
+        uid = len(result)
+        extensions = {
+            # SillyTavern sets use_regex on every exported entry, including literal keys.
+            "saber": {"id": entry["id"], "parent": parent, "use_regex": entry.get("use_regex", False)},
+            "position": _POSITIONS.get(entry["position"], 0),
             "depth": entry["depth"],
             "probability": entry.get("probability", 100),
             "prevent_recursion": entry.get("prevent_recursion", True),
-        },
-        "children": [
-            _entry_v3(child) for child in entry["children"]
-        ],
-    }
+            **{k: v for k, v in entry.items() if k.startswith("match_")},
+        }
+        # Tavern scans both speakers. Restrict conditional entries to the current
+        # user turn so the character's last reply cannot re-activate an old event.
+        if player_triggers and not entry["constant"]:
+            extensions["scan_depth"] = 1
+        result.append({
+            "id": uid,
+            "keys": entry["keys"],
+            "secondary_keys": entry.get("secondary_keys", []),
+            "comment": entry["comment"],
+            "content": entry["content"],
+            "constant": entry["constant"],
+            "selective": entry["selective"],
+            "insertion_order": entry["priority"],
+            "enabled": entry["enabled"],
+            "position": "before_char" if entry["position"] == "before_char" else "after_char",
+            "use_regex": entry.get("use_regex", False),
+            "extensions": extensions,
+        })
+        for child in entry["children"]:
+            append(child, uid)
+
+    for entry in entries:
+        append(entry)
+    return result
 
 
-def _entry_v2(entry: Mapping[str, Any], uid: int) -> dict[str, Any]:
+def _standalone_entry(item):
+    # SillyTavern's independent world files use its own representation.
+    ext = item["extensions"]
     return {
-        "uid": uid,
-        "key": entry["keys"],
-        "keysecondary": entry.get("secondary_keys", []),
-        "comment": entry["comment"],
-        "content": entry["content"],
-        "constant": entry["constant"],
-        "selective": entry["selective"],
-        "enabled": entry["enabled"],
-        "position": entry["position"],
-        "insertion_order": entry["priority"],
-        "use_regex": entry.get("use_regex", False),
-        "extensions": {
-            "depth": entry["depth"],
-            "probability": entry.get("probability", 100),
-            "prevent_recursion": entry.get("prevent_recursion", True),
-        },
+        "uid": item["id"], "key": item["keys"], "keysecondary": item["secondary_keys"],
+        "order": item["insertion_order"], "disable": not item["enabled"],
+        "comment": item["comment"], "content": item["content"],
+        "constant": item["constant"], "selective": item["selective"],
+        "position": ext["position"], "depth": ext["depth"], "probability": ext["probability"],
+        "preventRecursion": ext["prevent_recursion"], "useProbability": True,
+        "scanDepth": ext.get("scan_depth"),
+        "use_regex": item["use_regex"], "extensions": ext,
     }
 
 
@@ -1302,13 +1377,30 @@ def _entry_values(value: object) -> list[Mapping[str, Any]]:
         return []
     if isinstance(value, Mapping):
         items = list(value.values())
-    if isinstance(value, list):
+    elif isinstance(value, list):
         items = value
-    elif not isinstance(value, Mapping):
+    else:
         raise ValueError("Studio worldbook entries must be an array or object")
     if not all(isinstance(item, Mapping) for item in items):
         raise ValueError("Studio worldbook entries must contain objects")
     return items
+
+
+def _import_entries(value: object) -> list[dict[str, Any]]:
+    roots = []
+    seen = {}
+    for index, entry in enumerate(_entry_values(value)):
+        converted = _entry_internal(entry, index)
+        tree = _external_object(entry.get("extensions", {}), "saber", label="Studio tree", required=False)
+        if "id" in tree:
+            converted["id"] = _required_string(tree["id"], "Studio worldbook entry id")
+        if "use_regex" in tree:
+            converted["use_regex"] = _boolean(tree["use_regex"], "Studio worldbook entry use_regex")
+        uid = tree.get("parent")
+        parent = seen.get(_integer(uid, "Studio entry parent")) if uid is not None else None
+        (parent["children"] if parent else roots).append(converted)
+        seen[entry.get("id", entry.get("uid", index))] = converted
+    return roots
 
 
 def _entry_internal(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
@@ -1333,7 +1425,10 @@ def _entry_internal(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
             label=f"Studio worldbook entries[{index}].disable",
         )
     )
-    priority = entry.get("insertion_order", entry.get("priority", 100))
+    priority = entry.get("insertion_order", entry.get("order", entry.get("priority", 100)))
+    position = extensions.get("position", entry.get("position", "before_char"))
+    if isinstance(position, int):
+        position = next((key for key, number in _POSITIONS.items() if number == position), "after_char")
     depth = extensions.get("depth", entry.get("depth", 4))
     probability = extensions.get(
         "probability",
@@ -1371,7 +1466,7 @@ def _entry_internal(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
             f"Studio worldbook entries[{index}].priority",
         ),
         "position": _string(
-            entry.get("position", "before_char"),
+            position,
             f"Studio worldbook entries[{index}].position",
         ),
         "depth": _integer(
@@ -1385,13 +1480,14 @@ def _entry_internal(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
             minimum=0,
         ),
         "prevent_recursion": _boolean(
-            extensions.get("prevent_recursion", True),
+            extensions.get("prevent_recursion", entry.get("preventRecursion", True)),
             f"Studio worldbook entries[{index}].prevent_recursion",
         ),
         "use_regex": _boolean(
             entry.get("use_regex", False),
             f"Studio worldbook entries[{index}].use_regex",
         ),
+        **{key: _boolean(value, key) for key, value in extensions.items() if key in _MATCH_FLAGS},
         "children": [
             _entry_internal(child, child_index)
             for child_index, child in enumerate(
@@ -1403,6 +1499,8 @@ def _entry_internal(entry: Mapping[str, Any], index: int) -> dict[str, Any]:
 
 def _matches(text: str, keys: list[str], use_regex: bool) -> bool:
     for key in keys:
+        if not key.strip():
+            continue
         try:
             if use_regex and re.search(key, text, re.IGNORECASE):
                 return True
