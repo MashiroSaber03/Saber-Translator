@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import asyncio
+from collections import Counter
 from collections.abc import Iterator, Mapping, Sequence
 from contextvars import copy_context
 from dataclasses import dataclass
@@ -20,11 +21,12 @@ import time
 from typing import Any, Protocol
 import uuid
 
-from sqlalchemy import Engine, and_, delete, exists, insert, or_, select, update
+from sqlalchemy import Engine, delete, exists, insert, select, update
 from sqlalchemy.exc import IntegrityError
 
 from src.backend_v2.auth.ownership import effective_owner_id, owner_scope
 from src.backend_v2.serialization import canonical_json as _json
+from src.backend_v2.insight.book_context import Section, with_book
 from src.backend_v2.insight.derived import (
     InsightDerivedRepository,
     InsightVectorStore,
@@ -51,14 +53,10 @@ from src.backend_v2.storage.database import (
 )
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.storage.schema import (
-    analysis_artifacts,
-    analysis_layer_result_pages,
-    analysis_layer_results,
     books,
     credential_versions,
     process_epochs,
     transient_requests,
-    vector_generations,
 )
 from src.shared.ai_providers import get_provider_manifest
 from src.shared.user_logging import (
@@ -78,21 +76,7 @@ from src.shared.user_logging import (
 
 LOGGER = logging.getLogger("saber.worker.insight_qa")
 _TOKEN_PATTERN = re.compile(r"[A-Za-z0-9_]+|[\u3400-\u9fff]{2,}")
-_QUESTION_WORDS = frozenset(
-    {
-        "什么",
-        "为什么",
-        "怎么",
-        "怎样",
-        "如何",
-        "是否",
-        "谁",
-        "哪里",
-        "哪",
-        "请问",
-        "告诉我",
-    }
-)
+_PAGE_REF = re.compile(r"第\s*([0-9]+)\s*页")
 
 
 def _json_object(value: object, field: str) -> dict[str, Any]:
@@ -247,7 +231,7 @@ def _candidate(value: object) -> dict[str, Any]:
         raise QAConflict("QA candidate must be an object")
     candidate = dict(value)
     required = {"id", "type", "pageId", "pageNumber", "document", "hybridScore"}
-    allowed = required | {"parentContext", "rerankScore", "vectorScore"}
+    allowed = required | {"parentContext", "adjacentPages", "rerankScore", "vectorScore"}
     if not required.issubset(candidate) or not set(candidate).issubset(allowed):
         raise QAConflict("QA candidate fields are invalid")
     if not isinstance(candidate["id"], str) or not candidate["id"]:
@@ -276,6 +260,9 @@ def _candidate(value: object) -> dict[str, Any]:
                 candidate[field],
                 f"QA candidate {field}",
             )
+    adjacent = candidate.get("adjacentPages", {})
+    if not isinstance(adjacent, dict) or not all(isinstance(text, str) for text in adjacent.values()):
+        raise QAConflict("QA adjacent page summaries are invalid")
     parent = candidate.get("parentContext")
     if parent is not None:
         if not isinstance(parent, list):
@@ -751,7 +738,7 @@ class InsightQAWorkerService:
         repository: TransientRequestRepository | None = None,
         algorithms: QARetrievalAlgorithms | None = None,
     ) -> None:
-        self.engine = engine
+        self.derived = InsightDerivedRepository(engine)
         self.worker_epoch_id = worker_epoch_id
         self.repository = repository or TransientRequestRepository(engine)
         self.algorithms = algorithms or DefaultQARetrievalAlgorithms()
@@ -795,10 +782,6 @@ class InsightQAWorkerService:
                     except QAFenced:
                         pass
                 else:
-                    log_result(
-                        "问答资料检索结果",
-                        json_details(result),
-                    )
                     log_step_finished(
                         duration=time.monotonic() - started_at,
                     )
@@ -808,49 +791,50 @@ class InsightQAWorkerService:
         request_payload = _validated_request_payload(request_payload)
         mode = request_payload["mode"]
         book_id = request_payload["bookId"]
-        generation = request_payload["vectorGeneration"]
+        frozen = self.derived.snapshot(book_id=book_id)
+        if frozen.fingerprint != request_payload["dependencyFingerprint"]:
+            raise QAConflict("QA context is stale")
         if mode == "global":
+            context = self.derived.book_context(frozen)
+            log_result(f"全局问答已读取全书上下文｜{context['pageCount']} 页 · {context['tokenCount']} tokens")
             return {
                 "mode": "global",
-                "candidates": self._global_context(
-                    book_id=book_id,
-                    dependency_fingerprint=request_payload[
-                        "dependencyFingerprint"
-                    ],
-                ),
+                "candidates": [{
+                    "id": "compressed_context:default", "type": "global",
+                    "pageId": None, "pageNumber": None,
+                    "document": context["content"], "hybridScore": 1.0,
+                }],
             }
-        with self.engine.connect() as connection:
-            active = connection.execute(
-                select(
-                    vector_generations.c.generation,
-                    vector_generations.c.status,
-                    vector_generations.c.dependency_fingerprint,
-                ).where(
-                    vector_generations.c.book_id == book_id,
-                    vector_generations.c.is_active.is_(True),
-                )
-            ).mappings().one_or_none()
-        if (
-            active is None
-            or _required_integer(
-                active["generation"],
-                "active vector generation",
-                minimum=1,
-            )
-            != generation
-            or _required_string(
-                active["status"],
-                "active vector status",
-            )
-            not in {"ready", "degraded"}
-            or _required_string(
-                active["dependency_fingerprint"],
-                "active vector dependency fingerprint",
-            )
-            != request_payload["dependencyFingerprint"]
-        ):
-            raise QAConflict("active vector generation changed or became stale")
 
+        numbers = {int(value) for value in _PAGE_REF.findall(request_payload["question"])}
+        if numbers:
+            candidates = [_page_candidate(page, 1.0) for page in frozen.pages if page["pageNumber"] in numbers]
+        else:
+            status = self.derived.vector_status(frozen)
+            if status.get("generation") != request_payload["vectorGeneration"]:
+                raise QAConflict("active vector generation changed or became stale")
+            candidates = self._search_pages(request_payload, frozen.pages)
+        if candidates and request_payload["useParentChild"]:
+            context = self.derived.book_context(frozen)
+            summaries = {p["pageNumber"]: p["analysis"]["page_summary"] for p in frozen.pages}
+            for candidate in candidates:
+                number = candidate["pageNumber"]
+                # A question and its answer often fall on opposite sides of a page turn.
+                candidate["adjacentPages"] = {
+                    str(n): summaries[n] for n in (number - 1, number + 1) if n in summaries
+                }
+                candidate["parentContext"] = [
+                    {"layerIndex": layer, "content": {"summary": context["content"][start:end].strip()}}
+                    for first, last, layer, start, end in context["guideSpans"]
+                    if first <= number <= last
+                ]
+        result = {"mode": "exact", "candidates": candidates}
+        log_result("问答资料检索结果", json_details(result))
+        return result
+
+    def _search_pages(self, request_payload, pages):
+        book_id = request_payload["bookId"]
+        generation = request_payload["vectorGeneration"]
         variants = request_payload["queryVariants"]
         config = self._with_credentials(request_payload["config"])
         embeddings = list(
@@ -880,19 +864,14 @@ class InsightQAWorkerService:
             elif len(normalized) != dimensions:
                 raise QAConflict("query embedding dimensions do not match")
             normalized_embeddings.append(normalized)
-        candidates = self._query_chroma(
+        return self._query_chroma(
             book_id=book_id,
             generation=generation,
             embeddings=normalized_embeddings,
             limit=request_payload["candidateLimit"],
             keywords=request_payload["keywords"],
+            pages=pages,
         )
-        if request_payload["useParentChild"]:
-            self._attach_parent_context(
-                candidates,
-                run_id=request_payload["sourceRunId"],
-            )
-        return {"mode": "exact", "candidates": candidates}
 
     def _query_chroma(
         self,
@@ -902,6 +881,7 @@ class InsightQAWorkerService:
         embeddings: Sequence[Sequence[float]],
         limit: int,
         keywords: Sequence[str],
+        pages: Sequence[Mapping[str, Any]],
     ) -> list[dict[str, Any]]:
         try:
             import chromadb
@@ -913,7 +893,8 @@ class InsightQAWorkerService:
             settings=Settings(anonymized_telemetry=False),
         )
         names = InsightVectorStore.names(book_id, generation)
-        merged: dict[str, dict[str, Any]] = {}
+        page_scores = Counter()
+        batch_scores = Counter()
         for collection_name in names:
             collection = client.get_collection(collection_name)
             count = _required_integer(
@@ -925,225 +906,28 @@ class InsightQAWorkerService:
             response = collection.query(
                 query_embeddings=[list(value) for value in embeddings],
                 n_results=min(limit, count),
-                include=["documents", "metadatas", "distances"],
+                include=["metadatas", "distances"],
             )
             if not isinstance(response, Mapping):
                 raise QAConflict("Chroma query response must be an object")
-            rows = []
-            for field in ("ids", "documents", "metadatas", "distances"):
-                value = response.get(field)
-                if not isinstance(value, list):
-                    raise QAConflict(f"Chroma query {field} must be an array")
-                rows.append(value)
-            ids_rows, document_rows, metadata_rows, distance_rows = rows
-            if not (
-                len(ids_rows)
-                == len(document_rows)
-                == len(metadata_rows)
-                == len(distance_rows)
-                == len(embeddings)
-            ):
+            metadata_rows, distance_rows = response.get("metadatas"), response.get("distances")
+            if not isinstance(metadata_rows, list) or not isinstance(distance_rows, list):
+                raise QAConflict("Chroma query results must be arrays")
+            if len(metadata_rows) != len(embeddings) or len(distance_rows) != len(embeddings):
                 raise QAConflict("Chroma query result row counts do not match")
-            for query_index, ids in enumerate(ids_rows):
-                documents = document_rows[query_index]
-                metadatas = metadata_rows[query_index]
-                distances = distance_rows[query_index]
-                if not all(
-                    isinstance(value, list)
-                    for value in (ids, documents, metadatas, distances)
-                ):
-                    raise QAConflict("Chroma query result rows must be arrays")
-                for record_id, document, metadata, distance in zip(
-                    ids,
-                    documents,
-                    metadatas,
-                    distances,
-                    strict=True,
-                ):
-                    if not isinstance(record_id, str) or not record_id:
-                        raise QAConflict("Chroma record id is invalid")
-                    if not isinstance(document, str):
-                        raise QAConflict("Chroma record document is invalid")
-                    if not isinstance(metadata, Mapping):
-                        raise QAConflict("Chroma record metadata is invalid")
-                    record_type = metadata.get("type")
-                    if record_type not in {"page", "event"}:
-                        raise QAConflict("Chroma record type is invalid")
-                    raw_page_id = metadata.get("page_id")
-                    raw_page_number = metadata.get("page_number")
-                    if raw_page_id in {None, ""}:
-                        page_id = None
-                        page_number = None
+            for metadatas, distances in zip(metadata_rows, distance_rows):
+                for metadata, distance in zip(metadatas, distances, strict=True):
+                    score = max(0.0, 1.0 - _finite_number(distance, "Chroma distance"))
+                    number = _required_integer(metadata["page_number"], "Chroma page number", minimum=1)
+                    if metadata["type"] == "page":
+                        page_scores[number] = max(page_scores[number], score)
+                    elif metadata["type"] == "event":
+                        # An event belongs to a batch. Its first page is not an exact citation.
+                        for n in json.loads(metadata["page_numbers_json"]):
+                            batch_scores[n] = max(batch_scores[n], score)
                     else:
-                        if not isinstance(raw_page_id, str):
-                            raise QAConflict("Chroma record page_id is invalid")
-                        if (
-                            isinstance(raw_page_number, bool)
-                            or not isinstance(raw_page_number, int)
-                            or raw_page_number < 1
-                        ):
-                            raise QAConflict("Chroma record page_number is invalid")
-                        page_id = raw_page_id
-                        page_number = raw_page_number
-                    vector_score = max(
-                        0.0,
-                        1.0 - _finite_number(distance, "Chroma distance"),
-                    )
-                    lexical_score = _lexical_score(document, keywords)
-                    hybrid_score = vector_score * 0.8 + lexical_score * 0.2
-                    existing = merged.get(record_id)
-                    if (
-                        existing is not None
-                        and existing["hybridScore"] >= hybrid_score
-                    ):
-                        continue
-                    merged[record_id] = {
-                        "id": record_id,
-                        "type": record_type,
-                        "pageId": page_id,
-                        "pageNumber": page_number,
-                        "document": document,
-                        "vectorScore": vector_score,
-                        "hybridScore": hybrid_score,
-                    }
-        return sorted(
-            merged.values(),
-            key=lambda row: (-row["hybridScore"], row["id"]),
-        )[:limit]
-
-    def _attach_parent_context(
-        self,
-        candidates: list[dict[str, Any]],
-        *,
-        run_id: str | None,
-    ) -> None:
-        page_ids = {
-            row["pageId"]
-            for row in candidates
-            if row.get("pageId")
-        }
-        if not run_id or not page_ids:
-            return
-        with self.engine.connect() as connection:
-            rows = list(
-                connection.execute(
-                    select(
-                        analysis_layer_result_pages.c.page_id_snapshot,
-                        analysis_layer_results.c.layer_index,
-                        analysis_layer_results.c.content_json,
-                    )
-                    .join(
-                        analysis_layer_results,
-                        analysis_layer_results.c.id
-                        == analysis_layer_result_pages.c.layer_result_id,
-                    )
-                    .where(
-                        analysis_layer_results.c.run_id == run_id,
-                        analysis_layer_results.c.status == "published",
-                        analysis_layer_results.c.layer_index > 0,
-                        analysis_layer_result_pages.c.page_id_snapshot.in_(
-                            tuple(page_ids)
-                        ),
-                    )
-                    .order_by(analysis_layer_results.c.layer_index)
-                )
-            )
-        parents: dict[str, list[dict[str, Any]]] = {}
-        for page_id, layer_index, content_json in rows:
-            page_id = _required_string(page_id, "analysis layer page id")
-            parents.setdefault(page_id, []).append(
-                {
-                    "layerIndex": _required_integer(
-                        layer_index,
-                        "analysis layer index",
-                        minimum=1,
-                    ),
-                    "content": _json_object(
-                        content_json,
-                        "analysis layer content",
-                    ),
-                }
-            )
-        for candidate in candidates:
-            candidate["parentContext"] = parents.get(
-                candidate.get("pageId"),
-                [],
-            )
-
-    def _global_context(
-        self,
-        *,
-        book_id: str,
-        dependency_fingerprint: str,
-    ) -> list[dict[str, Any]]:
-        with self.engine.connect() as connection:
-            rows = list(
-                connection.execute(
-                    select(
-                        analysis_artifacts.c.kind,
-                        analysis_artifacts.c.template,
-                        analysis_artifacts.c.payload_json,
-                        analysis_artifacts.c.dependency_fingerprint,
-                    ).where(
-                        analysis_artifacts.c.book_id == book_id,
-                        analysis_artifacts.c.is_active.is_(True),
-                        analysis_artifacts.c.status.in_(("ready", "degraded")),
-                        or_(
-                            and_(
-                                analysis_artifacts.c.kind == "overview",
-                                analysis_artifacts.c.template == "story_summary",
-                            ),
-                            and_(
-                                analysis_artifacts.c.kind == "compressed_context",
-                                analysis_artifacts.c.template == "default",
-                            ),
-                        ),
-                    )
-                    .order_by(
-                        analysis_artifacts.c.kind,
-                        analysis_artifacts.c.template,
-                    )
-                ).mappings()
-            )
-        required = {
-            ("overview", "story_summary"),
-            ("compressed_context", "default"),
-        }
-        output: list[dict[str, Any]] = []
-        found: set[tuple[str, str]] = set()
-        for row in rows:
-            kind = _required_string(row["kind"], "analysis artifact kind")
-            template = _required_string(
-                row["template"],
-                "analysis artifact template",
-            )
-            key = (kind, template)
-            if key in found:
-                raise QAConflict("global QA context contains duplicate artifacts")
-            found.add(key)
-            if _required_string(
-                row["dependency_fingerprint"],
-                "analysis artifact dependency fingerprint",
-            ) != dependency_fingerprint:
-                raise QAConflict("global QA context is stale")
-            output.append(
-                {
-                    "id": f"{kind}:{template}",
-                    "type": "global",
-                    "pageId": None,
-                    "pageNumber": None,
-                    "document": _json(
-                        _json_object(
-                            row["payload_json"],
-                            "analysis artifact payload",
-                        )
-                    ),
-                    "hybridScore": 1.0,
-                }
-            )
-        if found != required:
-            raise QAConflict("global QA context is missing")
-        return output
+                        raise QAConflict("Chroma record type is invalid")
+        return _rank_pages(pages, page_scores, batch_scores, keywords, limit)
 
     def _with_credentials(
         self,
@@ -1320,7 +1104,6 @@ class DefaultQAApiAlgorithms:
         from src.shared.openai_options import OpenAICompatibleOptions
 
         chat_config = frozen_chat_config(config)
-        context = _answer_context(candidates)
         prompts = config.get("prompts")
         if not isinstance(prompts, Mapping):
             raise QAConflict("frozen Insight prompts must be an object")
@@ -1337,10 +1120,15 @@ class DefaultQAApiAlgorithms:
             raise QAConflict("frozen Insight qa_response prompt is invalid")
         if not isinstance(system, str) or not system.strip():
             raise QAConflict("frozen Insight analysis_system prompt is invalid")
-        prompt = (
-            f"{configured.strip()}\n\n"
-            f"问题：{question}\n\n资料：\n{context}"
+        task = (
+            f"{configured.strip()}\n问题：{question}\n"
+            "逐项给出最简明的答案和直接支持它的页码，不把导读范围当作发生页。"
+            "只回答所问的部分，不主动延伸到未问的来历、动机或因果。"
+            "资料来自自动分析，不声称看过原图，不把转述写成原话。"
+            "先核对提问的前提。遇到相似场景或记载冲突时，按页区分，缺少衔接证据就说明无法确定。"
+            "仅凭单页代词、同框或摘要重复，不能断言人物归属或补出新的事件。"
         )
+        prompt = with_book(_answer_context(candidates), task)
         options = OpenAICompatibleOptions.from_dict(
             chat_config.openai_options.to_dict()
         )
@@ -1521,34 +1309,20 @@ class InsightQACommandService:
         )
         snapshot = self.derived.snapshot(book_id=book_id)
         vector_generation = 0
-        if mode == "exact":
-            status = self.derived.qa_status(book_id=book_id)
-            available = status.get("available")
-            if not isinstance(available, bool):
-                raise QAConflict("exact QA status is invalid")
-            if not available:
+        if mode == "exact" and _PAGE_REF.search(question):
+            options["useReranker"] = False
+        elif mode == "exact":
+            status = self.derived.vector_status(snapshot)
+            if not status["available"]:
                 raise QAConflict(
                     f"exact QA is unavailable: {status.get('reason')}"
                 )
-            vector_generation = _required_integer(
-                status.get("generation"),
-                "exact QA vector generation",
-                minimum=1,
-            )
-        else:
-            self._validate_global_context(
-                book_id=book_id,
-                dependency_fingerprint=snapshot.fingerprint,
-            )
+            vector_generation = status["generation"]
         variants = [processed["cleanQuery"] or question]
         if options["useReasoning"]:
             variants.extend(processed["reasoningQueries"])
         payload = {
             "bookId": book_id,
-            # A valid snapshot may be assembled from page-scoped runs and then
-            # receive freshly rebuilt derived artifacts. In that case there is
-            # deliberately no book head; parent-layer enrichment simply has no
-            # single canonical run to attach.
             "sourceRunId": snapshot.source_run_id,
             "question": question,
             "mode": mode,
@@ -1589,50 +1363,6 @@ class InsightQACommandService:
         except LookupError as exc:
             raise QAConflict("frozen QA credential is missing") from exc
 
-    def _validate_global_context(
-        self,
-        *,
-        book_id: str,
-        dependency_fingerprint: str,
-    ) -> None:
-        with self.engine.connect() as connection:
-            rows = list(
-                connection.execute(
-                    select(
-                        analysis_artifacts.c.kind,
-                        analysis_artifacts.c.template,
-                        analysis_artifacts.c.status,
-                        analysis_artifacts.c.dependency_fingerprint,
-                    ).where(
-                        analysis_artifacts.c.book_id == book_id,
-                        analysis_artifacts.c.is_active.is_(True),
-                    )
-                ).mappings()
-            )
-        available = {
-            (
-                _required_string(row["kind"], "analysis artifact kind"),
-                _required_string(row["template"], "analysis artifact template"),
-            )
-            for row in rows
-            if _required_string(
-                row["status"],
-                "analysis artifact status",
-            )
-            in {"ready", "degraded"}
-            and _required_string(
-                row["dependency_fingerprint"],
-                "analysis artifact dependency fingerprint",
-            )
-            == dependency_fingerprint
-        }
-        required = {
-            ("overview", "story_summary"),
-            ("compressed_context", "default"),
-        }
-        if not required.issubset(available):
-            raise QAConflict("global QA context is missing or stale")
-
 
 def select_candidates(
     candidates: Sequence[Mapping[str, Any]],
@@ -1670,15 +1400,7 @@ def citations_for(
 
 def preprocess_question(question: str) -> dict[str, Any]:
     clean = question.strip()
-    for word in _QUESTION_WORDS:
-        clean = clean.replace(word, " ")
-    clean = re.sub(r"[？?！!。,.，；;：:\s]+", " ", clean).strip()
-    tokens = [
-        token.lower()
-        for token in _TOKEN_PATTERN.findall(clean or question)
-        if token.lower() not in _QUESTION_WORDS
-    ]
-    keywords = list(dict.fromkeys(tokens))
+    keywords = list(dict.fromkeys(_terms(clean)))
     reasoning = [
         part.strip()
         for part in re.split(r"[，,；;。！？!?]|以及|并且|然后|与", question)
@@ -1691,30 +1413,72 @@ def preprocess_question(question: str) -> dict[str, Any]:
     }
 
 
-def _lexical_score(document: str, keywords: Sequence[str]) -> float:
-    if not keywords:
-        return 0.0
-    lowered = document.lower()
-    hits = sum(1 for keyword in keywords if keyword.lower() in lowered)
-    return hits / len(keywords)
+def _terms(text: str):
+    # Unsegmented Chinese phrases rarely recur verbatim in the synopsis.
+    for word in _TOKEN_PATTERN.findall(text.lower()):
+        if word.isascii():
+            yield word
+        else:
+            for i in range(len(word) - 1):
+                yield word[i:i + 2]
+
+
+def _page_candidate(page, score):
+    return {
+        "id": f"page-{page['pageId']}", "type": "page",
+        "pageId": page["pageId"], "pageNumber": page["pageNumber"],
+        "document": Section.from_page(page).render().strip(), "hybridScore": score,
+    }
+
+
+def _rank_pages(pages, page_scores, batch_scores, keywords, limit):
+    """Fuse independent semantic and lexical ranks, returning one piece of evidence per page."""
+    matches = {}
+    frequencies = Counter()
+    semantic = {}
+    for page in pages:
+        n = page["pageNumber"]
+        vector = page_scores.get(n, 0)
+        batch = batch_scores.get(n, 0)
+        if vector or batch:
+            semantic[n] = 0.8 * vector + 0.2 * batch
+        row = page["analysis"]
+        text = " ".join([row["page_summary"], *(e["summary"] for e in row["key_events"])]).lower()
+        terms = [word for word in keywords if word in text]
+        if terms:
+            matches[n] = terms
+            frequencies.update(terms)
+    weights = {term: math.log((len(pages) + 1) / (count + 1)) for term, count in frequencies.items()}
+    lexical = {n: sum(weights[word] for word in terms) for n, terms in matches.items()}
+    # Reciprocal rank fusion keeps the two score scales independent. Equal hits share a rank.
+    scores = Counter()
+    for source in (semantic, lexical):
+        rank = 0
+        previous = None
+        for index, (n, value) in enumerate(sorted(source.items(), key=lambda item: -item[1])):
+            if value != previous:
+                rank, previous = index, value
+            if not value or rank >= limit:
+                break
+            scores[n] += 10 / (10 + rank)
+    scale = 2 if semantic and any(lexical.values()) else 1
+    by_number = {page["pageNumber"]: page for page in pages}
+    return [_page_candidate(by_number[n], score / scale) for n, score in scores.most_common(limit)]
 
 
 def _answer_context(candidates: Sequence[Mapping[str, Any]]) -> str:
     blocks = []
-    for index, row in enumerate(candidates, start=1):
-        location = (
-            f"page_id={row.get('pageId')}, 页码={row.get('pageNumber')}"
-            if row.get("pageId")
-            else str(row.get("id", "全局资料"))
-        )
-        parent = row.get("parentContext", [])
-        parent_text = (
-            f"\n父级摘要：{_json(parent)}"
-            if isinstance(parent, list) and parent
-            else ""
-        )
-        blocks.append(
-            f"[资料 {index} | {location}]\n"
-            f"{row.get('document', '')}{parent_text}"
-        )
+    guides = set()
+    seen = {str(row.get("pageNumber")) for row in candidates}
+    for row in candidates:
+        for parent in row.get("parentContext", []):
+            summary = parent["content"].get("summary")
+            if summary and summary not in guides:
+                guides.add(summary)
+                blocks.append(f"导读：{summary}")
+        blocks.append(row["document"])
+        for number, summary in row.get("adjacentPages", {}).items():
+            if number not in seen:
+                blocks.append(f"相邻页：第{number}页 {summary}")
+                seen.add(number)
     return "\n\n".join(blocks)

@@ -9,16 +9,12 @@ import { jobsApi, type V2Job } from '@/api/v2/jobs'
 
 const {
   rebuildEmbeddingsMock,
-  rebuildCompressedContextMock,
-  regenerateOverviewMock,
   getQAStatusMock,
   sendChatMock,
   showToastMock,
   confirmProductActionMock,
 } = vi.hoisted(() => ({
   rebuildEmbeddingsMock: vi.fn(),
-  rebuildCompressedContextMock: vi.fn(),
-  regenerateOverviewMock: vi.fn(),
   getQAStatusMock: vi.fn(),
   sendChatMock: vi.fn(),
   showToastMock: vi.fn(),
@@ -28,8 +24,6 @@ const {
 vi.mock('@/api/insight', () => ({
   sendChat: sendChatMock,
   rebuildEmbeddings: rebuildEmbeddingsMock,
-  rebuildCompressedContext: rebuildCompressedContextMock,
-  regenerateOverview: regenerateOverviewMock,
   getQAStatus: getQAStatusMock,
 }))
 
@@ -78,19 +72,6 @@ function vectorJob(overrides: Partial<V2Job> = {}): V2Job {
   }
 }
 
-function derivedRepairJob(overrides: Partial<V2Job> = {}): V2Job {
-  return vectorJob({
-    jobId: 'derived-job-1',
-    kind: 'derived_rebuild',
-    target: {
-      bookId: 'book-1',
-      kind: 'overview',
-      template: 'story_summary',
-    },
-    ...overrides,
-  })
-}
-
 describe('QAPanel vector rebuild task projection', () => {
   beforeEach(() => {
     const pinia = createPinia()
@@ -101,8 +82,6 @@ describe('QAPanel vector rebuild task projection', () => {
     insightStore.setLoading(false)
 
     rebuildEmbeddingsMock.mockReset()
-    rebuildCompressedContextMock.mockReset()
-    regenerateOverviewMock.mockReset()
     getQAStatusMock.mockReset()
     getQAStatusMock.mockResolvedValue({
       available: true,
@@ -273,38 +252,14 @@ describe('QAPanel vector rebuild task projection', () => {
     expect(rebuildEmbeddingsMock).not.toHaveBeenCalled()
   })
 
-  it('tracks an accepted overview repair and prevents duplicate submissions', async () => {
-    getQAStatusMock.mockResolvedValue({
-      available: false,
-      reason: 'global_summary_missing',
-      repairAction: 'overview_rebuild',
-    })
-    regenerateOverviewMock.mockResolvedValue({ kind: 'queued', jobId: 'derived-job-1' })
-    const pinia = createPinia()
-    setActivePinia(pinia)
-    const insightStore = useInsightStore()
-    insightStore.currentBookId = 'book-1'
-    const taskCenterStore = useTaskCenterStore()
-    const wrapper = mount(QAPanel, {
-      global: { plugins: [pinia] },
-    })
+  it('uses the available book context without prompting for a story summary', async () => {
+    getQAStatusMock.mockResolvedValue({ available: true, reason: null })
+    const wrapper = mount(QAPanel)
     await flushPromises()
-
-    const modeTabs = wrapper.get('[role="tablist"]')
-    await modeTabs.findAll('[role="tab"]')[1]!.trigger('click')
+    await wrapper.get('[role="tablist"]').findAll('[role="tab"]')[1]!.trigger('click')
     await flushPromises()
-    await wrapper.get('.qa-panel__status button').trigger('click')
-    await flushPromises()
-
-    expect(regenerateOverviewMock).toHaveBeenCalledTimes(1)
-    expect(regenerateOverviewMock).toHaveBeenCalledWith('book-1', 'story_summary', true)
-    await wrapper.get('.qa-panel__status button').trigger('click')
-    expect(regenerateOverviewMock).toHaveBeenCalledTimes(1)
-    expect(taskCenterStore.focusTarget).toEqual({ jobId: 'derived-job-1' })
-
-    taskCenterStore.queue = [derivedRepairJob()]
-    await flushPromises()
-    expect(wrapper.get('.qa-panel__status button').text()).toContain('修复中 (3/10)')
+    expect(wrapper.text()).not.toContain('生成故事概要')
+    expect(wrapper.find('.qa-panel__status').exists()).toBe(false)
   })
 
   it('drops the old rebuild projection when another book is selected', async () => {

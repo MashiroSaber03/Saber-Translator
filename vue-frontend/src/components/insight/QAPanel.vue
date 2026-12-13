@@ -21,8 +21,6 @@ import QAOptionsBar from './qa/QAOptionsBar.vue'
 import QASaveNoteModal from './qa/QASaveNoteModal.vue'
 import { useQANoteModal } from './useQANoteModal'
 
-type QARepairAction = NonNullable<insightApi.QAStatusResponse['repairAction']>
-
 const insightStore = useInsightStore()
 const taskCenterStore = useTaskCenterStore()
 const questionInput = ref('')
@@ -38,18 +36,11 @@ const rebuildBookId = ref<string | null>(null)
 const rebuildProgressLabel = ref('')
 const qaStatus = ref<insightApi.QAStatusResponse | null>(null)
 const isQaStatusLoading = ref(false)
-const isSubmittingQaRepair = ref(false)
-const qaRepairTaskId = ref<string | null>(null)
-const qaRepairBookId = ref<string | null>(null)
-const qaRepairAction = ref<QARepairAction | null>(null)
-const qaRepairProgressLabel = ref('')
 const messageScrollRequestId = ref(0)
 let chatRequestSequence = 0
 let qaStatusRequestSequence = 0
-let qaRepairRequestSequence = 0
 let isQAPanelMounted = true
 let handledTerminalRebuildTaskId = ''
-let handledTerminalQaRepairTaskId = ''
 let chatAbortController: AbortController | null = null
 let streamRenderFrame: number | null = null
 let pendingStreamRender: {
@@ -75,41 +66,15 @@ const qaStatusMessage = computed(() => {
     analysis_missing: '当前书籍还没有可用的分析结果，请先在左侧启动漫画分析。',
     vector_missing: '精确问答需要先构建向量索引，重建完成后即可提问。',
     vector_stale: '漫画分析结果已经变化，现有向量索引已过期，请重建后再提问。',
-    global_summary_missing: '全局问答需要故事概要，请先生成故事概要。',
-    global_summary_stale: '故事概要已过期，请重新生成后再使用全局问答。',
-    compressed_context_missing: '全局问答需要压缩上下文，请先重建压缩上下文。',
-    compressed_context_stale: '压缩上下文已过期，请重建后再使用全局问答。',
     status_unavailable: '暂时无法确认问答依赖状态，请稍后重试。',
   }
   return messages[String(reason ?? '')] ?? '当前问答依赖尚未准备完成。'
 })
-const qaRepairLabel = computed(() => {
-  switch (qaStatus.value?.repairAction) {
-    case 'vector_rebuild':
-      return '重建向量'
-    case 'overview_rebuild':
-      return '生成故事概要'
-    case 'compressed_context_rebuild':
-      return '重建压缩上下文'
-    default:
-      return ''
-  }
-})
-const activeQaDependencyTaskId = computed(() =>
-  qaStatus.value?.repairAction === 'vector_rebuild'
-    ? rebuildTaskId.value
-    : qaRepairAction.value === qaStatus.value?.repairAction
-      ? qaRepairTaskId.value
-      : null
-)
 const qaStatusActionLabel = computed(() => {
-  if (qaStatus.value?.repairAction === 'vector_rebuild' && rebuildTaskId.value) {
-    return rebuildProgressLabel.value || '查看向量重建任务'
+  if (qaStatus.value?.repairAction === 'vector_rebuild') {
+    return rebuildTaskId.value ? rebuildProgressLabel.value || '查看向量重建任务' : '重建向量'
   }
-  if (qaRepairTaskId.value && qaRepairAction.value === qaStatus.value?.repairAction) {
-    return qaRepairProgressLabel.value || '查看修复任务'
-  }
-  return qaRepairLabel.value || (qaStatus.value?.reason === 'status_unavailable' ? '重新检查' : '')
+  return qaStatus.value?.reason === 'status_unavailable' ? '重新检查' : ''
 })
 const globalModeExamples = ['故事的主题是什么？', '主角的性格有什么变化？', '结局是怎样的？']
 
@@ -291,13 +256,6 @@ function resetRebuildState(): void {
   rebuildProgressLabel.value = ''
 }
 
-function resetQaRepairState(): void {
-  qaRepairTaskId.value = null
-  qaRepairBookId.value = null
-  qaRepairAction.value = null
-  qaRepairProgressLabel.value = ''
-}
-
 async function refreshQAStatus(): Promise<void> {
   const bookId = insightStore.currentBookId
   const mode = qaMode.value
@@ -343,65 +301,13 @@ async function refreshQAStatus(): Promise<void> {
   }
 }
 
-async function repairQAStatus(): Promise<void> {
-  const bookId = insightStore.currentBookId
-  const mode = qaMode.value
-  const repairAction = qaStatus.value?.repairAction
-  if (!bookId || !repairAction || isSubmittingQaRepair.value) return
-  if (repairAction === 'vector_rebuild') {
-    await rebuildEmbeddings()
-    return
-  }
-  if (repairAction === 'analyze') return
-
-  const requestId = ++qaRepairRequestSequence
-  isSubmittingQaRepair.value = true
-  try {
-    let taskId: string
-    if (repairAction === 'overview_rebuild') {
-      const result = await insightApi.regenerateOverview(bookId, 'story_summary', true)
-      if (result.kind !== 'queued') throw new Error('故事概要重建未创建任务')
-      taskId = result.jobId
-    } else {
-      taskId = await insightApi.rebuildCompressedContext(bookId)
-    }
-    if (
-      !isQAPanelMounted ||
-      requestId !== qaRepairRequestSequence ||
-      insightStore.currentBookId !== bookId ||
-      qaMode.value !== mode
-    )
-      return
-    qaRepairTaskId.value = taskId
-    qaRepairBookId.value = bookId
-    qaRepairAction.value = repairAction
-    qaRepairProgressLabel.value = '任务已启动'
-    showToast('修复任务已进入任务中心', 'success')
-  } catch (error) {
-    if (
-      !isQAPanelMounted ||
-      requestId !== qaRepairRequestSequence ||
-      insightStore.currentBookId !== bookId ||
-      qaMode.value !== mode
-    )
-      return
-    showToast(error instanceof Error ? error.message : '修复任务创建失败', 'error')
-  } finally {
-    if (requestId === qaRepairRequestSequence) {
-      isSubmittingQaRepair.value = false
-    }
-  }
-}
-
 function handleQAStatusAction(): void {
-  if (activeQaDependencyTaskId.value) {
-    taskCenterStore.open({ jobId: activeQaDependencyTaskId.value })
-    return
-  }
   if (qaStatus.value?.reason === 'status_unavailable') {
     void refreshQAStatus()
+  } else if (rebuildTaskId.value) {
+    taskCenterStore.open({ jobId: rebuildTaskId.value })
   } else {
-    void repairQAStatus()
+    void rebuildEmbeddings()
   }
 }
 
@@ -419,22 +325,6 @@ function dependencyTaskProgressLabel(job: V2Job, runningLabel: string): string {
 
 function isActiveDependencyJob(job: V2Job): boolean {
   return NONTERMINAL_JOB_STATUSES.has(job.status)
-}
-
-function matchesDerivedRepairJob(
-  job: V2Job,
-  bookId: string,
-  repairAction: QARepairAction
-): boolean {
-  if (job.bookId !== bookId || job.kind !== 'derived_rebuild' || !isActiveDependencyJob(job))
-    return false
-  if (repairAction === 'overview_rebuild') {
-    return job.target.kind === 'overview' && job.target.template === 'story_summary'
-  }
-  if (repairAction === 'compressed_context_rebuild') {
-    return job.target.kind === 'compressed_context' && job.target.template === 'default'
-  }
-  return false
 }
 
 function projectRebuildJob(): void {
@@ -478,58 +368,6 @@ function projectRebuildJob(): void {
   if (succeeded) void refreshQAStatus()
 }
 
-function projectQaRepairJob(): void {
-  const bookId = insightStore.currentBookId
-  if (!bookId) {
-    resetQaRepairState()
-    return
-  }
-  if (qaRepairBookId.value && qaRepairBookId.value !== bookId) {
-    resetQaRepairState()
-  }
-  const currentRepairAction = qaStatus.value?.repairAction
-  if (
-    !qaRepairTaskId.value &&
-    currentRepairAction &&
-    currentRepairAction !== 'analyze' &&
-    currentRepairAction !== 'vector_rebuild'
-  ) {
-    const active = [...taskCenterStore.queue, ...taskCenterStore.history].find(job =>
-      matchesDerivedRepairJob(job, bookId, currentRepairAction)
-    )
-    if (active) {
-      qaRepairTaskId.value = active.jobId
-      qaRepairBookId.value = bookId
-      qaRepairAction.value = currentRepairAction
-    }
-  }
-  const taskId = qaRepairTaskId.value
-  if (!taskId) return
-  const job = [...taskCenterStore.queue, ...taskCenterStore.history].find(
-    item => item.jobId === taskId
-  )
-  if (!job) return
-  if (isActiveDependencyJob(job)) {
-    qaRepairProgressLabel.value = dependencyTaskProgressLabel(job, '修复中')
-    return
-  }
-  if (handledTerminalQaRepairTaskId === taskId) return
-  handledTerminalQaRepairTaskId = taskId
-  const succeeded = job.status === 'completed'
-  resetQaRepairState()
-  showToast(
-    succeeded ? '问答依赖修复完成' : '问答依赖修复未完成，请在任务中心查看详情',
-    succeeded ? 'success' : 'error',
-    succeeded ? 6000 : undefined
-  )
-  void refreshQAStatus()
-}
-
-function projectDependencyJobs(): void {
-  projectRebuildJob()
-  projectQaRepairJob()
-}
-
 function renderMarkdown(content: string): string {
   if (!content) return ''
   return sanitizeHtml(marked.parse(content) as string)
@@ -567,7 +405,6 @@ onUnmounted(() => {
   isQAPanelMounted = false
   chatRequestSequence += 1
   qaStatusRequestSequence += 1
-  qaRepairRequestSequence += 1
   chatAbortController?.abort()
   chatAbortController = null
   clearPendingStreamRender()
@@ -578,19 +415,14 @@ onUnmounted(() => {
 watch(
   () => insightStore.currentBookId,
   () => {
-    qaRepairRequestSequence += 1
     qaStatus.value = null
-    isSubmittingQaRepair.value = false
     resetRebuildState()
-    resetQaRepairState()
     resetChatSession()
   },
   { immediate: true }
 )
 
 watch(qaMode, () => {
-  qaRepairRequestSequence += 1
-  isSubmittingQaRepair.value = false
   resetChatSession()
 })
 
@@ -601,7 +433,7 @@ watch(
     () => insightStore.currentBookId,
     () => qaStatus.value?.repairAction,
   ],
-  projectDependencyJobs,
+  projectRebuildJob,
   { immediate: true }
 )
 
@@ -652,7 +484,6 @@ watch(
             size="sm"
             :disabled="
               isQaStatusLoading ||
-                isSubmittingQaRepair ||
                 (isRebuildingEmbeddings && !rebuildTaskId)
             "
             @click="handleQAStatusAction"

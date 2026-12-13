@@ -6175,7 +6175,7 @@ export interface components {
             available: boolean;
             reason: string | null;
             /** @enum {string} */
-            repairAction?: "analyze" | "vector_rebuild" | "overview_rebuild" | "compressed_context_rebuild";
+            repairAction?: "analyze" | "vector_rebuild";
             generation?: number;
             coverage?: {
                 pages: number;

@@ -2535,9 +2535,8 @@ def test_derived_artifacts_timeline_and_vectors_publish_as_generations(
         book_id=str(platform["book"]["id"]),
         mode="global",
     ) == {
-        "available": False,
-        "reason": "compressed_context_stale",
-        "repairAction": "compressed_context_rebuild",
+        "available": True,
+        "reason": None,
     }
     commands.create_job(
         book_id=str(platform["book"]["id"]),
@@ -5716,8 +5715,8 @@ def test_qa_command_has_no_arbitrary_question_or_top_k_limit(
     )
     monkeypatch.setattr(
         service.derived,
-        "qa_status",
-        lambda **_kwargs: {"available": True, "generation": 1},
+        "vector_status",
+        lambda snapshot: {"available": True, "generation": 1},
     )
 
     def create_vector_query(**kwargs):
@@ -5865,9 +5864,38 @@ def test_qa_accepts_page_scoped_snapshot_after_vector_rebuild(
     )
 
 
-def test_global_qa_reads_published_artifacts_as_mapping_rows(
-    insight_platform,
+def test_exact_qa_page_number_uses_the_snapshot_without_search_or_reranking(insight_platform):
+    platform = insight_platform
+    engine = platform["engine"]
+    book = platform["book"]["id"]
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book, "scope": "full"}, idempotency_key="qa-direct-pages",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    requests = TransientRequestRepository(engine)
+    worker = InsightQAWorkerService(
+        data_root=platform["data_root"], engine=engine,
+        worker_epoch_id=platform["epoch_id"], repository=requests,
+    )
+    for question, expected in [("第 2 页发生了什么？", [2]), ("对比第1页和第2页", [1, 2]), ("第99页", [])]:
+        handle = InsightQACommandService(engine).create(
+            book_id=book, command={"question": question, "mode": "exact", "useParentChild": True},
+        )
+        assert handle.options["useReranker"] is False
+        assert worker.run_one()
+        result = requests.consume(request_id=handle.request_id, connection_token=handle.connection_token)
+        candidates = validate_retrieval_candidates(result)
+        assert [row["pageNumber"] for row in candidates] == expected
+        if expected:
+            assert "第 1 页摘要" in candidates[-1]["adjacentPages"]["1"]
+        requests.close(request_id=handle.request_id, connection_token=handle.connection_token)
+
+
+def test_global_qa_reads_book_context_without_logging_its_contents(
+    insight_platform, monkeypatch,
 ) -> None:
+    logged = []
+    monkeypatch.setattr("src.backend_v2.insight.qa.log_result", logged.append)
     platform = insight_platform
     InsightAnalysisCommandService(platform["engine"]).create_analysis_job(
         command={
@@ -5898,12 +5926,9 @@ def test_global_qa_reads_published_artifacts_as_mapping_rows(
         connection_token=handle.connection_token,
     )
     assert result["mode"] == "global"
-    assert {
-        candidate["id"] for candidate in result["candidates"]
-    } == {
-        "overview:story_summary",
-        "compressed_context:default",
-    }
+    assert [candidate["id"] for candidate in result["candidates"]] == ["compressed_context:default"]
+    assert "第 1 页摘要" in result["candidates"][0]["document"]
+    assert len(logged) == 1 and "tokens" in logged[0] and "第 1 页摘要" not in logged[0]
     requests.close(
         request_id=handle.request_id,
         connection_token=handle.connection_token,
@@ -5992,7 +6017,8 @@ def test_qa_answer_stream_reuses_wall_clock_async_transport(monkeypatch) -> None
         "role": "system",
         "content": "你是漫画分析助手。",
     }
-    assert request.messages[1]["content"].startswith("只依据资料回答。")
+    prompt = request.messages[1]["content"]
+    assert all(prompt.count(text) == 1 for text in ("漫画资料", "只依据资料回答。", "发生了什么？"))
 
 
 def test_qa_reranker_honors_current_retry_and_timeout_config(

@@ -3326,82 +3326,14 @@ class InsightDerivedRepository:
                     "repairAction": "analyze",
                 }
         if mode == "global":
-            with self.engine.connect() as connection:
-                rows = list(
-                    connection.execute(
-                        select(
-                            analysis_artifacts.c.kind,
-                            analysis_artifacts.c.template,
-                            analysis_artifacts.c.status,
-                            analysis_artifacts.c.dependency_fingerprint,
-                        ).where(
-                            analysis_artifacts.c.book_id == book_id,
-                            analysis_artifacts.c.is_active.is_(True),
-                        )
-                    ).mappings()
-                )
-            artifacts: dict[tuple[str, str], Mapping[str, Any]] = {}
-            for row in rows:
-                key = (
-                    _required_string(row["kind"], "Insight artifact kind"),
-                    _required_string(row["template"], "Insight artifact template"),
-                )
-                if key in artifacts:
-                    raise InsightConflict(
-                        "multiple active Insight artifacts conflict"
-                    )
-                artifacts[key] = row
-            required = (
-                (
-                    ("overview", "story_summary"),
-                    "global_summary_missing",
-                    "global_summary_stale",
-                    "overview_rebuild",
-                ),
-                (
-                    ("compressed_context", "default"),
-                    "compressed_context_missing",
-                    "compressed_context_stale",
-                    "compressed_context_rebuild",
-                ),
-            )
-            for key, missing_reason, stale_reason, repair_action in required:
-                row = artifacts.get(key)
-                if row is None:
-                    return {
-                        "available": False,
-                        "reason": missing_reason,
-                        "repairAction": repair_action,
-                    }
-                status = _required_string(
-                    row["status"],
-                    "Insight artifact status",
-                )
-                if status not in {"ready", "degraded", "stale"}:
-                    raise InsightConflict(
-                        "active Insight artifact status is invalid"
-                    )
-                dependency_fingerprint = _required_sha256(
-                    row["dependency_fingerprint"],
-                    "Insight artifact dependency fingerprint",
-                )
-                if (
-                    status not in {"ready", "degraded"}
-                    or dependency_fingerprint != current.fingerprint
-                ):
-                    return {
-                        "available": False,
-                        "reason": stale_reason,
-                        "repairAction": repair_action,
-                    }
-            return {
-                "available": True,
-                "reason": None,
-            }
+            return {"available": True, "reason": None}
+        return self.vector_status(current)
+
+    def vector_status(self, current: AnalysisInputSnapshot) -> dict[str, Any]:
         with self.engine.connect() as connection:
             vector = connection.execute(
                 select(vector_generations).where(
-                    vector_generations.c.book_id == book_id,
+                    vector_generations.c.book_id == current.book_id,
                     vector_generations.c.is_active.is_(True),
                 )
             ).mappings().one_or_none()

@@ -90,7 +90,7 @@ function updateQaMode(mode: string): void {
   <div class="qa-options-bar">
     <ProductSegmentedTabs
       class="qa-options-bar__mode-tabs"
-      title="精确模式：使用RAG检索相关片段；全局模式：使用全文摘要"
+      title="精确模式检索相关片段，全局模式读取全书上下文"
       aria-label="问答模式"
       :tabs="qaModeTabs"
       :active-tab="qaMode"
@@ -106,7 +106,7 @@ function updateQaMode(mode: string): void {
         v-model="parentChildModel"
         class="qa-options-bar__option-checkbox"
         label="父子块模式"
-        title="启用父子块模式"
+        title="为命中的页面附上对应的剧情导读"
       />
       <UiCheckbox
         v-model="reasoningModel"
@@ -166,7 +166,7 @@ function updateQaMode(mode: string): void {
     </div>
 
     <div v-else class="qa-options-bar__global-hint">
-      <span class="qa-options-bar__hint-text">全局模式使用全文摘要回答，适合总结性问题</span>
+      <span class="qa-options-bar__hint-text">每次提问都会发送全书上下文，长篇用量较大。</span>
       <ProductChipList
         class="qa-options-bar__example-list"
         aria-label="全局模式示例问题"

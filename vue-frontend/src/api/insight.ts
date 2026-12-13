@@ -47,7 +47,6 @@ import {
   listInsightChapters,
   listRecentInsightPageAnalyses,
   rebuildInsightOverview,
-  rebuildInsightCompressedContext,
   rebuildInsightTimeline,
   rebuildInsightVectors,
   updateInsightNote,
@@ -182,7 +181,7 @@ export interface QAStatusResponse {
   }
   generation?: number
   reason: string | null
-  repairAction?: 'analyze' | 'vector_rebuild' | 'overview_rebuild' | 'compressed_context_rebuild'
+  repairAction?: 'analyze' | 'vector_rebuild'
 }
 
 export const INSIGHT_PROMPT_TYPES = [
@@ -929,11 +928,6 @@ export function getQAStatus(
   mode: 'precise' | 'global' = 'precise'
 ): Promise<QAStatusResponse> {
   return getInsightQaStatus(bookId, mode === 'global' ? 'global' : 'exact')
-}
-
-export async function rebuildCompressedContext(bookId: string): Promise<string> {
-  const accepted = await rebuildInsightCompressedContext(bookId)
-  return accepted.jobIds[0]
 }
 
 function mapNote(note: V2InsightNote): NoteData {

@@ -225,31 +225,15 @@ describe('insight v2 api', () => {
     expect(vectorResult).toBe('vector-job')
   })
 
-  it('reads mode-specific QA readiness and rebuilds global compressed context', async () => {
-    getMock.mockResolvedValueOnce({
-      available: false,
-      reason: 'compressed_context_missing',
-      repairAction: 'compressed_context_rebuild',
-    })
-    postMock.mockResolvedValueOnce(accepted('compressed-context-job'))
-    const { getQAStatus, rebuildCompressedContext } = await import('@/api/insight')
-
+  it('reads global readiness without requiring generated overviews', async () => {
+    getMock.mockResolvedValueOnce({ available: true, reason: null })
+    const { getQAStatus } = await import('@/api/insight')
     const status = await getQAStatus('book/id one', 'global')
-    const rebuild = await rebuildCompressedContext('book/id one')
-
-    expect(status).toMatchObject({
-      available: false,
-      repairAction: 'compressed_context_rebuild',
-    })
+    expect(status.available).toBe(true)
     expect(getMock).toHaveBeenCalledWith('/api/v2/insight/qa/status', {
       params: { bookId: 'book/id one', mode: 'global' },
     })
-    expect(postMock).toHaveBeenCalledWith(
-      '/api/v2/insight/books/book%2Fid%20one/compressed-context/rebuild',
-      {},
-      { headers: { 'Idempotency-Key': expect.any(String) } }
-    )
-    expect(rebuild).toBe('compressed-context-job')
+    expect(postMock).not.toHaveBeenCalled()
   })
 
   it('serializes precise QA with the backend exact-mode contract', async () => {

@@ -10172,8 +10172,6 @@ components:
           enum:
             - analyze
             - vector_rebuild
-            - overview_rebuild
-            - compressed_context_rebuild
         generation: {type: integer, minimum: 1}
         coverage:
           type: object
