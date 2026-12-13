@@ -1,19 +1,26 @@
 <template>
   <div class="document-list-pane">
     <div class="document-list-pane__head">
-      <h3 class="document-list-pane__title">角色文档</h3>
-      <span class="document-list-pane__count">{{ documents.length }}</span>
+      <h3 class="document-list-pane__title">
+        我的角色卡 <span class="document-list-pane__count">{{ cards.length }}</span>
+      </h3>
+      <ProductSegmentedTabs
+        v-if="kind !== 'all' || documents.some(item => item.cardKind)"
+        v-model:active-tab="kind"
+        aria-label="角色卡类型"
+        :tabs="[{ id: 'all', label: '全部' }, { id: 'story', label: '剧情卡' }, { id: 'personality', label: '人格卡' }]"
+      />
     </div>
     <ProductEmptyState
-      v-if="documents.length === 0"
+      v-if="cards.length === 0"
       icon-name="file-text"
       role="note"
       size="compact"
-      title="当前书还没有角色文档"
+      title="暂无匹配的角色卡"
     />
     <div v-else class="document-list-pane__list">
       <ProductRecordCard
-        v-for="item in documents"
+        v-for="item in cards"
         :key="item.id"
         as="button"
         class="document-list-pane__item"
@@ -27,9 +34,11 @@
       >
         <div class="document-list-pane__item-body">
           <div class="document-list-pane__item-main">
-            <strong class="document-list-pane__item-title">{{ item.title }}</strong>
+            <strong class="document-list-pane__item-title">
+              {{ item.title }}<span v-if="subtitle(item)"> · {{ subtitle(item) }}</span>
+            </strong>
             <div class="document-list-pane__item-meta">
-              <span>{{ formatOrigin(item.origin) }}</span>
+              <span>{{ item.cardKind === 'story' ? '剧情卡' : item.cardKind === 'personality' ? '人格卡' : formatOrigin(item.origin) }}</span>
               <span>{{ formatTime(item.updated_at) }}</span>
             </div>
           </div>
@@ -46,6 +55,8 @@
 </template>
 
 <script setup lang="ts">
+import { computed, ref } from 'vue'
+import ProductSegmentedTabs from '@/components/product/ProductSegmentedTabs.vue'
 import ProductChipList from '@/components/product/ProductChipList.vue'
 import ProductEmptyState from '@/components/product/ProductEmptyState.vue'
 import ProductRecordCard from '@/components/product/ProductRecordCard.vue'
@@ -61,6 +72,18 @@ const props = defineProps<{
 defineEmits<{
   (e: 'open', docId: string): void
 }>()
+
+const kind = ref('all')
+const cards = computed(() => kind.value === 'all'
+  ? props.documents
+  : props.documents.filter(item => item.cardKind === kind.value))
+
+function subtitle(item: CharacterStudioSummary) {
+  const name = item.lorebookName
+  if (!name || name === item.title || name === `${item.title} 世界书`) return ''
+  const prefix = `${item.title} · `
+  return name.startsWith(prefix) ? name.slice(prefix.length) : name
+}
 
 function formatOrigin(origin: CharacterStudioSummary['origin']) {
   if (origin === 'analysis') return '分析生成'
@@ -84,8 +107,8 @@ function documentChips(item: CharacterStudioSummary): ProductChipItem[] {
     chips.push({ id: `${item.id}-favorite`, label: '收藏', tone: 'warning' })
   }
 
-  if (item.source_character) {
-    chips.push({ id: `${item.id}-source`, label: item.source_character, tone: 'primary' })
+  if (item.source_character && item.source_character !== item.title) {
+    chips.push({ id: `${item.id}-source`, label: `来自${item.source_character}`, tone: 'primary' })
   }
 
   return chips
@@ -114,6 +137,8 @@ function documentChips(item: CharacterStudioSummary): ProductChipItem[] {
 
 .document-list-pane__head {
   display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: space-between;
   align-items: center;
 }
@@ -124,6 +149,8 @@ function documentChips(item: CharacterStudioSummary): ProductChipItem[] {
 }
 
 .document-list-pane__count {
+  margin-inline-start: 4px;
+  font-weight: 400;
   font-size: 12px;
   color: var(--studio-text-subtle);
 }
@@ -172,6 +199,12 @@ function documentChips(item: CharacterStudioSummary): ProductChipItem[] {
   display: block;
   color: var(--document-list-pane-title-text);
   font-size: 13px;
+  overflow-wrap: anywhere;
+}
+
+.document-list-pane__item-title span {
+  font-weight: 400;
+  color: var(--color-text-supporting);
 }
 
 .document-list-pane__item-meta {
@@ -185,5 +218,16 @@ function documentChips(item: CharacterStudioSummary): ProductChipItem[] {
 
 .document-list-pane__item-badges {
   justify-content: flex-end;
+}
+
+@media (--breakpoint-md-down) {
+  .document-list-pane__title {
+    display: none;
+  }
+
+  .document-list-pane__head {
+    display: grid;
+    grid-template-columns: 1fr;
+  }
 }
 </style>

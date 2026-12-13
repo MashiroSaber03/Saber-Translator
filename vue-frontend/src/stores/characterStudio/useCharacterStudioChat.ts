@@ -3,6 +3,7 @@ import { ref, type Ref } from 'vue'
 import {
   abortCharacterStudioChatOperation,
   editCharacterStudioChatMessage,
+  followStudioOperation,
   regenerateCharacterStudioChatMessage,
   streamCharacterStudioChatMessage,
   type CharacterStudioChatStreamEvent,
@@ -140,6 +141,7 @@ export function useCharacterStudioChat(options: CharacterStudioChatOptions) {
   }
 
   type ChatSubmission =
+    | { kind: 'resume'; operationId: string }
     | { kind: 'send'; content: string; attachments: File[] }
     | { kind: 'regenerate'; messageId: string }
     | { kind: 'edit'; messageId: string; content: string }
@@ -159,13 +161,15 @@ export function useCharacterStudioChat(options: CharacterStudioChatOptions) {
       optimisticSession.messages.push(
         createOptimisticMessage('user', submission.content, submission.attachments.map(createOptimisticAttachment))
       )
-    } else {
+    } else if (submission.kind !== 'resume') {
       const userIndex = findRegenerationUserMessageIndex(previousSession.messages, submission.messageId)
       if (userIndex < 0) return
       optimisticSession.messages = optimisticSession.messages.slice(0, userIndex + 1)
       if (submission.kind === 'edit') optimisticSession.messages[userIndex]!.content = submission.content
     }
-    optimisticSession.messages.push(createOptimisticMessage('assistant', ''))
+    // Rewrites leave the original conversation intact until the new reply commits.
+    const showDeltas = optimisticSession.messages.at(-1)?.role === 'user'
+    if (showDeltas) optimisticSession.messages.push(createOptimisticMessage('assistant', ''))
 
     const controller = new AbortController()
     abortController = controller
@@ -191,7 +195,7 @@ export function useCharacterStudioChat(options: CharacterStudioChatOptions) {
     const onEvent = (event: CharacterStudioChatStreamEvent) => {
       if (!isActive()) return
       const session = options.activeChatSession.value
-      if (event.type === 'assistant_delta' && session) {
+      if (event.type === 'assistant_delta' && showDeltas && session) {
         applyAssistantStreamContent(session, event.content)
       } else if (event.type === 'state') {
         revokeOptimisticSessionAssets(session)
@@ -200,7 +204,10 @@ export function useCharacterStudioChat(options: CharacterStudioChatOptions) {
       }
     }
     try {
-      if (submission.kind === 'send') {
+      if (submission.kind === 'resume') {
+        onAccepted(submission.operationId)
+        await followStudioOperation(submission.operationId, requestedSessionId, onEvent, controller.signal)
+      } else if (submission.kind === 'send') {
         await streamCharacterStudioChatMessage({
           sessionId: requestedSessionId,
           baseSessionRevision: previousSession.revision,
@@ -233,7 +240,10 @@ export function useCharacterStudioChat(options: CharacterStudioChatOptions) {
       } else {
         options.activeChatSession.value = previousSession
       }
-      if (isActive()) throw createActionError(error, '聊天生成失败')
+      if (isActive()) {
+        const failure = createActionError(error, '聊天生成失败')
+        if (submission.kind !== 'resume') throw failure
+      }
     } finally {
       if (abortController === controller) {
         abortController = null
@@ -263,6 +273,7 @@ export function useCharacterStudioChat(options: CharacterStudioChatOptions) {
     isChatStreaming,
     abortActiveChatOperation,
     abortActiveChatStream,
+    resumeChatOperation: (operationId: string) => runChatGeneration({ kind: 'resume', operationId }),
     sendChatMessage,
     regenerateChatMessage,
     editChatMessage,

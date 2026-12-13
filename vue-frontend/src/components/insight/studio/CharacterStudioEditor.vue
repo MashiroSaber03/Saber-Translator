@@ -6,17 +6,18 @@
         eyebrow="角色工坊"
         icon-name="users"
         role="note"
-        title="选择或创建角色文档"
-        description="打开角色资源，从分析结果创建角色，也可以新建或导入角色卡。"
+        title="从一个角色开始"
+        description="选一位原作角色，生成剧情卡或人格卡。也可以导入已有角色卡。"
       />
+      <UiButton variant="primary" @click="$emit('open-resource')">选择角色</UiButton>
       <div class="studio-editor__onboarding-tip-grid">
         <ProductRecordCard class="studio-editor__onboarding-tip-card">
-          <strong class="studio-editor__onboarding-tip-title">从候选开始</strong>
-          <p class="studio-editor__onboarding-tip-description">生成增强时间线后，可从书中选择角色。AI 会根据原作摘要补全角色设定。</p>
+          <strong class="studio-editor__onboarding-tip-title">剧情角色卡</strong>
+          <p class="studio-editor__onboarding-tip-description">从一场事件开始。扮演故事里的一员，自由改变接下来的发展。</p>
         </ProductRecordCard>
         <ProductRecordCard class="studio-editor__onboarding-tip-card">
-          <strong class="studio-editor__onboarding-tip-title">空白新建或导入</strong>
-          <p class="studio-editor__onboarding-tip-description">手动填写角色设定，或导入已有角色卡，再在聊天区试用。</p>
+          <strong class="studio-editor__onboarding-tip-title">人格角色卡</strong>
+          <p class="studio-editor__onboarding-tip-description">从个性和语气到习惯与身世，自选保留哪些特征。可以沿用原名、改名或在对话里取名。</p>
         </ProductRecordCard>
       </div>
     </section>
@@ -35,7 +36,11 @@
         @generate="$emit('generate', $event)"
       />
 
-      <section class="studio-editor__shell">
+      <section v-if="isGenerating('full')" class="studio-editor__progress" role="status">
+        <strong>正在整理角色设定和开场白</strong>
+        <p>完成后会自动保存角色卡，并在聊天区显示开场白。</p>
+      </section>
+      <section v-else class="studio-editor__shell">
         <ProductSegmentedTabs
           :active-tab="activeTab"
           aria-label="角色工坊编辑分区"
@@ -60,6 +65,12 @@
         />
 
         <section v-else-if="activeTab === 'character'" class="studio-editor__panel-stack">
+          <CardWritingOptions
+            v-if="localDocument.identity.design"
+            v-model="localDocument.identity.design"
+            :source="!!localDocument.origin.source_character"
+            editing
+          />
           <StudioEditorSectionPanel
             title="角色设定"
             description="填写身份、性格和场景。钉住后，AI 补全会保留这些设置。"
@@ -80,14 +91,7 @@
                 <UiInput id="studioCharacterName" v-model="localDocument.identity.name" type="text" variant="studio" size="lg" />
               </UiField>
               <UiField variant="settings" label="别名（逗号分隔）" control-id="studioCharacterAliases">
-                <UiInput
-                  id="studioCharacterAliases"
-                  :model-value="localDocument.identity.aliases.join(', ')"
-                  type="text"
-                  variant="studio"
-                  size="lg"
-                  @update:model-value="updateAliases(String($event))"
-                />
+                <StudioListInput id="studioCharacterAliases" v-model="localDocument.identity.aliases" size="lg" />
               </UiField>
               <UiField class="studio-editor__field--full" variant="settings" label="角色简介" control-id="studioCharacterDescription">
                 <UiTextarea id="studioCharacterDescription" v-model="localDocument.identity.description" rows="6" variant="studio" size="lg" />
@@ -99,14 +103,7 @@
                 <UiTextarea id="studioCharacterScenario" v-model="localDocument.identity.scenario" rows="5" variant="studio" size="lg" />
               </UiField>
               <UiField class="studio-editor__field--full" variant="settings" label="标签（逗号分隔）" control-id="studioCharacterTags">
-                <UiInput
-                  id="studioCharacterTags"
-                  :model-value="localDocument.meta.tags.join(', ')"
-                  type="text"
-                  variant="studio"
-                  size="lg"
-                  @update:model-value="updateTags(String($event))"
-                />
+                <StudioListInput id="studioCharacterTags" v-model="localDocument.meta.tags" size="lg" />
               </UiField>
               <div class="studio-editor__field--full studio-editor__option-row">
                 <UiCheckbox v-model="localDocument.status.is_favorite" class="studio-editor__toggle-chip" label="收藏当前角色" />
@@ -131,8 +128,8 @@
           />
 
           <StudioEditorSectionPanel
-            title="对话元信息"
-            description="系统提示词和示例对话会影响聊天语气，也会写入导出的角色卡。"
+            title="说话方式与回复要求"
+            description="用示例表现语气，用提示词约定角色如何回应。这些设置也会随卡片导出。"
           >
             <UiFormGrid class="studio-editor__form-grid">
               <UiField class="studio-editor__field--full" variant="settings" label="示例对话" control-id="studioMessageExample">
@@ -141,7 +138,7 @@
               <UiField class="studio-editor__field--full" variant="settings" label="系统提示词（System Prompt）" control-id="studioSystemPrompt">
                 <UiTextarea id="studioSystemPrompt" v-model="localDocument.coreMessages.system_prompt" rows="4" variant="studio" size="lg" />
               </UiField>
-              <UiField class="studio-editor__field--full" variant="settings" label="历史后置说明（Post History）" control-id="studioPostHistoryInstructions">
+              <UiField class="studio-editor__field--full" variant="settings" label="回复前提醒（Post History）" control-id="studioPostHistoryInstructions">
                 <UiTextarea id="studioPostHistoryInstructions" v-model="localDocument.coreMessages.post_history_instructions" rows="3" variant="studio" size="lg" />
               </UiField>
               <UiField class="studio-editor__field--full" variant="settings" label="备注" control-id="studioCreatorNotes">
@@ -151,7 +148,7 @@
                 <UiInput id="studioCharacterVersion" v-model="localDocument.coreMessages.character_version" type="text" variant="studio" size="lg" />
               </UiField>
               <div class="studio-editor__option-row">
-                <UiCheckbox :model-value="isFrozen('greetings')" class="studio-editor__toggle-chip" label="钉住问候语区" @change="toggleFrozen('greetings', $event)" />
+                <UiCheckbox :model-value="isFrozen('greetings')" class="studio-editor__toggle-chip" label="钉住开场与对话" @change="toggleFrozen('greetings', $event)" />
               </div>
             </UiFormGrid>
           </StudioEditorSectionPanel>
@@ -160,11 +157,16 @@
         <section v-else-if="activeTab === 'lorebook'" class="studio-editor__panel-stack">
           <StudioEditorSectionPanel
             title="世界书"
-            description="添加人物关系、场景和专有名词。在聊天中提及关键词时载入对应内容。"
+            :description="localDocument.identity.design?.kind === 'story'
+              ? '开场和你最近两轮说的话可以触发条目。需要同时命中的辅助词，只看你本次的发言。'
+              : '常驻条目始终载入，其他条目按你本次发言的关键词触发。'"
           >
             <template #actions>
               <UiCheckbox :model-value="isFrozen('lorebook')" class="studio-editor__toggle-chip" label="钉住世界书区" @change="toggleFrozen('lorebook', $event)" />
             </template>
+            <UiField label="世界书名称" control-id="studioLorebookName" variant="settings">
+              <UiInput id="studioLorebookName" v-model="localDocument.lorebook.name" variant="studio" />
+            </UiField>
             <LorebookTreeEditor
               :entries="localDocument.lorebook.entries"
               :importing="pendingState.importingWorldbook"
@@ -288,12 +290,14 @@ import type {
 } from '@/types/characterStudio'
 import { deepClone } from '@/utils/deepClone'
 import LorebookTreeEditor from './LorebookTreeEditor.vue'
+import StudioListInput from './StudioListInput.vue'
 import GreetingWorkbench from './GreetingWorkbench.vue'
 import RegexWorkbench from './RegexWorkbench.vue'
 import TaskWorkbench from './TaskWorkbench.vue'
 import DiagnosticsPanel from './DiagnosticsPanel.vue'
 import { editorTabItems, freezeItems, scriptTabItems } from './characterStudioEditorConfig'
 import StudioHeroSection from './editor/StudioHeroSection.vue'
+import CardWritingOptions from './CardWritingOptions.vue'
 import StudioEditorSectionPanel from './editor/StudioEditorSectionPanel.vue'
 import StudioOverviewTab from './editor/StudioOverviewTab.vue'
 
@@ -331,7 +335,7 @@ const exportDownloadItems: readonly ExportDownloadItem[] = [
     format: 'png',
     label: '导出 PNG',
     pendingLabel: '导出中...',
-    description: '便于分享和回流导入。',
+    description: '包含 V2 和 V3 角色数据及世界书，可直接导入 SillyTavern。',
     iconName: 'image',
   },
   {
@@ -354,6 +358,7 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
+  (e: 'open-resource'): void
   (e: 'update-avatar', file: File | null): void
   (e: 'update:document', value: CharacterStudioDocument | null): void
   (e: 'update:activeTab', value: 'overview' | 'character' | 'greetings' | 'lorebook' | 'scripts' | 'export'): void
@@ -430,16 +435,6 @@ function formatOrigin(origin: CharacterStudioDocument['origin']['type']) {
   if (origin === 'analysis') return '分析生成'
   if (origin === 'imported') return '外部导入'
   return '手工创建'
-}
-
-function updateAliases(value: string) {
-  if (!localDocument.value) return
-  localDocument.value.identity.aliases = value.split(/[,，]/).map(item => item.trim()).filter(Boolean)
-}
-
-function updateTags(value: string) {
-  if (!localDocument.value) return
-  localDocument.value.meta.tags = value.split(/[,，]/).map(item => item.trim()).filter(Boolean)
 }
 
 function addGreeting() {
@@ -589,9 +584,24 @@ function toggleScriptFreeze(checked: boolean) {
   background: var(--color-surface-card);
 }
 
+.studio-editor__progress {
+  margin-top: 12px;
+  border-top: 1px solid var(--studio-border-default);
+  padding-block: 24px;
+  line-height: 1.6;
+}
+
+.studio-editor__progress p {
+  color: var(--studio-text-muted);
+}
+
 .studio-editor__onboarding {
   min-height: 320px;
   padding: 12px;
+  display: grid;
+  align-content: start;
+  justify-items: start;
+  gap: 16px;
 }
 
 .studio-editor__onboarding-empty-state {

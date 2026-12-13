@@ -30,6 +30,7 @@ export function formatSessionTime(value: string): string {
 }
 
 export function summarizeStudioRuntimeLog(item: Record<string, unknown>): string {
+  if (item.type === 'memory') return String(item.message)
   if (item.type === 'regex') return `命中正则: ${String(item.scriptName || item.pattern || '未知脚本')}`
   if (item.type === 'lorebook') return `命中世界书: ${String(item.comment || '未命名条目')}`
   if (item.type === 'task') return `执行任务: ${String(item.name || '未命名任务')}`

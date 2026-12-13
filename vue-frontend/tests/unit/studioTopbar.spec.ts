@@ -27,6 +27,8 @@ describe('StudioTopbar compact layout', () => {
     expect(wrapper.get('.studio-topbar__book').text()).toBe('五等分')
     expect(wrapper.get('[role="status"]').text()).toBe('正在保存角色文档')
     const actions = wrapper.findAllComponents(ProductHeaderAction)
+    expect(actions.map(action => action.props('disabled'))).toEqual([false, false, true, true, true])
+    await wrapper.setProps({ busy: false })
     for (const [index, event] of ['back', 'open-resource', 'open-export', 'validate', 'save'].entries()) {
       await actions[index]!.trigger('click')
       expect(wrapper.emitted(event)).toHaveLength(1)

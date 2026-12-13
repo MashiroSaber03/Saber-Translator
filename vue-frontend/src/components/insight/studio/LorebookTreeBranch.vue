@@ -1,71 +1,49 @@
 <template>
   <div class="lorebook-tree-branch">
-    <details class="lorebook-tree-branch__details" open>
+    <details class="lorebook-tree-branch__details" :open="initiallyOpen">
       <summary class="lorebook-tree-branch__summary">
         <div class="lorebook-tree-branch__summary-main">
-          <UiInput
-            :model-value="entry.comment"
-            class="lorebook-tree-branch__title-input"
-            type="text"
-            variant="studio"
-            @update:model-value="updateStringField('comment', String($event))"
-          />
-          <div class="lorebook-tree-branch__meta">
-            <span class="lorebook-tree-branch__meta-item">{{ entry.keys.length }} 个关键词</span>
-            <span class="lorebook-tree-branch__meta-item">优先级 {{ entry.priority }}</span>
-            <span class="lorebook-tree-branch__meta-item">{{ entry.position }}</span>
+          <strong>{{ entry.comment || '未命名条目' }}</strong>
+          <div class="lorebook-tree-branch__meta-item">
+            {{ entry.constant ? '持续提供给角色' : entry.keys.join('、') || '尚未填写关键词' }}
+            <span v-if="entry.children.length"> · {{ entry.children.length }} 个子项</span>
           </div>
         </div>
-        <ProductActionRow
-          appearance="accent"
-          class="lorebook-tree-branch__actions"
-          aria-label="世界书条目操作"
-          @click.prevent
-        >
-          <UiButton variant="secondary" size="sm" @click="move(-1)" :disabled="index === 0">
-            上移
-          </UiButton>
-          <UiButton
-            variant="secondary"
-            size="sm"
-            @click="move(1)"
-            :disabled="index >= siblingCount - 1"
-          >
-            下移
-          </UiButton>
-          <UiButton variant="secondary" size="sm" @click="addChild">子项</UiButton>
-          <UiButton variant="secondary" tone="danger" size="sm" @click="$emit('remove')">
-            删除
-          </UiButton>
-        </ProductActionRow>
+        <span class="lorebook-tree-branch__state">{{ !entry.enabled ? '已停用' : entry.constant ? '常驻' : '按需' }}</span>
       </summary>
 
       <div class="lorebook-tree-branch__body">
         <UiFormGrid class="lorebook-tree-branch__grid">
+          <UiField class="lorebook-tree-branch__field--full" variant="settings" label="条目名称" :control-id="entryControlId('title')">
+            <UiInput
+              :id="entryControlId('title')"
+              :model-value="entry.comment"
+              variant="studio"
+              @update:model-value="updateStringField('comment', String($event))"
+            />
+          </UiField>
           <UiField
+            v-if="!entry.constant"
             variant="settings"
             label="关键词（逗号分隔）"
             :control-id="entryControlId('keys')"
           >
-            <UiInput
+            <StudioListInput
               :id="entryControlId('keys')"
-              :model-value="entry.keys.join(', ')"
-              type="text"
-              variant="studio"
-              @update:model-value="updateKeys(String($event))"
+              :model-value="entry.keys"
+              @update:model-value="updateEntry({ keys: $event })"
             />
           </UiField>
           <UiField
+            v-if="!entry.constant"
             variant="settings"
-            label="次级关键词（逗号分隔）"
+            label="辅助词（逗号分隔）"
             :control-id="entryControlId('secondary-keys')"
           >
-            <UiInput
+            <StudioListInput
               :id="entryControlId('secondary-keys')"
-              :model-value="(entry.secondary_keys || []).join(', ')"
-              type="text"
-              variant="studio"
-              @update:model-value="updateSecondaryKeys(String($event))"
+              :model-value="entry.secondary_keys"
+              @update:model-value="updateEntry({ secondary_keys: $event })"
             />
           </UiField>
           <UiField
@@ -102,7 +80,7 @@
               @change="updateStringField('position', String($event))"
             />
           </UiField>
-          <UiField variant="settings" label="深度" :control-id="entryControlId('depth')">
+          <UiField v-if="entry.position === 'at_depth'" variant="settings" label="距最新消息" :control-id="entryControlId('depth')">
             <UiNumberField
               :input-id="entryControlId('depth')"
               :model-value="entry.depth"
@@ -137,21 +115,45 @@
             @change="updateBooleanField('constant', $event)"
           />
           <UiCheckbox
+            v-if="!entry.constant"
             :model-value="entry.selective"
-            label="选择触发"
+            label="同时匹配辅助词"
             @change="updateBooleanField('selective', $event)"
           />
           <UiCheckbox
             :model-value="entry.prevent_recursion"
-            label="防递归"
+            label="不触发其他条目"
             @change="updateBooleanField('prevent_recursion', $event)"
           />
           <UiCheckbox
+            v-if="!entry.constant"
             :model-value="entry.use_regex"
             label="用正则匹配"
             @change="updateBooleanField('use_regex', $event)"
           />
         </div>
+
+        <ProductActionRow
+          appearance="accent"
+          class="lorebook-tree-branch__actions"
+          aria-label="世界书条目操作"
+        >
+          <UiButton variant="secondary" size="sm" @click="$emit('move', -1)" :disabled="index === 0">
+            上移
+          </UiButton>
+          <UiButton
+            variant="secondary"
+            size="sm"
+            @click="$emit('move', 1)"
+            :disabled="index >= siblingCount - 1"
+          >
+            下移
+          </UiButton>
+          <UiButton variant="secondary" size="sm" @click="addChild">添加子项</UiButton>
+          <UiButton variant="secondary" tone="danger" size="sm" @click="$emit('remove')">
+            删除
+          </UiButton>
+        </ProductActionRow>
 
         <div v-if="entry.children.length > 0" class="lorebook-tree-branch__children">
           <LorebookTreeBranch
@@ -182,11 +184,13 @@ import UiFormGrid from '@/components/ui/UiFormGrid.vue'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import type { LorebookEntryNode } from '@/types/characterStudio'
 import type { UiSelectOption } from '@/components/ui/selectTypes'
+import { moveEntry, newEntry } from './lorebookEntries'
+import StudioListInput from './StudioListInput.vue'
 
 const LOREBOOK_POSITION_OPTIONS: UiSelectOption[] = [
-  { label: 'before_char', value: 'before_char' },
-  { label: 'after_char', value: 'after_char' },
-  { label: 'at_depth', value: 'at_depth' },
+  { label: '角色设定前', value: 'before_char' },
+  { label: '角色设定后', value: 'after_char' },
+  { label: '指定消息位置', value: 'at_depth' },
 ]
 
 const props = defineProps<{
@@ -201,23 +205,10 @@ const emit = defineEmits<{
   (e: 'move', offset: -1 | 1): void
 }>()
 
-function splitCsv(value: string) {
-  return value
-    .split(/[,，]/)
-    .map(item => item.trim())
-    .filter(Boolean)
-}
+const initiallyOpen = !props.entry.content
 
 function entryControlId(field: string) {
   return `lorebook-${props.entry.id}-${field}`
-}
-
-function updateKeys(value: string) {
-  updateEntry({ keys: splitCsv(value) })
-}
-
-function updateSecondaryKeys(value: string) {
-  updateEntry({ secondary_keys: splitCsv(value) })
 }
 
 function updateEntry(patch: Partial<LorebookEntryNode>) {
@@ -244,27 +235,7 @@ function updateProbability(value: number | null) {
 }
 
 function addChild() {
-  updateEntry({
-    children: [
-      ...props.entry.children,
-      {
-        id: `entry_${Date.now()}_${Math.random().toString(16).slice(2, 6)}`,
-        comment: '新子条目',
-        keys: [],
-        secondary_keys: [],
-        content: '',
-        enabled: true,
-        constant: false,
-        selective: true,
-        priority: 100,
-        position: 'before_char',
-        depth: 4,
-        probability: 100,
-        prevent_recursion: true,
-        children: [],
-      },
-    ],
-  })
+  updateEntry({ children: [...props.entry.children, newEntry('新子条目')] })
 }
 
 function replaceChild(index: number, value: LorebookEntryNode) {
@@ -282,45 +253,22 @@ function removeChild(index: number) {
 }
 
 function moveChild(index: number, offset: -1 | 1) {
-  const target = index + offset
-  if (target < 0 || target >= props.entry.children.length) return
-  const children = [...props.entry.children]
-  const [item] = children.splice(index, 1)
-  children.splice(target, 0, item!)
-  updateEntry({ children })
-}
-
-function move(offset: -1 | 1) {
-  emit('move', offset)
+  updateEntry({ children: moveEntry(props.entry.children, index, offset) })
 }
 </script>
 
 <style scoped>
 .lorebook-tree-branch {
-  --lorebook-tree-branch-border-default: var(--studio-border-default);
-  --lorebook-tree-branch-surface-base: color-mix(
-    in srgb,
-    var(--color-surface-card) 82%,
-    transparent
-  );
-  --lorebook-tree-branch-text-primary: var(--studio-text-strong);
-
-  border-radius: 18px;
-  background: var(--lorebook-tree-branch-surface-base);
-  border: 1px solid var(--studio-border-default);
-}
-
-.lorebook-tree-branch__details {
-  border-radius: 18px;
+  border-top: 1px solid var(--studio-border-default);
 }
 
 .lorebook-tree-branch__summary {
   list-style: none;
   display: flex;
   flex-wrap: wrap;
-  justify-content: space-between;
-  gap: 16px;
-  padding: 14px 16px;
+  align-items: center;
+  gap: 12px;
+  padding-block: 12px;
   cursor: pointer;
 }
 
@@ -328,36 +276,38 @@ function move(offset: -1 | 1) {
   display: none;
 }
 
+.lorebook-tree-branch__summary::before {
+  content: '›';
+  font-size: 18px;
+  color: var(--studio-text-muted);
+}
+
+.lorebook-tree-branch__details[open] > .lorebook-tree-branch__summary::before {
+  transform: rotate(90deg);
+}
+
 .lorebook-tree-branch__summary-main {
   min-width: 0;
   flex: 1;
+  overflow-wrap: anywhere;
 }
 
-.lorebook-tree-branch__title-input {
-  width: 100%;
-  border: none;
-  background: transparent;
-  color: var(--lorebook-tree-branch-text-primary);
-  font-size: 14px;
-  font-weight: 600;
-  padding: 0;
+.lorebook-tree-branch__meta-item,
+.lorebook-tree-branch__state {
+  color: var(--studio-text-muted);
+  font-size: 12px;
 }
 
-.lorebook-tree-branch__meta {
-  display: flex;
-  gap: 10px;
-  flex-wrap: wrap;
-  margin-top: 8px;
-  color: var(--studio-text-subtle);
-  font-size: 11px;
+.lorebook-tree-branch__meta-item {
+  margin-top: 4px;
 }
 
 .lorebook-tree-branch__actions {
-  align-items: flex-start;
+  margin-top: 12px;
 }
 
 .lorebook-tree-branch__body {
-  padding: 0 16px 16px;
+  padding-bottom: 16px;
 }
 
 .lorebook-tree-branch__grid {
@@ -383,15 +333,6 @@ function move(offset: -1 | 1) {
   gap: 10px;
   margin-top: 14px;
   padding-left: 16px;
-  border-left: 2px solid var(--lorebook-tree-branch-border-default);
-}
-
-@media (--breakpoint-lg-down) {
-  .lorebook-tree-branch__summary,
-  .lorebook-tree-branch__actions,
-  .lorebook-tree-branch__grid {
-    grid-template-columns: 1fr;
-    flex-direction: column;
-  }
+  border-left: 2px solid var(--studio-border-default);
 }
 </style>

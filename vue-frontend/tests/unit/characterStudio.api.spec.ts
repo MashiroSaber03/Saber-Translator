@@ -170,6 +170,7 @@ const session = {
 
 const chatState = {
   activeSession: session,
+  activeChatOperationId: null,
   availableGreetings: [],
   documentId: 'doc/id one',
   indexRevision: 2,
@@ -202,6 +203,36 @@ describe('character studio v2 api', () => {
   afterEach(() => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
+  })
+
+  it('rejoins an existing generation on reload and only opens the published revision', async () => {
+    const design = { kind: 'story', nameMode: 'original', setting: '', playerRole: '', direction: '', usePages: false }
+    const finished = { ...document, revision: 4, identity: { ...document.identity, design } }
+    getMock.mockResolvedValueOnce({ ...document, generationOperationId: 'generate-op' })
+      .mockResolvedValueOnce(durableStudioOperation('generate-op', 'completed'))
+      .mockResolvedValueOnce(finished)
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(streamFromChunks([]), {
+      headers: { 'Content-Type': 'text/event-stream' },
+    })))
+    const { getCharacterStudioDocument } = await import('@/api/characterStudio')
+    const card = await getCharacterStudioDocument(document.id)
+    expect(card.revision).toBe(4)
+    expect(card.identity.design).toEqual(design)
+    expect(card).not.toHaveProperty('generationOperationId')
+    expect(postMock).not.toHaveBeenCalled()
+  })
+
+  it('restores persona choices without guessing capabilities from the display name', async () => {
+    const { getCharacterStudioDocument } = await import('@/api/characterStudio')
+    const design = { kind: 'personality', nameMode: 'custom', setting: '', playerRole: '', direction: '向导', usePages: false }
+    const read = (extra: object) => {
+      getMock.mockResolvedValueOnce({ ...document, identity: { ...document.identity, design: { ...design, ...extra } } })
+      return getCharacterStudioDocument(document.id)
+    }
+    expect((await read({})).identity.design?.facets).toHaveLength(7)
+    expect((await read({ facets: ['speech', 'skills'] })).identity.design).toEqual({ ...design, facets: ['speech', 'skills'] })
+    await expect(read({ facets: ['speech', 'unknown'] })).rejects.toThrow('人格提取范围')
+    await expect(read({ facets: [] })).rejects.toThrow('人格提取范围')
   })
 
   it('uses v2 index, stable document IDs, CAS revisions, and durable generation', async () => {
@@ -331,6 +362,7 @@ describe('character studio v2 api', () => {
     getMock
       .mockResolvedValueOnce({
         activeSession: null,
+        activeChatOperationId: null,
         availableGreetings: [],
         documentId: 'doc/id one',
         indexRevision: 7,
@@ -338,6 +370,7 @@ describe('character studio v2 api', () => {
       })
       .mockResolvedValueOnce({
         ...chatState,
+        activeChatOperationId: 'in-flight',
         activeSession: {
           ...session,
           summaryThroughMessageId: 'msg-system',
@@ -369,6 +402,7 @@ describe('character studio v2 api', () => {
       archived_sessions: [],
     })
     expect(importedState.active_session?.messages[0]?.role).toBe('system')
+    expect(importedState.active_chat_operation_id).toBe('in-flight')
     expect(importedState.active_session?.summary_through_message_id).toBe('msg-system')
   })
 

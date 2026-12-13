@@ -184,6 +184,7 @@ const getCharacterStudioIndexMock = vi.fn().mockResolvedValue({
       key_moment_count: 2,
       related_page_count: 1,
       related_page_numbers: [1],
+      profile: '怕黑',
     },
   ],
   count: 1,
@@ -213,6 +214,7 @@ const switchCharacterStudioChatSessionMock = vi.fn()
 const deleteCharacterStudioChatSessionMock = vi.fn()
 const abortCharacterStudioChatOperationMock = vi.fn()
 const streamCharacterStudioChatMessageMock = vi.fn()
+const followStudioOperationMock = vi.fn()
 const editCharacterStudioChatMessageMock = vi.fn()
 const deleteCharacterStudioChatMessageMock = vi.fn()
 const regenerateCharacterStudioChatMessageMock = vi.fn()
@@ -296,6 +298,7 @@ vi.mock('@/api/characterStudio', () => ({
   abortCharacterStudioChatOperation: abortCharacterStudioChatOperationMock,
   getCharacterStudioChatState: getCharacterStudioChatStateMock,
   streamCharacterStudioChatMessage: streamCharacterStudioChatMessageMock,
+  followStudioOperation: followStudioOperationMock,
   editCharacterStudioChatMessage: editCharacterStudioChatMessageMock,
   deleteCharacterStudioChatMessage: deleteCharacterStudioChatMessageMock,
   regenerateCharacterStudioChatMessage: regenerateCharacterStudioChatMessageMock,
@@ -425,6 +428,7 @@ describe('characterStudioStore', () => {
     deleteCharacterStudioChatSessionMock.mockReset()
     abortCharacterStudioChatOperationMock.mockReset()
     streamCharacterStudioChatMessageMock.mockReset()
+    followStudioOperationMock.mockReset()
     editCharacterStudioChatMessageMock.mockReset()
     deleteCharacterStudioChatMessageMock.mockReset()
     regenerateCharacterStudioChatMessageMock.mockReset()
@@ -458,6 +462,7 @@ describe('characterStudioStore', () => {
           key_moment_count: 2,
           related_page_count: 1,
           related_page_numbers: [1],
+          profile: '怕黑',
         },
       ],
       count: 1,
@@ -1270,6 +1275,7 @@ describe('characterStudioStore', () => {
             key_moment_count: 2,
             related_page_count: 1,
             related_page_numbers: [1],
+            profile: '怕黑',
           },
         ],
         count: 0,
@@ -1296,11 +1302,14 @@ describe('characterStudioStore', () => {
     getCharacterStudioDocumentMock.mockResolvedValueOnce(candidateDocument)
 
     await store.loadWorkspace('book-demo')
-    await store.createDocumentFromCandidate('candidate-role')
+    const design = { kind: 'story', nameMode: 'original', setting: '', playerRole: '', direction: '', usePages: true } as const
+    const id = await store.createDocumentFromCandidate({ candidateId: 'candidate-role', design })
 
     expect(createCharacterStudioDocumentMock).toHaveBeenCalledWith('book-demo', {
       candidate_id: 'candidate-role',
+      design,
     })
+    expect(id).toBe(candidateDocument.id)
     expect(store.currentDocument?.identity.name).toBe('候选角色')
     expect(store.currentDocument?.identity.description).toBe('')
     expect(store.currentDocument?.coreMessages.first_message).toBe('')
@@ -1423,6 +1432,42 @@ describe('characterStudioStore', () => {
       '编辑后的用户消息',
       '新的回答',
     ])
+  })
+
+  it.each(['send', 'rewrite'])('resumes a pending %s without resubmitting or overwriting a saved reply', async kind => {
+    const { useCharacterStudioStore } = await import('@/stores/characterStudioStore')
+    const store = useCharacterStudioStore()
+    const saved = deepClone(conversationChatSession)
+    if (kind === 'send') saved.messages.pop()
+    getCharacterStudioChatStateMock.mockResolvedValueOnce({
+      doc_id: 'doc_alpha', active_session: saved, active_chat_operation_id: 'pending-chat',
+      archived_sessions: [], available_greetings: [],
+    })
+    const finished = deferred<void>()
+    const updated = deepClone(conversationChatSession)
+    updated.messages[2]!.content = '已保存的完整回复'
+    followStudioOperationMock.mockImplementationOnce(async (_id, _session, onEvent) => {
+      onEvent({ type: 'assistant_delta', delta: '部分回复', content: '部分回复' })
+      await finished.promise
+      onEvent({ type: 'state', session: updated })
+    })
+    await store.loadWorkspace('book-demo')
+    await store.openDocument('doc_alpha')
+    expect(followStudioOperationMock).toHaveBeenCalledWith(
+      'pending-chat', saved.session_id, expect.any(Function), expect.any(AbortSignal),
+    )
+    expect(store.activeChatOperationId).toBe('pending-chat')
+    expect(store.isChatStreaming).toBe(true)
+    expect(store.activeChatSession?.messages).toHaveLength(3)
+    expect(store.activeChatSession?.messages[2]?.content).toBe(
+      kind === 'send' ? '部分回复' : saved.messages[2]!.content,
+    )
+    await store.sendChatMessage('不能重复提交')
+    expect(streamCharacterStudioChatMessageMock).not.toHaveBeenCalled()
+    finished.resolve()
+    await vi.waitFor(() => expect(store.isChatStreaming).toBe(false))
+    expect(store.activeChatOperationId).toBeNull()
+    expect(store.activeChatSession?.messages).toEqual(updated.messages)
   })
 
   it('streams user-message edits with the same busy and abort state as ordinary chat', async () => {

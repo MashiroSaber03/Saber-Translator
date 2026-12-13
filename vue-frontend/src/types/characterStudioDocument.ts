@@ -1,4 +1,14 @@
 import type { ExportDiagnostic } from './characterStudioApi'
+import type { components } from '@/api/generated/v2'
+
+export type StudioCardDesign = components['schemas']['StudioCardDesign']
+export type StudioPersonalityFacet = components['schemas']['StudioPersonalityFacet']
+
+export interface StudioCandidateCreation {
+  candidateId: string
+  design: StudioCardDesign
+  title?: string
+}
 
 export type CharacterStudioSection =
   | 'identity'
@@ -90,6 +100,7 @@ export interface CharacterStudioDocument {
   }
   identity: {
     name: string
+    design?: StudioCardDesign
     aliases: string[]
     description: string
     personality: string

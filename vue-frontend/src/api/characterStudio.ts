@@ -1,6 +1,7 @@
 import { downloadBlob, readApiErrorMessage } from './download'
 import { readSseStream } from './sse'
 import { waitForOperation } from '@/api/v2/operations'
+import { allFacets, coreFacets } from '@/config/studioPersonality'
 import {
   activateV2StudioSession,
   abortV2StudioSession,
@@ -40,6 +41,7 @@ import type {
   CharacterStudioGenerationSection,
   CharacterStudioIndex,
   CharacterStudioSection,
+  StudioCardDesign,
   ExportDiagnostic,
 } from '@/types/characterStudio'
 import {
@@ -287,6 +289,32 @@ function mapStateTask(
   }
 }
 
+function mapDesign(value: unknown): StudioCardDesign {
+  const keys = ['kind', 'nameMode', 'setting', 'playerRole', 'direction', 'usePages']
+  const raw = exactObject(value, [...keys, 'facets'], keys, '角色卡创建设置')
+  const { kind, nameMode } = raw
+  if ((kind !== 'story' && kind !== 'personality')
+      || (nameMode !== 'original' && nameMode !== 'custom' && nameMode !== 'unbound')) {
+    throw new Error('角色卡类型或命名方式无效')
+  }
+  const design: StudioCardDesign = {
+    kind, nameMode,
+    setting: stringValue(raw.setting, '故事起点'),
+    playerRole: stringValue(raw.playerRole, '用户身份'),
+    direction: stringValue(raw.direction, '创作要求'),
+    usePages: booleanValue(raw.usePages, '查阅原作'),
+  }
+  if (kind === 'personality' || raw.facets !== undefined) {
+    const selected = raw.facets === undefined ? coreFacets : stringArray(raw.facets, '人格提取范围')
+    const facets = allFacets.filter(key => selected.includes(key))
+    if (kind !== 'personality' || !facets.length || facets.length !== selected.length) {
+      throw new Error('人格提取范围无效')
+    }
+    design.facets = facets
+  }
+  return design
+}
+
 function mapDocument(value: unknown): CharacterStudioDocument {
   const raw = exactObject(
     value,
@@ -309,7 +337,7 @@ function mapDocument(value: unknown): CharacterStudioDocument {
   const meta = exactObject(raw.meta, ['title', 'tags'], ['title', 'tags'], '角色文档.meta')
   const identity = exactObject(
     raw.identity,
-    ['name', 'aliases', 'description', 'personality', 'scenario'],
+    ['name', 'aliases', 'description', 'personality', 'scenario', 'design'],
     ['name', 'aliases', 'description', 'personality', 'scenario'],
     '角色文档.identity',
   )
@@ -349,6 +377,7 @@ function mapDocument(value: unknown): CharacterStudioDocument {
     },
     identity: {
       name: title,
+      ...(identity.design === undefined ? {} : { design: mapDesign(identity.design) }),
       aliases: stringArray(identity.aliases, '角色文档.identity.aliases'),
       description: stringValue(identity.description, '角色文档.identity.description'),
       personality: stringValue(identity.personality, '角色文档.identity.personality'),
@@ -498,8 +527,8 @@ function mapSessionSummary(value: unknown, label: string): CharacterStudioChatSe
 function mapChatState(value: unknown): CharacterStudioChatState {
   const raw = exactObject(
     value,
-    ['documentId', 'indexRevision', 'sessions', 'activeSession', 'availableGreetings'],
-    ['documentId', 'indexRevision', 'sessions', 'activeSession', 'availableGreetings'],
+    ['documentId', 'indexRevision', 'sessions', 'activeSession', 'activeChatOperationId', 'availableGreetings'],
+    ['documentId', 'indexRevision', 'sessions', 'activeSession', 'activeChatOperationId', 'availableGreetings'],
     '角色聊天状态',
   )
   const summaries = arrayValue(raw.sessions, '角色聊天状态.sessions').map((item, index) =>
@@ -509,6 +538,7 @@ function mapChatState(value: unknown): CharacterStudioChatState {
     doc_id: nonEmptyString(raw.documentId, '角色聊天状态.documentId'),
     index_revision: integerValue(raw.indexRevision, '角色聊天状态.indexRevision', 1),
     active_session: raw.activeSession === null ? null : mapSession(raw.activeSession),
+    active_chat_operation_id: nullableString(raw.activeChatOperationId, '角色聊天状态.activeChatOperationId'),
     archived_sessions: summaries.filter(item => item.archived_at !== null),
     available_greetings: arrayValue(raw.availableGreetings, '角色聊天状态.availableGreetings').map((item, index) => {
       const label = `角色聊天状态.availableGreetings[${index}]`
@@ -591,15 +621,17 @@ export async function getCharacterStudioIndex(bookId: string): Promise<Character
   )
   booleanValue(candidateStatus.available, '角色工作室索引.candidateStatus.available')
   nullableString(candidateStatus.reason, '角色工作室索引.candidateStatus.reason')
-  const documents = arrayValue(indexPayload.documents, '角色工作室索引.documents').map((item, itemIndex) => {
+  const documents = arrayValue(indexPayload.documents, '角色工作室索引.documents').map<CharacterStudioIndex['documents'][number]>((item, itemIndex) => {
     const label = `角色工作室索引.documents[${itemIndex}]`
     const document = exactObject(
       item,
-      ['documentId', 'title', 'kind', 'revision', 'avatarAssetId', 'hasAvatar', 'sourceCharacter', 'tags', 'isFavorite', 'updatedAt'],
+      ['documentId', 'title', 'kind', 'revision', 'avatarAssetId', 'hasAvatar', 'sourceCharacter', 'tags', 'isFavorite', 'updatedAt', 'cardKind', 'lorebookName'],
       ['documentId', 'title', 'kind', 'revision', 'avatarAssetId', 'hasAvatar', 'sourceCharacter', 'tags', 'isFavorite', 'updatedAt'],
       label,
     )
     const kind = stringValue(document.kind, `${label}.kind`)
+    const cardKind = document.cardKind
+    if (cardKind !== undefined && cardKind !== 'story' && cardKind !== 'personality') throw new Error(`${label}.cardKind无效`)
     if (!['analysis', 'imported', 'manual'].includes(kind)) throw new Error(`${label}.kind无效`)
     nullableString(document.avatarAssetId, `${label}.avatarAssetId`)
     integerValue(document.revision, `${label}.revision`, 1)
@@ -607,6 +639,8 @@ export async function getCharacterStudioIndex(bookId: string): Promise<Character
       id: nonEmptyString(document.documentId, `${label}.documentId`),
       title: nonEmptyString(document.title, `${label}.title`),
       origin: kind as CharacterStudioIndex['documents'][number]['origin'],
+      cardKind,
+      lorebookName: document.lorebookName === undefined ? undefined : stringValue(document.lorebookName, `${label}.lorebookName`),
       source_character: nullableString(document.sourceCharacter, `${label}.sourceCharacter`),
       updated_at: dateValue(document.updatedAt, `${label}.updatedAt`),
       tags: stringArray(document.tags, `${label}.tags`),
@@ -630,8 +664,8 @@ export async function getCharacterStudioIndex(bookId: string): Promise<Character
       ['characterId', 'name', 'aliases', 'description', 'personality', 'arc', 'firstAppearancePage', 'keyMomentCount', 'relatedPageCount', 'relatedPageNumbers'],
       label,
     )
-    stringValue(candidate.description, `${label}.description`)
-    stringValue(candidate.personality, `${label}.personality`)
+    const description = stringValue(candidate.description, `${label}.description`)
+    const personality = stringValue(candidate.personality, `${label}.personality`)
     stringValue(candidate.arc, `${label}.arc`)
     const firstAppearancePage = candidate.firstAppearancePage === null
       ? null
@@ -640,6 +674,7 @@ export async function getCharacterStudioIndex(bookId: string): Promise<Character
       id: nonEmptyString(candidate.characterId, `${label}.characterId`),
       name: nonEmptyString(candidate.name, `${label}.name`),
       aliases: stringArray(candidate.aliases, `${label}.aliases`),
+      profile: personality.trim() || description.trim(),
       first_appearance_page: firstAppearancePage,
       key_moment_count: integerValue(candidate.keyMomentCount, `${label}.keyMomentCount`, 0),
       related_page_count: integerValue(candidate.relatedPageCount, `${label}.relatedPageCount`, 0),
@@ -659,11 +694,11 @@ export async function getCharacterStudioIndex(bookId: string): Promise<Character
 
 export async function createCharacterStudioDocument(
   bookId: string,
-  payload: { candidate_id: string; title?: string } | { candidate_id?: never; title: string }
+  payload: { candidate_id: string; title?: string; design?: StudioCardDesign } | { candidate_id?: never; title: string }
 ): Promise<CharacterStudioDocument> {
   const command = payload.candidate_id === undefined
     ? { title: payload.title }
-    : { candidateId: payload.candidate_id, title: payload.title }
+    : { candidateId: payload.candidate_id, title: payload.title, design: payload.design }
   const document = await createV2StudioDocument(bookId, command)
   const mapped = mapDocument(document)
   if (mapped.bookId !== bookId) throw new Error('新建角色文档书籍身份不匹配')
@@ -671,7 +706,12 @@ export async function createCharacterStudioDocument(
 }
 
 export async function getCharacterStudioDocument(docId: string): Promise<CharacterStudioDocument> {
-  const document = mapDocument(await getV2StudioDocument(docId))
+  let payload = await getV2StudioDocument(docId)
+  if (payload.generationOperationId) {
+    await waitForStudioGeneration(docId, payload.generationOperationId)
+    payload = await getV2StudioDocument(docId)
+  }
+  const document = mapDocument(payload)
   if (document.id !== docId) throw new Error('角色文档身份不匹配')
   return document
 }
@@ -705,16 +745,20 @@ export async function deleteCharacterStudioDocument(docId: string): Promise<void
   }
 }
 
+async function waitForStudioGeneration(docId: string, operationId: string) {
+  const operation = await waitForOperation(operationId)
+  if (operation.kind !== 'studio_generate' || operation.studioDocumentId !== docId) {
+    throw new Error('角色文档生成操作身份不匹配')
+  }
+}
+
 export async function generateCharacterStudioSection(
   docId: string,
   baseRevision: number,
   section: CharacterStudioGenerationSection
 ): Promise<CharacterStudioDocument> {
   const accepted = await generateV2StudioDocument(docId, baseRevision, section)
-  const operation = await waitForOperation(accepted.operationId)
-  if (operation.kind !== 'studio_generate' || operation.studioDocumentId !== docId) {
-    throw new Error('角色文档生成操作身份不匹配')
-  }
+  await waitForStudioGeneration(docId, accepted.operationId)
   return getCharacterStudioDocument(docId)
 }
 
@@ -735,9 +779,7 @@ export async function validateCharacterStudioDocument(
   )
   integerValue(validation.documentRevision, '角色文档校验结果.documentRevision', 1)
   const diagnostics = mapDiagnostics(validation.diagnostics, '角色文档校验结果.diagnostics')
-  const refreshed = await getV2StudioDocument(docId)
-  const document = mapDocument(refreshed)
-  if (document.id !== docId) throw new Error('校验后的角色文档身份不匹配')
+  const document = await getCharacterStudioDocument(docId)
   return {
     ...diagnostics,
     document,
@@ -950,7 +992,7 @@ export type CharacterStudioChatStreamEvent =
   | { type: 'assistant_delta'; delta: string; content: string }
   | { type: 'state'; session: CharacterStudioChatSession }
 
-async function followStudioOperation(
+export async function followStudioOperation(
   operationId: string,
   sessionId: string,
   onEvent: (event: CharacterStudioChatStreamEvent) => void,

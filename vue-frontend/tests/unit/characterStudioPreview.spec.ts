@@ -459,6 +459,17 @@ describe('CharacterStudioPreview workspace', () => {
     expect(sessionListStyle).not.toContain('100vw')
   })
 
+  it('formats narrated actions safely without interpreting the user input', () => {
+    const session = structuredClone(conversationSessionStub)
+    session.messages[0]!.content = '*放下书* 你好 <script>unsafe()</script>'
+    session.messages[1]!.content = '*保留原文*'
+    const wrapper = mountPreview({ session })
+    const messages = wrapper.findAll('[data-testid="studio-chat-message"]')
+    expect(messages[0]!.get('em').text()).toBe('放下书')
+    expect(messages[0]!.text()).not.toContain('unsafe')
+    expect(messages[1]!.text()).toContain('*保留原文*')
+  })
+
   it('renders Studio chat messages through product message bubbles and action rows', () => {
     const wrapper = mountPreview({
       session: conversationSessionStub,
@@ -530,6 +541,21 @@ describe('CharacterStudioPreview workspace', () => {
     expect((button.element as HTMLButtonElement).disabled).toBe(!enabled)
     await button.trigger('click')
     expect(wrapper.emitted('summarize-session')?.length || 0).toBe(enabled ? 1 : 0)
+  })
+
+  it('shows the actual memory boundary and lets a reader return to the last message', async () => {
+    const wrapper = mountPreview({ session: {
+      ...conversationSessionStub,
+      summary_blocks: [{ summary: '一起上车' }],
+      summary_through_message_id: 'msg-open',
+    } })
+    expect(wrapper.get('.chat-workspace__memory summary').text()).toContain('前 1 条消息')
+    const list = wrapper.get('.studio-message-list')
+    Object.defineProperty(list.element, 'scrollHeight', { value: 1000 })
+    await list.trigger('scroll')
+    await wrapper.get('.studio-message-list__latest').trigger('click')
+    expect(list.element.scrollTop).toBe(1000)
+    expect(wrapper.find('.studio-message-list__latest').exists()).toBe(false)
   })
 
   it('renders chat / assistant / runtime tabs through public tab controls', () => {

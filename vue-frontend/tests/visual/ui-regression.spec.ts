@@ -1324,6 +1324,7 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
   if (path === '/api/v2/studio/documents/demo-doc/chat') {
     await fulfillJson({
       activeSession: demoV2StudioSession,
+      activeChatOperationId: null,
       availableGreetings: [
         {
           greetingId: 'first_message',
@@ -1347,7 +1348,7 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
           updatedAt: fixtureTimestamp,
         },
       ],
-    })
+    } satisfies V2Schema<'StudioChatState'>)
     return
   }
 
@@ -3373,6 +3374,7 @@ test('narrow continuation workspace fits the viewport and opens each side pane o
 test('character studio empty workspace keeps its layout contract', async ({ page }) => {
   await page.goto('/insight/character-studio?book=demo-book')
   await expect(page.locator('.studio-page')).toBeVisible()
+  await expect(page.getByRole('button', { name: '选择角色', exact: true })).toBeVisible()
   await expect(page).toHaveScreenshot('character-studio-empty.png', {
     fullPage: true,
     animations: 'disabled',
@@ -3401,6 +3403,64 @@ test('character studio editor and preview keep split workspace contract', async 
     fullPage: true,
     animations: 'disabled',
   })
+})
+
+test('character studio keeps the profile and submit action usable when expanding creation options', async ({ page }) => {
+  await page.route('**/studio/books/demo-book/candidates', route => route.fulfill({
+    json: {
+      available: true, reason: null,
+      items: [{
+        characterId: 'demo-character', name: '绫濑澪', aliases: [], description: '',
+        personality: '怕打雷，关心同伴。', arc: '', firstAppearancePage: 1,
+        keyMomentCount: 3, relatedPageCount: 2, relatedPageNumbers: [1, 2],
+      }],
+    },
+  }))
+  for (const [width, height] of [[1280, 720], [390, 750]] as const) {
+    await page.setViewportSize({ width, height })
+    await page.goto('/insight/character-studio?book=demo-book')
+    await page.getByRole('button', { name: '选择角色', exact: true }).click()
+    await page.getByRole('button', { name: '选择绫濑澪' }).click()
+    const action = page.getByRole('button', { name: '生成剧情卡' })
+    await page.getByText('自定义设定').click()
+    await expect(action).toBeInViewport({ ratio: 1 })
+    await expect(page.getByText('怕打雷，关心同伴。')).toBeVisible()
+    await page.getByLabel('剧情方向').fill('只去图书馆找线索')
+    await expect(action).toBeInViewport({ ratio: 1 })
+    await page.getByRole('button', { name: '人格角色卡' }).click()
+    const scope = page.getByRole('region', { name: '人格提取范围' })
+    await expect(scope.getByRole('tab', { name: '纯粹人格' })).toHaveAttribute('aria-selected', 'true')
+    await scope.getByRole('button', { name: /自选内容/ }).click()
+    await scope.getByRole('checkbox', { name: '知识与特长' }).check()
+    await expect(scope.locator('input:checked')).toHaveCount(8)
+    await expect(page.getByRole('button', { name: '生成人格卡' })).toBeInViewport({ ratio: 1 })
+    expect(await scope.evaluate(el => el.scrollWidth - el.clientWidth)).toBeLessThanOrEqual(1)
+    await scope.getByRole('button', { name: /收起选项/ }).click()
+    await expect(scope).toContainText('纯粹人格 + 知识与特长')
+    await page.getByRole('tab', { name: '自定义名字' }).click()
+    await page.getByLabel('角色名字').fill('林澄')
+    await expect(page.getByRole('button', { name: '生成人格卡' })).toBeInViewport({ ratio: 1 })
+  }
+})
+
+test('character studio opens chat on phones and exposes the editor and export without scrolling', async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 844 })
+  await page.unroute('**/*')
+  await prepareVisualPage(page, { bookshelfHasBook: true, studioDocuments: true })
+  await page.goto('/insight/character-studio?book=demo-book')
+  await expect(page.getByRole('button', { name: '发送消息' })).toBeInViewport()
+  await expect(page.getByTestId('editor-scroll')).toBeHidden()
+  await page.getByRole('button', { name: '角色资源' }).click()
+  await page.getByRole('tab', { name: '我的角色卡' }).click()
+  await expect(page.locator('.document-list-pane__item').first()).toBeInViewport()
+  await expect(page.locator('.candidate-list-pane')).toBeHidden()
+  await page.keyboard.press('Escape')
+  await page.getByRole('tab', { name: '编辑角色卡' }).click()
+  await expect(page.getByTestId('editor-scroll')).toBeVisible()
+  await expect(page.getByTestId('chat-scroll')).toBeHidden()
+  await page.getByRole('tab', { name: '对话', exact: true }).click()
+  await page.getByRole('button', { name: '导出区' }).click()
+  await expect(page.getByText('导出 V3 JSON', { exact: true })).toBeVisible()
 })
 
 test('character studio panes keep independent scroll containers', async ({ page }) => {

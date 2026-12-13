@@ -11,6 +11,7 @@ const props = withDefaults(defineProps<{
   resizerLabel?: string
   leftScrollTestId?: string
   rightScrollTestId?: string
+  compactPane?: 'left' | 'right'
 }>(), {
   leftPaneWidth: 50,
   min: 30,
@@ -105,6 +106,7 @@ onUnmounted(stopResize)
   <div
     ref="rootRef"
     class="product-split-workspace"
+    :data-compact-pane="compactPane"
     :class="{ 'product-split-workspace--resizing': resizing }"
     :aria-label="ariaLabel"
     :style="workspaceStyle"
@@ -199,7 +201,12 @@ onUnmounted(stopResize)
     display: none;
   }
 
-  .product-split-workspace__scroll {
+  .product-split-workspace[data-compact-pane="left"] > .product-split-workspace__pane--right,
+  .product-split-workspace[data-compact-pane="right"] > .product-split-workspace__pane--left {
+    display: none;
+  }
+
+  .product-split-workspace:not([data-compact-pane]) .product-split-workspace__scroll {
     height: auto;
     overflow: visible;
   }

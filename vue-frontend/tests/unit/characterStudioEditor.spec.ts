@@ -630,7 +630,7 @@ describe('CharacterStudioEditor tabs', () => {
     }
   })
 
-  it('renders the no-document onboarding state through product feedback and record cards', () => {
+  it('lets the user start from the empty workspace', async () => {
     const source = readFileSync(
       resolve(process.cwd(), 'src/components/insight/studio/CharacterStudioEditor.vue'),
       'utf8'
@@ -662,12 +662,13 @@ describe('CharacterStudioEditor tabs', () => {
       eyebrow: '角色工坊',
       iconName: 'users',
       role: 'note',
-      title: '选择或创建角色文档',
+      title: '从一个角色开始',
     })
-    expect(wrapper.text()).toContain('打开角色资源')
+    await wrapper.get('.studio-editor__onboarding button').trigger('click')
+    expect(wrapper.emitted('open-resource')).toHaveLength(1)
     expect(wrapper.findAllComponents(ProductRecordCard).map(card => card.text())).toEqual([
-      expect.stringContaining('从候选开始'),
-      expect.stringContaining('空白新建或导入'),
+      expect.stringContaining('剧情角色卡'),
+      expect.stringContaining('人格角色卡'),
     ])
   })
 
@@ -865,7 +866,7 @@ describe('CharacterStudioEditor tabs', () => {
 
   it('swaps a promoted alternate greeting with the previous primary greeting', async () => {
     const wrapper = mountHarness()
-    const greetingsTab = wrapper.findAll('button').find(button => button.text().includes('问候语'))
+    const greetingsTab = wrapper.findAll('button').find(button => button.text().includes('开场与对话'))
     expect(greetingsTab).toBeDefined()
     await greetingsTab!.trigger('click')
 
@@ -948,7 +949,7 @@ describe('CharacterStudioEditor tabs', () => {
 
     expect(wrapper.text()).toContain('概览')
     expect(wrapper.text()).toContain('角色设定')
-    expect(wrapper.text()).toContain('问候语')
+    expect(wrapper.text()).toContain('开场与对话')
     expect(wrapper.text()).toContain('脚本任务')
     expect(wrapper.findAll('.studio-overview-tab__quick-card')).toHaveLength(4)
     expect(wrapper.get('button[aria-label="打开世界书"]').text()).toContain('条知识')
@@ -963,7 +964,7 @@ describe('CharacterStudioEditor tabs', () => {
     const description = wrapper.find('textarea')
     await description.setValue('新的角色简介')
 
-    await getTab(wrapper, '问候语').trigger('click')
+    await getTab(wrapper, '开场与对话').trigger('click')
     await getTab(wrapper, '角色设定').trigger('click')
 
     const currentValue = wrapper.find('textarea').element as HTMLTextAreaElement
@@ -1001,7 +1002,7 @@ describe('CharacterStudioEditor tabs', () => {
   it('renders dialogue metadata fields through shared form primitives', async () => {
     const wrapper = mountHarness()
 
-    await getTab(wrapper, '问候语').trigger('click')
+    await getTab(wrapper, '开场与对话').trigger('click')
 
     const metadataLabels = wrapper
       .findAllComponents(UiField)
@@ -1011,7 +1012,7 @@ describe('CharacterStudioEditor tabs', () => {
     expect(metadataLabels).toEqual([
       '示例对话',
       '系统提示词（System Prompt）',
-      '历史后置说明（Post History）',
+      '回复前提醒（Post History）',
       '备注',
       '角色版本',
     ])
@@ -1019,6 +1020,22 @@ describe('CharacterStudioEditor tabs', () => {
     expect(wrapper.get('#studioMessageExample').exists()).toBe(true)
     expect(wrapper.get('label[for="studioCharacterVersion"]').exists()).toBe(true)
     expect(wrapper.get('#studioCharacterVersion').exists()).toBe(true)
+  })
+
+  it('describes the actual lorebook trigger window for each card kind', async () => {
+    document.identity.design = {
+      kind: 'personality', nameMode: 'unbound', facets: ['speech'],
+      setting: '', playerRole: '', direction: '', usePages: false,
+    }
+    const persona = mountHarness()
+    await getTab(persona, '世界书').trigger('click')
+    expect(persona.text()).toContain('按你本次发言的关键词触发')
+    document.identity.design = {
+      kind: 'story', nameMode: 'original', setting: '', playerRole: '', direction: '', usePages: true,
+    }
+    const story = mountHarness()
+    await getTab(story, '世界书').trigger('click')
+    expect(story.text()).toContain('开场和你最近两轮')
   })
 
   it('renders export download cards through the product record-card contract', async () => {
@@ -1144,6 +1161,18 @@ describe('CharacterStudioEditor tabs', () => {
     expect(validationWrapper.text()).toContain('诊断中...')
   })
 
+  it('treats a voice-only personality card as existing content even without a description', () => {
+    document.identity.design = {
+      kind: 'personality', nameMode: 'custom', facets: ['speech'],
+      setting: '', playerRole: '', direction: '', usePages: false,
+    }
+    document.identity.description = document.identity.scenario = document.coreMessages.first_message = ''
+    const wrapper = mountHarness()
+    expect(wrapper.text()).toContain('重新生成整卡')
+    expect(wrapper.text()).not.toContain('尚未填写简介')
+    expect(wrapper.get('.studio-hero-section__description').text()).toBe(document.identity.personality)
+  })
+
   it('shows full card generation entry and loading copy', () => {
     const idleWrapper = mountHarness()
     expect(idleWrapper.text()).toContain('AI 一键补全整卡')
@@ -1181,7 +1210,7 @@ describe('CharacterStudioEditor tabs', () => {
       }
     )
 
-    expect(wrapper.text()).toContain('整卡补全中...')
+    expect(wrapper.text()).toContain('正在生成角色卡…')
   })
 
   it('uses the checkbox label as a click target for each protected section', async () => {

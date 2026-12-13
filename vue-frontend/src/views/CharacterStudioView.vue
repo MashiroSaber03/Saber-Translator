@@ -11,7 +11,7 @@
       @save="saveNow"
       @validate="validate"
       @open-resource="store.resourcePanelOpen = true"
-      @open-export="store.activeEditorTab = 'export'"
+      @open-export="openExport"
     />
 
     <ProductEmptyState
@@ -38,8 +38,25 @@
         </template>
       </ProductStatusBanner>
 
+      <ProductStatusBanner
+        v-if="!store.currentDocument && store.isDocumentLoading"
+        class="studio-page__workspace-error-banner"
+        role="status"
+      >
+        正在读取角色卡，若有正在进行的生成，会在完成后自动打开。
+      </ProductStatusBanner>
+      <ProductSegmentedTabs
+        v-if="store.currentDocument"
+        class="studio-page__compact-tabs"
+        aria-label="角色工作区"
+        :tabs="[{ id: 'right', label: '对话' }, { id: 'left', label: '编辑角色卡' }]"
+        :active-tab="compactPane"
+        @update:active-tab="compactPane = $event === 'left' ? 'left' : 'right'"
+      />
       <ProductSplitWorkspace
+        v-show="store.currentDocument || !store.isDocumentLoading"
         v-model:left-pane-width="leftPaneWidth"
+        :compact-pane="store.currentDocument ? compactPane : 'left'"
         class="studio-page__workspace-shell"
         aria-label="角色工坊工作区"
         resizer-label="调整编辑区和预览区宽度"
@@ -63,6 +80,7 @@
               @update:active-tab="store.activeEditorTab = $event"
               @update:active-script-tab="store.activeScriptTab = $event"
               @save="saveNow"
+              @open-resource="store.resourcePanelOpen = true"
               @generate="generateSection"
               @validate="validate"
               @delete="deleteCurrent"
@@ -164,15 +182,18 @@ import AppShell from '@/components/ui/AppShell.vue'
 import BaseModal from '@/components/common/BaseModal.vue'
 import ProductEmptyState from '@/components/product/ProductEmptyState.vue'
 import ProductSplitWorkspace from '@/components/product/ProductSplitWorkspace.vue'
+import ProductSegmentedTabs from '@/components/product/ProductSegmentedTabs.vue'
 import ProductStatusBanner from '@/components/product/ProductStatusBanner.vue'
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import { onBeforeRouteLeave, onBeforeRouteUpdate, useRouter } from 'vue-router'
 import { useCharacterStudioStore } from '@/stores/characterStudioStore'
 import { useBookshelfStore } from '@/stores/bookshelfStore'
 import { confirmProductAction } from '@/composables/useProductConfirm'
+import { isStudioCardRegeneration } from '@/utils/characterStudioDocumentContent'
 import type {
   CharacterStudioChatSessionSummary,
   CharacterStudioGenerationSection,
+  StudioCandidateCreation,
 } from '@/types/characterStudio'
 import CharacterStudioSidebar from '@/components/insight/studio/CharacterStudioSidebar.vue'
 import CharacterStudioEditor from '@/components/insight/studio/CharacterStudioEditor.vue'
@@ -190,7 +211,8 @@ const bookshelfStore = useBookshelfStore()
 const PANE_WIDTH_MIN = 35
 const PANE_WIDTH_MAX = 70
 const PANE_WIDTH_STEP = 2
-const leftPaneWidth = ref(52)
+const leftPaneWidth = ref(43)
+const compactPane = ref<'left' | 'right'>('right')
 let hydrateRequestId = 0
 
 const currentBookTitle = computed(() => {
@@ -274,45 +296,40 @@ function goBack() {
   void router.push({ name: 'insight', query: { book: props.bookId, tab: 'experimental' } })
 }
 
-async function openDocument(docId: string) {
-  const ok = await runAction(() => store.openDocument(docId))
-  if (!ok) return
+function showDocument(pane: 'left' | 'right') {
+  if (!props.bookId || !store.currentDocument) return
   store.resourcePanelOpen = false
-  if (!props.bookId) return
-  void router.replace({ name: 'character-studio', query: { book: props.bookId, doc: docId } })
+  compactPane.value = pane
+  void router.replace({
+    name: 'character-studio',
+    query: { book: props.bookId, doc: store.currentDocument.id },
+  })
+}
+
+function openExport() {
+  compactPane.value = 'left'
+  store.activeEditorTab = 'export'
+}
+
+async function openDocument(docId: string) {
+  if (await runAction(() => store.openDocument(docId))) showDocument('right')
 }
 
 async function createManual() {
-  const ok = await runAction(() => store.createManualDocument())
-  if (!ok) return
-  store.resourcePanelOpen = false
-  if (!props.bookId || !store.currentDocument) return
-  void router.replace({
-    name: 'character-studio',
-    query: { book: props.bookId, doc: store.currentDocument.id },
-  })
+  if (await runAction(() => store.createManualDocument())) showDocument('left')
 }
 
-async function createFromCandidate(candidateId: string) {
-  const ok = await runAction(() => store.createDocumentFromCandidate(candidateId))
-  if (!ok) return
-  store.resourcePanelOpen = false
-  if (!props.bookId || !store.currentDocument) return
-  void router.replace({
-    name: 'character-studio',
-    query: { book: props.bookId, doc: store.currentDocument.id },
-  })
+async function createFromCandidate(request: StudioCandidateCreation) {
+  const id = await store.createDocumentFromCandidate(request).catch(() => undefined)
+  if (!id || id !== store.currentDocument?.id) return
+  showDocument('left')
+  if (await runAction(() => store.generateSection('full')) && id === store.currentDocument?.id) {
+    compactPane.value = 'right'
+  }
 }
 
 async function importFile(file: File) {
-  const ok = await runAction(() => store.importFile(file))
-  if (!ok) return
-  store.resourcePanelOpen = false
-  if (!props.bookId || !store.currentDocument) return
-  void router.replace({
-    name: 'character-studio',
-    query: { book: props.bookId, doc: store.currentDocument.id },
-  })
+  if (await runAction(() => store.importFile(file))) showDocument('right')
 }
 
 async function importWorldbook(file: File) {
@@ -332,6 +349,15 @@ async function validate() {
 }
 
 async function generateSection(section: CharacterStudioGenerationSection) {
+  const doc = store.currentDocument
+  if (section === 'full' && doc && isStudioCardRegeneration(doc)) {
+    const confirmed = await confirmProductAction({
+      title: '重新生成整卡',
+      message: '将按当前生成偏好重写未钉住的角色设定、开场白和世界书。已有对话会保留。',
+      confirmText: '重新生成',
+    })
+    if (!confirmed || doc.id !== store.currentDocument?.id) return
+  }
   await runAction(() => store.generateSection(section))
 }
 
@@ -524,6 +550,10 @@ watch(
   flex-direction: column;
 }
 
+.studio-page__compact-tabs {
+  display: none;
+}
+
 .studio-page__workspace-shell {
   flex: 1;
   min-height: 0;
@@ -592,21 +622,9 @@ watch(
 }
 
 @media (--breakpoint-md-down) {
-  .studio-page__workspace-shell {
-    overflow-y: auto;
-    grid-template-rows: max-content max-content;
-    align-content: start;
-  }
-
-  .studio-page__workspace-slot-content,
-  .studio-page__workspace-slot-content > .studio-editor {
-    height: auto;
-    min-height: 0;
-  }
-
-  .studio-page__workspace-slot-content > .character-studio-preview {
-    height: 640px;
-    min-height: 640px;
+  .studio-page__compact-tabs {
+    display: flex;
+    margin: 8px 8px 0;
   }
 }
 </style>

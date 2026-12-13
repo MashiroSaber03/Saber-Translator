@@ -277,11 +277,11 @@ describe('CharacterStudioView workspace shell', () => {
     expect(resizer.attributes('aria-orientation')).toBe('vertical')
     expect(resizer.attributes('aria-valuemin')).toBe('35')
     expect(resizer.attributes('aria-valuemax')).toBe('70')
-    expect(resizer.attributes('aria-valuenow')).toBe('52')
+    expect(resizer.attributes('aria-valuenow')).toBe('43')
 
     await resizer.trigger('keydown', { key: 'ArrowRight' })
 
-    expect(resizer.attributes('aria-valuenow')).toBe('54')
+    expect(resizer.attributes('aria-valuenow')).toBe('45')
   })
 
   it('shows store error message in the workspace shell', async () => {

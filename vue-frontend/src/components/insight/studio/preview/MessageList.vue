@@ -1,5 +1,7 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { onMounted, ref, watch } from 'vue'
+import { marked } from 'marked'
+import { sanitizeHtml } from '@/utils/sanitizeHtml'
 import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import ProductEmptyState from '@/components/product/ProductEmptyState.vue'
 import ProductMessageBubble from '@/components/product/ProductMessageBubble.vue'
@@ -32,6 +34,28 @@ const emit = defineEmits<{
 
 const editingMessageId = ref('')
 const editingContent = ref('')
+const viewport = ref<HTMLElement>()
+const following = ref(true)
+
+function scrollToLatest() {
+  following.value = true
+  if (viewport.value) viewport.value.scrollTop = viewport.value.scrollHeight
+}
+
+onMounted(scrollToLatest)
+
+function trackScroll() {
+  const el = viewport.value
+  if (el) following.value = el.scrollHeight - el.clientHeight - el.scrollTop < 56
+}
+
+watch(
+  () => [props.session.session_id, props.session.messages.length, props.session.messages.at(-1)?.content] as const,
+  ([id, length], old) => {
+    if (following.value || id !== old[0] || length !== old[1]) scrollToLatest()
+  },
+  { flush: 'post' }
+)
 
 watch(
   () => props.session.session_id,
@@ -69,7 +93,7 @@ function messageBubbleRole(
 </script>
 
 <template>
-  <div class="studio-message-list">
+  <div ref="viewport" class="studio-message-list" @scroll.passive="trackScroll">
     <ProductEmptyState
       v-if="session.messages.length === 0"
       icon-name="message"
@@ -119,6 +143,11 @@ function messageBubbleRole(
           <UiButton variant="secondary" size="xs" @click="cancelEdit">取消</UiButton>
         </ProductActionRow>
       </div>
+      <div
+        v-else-if="item.role === 'assistant' && item.content.includes('*')"
+        class="studio-message-list__body"
+        v-html="sanitizeHtml(marked.parseInline(item.content, { async: false }))"
+      />
       <div v-else class="studio-message-list__body">{{ item.content }}</div>
 
       <template v-if="item.attachments.length > 0" #footer>
@@ -188,6 +217,15 @@ function messageBubbleRole(
         </ProductActionRow>
       </template>
     </ProductMessageBubble>
+    <UiButton
+      v-if="!following"
+      class="studio-message-list__latest"
+      variant="secondary"
+      size="sm"
+      @click="scrollToLatest"
+    >
+      回到最新
+    </UiButton>
   </div>
 </template>
 
@@ -199,14 +237,12 @@ function messageBubbleRole(
 }
 
 .studio-message-list {
-  --product-message-bubble-reading-assistant-background: color-mix(
-    in srgb,
-    var(--color-action-brand) 9%,
-    var(--color-surface-card)
-  );
+  --product-message-bubble-reading-assistant-background: var(--color-surface-card);
+  --product-message-bubble-reading-padding: 12px 16px;
+  --product-message-bubble-reading-radius: 12px;
   --product-message-bubble-reading-user-background: color-mix(
     in srgb,
-    var(--color-text-heading) 7%,
+    var(--color-action-brand) 9%,
     var(--color-surface-card)
   );
   --product-message-bubble-reading-border: color-mix(
@@ -228,18 +264,28 @@ function messageBubbleRole(
   overflow: auto;
   scrollbar-gutter: stable;
   border: 1px solid var(--studio-border-default);
-  border-radius: 20px;
-  background: linear-gradient(
-    180deg,
-    color-mix(in srgb, var(--studio-surface-tint-muted) 74%, var(--color-surface-card)),
-    color-mix(in srgb, var(--studio-surface-soft) 92%, var(--color-surface-card))
-  );
+  border-radius: 12px;
+  background: var(--studio-surface-soft);
+}
+
+.studio-message-list__latest {
+  position: sticky;
+  bottom: 0;
+  align-self: center;
+  flex: none;
+  box-shadow: var(--studio-shadow-floating);
+}
+
+@media (hover: hover) and (pointer: fine) {
+  .studio-message-list__bubble:not(:hover, :focus-within, :last-child) .studio-message-list__actions {
+    opacity: 0;
+  }
 }
 
 .studio-message-list__role {
-  color: inherit;
-  font-size: 11px;
-  opacity: 0.72;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--color-text-link-strong);
 }
 
 .studio-message-list__body {

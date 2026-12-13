@@ -42,6 +42,7 @@ import type {
   CharacterStudioGenerationSection,
   CharacterStudioGreetingOption,
   CharacterStudioSummary,
+  StudioCandidateCreation,
   ExportDiagnostic,
 } from '@/types/characterStudio'
 import { deepClone } from '@/utils/deepClone'
@@ -127,7 +128,9 @@ export const useCharacterStudioStore = defineStore('character-studio', () => {
   } = chat
 
   const canUndoPatch = computed(() => patchSnapshot.value !== null)
-  const isChatBusy = computed(() => isChatLoading.value || isDocumentLoading.value || shouldDelayChatRehydrate())
+  const isChatBusy = computed(() =>
+    isChatLoading.value || isDocumentLoading.value || !!generatingSection.value || shouldDelayChatRehydrate()
+  )
   const hasUnsavedDocumentEdits = computed(() => !!currentDocument.value &&
     buildAutosaveFingerprint(currentDocument.value) !== lastSyncedFingerprint.value)
   const editorPendingState = computed<CharacterStudioEditorPendingState>(() => ({
@@ -170,6 +173,7 @@ export const useCharacterStudioStore = defineStore('character-studio', () => {
     return documents.value.filter(item => {
       return (
         item.title.toLowerCase().includes(keyword) ||
+        item.lorebookName?.toLowerCase().includes(keyword) ||
         item.tags.some(tag => tag.toLowerCase().includes(keyword)) ||
         (item.source_character || '').toLowerCase().includes(keyword)
       )
@@ -436,7 +440,7 @@ export const useCharacterStudioStore = defineStore('character-studio', () => {
     }
   }
 
-  async function createDocumentFromCandidate(candidateId: string) {
+  async function createDocumentFromCandidate({ candidateId, design, title }: StudioCandidateCreation) {
     if (!bookId.value || creatingCandidateId.value) return
     const isCurrent = captureDocumentGuard()
     const requestedBookId = bookId.value
@@ -452,11 +456,14 @@ export const useCharacterStudioStore = defineStore('character-studio', () => {
       if (!isCurrent()) return
       const document = await createCharacterStudioDocument(requestedBookId, {
         candidate_id: candidateId,
+        design,
+        title,
       })
       if (!isCurrent()) return
       await loadWorkspace(requestedBookId)
       if (!isCurrent()) return
       await openDocument(document.id)
+      return document.id
     } catch (error) {
       if (!isCurrent()) return
       throw createActionError(error, '创建角色失败')
@@ -588,6 +595,8 @@ export const useCharacterStudioStore = defineStore('character-studio', () => {
       id: document.id,
       title: document.meta.title,
       origin: document.origin.type,
+      cardKind: document.identity.design?.kind,
+      lorebookName: document.identity.design ? document.lorebook.name : undefined,
       source_character: document.origin.source_character ?? null,
       updated_at: document.updatedAt,
       tags: [...document.meta.tags],
@@ -816,6 +825,7 @@ export const useCharacterStudioStore = defineStore('character-studio', () => {
   function applyChatStatePayload(payload: {
     index_revision?: number
     active_session?: CharacterStudioChatSession | null
+    active_chat_operation_id?: string | null
     archived_sessions?: CharacterStudioChatSessionSummary[]
     available_greetings?: CharacterStudioGreetingOption[]
     prompt_preview?: string
@@ -839,6 +849,9 @@ export const useCharacterStudioStore = defineStore('character-studio', () => {
     }
     if (typeof payload.prompt_preview === 'string') {
       chatPromptPreview.value = payload.prompt_preview
+    }
+    if (payload.active_chat_operation_id) {
+      void chat.resumeChatOperation(payload.active_chat_operation_id)
     }
   }
 

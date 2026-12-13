@@ -9,7 +9,7 @@ type StudioTabItem<Value extends string> = {
 export const editorTabItems = [
   { id: 'overview', label: '概览', iconName: 'target' },
   { id: 'character', label: '角色设定', iconName: 'users' },
-  { id: 'greetings', label: '问候语', iconName: 'message' },
+  { id: 'greetings', label: '开场与对话', iconName: 'message' },
   { id: 'lorebook', label: '世界书', iconName: 'book-open' },
   { id: 'scripts', label: '脚本任务', iconName: 'settings' },
   { id: 'export', label: '导出诊断', iconName: 'download' },
@@ -22,7 +22,7 @@ export const scriptTabItems = [
 
 export const freezeItems = [
   { key: 'identity', label: '角色设定' },
-  { key: 'greetings', label: '问候语' },
+  { key: 'greetings', label: '开场与对话' },
   { key: 'lorebook', label: '世界书' },
   { key: 'regex', label: '正则脚本' },
   { key: 'state-tasks', label: '状态任务' },

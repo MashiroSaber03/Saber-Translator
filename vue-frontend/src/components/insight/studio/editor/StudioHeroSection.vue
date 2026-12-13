@@ -6,6 +6,8 @@ import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import ProductAvatar from '@/components/product/ProductAvatar.vue'
 import type { CharacterStudioDocument, CharacterStudioEditorPendingState } from '@/types/characterStudio'
 import type { CharacterStudioGenerationSection } from '@/types/characterStudioDocument'
+import { displayStudioText } from '@/utils/characterStudioGreetings'
+import { isStudioCardRegeneration } from '@/utils/characterStudioDocumentContent'
 
 defineProps<{
   avatarUrl: string
@@ -46,10 +48,14 @@ function selectAvatar(files: File[]) {
       <div class="studio-hero-section__copy">
         <div class="studio-hero-section__heading">
           <h2 class="studio-hero-section__title">{{ document.meta.title || document.identity.name }}</h2>
-          <span class="studio-hero-section__meta-pill">{{ formatOrigin(document.origin.type) }}</span>
+          <span class="studio-hero-section__meta-pill">{{
+            document.identity.design
+              ? document.identity.design.kind === 'story' ? '剧情角色卡' : '人格角色卡'
+              : formatOrigin(document.origin.type)
+          }}</span>
         </div>
-        <p class="studio-hero-section__description" :title="document.identity.description">
-          {{ document.identity.description || '可在角色设定中填写简介，或让 AI 根据原作补全。' }}
+        <p class="studio-hero-section__description" :title="document.identity.description || document.identity.personality">
+          {{ displayStudioText(document.identity.description || document.identity.personality, document.identity) || '可在角色设定中填写简介，或让 AI 根据原作补全。' }}
         </p>
         <div class="studio-hero-section__meta">
           <span v-if="document.origin.source_character">来自「{{ document.origin.source_character }}」</span>
@@ -58,7 +64,7 @@ function selectAvatar(files: File[]) {
           <UiButton
             variant="link"
             size="xs"
-            :disabled="avatarBusy || pendingState.deleting"
+            :disabled="avatarBusy || pendingState.deleting || isGenerationLocked"
             @click="avatarInput?.click()"
           >
             {{ avatarBusy ? '保存图片中...' : avatarUrl ? '更换图片' : '上传图片' }}
@@ -67,7 +73,7 @@ function selectAvatar(files: File[]) {
             v-if="avatarUrl"
             variant="link"
             size="xs"
-            :disabled="avatarBusy || pendingState.deleting"
+            :disabled="avatarBusy || pendingState.deleting || isGenerationLocked"
             @click="emit('update-avatar', null)"
           >
             移除图片
@@ -77,7 +83,7 @@ function selectAvatar(files: File[]) {
             hidden
             accept="image/*"
             aria-label="上传角色图片"
-            :disabled="avatarBusy || pendingState.deleting"
+            :disabled="avatarBusy || pendingState.deleting || isGenerationLocked"
             @files-change="selectAvatar"
           />
         </div>
@@ -90,7 +96,7 @@ function selectAvatar(files: File[]) {
         :disabled="isGenerationLocked"
         @click="$emit('generate', 'full')"
       >
-        {{ isGenerating('full') ? '整卡补全中...' : 'AI 一键补全整卡' }}
+        {{ isGenerating('full') ? '正在生成角色卡…' : isStudioCardRegeneration(document) ? '重新生成整卡' : 'AI 一键补全整卡' }}
       </UiButton>
       <UiButton
         variant="secondary"
@@ -105,7 +111,7 @@ function selectAvatar(files: File[]) {
         variant="link"
         size="xs"
         tone="danger"
-        :disabled="pendingState.deleting"
+        :disabled="pendingState.deleting || isGenerationLocked"
         @click="$emit('delete')"
       >
         {{ pendingState.deleting ? '删除中...' : '删除文档' }}

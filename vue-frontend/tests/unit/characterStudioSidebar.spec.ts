@@ -6,6 +6,9 @@ import ProductActionRow from '@/components/product/ProductActionRow.vue'
 import ProductEmptyState from '@/components/product/ProductEmptyState.vue'
 import ProductSearchField from '@/components/product/ProductSearchField.vue'
 import CandidateListPane from '@/components/insight/studio/CandidateListPane.vue'
+import CardCreationForm from '@/components/insight/studio/CardCreationForm.vue'
+import PersonalityScope from '@/components/insight/studio/PersonalityScope.vue'
+import { allFacets, coreFacets } from '@/config/studioPersonality'
 import CharacterStudioSidebar from '@/components/insight/studio/CharacterStudioSidebar.vue'
 import DiagnosticsPanel from '@/components/insight/studio/DiagnosticsPanel.vue'
 import DocumentListPane from '@/components/insight/studio/DocumentListPane.vue'
@@ -16,6 +19,84 @@ function cssRule(source: string, selector: string): string {
 }
 
 describe('CharacterStudioSidebar pending feedback', () => {
+  it('uses the actual selection as the preset, including after a manual change and reopening', async () => {
+    const form = mount(PersonalityScope)
+    const press = async (label: string) => {
+      await form.findAll('button').find(b => b.text().includes(label))!.trigger('click')
+    }
+    const active = () => form.find('[aria-selected="true"]').text()
+    const checked = () => form.findAll('input:checked')
+    expect(active()).toBe('纯粹人格')
+    expect(form.findAll('input')).toHaveLength(0)
+    await press('自选内容')
+    expect(checked()).toHaveLength(7)
+    await press('人格与习惯')
+    expect(checked()).toHaveLength(11)
+    await press('完整还原')
+    expect(checked()).toHaveLength(16)
+    expect(form.emitted('update:modelValue')!.at(-1)![0]).toEqual(allFacets)
+    await press('纯粹人格')
+    const skills = form.findAll('label').find(item => item.text() === '知识与特长')!.get('input')
+    await skills.setValue(true)
+    expect(checked()).toHaveLength(8)
+    expect(form.find('[aria-selected="true"]').exists()).toBe(false)
+    const custom = form.emitted('update:modelValue')!.at(-1)![0] as typeof allFacets
+    expect(custom).toEqual([...coreFacets, 'skills'])
+    await skills.setValue(false)
+    expect(active()).toBe('纯粹人格')
+    await press('收起选项')
+    const restored = mount(PersonalityScope, { props: { modelValue: custom } })
+    expect(restored.text()).toContain('知识与特长')
+    expect(restored.text()).not.toContain('具体喜好与厌恶')
+    await restored.setProps({ modelValue: ['speech'] })
+    await restored.get('button[aria-expanded]').trigger('click')
+    expect(restored.get('input:checked').attributes('disabled')).toBeDefined()
+  })
+
+  it('keeps story instructions separate and never carries a custom name over to an unbound card', async () => {
+    const form = mount(CardCreationForm, {
+      props: {
+        candidate: {
+          id: 'source', name: '原名', profile: '害怕打雷，嘴硬。', aliases: [], first_appearance_page: 1,
+          key_moment_count: 2, related_page_count: 3, related_page_numbers: [1, 4, 5],
+        },
+        busy: false,
+      },
+    })
+    expect(form.text()).toContain('害怕打雷，嘴硬。')
+    const press = async (text: string) => {
+      const button = form.findAll('button').find(b => b.text() === text)
+      expect(button).toBeDefined()
+      await button!.trigger('click')
+    }
+    await form.get('textarea').setValue('有分歧的合作')
+    expect(form.text()).toContain('调用模型 1–3 次')
+    await form.get('input[type="checkbox"]').setValue(false)
+    expect(form.text()).toContain('调用模型 1–2 次')
+    await form.get('.card-creation__mode:nth-child(2)').trigger('click')
+    expect(form.text()).toContain('调用模型 2 次')
+    expect(form.findAll('[aria-selected=true]').map(el => el.text())).toEqual(['纯粹人格', '不绑定名字'])
+    expect((form.get('textarea').element as HTMLTextAreaElement).value).toBe('')
+    await form.get('textarea').setValue('海上城市的领航员')
+    await press('自定义名字')
+    expect(form.get('.card-creation__footer button').attributes('disabled')).toBeDefined()
+    await form.get('#new-card-name').setValue(' 林澄 ')
+    await press('完整还原')
+    await press('生成人格卡')
+    await press('不绑定名字')
+    await press('纯粹人格')
+    await press('生成人格卡')
+    await form.get('.card-creation__mode:first-child').trigger('click')
+    await press('生成剧情卡')
+    const creations = form.emitted('create')!.map(args => args[0])
+    expect(creations).toMatchObject([
+      { candidateId: 'source', title: '林澄', design: { kind: 'personality', nameMode: 'custom', direction: '海上城市的领航员', facets: allFacets, usePages: false } },
+      { title: undefined, design: { kind: 'personality', nameMode: 'unbound', direction: '海上城市的领航员', facets: coreFacets } },
+      { title: undefined, design: { kind: 'story', nameMode: 'original', direction: '有分歧的合作' } },
+    ])
+    expect(creations[2]).not.toHaveProperty('design.facets')
+  })
+
   it('shows loading copy for manual create, import, document open, and candidate creation', () => {
     const wrapper = mount(CharacterStudioSidebar, {
       props: {
@@ -34,6 +115,7 @@ describe('CharacterStudioSidebar pending feedback', () => {
         candidates: [
           {
             id: 'candidate-1',
+            profile: '怕黑',
             name: '候选角色',
             aliases: [],
             first_appearance_page: 1,
@@ -119,8 +201,8 @@ describe('CharacterStudioSidebar pending feedback', () => {
     for (const ownerClass of [
       'character-studio-sidebar',
       'character-studio-sidebar__toolbar',
-      'character-studio-sidebar__toolbar-copy',
-      'character-studio-sidebar__title',
+      'character-studio-sidebar__candidates',
+      'character-studio-sidebar__selection',
       'character-studio-sidebar__actions',
       'character-studio-sidebar__search',
       'character-studio-sidebar__action-row',
@@ -331,6 +413,28 @@ describe('CharacterStudioSidebar pending feedback', () => {
     expect(rows[1]!.attributes('aria-current')).toBeUndefined()
   })
 
+  it('filters generated cards without losing access to imported cards or a filter with no matches', async () => {
+    const common = {
+      origin: 'analysis' as const, source_character: null, tags: [], is_favorite: false, has_avatar: false,
+      updated_at: '2026-05-15T00:00:00',
+    }
+    const wrapper = mount(DocumentListPane, { props: {
+      documents: [
+        { ...common, id: 'a', title: '明天见', cardKind: 'story' },
+        { ...common, id: 'b', title: '旅行者', origin: 'imported' },
+      ],
+      currentDocumentId: '', openingDocumentId: '',
+    } })
+    const tabs = wrapper.findAll('[role="tab"]')
+    await tabs[1]!.trigger('click')
+    expect(wrapper.get('.document-list-pane__item').text()).toContain('明天见')
+    expect(wrapper.text()).not.toContain('旅行者')
+    await tabs[2]!.trigger('click')
+    expect(wrapper.findComponent(ProductEmptyState).exists()).toBe(true)
+    await tabs[0]!.trigger('click')
+    expect(wrapper.text()).toContain('旅行者')
+  })
+
   it('renders sidebar support empty states through compact product empty states', () => {
     const panelFiles = [
       'src/components/insight/studio/CandidateListPane.vue',
@@ -378,7 +482,7 @@ describe('CharacterStudioSidebar pending feedback', () => {
     expect(emptyDocuments.getComponent(ProductEmptyState).props()).toMatchObject({
       iconName: 'file-text',
       size: 'compact',
-      title: '当前书还没有角色文档',
+      title: '暂无匹配的角色卡',
     })
 
     const emptyDiagnostics = mount(DiagnosticsPanel, {

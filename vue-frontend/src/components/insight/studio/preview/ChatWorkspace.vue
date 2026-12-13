@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed } from 'vue'
 import ProductEmptyState from '@/components/product/ProductEmptyState.vue'
-import { buildCharacterStudioGreetingOptions } from '@/utils/characterStudioGreetings'
+import { buildCharacterStudioGreetingOptions, studioCharacterName } from '@/utils/characterStudioGreetings'
 import { hasUnsummarizedChatMessages } from '@/stores/characterStudioChatSession'
 import ChatComposer from './ChatComposer.vue'
 import MessageList from './MessageList.vue'
@@ -58,6 +58,11 @@ const currentSessionExcerpt = computed(() => {
 })
 const currentSessionMeta = computed(() => `${props.session?.messages.length || 0} 条消息`)
 const canSummarize = computed(() => hasUnsummarizedChatMessages(props.session))
+const summarizedCount = computed(() => {
+  const session = props.session
+  if (!session?.summary_through_message_id) return 0
+  return session.messages.findIndex(m => m.message_id === session.summary_through_message_id) + 1
+})
 const displayGreetings = computed(() =>
   props.availableGreetings?.length
     ? props.availableGreetings
@@ -80,7 +85,7 @@ const currentGreetingLabel = computed(() => {
   const selected = displayGreetings.value.find(item => item.greeting_id === currentGreetingId.value)
   return selected?.label || '选择开场白'
 })
-const assistantName = computed(() => props.document?.identity.name || '角色')
+const assistantName = computed(() => props.document ? studioCharacterName(props.document.identity, '对方') : '角色')
 
 function attachmentUrl(attachment: CharacterStudioChatAttachment) {
   return attachment.asset_path
@@ -136,6 +141,10 @@ function switchSession(sessionId: string) {
       />
     </template>
     <template v-else>
+      <details v-if="session.summary_blocks.length" :key="session.session_id" class="chat-workspace__memory">
+        <summary>会话记忆<span v-if="summarizedCount"> · 已整理前 {{ summarizedCount }} 条消息</span></summary>
+        <p v-for="(block, index) in session.summary_blocks" :key="index">{{ block.summary }}</p>
+      </details>
       <MessageList
         :assistant-name="assistantName"
         :attachment-url-for="attachmentUrl"
@@ -163,5 +172,24 @@ function switchSession(sessionId: string) {
 .chat-workspace {
   gap: 12px;
   min-height: 0;
+}
+
+.chat-workspace__memory {
+  flex: none;
+  max-height: 26%;
+  overflow: auto;
+  color: var(--studio-text-muted);
+  font-size: 13px;
+  line-height: 1.65;
+}
+
+.chat-workspace__memory summary {
+  cursor: pointer;
+  color: var(--color-text-link-strong);
+}
+
+.chat-workspace__memory p {
+  margin: 6px 0;
+  white-space: pre-wrap;
 }
 </style>

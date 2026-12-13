@@ -129,7 +129,8 @@ onUnmounted(() => {
         variant="studio"
         rows="1"
         aria-label="聊天消息内容"
-        placeholder="输入消息（Enter 发送，Shift+Enter 换行），也可添加图片。"
+        placeholder="输入消息"
+        title="Enter 发送，Shift+Enter 换行"
         @keydown="handleKeydown"
       />
       <div class="studio-chat-composer__actions">
@@ -265,12 +266,17 @@ onUnmounted(() => {
 }
 
 @media (--breakpoint-preview-down) {
-  .studio-chat-composer__main {
-    grid-template-columns: 1fr;
+  .studio-chat-composer {
+    padding: 8px;
+  }
+
+  .studio-chat-composer__input {
+    min-height: 44px;
   }
 
   .studio-chat-composer__actions {
     flex-direction: row;
+    align-items: flex-end;
   }
 }
 </style>

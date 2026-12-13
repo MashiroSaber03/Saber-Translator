@@ -1,6 +1,12 @@
 import type { V2StudioDocumentContent } from '@/api/v2/studio'
 import type { CharacterStudioDocument } from '@/types/characterStudio'
 
+export function isStudioCardRegeneration({ identity, coreMessages, lorebook }: CharacterStudioDocument): boolean {
+  return Boolean(identity.design && (
+    identity.description || identity.personality || identity.scenario || coreMessages.first_message || lorebook.entries.length
+  ))
+}
+
 export function characterStudioDocumentContent(
   document: CharacterStudioDocument,
 ): V2StudioDocumentContent {

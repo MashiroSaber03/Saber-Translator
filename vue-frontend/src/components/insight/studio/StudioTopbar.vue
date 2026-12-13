@@ -19,19 +19,20 @@
       />
       <ProductHeaderAction
         class="studio-topbar__action" label="导出区" icon-name="download" collapse-label-on-mobile
+        :disabled="!hasDocument || busy"
         @click="$emit('open-export')"
       />
       <ProductHeaderAction
         class="studio-topbar__action"
         icon-name="check" collapse-label-on-mobile
-        :disabled="!hasDocument || validatePending"
+        :disabled="!hasDocument || busy"
         :label="validatePending ? '诊断中...' : '诊断'"
         @click="$emit('validate')"
       />
       <ProductHeaderAction
         variant="solid"
         class="studio-topbar__action studio-topbar__action--primary"
-        :disabled="!hasDocument || savePending"
+        :disabled="!hasDocument || busy"
         :label="savePending ? '保存中...' : '保存'"
         @click="$emit('save')"
       />
