@@ -34,6 +34,27 @@ async function harness(bytes = 10) {
 }
 
 describe('bounded current-page history', () => {
+  it('does not force a pending write to take an automatic history snapshot', async () => {
+    const { dirty, revision, history } = await harness()
+    mocks.flush.mockClear()
+    revision.value = 2
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(500)
+    dirty.value = true
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(900)
+    expect(mocks.flush).not.toHaveBeenCalled()
+    expect(history.canUndo.value).toBe(true)
+
+    revision.value = 3
+    dirty.value = false
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(900)
+    expect(mocks.get).toHaveBeenCalledTimes(2)
+    await history.undo()
+    expect(mocks.save.mock.calls.at(-1)![3].documentRevision).toBe(1)
+  })
+
   it('keeps ordinary history when switching modes and captures committed fine edits on return', async () => {
     const { history, enabled, revision, edit } = await harness()
     await edit()

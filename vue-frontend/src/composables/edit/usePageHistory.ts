@@ -65,8 +65,8 @@ export function usePageHistory(options: {
 
   function schedule(): void {
     clearTimeout(timer)
-    if (!available() || busy.value) return
-    // A burst of typing/dragging is one page operation; no full snapshots per keystroke.
+    // A background snapshot must not flush the next edit while the user is typing.
+    if (!available() || busy.value || options.dirty?.value) return
     const token = generation
     timer = setTimeout(() => { void capture().catch(reason => { if (token === generation) error.value = String(reason instanceof Error ? reason.message : reason) }) }, 800)
   }
@@ -89,7 +89,7 @@ export function usePageHistory(options: {
     catch (reason) { if (token === generation) error.value = reason instanceof Error ? reason.message : '撤销记录加载失败' }
     finally { if (token === generation) initializing.value = false }
   }, { immediate: true, flush: 'sync' })
-  watch(options.revision, schedule)
+  watch([options.revision, () => options.dirty?.value], schedule)
 
   async function step(direction: -1 | 1): Promise<void> {
     if (!available() || busy.value || initializing.value) return

@@ -469,6 +469,43 @@ describe('page document persistence coordinator', () => {
     expect(mutateMock).toHaveBeenCalledOnce()
   })
 
+  it('combines typing during an active write and flushes only the latest revision', async () => {
+    vi.useFakeTimers()
+    try {
+      const { registerPageDocument, queuePageDocumentSave, flushPageDocument } =
+        await import('@/services/pageDocumentPersistence')
+      const doc = (text: string, revision: number) => serverDocument([{
+        bubbleId: 'bubble-1', ordinal: 1, fontId: 'font-2', updatedRevision: revision,
+        payload: bubblePayload({ translatedText: text }),
+      }], revision)
+      const [bubble] = registerPageDocument(doc('', 1))
+      const edit = (text: string, revision: number) =>
+        queuePageDocumentSave('page-1', revision, [{ ...bubble!, translatedText: text }])
+      let commit!: () => void
+      mutateMock.mockImplementationOnce(() => new Promise(resolve => {
+        commit = () => resolve(mutationResponse(doc('甲', 2)))
+      })).mockResolvedValueOnce(mutationResponse(doc('甲乙丙丁', 3)))
+
+      const saved = edit('甲', 1)
+      await vi.advanceTimersByTimeAsync(250)
+      expect(mutateMock).toHaveBeenCalledOnce()
+      void edit('甲乙', 1)
+      commit()
+      await vi.advanceTimersByTimeAsync(250)
+      void edit('甲乙丙', 2)
+      await vi.advanceTimersByTimeAsync(250)
+      expect(mutateMock).toHaveBeenCalledOnce()
+      void edit('甲乙丙丁', 2)
+      await Promise.all([saved, flushPageDocument('page-1')])
+      expect(mutateMock).toHaveBeenCalledTimes(2)
+      expect(mutateMock.mock.calls[1]![1]).toMatchObject({
+        baseRevision: 2, mutations: [{ fields: { translatedText: '甲乙丙丁' } }],
+      })
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
   it('restores trailing debounce after a flush requested during an active write', async () => {
     vi.useFakeTimers()
     try {

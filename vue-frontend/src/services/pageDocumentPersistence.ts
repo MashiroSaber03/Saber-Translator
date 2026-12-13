@@ -35,6 +35,7 @@ interface PersistedPageState {
 }
 
 const PAGE_DOCUMENT_TRAILING_MS = 150
+const CONTINUOUS_EDIT_TRAILING_MS = 350
 const PAGE_DOCUMENT_CACHE_SIZE = 3
 const states = new Map<string, PersistedPageState>()
 
@@ -382,10 +383,11 @@ export function queuePageDocumentMutation(
 
 async function persistLoop(pageId: string, state: PersistedPageState): Promise<void> {
   state.saving = true
+  let trailingMs = PAGE_DOCUMENT_TRAILING_MS
   let inFlightFields: Record<string, Set<string>> = {}
   try {
     while (true) {
-      await waitForTrailingWindow(state)
+      await waitForTrailingWindow(state, trailingMs)
       const sentVersion = state.desiredVersion
       const nativeVersion = state.nativeVersion
       const nativeDirty = nativeVersion !== state.savedNativeVersion
@@ -469,19 +471,18 @@ async function persistLoop(pageId: string, state: PersistedPageState): Promise<v
       }
       state.documentRevision = document.documentRevision
       state.persisted = pageDocumentToBubbles(document)
-      if (sentVersion === state.desiredVersion) state.desired = cloneBubbles(state.persisted)
-      else mergeSavedFields(state.desired, sent, state.persisted)
-
-      publishDocument(document, state.desired, sentVersion !== state.desiredVersion)
-      if (sentVersion === state.desiredVersion) {
-        if (
-          Object.keys(state.desiredStylePatch).length === 0 &&
-          !state.defaultFontChanged &&
-          state.desiredPropagateStyleFields.size === 0
-          && state.savedNativeVersion === state.nativeVersion
-        )
-          return
-      }
+      const editedDuringSave = sentVersion !== state.desiredVersion
+      if (editedDuringSave) mergeSavedFields(state.desired, sent, state.persisted)
+      else state.desired = cloneBubbles(state.persisted)
+      publishDocument(document, state.desired, editedDuringSave)
+      // Group overlapping edits without delaying an isolated preview or an explicit flush.
+      if (sentVersion !== state.desiredVersion) trailingMs = CONTINUOUS_EDIT_TRAILING_MS
+      else if (
+        Object.keys(state.desiredStylePatch).length === 0 &&
+        !state.defaultFontChanged &&
+        state.desiredPropagateStyleFields.size === 0 &&
+        state.savedNativeVersion === state.nativeVersion
+      ) return
     }
   } catch (error) {
     for (const [id, fields] of Object.entries(inFlightFields)) {
@@ -499,9 +500,9 @@ async function persistLoop(pageId: string, state: PersistedPageState): Promise<v
   }
 }
 
-async function waitForTrailingWindow(state: PersistedPageState): Promise<void> {
+async function waitForTrailingWindow(state: PersistedPageState, trailingMs: number): Promise<void> {
   while (!state.flushRequested) {
-    const remaining = PAGE_DOCUMENT_TRAILING_MS - (Date.now() - state.lastQueuedAt)
+    const remaining = trailingMs - (Date.now() - state.lastQueuedAt)
     if (remaining <= 0) return
     await new Promise<void>(resolve => {
       let settled = false
