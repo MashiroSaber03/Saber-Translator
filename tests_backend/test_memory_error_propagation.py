@@ -7,7 +7,7 @@ from PIL import Image
 import pytest
 
 from src.core import ocr_hybrid_manga_48, rendering
-from src.core.manga_insight import vlm_client
+from src.shared import vision_image
 from src.interfaces import manga_ocr_interface
 from src.interfaces.ocr_48px.interface import Model48pxOCR
 from src.shared.memory_errors import is_memory_allocation_error
@@ -116,10 +116,10 @@ def test_insight_image_resize_does_not_fallback_after_memory_failure(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     monkeypatch.setattr(
-        vlm_client.Image,
+        vision_image.Image,
         "open",
         mock.Mock(side_effect=RuntimeError("OpenCV: Insufficient memory")),
     )
 
     with pytest.raises(RuntimeError, match="Insufficient memory"):
-        vlm_client._prepare_image(b"image", 1024)
+        vision_image.prepare_image(b"image", 1024)
