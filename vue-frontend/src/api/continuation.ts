@@ -116,8 +116,6 @@ export type SyncContinuationResponse = ContinuationPreparation
 
 export const continuationPrerequisiteLabels: Record<string, string> = {
   analysis: '漫画分析',
-  story_summary: '故事总结',
-  compressed_context: '全书上下文',
   timeline: '时间线',
 }
 

@@ -3430,6 +3430,7 @@ paths:
     post:
       tags: [insight, jobs]
       operationId: rebuildInsightCompressedContext
+      summary: Assemble book context locally from existing page and layer results
       parameters:
         - $ref: "#/components/parameters/BookId"
         - $ref: "#/components/parameters/IdempotencyKey"
@@ -10594,7 +10595,7 @@ components:
           type: array
           items:
             type: string
-            enum: [analysis, story_summary, compressed_context, timeline]
+            enum: [analysis, timeline]
         project:
           oneOf:
             - $ref: "#/components/schemas/ContinuationProject"

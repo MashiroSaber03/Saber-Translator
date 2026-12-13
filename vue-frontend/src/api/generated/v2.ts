@@ -2430,6 +2430,7 @@ export interface paths {
         };
         get?: never;
         put?: never;
+        /** Assemble book context locally from existing page and layer results */
         post: operations["rebuildInsightCompressedContext"];
         delete?: never;
         options?: never;
@@ -6411,7 +6412,7 @@ export interface components {
             bookId: components["schemas"]["Uuid"];
             ready: boolean;
             activeRunId: components["schemas"]["Uuid"] | null;
-            missing: ("analysis" | "story_summary" | "compressed_context" | "timeline")[];
+            missing: ("analysis" | "timeline")[];
             project: components["schemas"]["ContinuationProject"] | null;
         };
         ContinuationFormList: {

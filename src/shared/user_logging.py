@@ -78,7 +78,7 @@ STEP_LABELS: Final = {
     "insight_validate_run": "校验分析结果",
     "insight_publish_run": "发布分析结果",
     "insight_build_overview": "生成作品概览",
-    "insight_build_compressed_context": "生成压缩上下文",
+    "insight_build_compressed_context": "组装全书上下文",
     "insight_build_timeline": "生成剧情时间线",
     "insight_build_vectors": "建立语义索引",
     "insight_stage_compressed_context": "整理全书上下文",

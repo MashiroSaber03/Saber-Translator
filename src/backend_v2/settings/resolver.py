@@ -831,7 +831,6 @@ class SettingsResolver:
             "batch_analysis",
             "segment_summary",
             "book_overview",
-            "group_summary",
             "qa_response",
             "analysis_system",
         )

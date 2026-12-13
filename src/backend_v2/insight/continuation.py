@@ -64,7 +64,6 @@ from src.backend_v2.storage.database import immediate_transaction
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.storage.schema import (
     NONTERMINAL_JOB_STATUSES,
-    analysis_artifacts,
     analysis_heads,
     assets,
     continuation_character_forms,
@@ -75,12 +74,10 @@ from src.backend_v2.storage.schema import (
     continuation_project_reference_assets,
     continuation_projects,
     continuation_scripts,
-    chapters,
     bubbles,
     jobs,
     job_artifacts,
     page_assets,
-    pages,
     timeline_characters,
     timeline_versions,
 )
@@ -134,7 +131,7 @@ class ContinuationRepository:
                 ).scalar_one_or_none()
                 active_only = False
                 allow_stale = True
-            prerequisites, timeline = self._snapshot_prerequisites(
+            timeline = self._snapshot_timeline(
                 connection,
                 book_id=book_id,
                 fingerprint=(
@@ -145,7 +142,6 @@ class ContinuationRepository:
             )
             missing = _missing_prerequisites(
                 analysis_ready=checked_snapshot is not None,
-                prerequisites=prerequisites,
                 timeline=timeline,
             )
             return {
@@ -185,7 +181,7 @@ class ContinuationRepository:
                 )
             except (InsightConflict, InsightNotFound):
                 snapshot = None
-            prerequisites, timeline = self._snapshot_prerequisites(
+            timeline = self._snapshot_timeline(
                 connection,
                 book_id=book_id,
                 fingerprint=snapshot.fingerprint if snapshot else None,
@@ -194,7 +190,6 @@ class ContinuationRepository:
             )
             missing = _missing_prerequisites(
                 analysis_ready=snapshot is not None,
-                prerequisites=prerequisites,
                 timeline=timeline,
             )
             if missing:
@@ -1630,45 +1625,29 @@ class ContinuationRepository:
         )
 
     @staticmethod
-    def _snapshot_prerequisites(
+    def _snapshot_timeline(
         connection: Connection,
         *,
         book_id: str,
         fingerprint: str | None,
         active_only: bool,
         allow_stale: bool,
-    ) -> tuple[set[tuple[str, str]], Mapping[str, Any] | None]:
+    ) -> Mapping[str, Any] | None:
         if not fingerprint:
-            return set(), None
+            return None
         statuses = ("ready", "degraded", "stale") if allow_stale else (
             "ready",
             "degraded",
         )
-        artifact_conditions = [
-            analysis_artifacts.c.book_id == book_id,
-            analysis_artifacts.c.dependency_fingerprint == fingerprint,
-            analysis_artifacts.c.status.in_(statuses),
-        ]
         timeline_conditions = [
             timeline_versions.c.book_id == book_id,
             timeline_versions.c.dependency_fingerprint == fingerprint,
             timeline_versions.c.status.in_(statuses),
         ]
         if active_only:
-            artifact_conditions.append(
-                analysis_artifacts.c.is_active.is_(True)
-            )
             timeline_conditions.append(
                 timeline_versions.c.is_active.is_(True)
             )
-        prerequisites = set(
-            connection.execute(
-                select(
-                    analysis_artifacts.c.kind,
-                    analysis_artifacts.c.template,
-                ).where(*artifact_conditions)
-            )
-        )
         timeline = connection.execute(
             select(
                 timeline_versions.c.id,
@@ -1679,7 +1658,7 @@ class ContinuationRepository:
             .order_by(timeline_versions.c.updated_at.desc())
             .limit(1)
         ).mappings().one_or_none()
-        return prerequisites, timeline
+        return timeline
 
     @staticmethod
     def _require_project(connection: Connection, project_id: str) -> Mapping[str, Any]:
@@ -2938,14 +2917,18 @@ class DefaultContinuationAlgorithms:
         from src.backend_v2.insight.derived import ProviderDerivedAlgorithms
 
         prompt = (
-            "根据已发布漫画分析继续创作一话漫画脚本。"
-            "严格遵守指定页数和方向。方向为空时，根据已知剧情自然构思。"
+            "本次只创作下一话漫画脚本。以资料截止处最后一个实际场景为起点，避开封面和预告。"
+            "先核对在场人物、手中物品和未完成的行动，从下一步写起，不重演原作最后一页。"
+            "回扣旧事时只让亲历或有依据知情的人提及，其他人可以发问。"
+            "可以创作新情节，不编造原作回忆。场面说明始终用人物本名，区分真实身份与他人眼中的身份。"
+            "围绕一个具体冲突推进，收尾由人物的选择自然造成。核对各页在场人物、动作、数量和位置是否前后相符。"
+            "严格遵守指定页数和方向。方向为空时，根据人物尚未解决的矛盾自然构思。"
             "若给出了上一话已采用的结尾，接上该结尾的人物、事件和造型，不要重写已经发生的情节。"
             "先写全话共用的情节和画面要求，每页另起一段并用「第 N 页」作为段首。"
             "用角色名描述行动和对白，原作角色的发型、发饰与服装由参考图提供。"
             "剧情需要换装时说明换装发生在哪一页，不猜测原作人物的外观。输出 JSON："
             '{"script":"可供逐页拆解的完整脚本"}。\n\n'
-            + _json(context)
+            + _json({k: v for k, v in context.items() if k != "bookContext"})
         )
         def validate(result: object) -> str:
             if not isinstance(result, Mapping):
@@ -2957,8 +2940,8 @@ class DefaultContinuationAlgorithms:
 
         return ProviderDerivedAlgorithms._chat_json(
             prompt,
+            source=context["bookContext"],
             config=config,
-            prompt_type="book_overview",
             validator=validate,
         )
 
@@ -3010,7 +2993,6 @@ class DefaultContinuationAlgorithms:
         return ProviderDerivedAlgorithms._chat_json(
             prompt,
             config=config,
-            prompt_type="group_summary",
             validator=validate,
         )
 
@@ -4151,42 +4133,23 @@ class ContinuationWorkerService:
             or list(snapshot.result_ids) != result_ids
         ):
             raise JobConflict("continuation analysis snapshot changed")
-        with self.engine.connect() as connection:
-            artifact_conditions = [
-                analysis_artifacts.c.status.in_(("ready", "degraded", "stale")),
-                analysis_artifacts.c.book_id == book_id,
-                analysis_artifacts.c.dependency_fingerprint == fingerprint,
-            ]
-            artifacts = {
-                f"{kind}:{template}": _mapping(_load(payload))
-                for kind, template, payload in connection.execute(
-                    select(
-                        analysis_artifacts.c.kind,
-                        analysis_artifacts.c.template,
-                        analysis_artifacts.c.payload_json,
-                    ).where(*artifact_conditions)
-                    .order_by(analysis_artifacts.c.revision)
-                )
-            }
         source_page = project_config.get("sourcePage")
-        analyzed = snapshot.pages
+        through = None
         if source_page is not None:
             with self.engine.connect() as connection:
                 originals = original_source_pages(connection, book_id)
             if source_page > len(originals):
                 raise InsightConflict("找不到选定的原作承接页")
             page_id = originals[source_page - 1]["pageId"]
-            end = next((index for index, page in enumerate(analyzed) if page["pageId"] == page_id), None)
-            if end is None:
+            through = next((p["pageNumber"] for p in snapshot.pages if p["pageId"] == page_id), None)
+            if through is None:
                 raise InsightConflict("选定的原作承接页尚未完成分析")
-            if end + 1 < len(analyzed):
-                analyzed = analyzed[:end + 1]
-                artifacts = {}
+            if through == snapshot.pages[-1]["pageNumber"]:
+                through = None
         return {
             "direction": project_config["direction"],
             "pageCount": project_config["pageCount"],
-            "pages": [page["analysis"] for page in analyzed[-10:]],
-            "artifacts": artifacts,
+            "bookContext": self.derived.book_context(snapshot, through_page=through)["content"],
             **({"sourcePage": source_page} if source_page is not None else {}),
             **({"previousEpisode": config["previousEpisode"]} if "previousEpisode" in config else {}),
             **({"场景和道具": [
@@ -4226,16 +4189,11 @@ def _script_for_page(script: str, ordinal: int) -> str:
 def _missing_prerequisites(
     *,
     analysis_ready: bool,
-    prerequisites: set[tuple[str, str]],
     timeline: Mapping[str, Any] | None,
 ) -> list[str]:
     missing: list[str] = []
     if not analysis_ready:
         missing.append("analysis")
-    if ("overview", "story_summary") not in prerequisites:
-        missing.append("story_summary")
-    if ("compressed_context", "default") not in prerequisites:
-        missing.append("compressed_context")
     if timeline is None:
         missing.append("timeline")
     return missing

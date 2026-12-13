@@ -58,6 +58,7 @@ datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'prompt_defaults_facto
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'image_translation_languages.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'ai_provider_manifest.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'online_model_capabilities.json'), os.path.join('src', 'shared')))
+datas.append((os.path.join(PROJECT_ROOT, 'src', 'backend_v2', 'insight', 'qwen3'), os.path.join('src', 'backend_v2', 'insight', 'qwen3')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'studio_personality.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'shared', 'model_manifest.json'), os.path.join('src', 'shared')))
 datas.append((os.path.join(PROJECT_ROOT, 'src', 'vendor', 'nunif_swin', 'LICENSE'), os.path.join('src', 'vendor', 'nunif_swin')))

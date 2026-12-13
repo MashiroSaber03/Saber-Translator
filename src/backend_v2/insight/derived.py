@@ -21,6 +21,7 @@ from sqlalchemy.engine import Connection
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.redaction import redact_sensitive_text
 from src.backend_v2.serialization import canonical_json as _json
+from src.backend_v2.insight import book_context
 from src.backend_v2.insight.page_schema import (
     ALLOWED_IMPORTANCE,
     InvalidPageAnalysis,
@@ -46,6 +47,7 @@ from src.backend_v2.jobs.repository import (
     JobSpec,
 )
 from src.backend_v2.settings.resolver import SettingsResolver
+from src.backend_v2.storage.database import immediate_transaction
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.storage.schema import (
     analysis_artifacts,
@@ -100,6 +102,18 @@ def _normalize_layer_events(value: object) -> list[dict[str, Any]]:
             normalized["event_type"] = event_type.strip()
         events.append(normalized)
     return events
+
+
+def _stored_layer_events(content):
+    # Older summary records allowed a string, an "event" field, or low importance.
+    entries = content.get("key_events", [])
+    if isinstance(entries, list):
+        entries = [
+            {**e, "summary": e.get("summary", e.get("event")),
+             "importance": "normal" if e.get("importance") == "low" else e.get("importance", "normal")}
+            if isinstance(e, dict) else e for e in entries
+        ]
+    return _normalize_layer_events(entries)
 
 
 def _json_object(value: object, field: str) -> dict[str, Any]:
@@ -588,19 +602,15 @@ def _canonical_timeline_references(
                     f"timeline event {index} page references do not match"
                 )
             page_numbers = expected_numbers
-        else:
-            if any(page_number not in page_ids_by_number for page_number in page_numbers):
-                raise InsightConflict(
-                    f"timeline event {index} references an unknown page"
-                )
-            page_ids = [page_ids_by_number[page_number] for page_number in page_numbers]
-        canonical_events.append(
-            {
-                **dict(event),
-                "page_ids": page_ids,
-                "page_numbers": page_numbers,
-            }
-        )
+        elif any(number not in page_ids_by_number for number in page_numbers):
+            raise InsightConflict(f"timeline event {index} references an unknown page")
+        page_numbers.sort()
+        canonical_events.append({
+            **event,
+            "page_ids": [page_ids_by_number[number] for number in page_numbers],
+            "page_numbers": page_numbers,
+        })
+    canonical_events.sort(key=lambda event: event["page_numbers"][0])
 
     canonical_characters: list[dict[str, Any]] = []
     valid_page_numbers = set(page_ids_by_number)
@@ -714,16 +724,9 @@ class DerivedAlgorithms(Protocol):
 
     def build_overview(
         self,
-        pages: Sequence[Mapping[str, Any]],
+        context: str,
         *,
         template: str,
-        config: Mapping[str, Any],
-    ) -> Mapping[str, Any]: ...
-
-    def build_compressed_context(
-        self,
-        pages: Sequence[Mapping[str, Any]],
-        *,
         config: Mapping[str, Any],
     ) -> Mapping[str, Any]: ...
 
@@ -731,6 +734,7 @@ class DerivedAlgorithms(Protocol):
         self,
         pages: Sequence[Mapping[str, Any]],
         *,
+        context: str,
         config: Mapping[str, Any],
     ) -> Mapping[str, Any]: ...
 
@@ -740,6 +744,17 @@ class DerivedAlgorithms(Protocol):
         *,
         config: Mapping[str, Any],
     ) -> Sequence[Sequence[float]]: ...
+
+
+_OVERVIEW_TASKS = {
+    "no_spoiler": "无剧透简介。用开篇已知的处境和主要矛盾吸引新读者，介绍作品气质。不要列后期篇章、暗示反转、关系归宿或结局。150～300字。",
+    "story_summary": "故事概要。按起因、关键选择、后果、结局写清主线，串起改变走向的支线。分清事件发生和真相揭晓的时间。约800字。",
+    "recap": "剧情回顾。写给想接着读的人，按阅读顺序分阶段回忆前因和转折，末尾单列最后场景、人物现状和仍未解决的问题。约800字。",
+    "character_guide": "人物指南。以人物姓名为小标题，分别写身份、动机、关键关系和一个体现变化的选择。覆盖核心角色和影响主线的配角，避免混淆别名与伪装。每人约80字，不按剧情分篇。",
+    "world_setting": "世界设定。按时代与环境、重要地点、家庭或组织、影响行动的规则分组。给出规则如何约束人物的例子，只写有证据的设定，省略无依据的类别与专名。不要复述故事。约600字。",
+    "highlights": "精彩看点。向还没读过本书的人推荐几个有特色的叙事手法、人物互动或视觉设计。每点只用一个早期铺垫场景和对应页码说明吸引力。只写悬念怎样提出，严禁透露答案、结局、最终关系或后期揭晓的身份。约500字。",
+    "reading_notes": "阅读笔记。按主题或反复出现的意象组织，每条联系不同阶段的具体场景，标注依据页码，区分观察与解读。末尾留值得回读的问题。约700字。",
+}
 
 
 class ProviderDerivedAlgorithms:
@@ -786,41 +801,22 @@ class ProviderDerivedAlgorithms:
 
     def build_overview(
         self,
-        pages: Sequence[Mapping[str, Any]],
+        context: str,
         *,
         template: str,
         config: Mapping[str, Any],
     ) -> Mapping[str, Any]:
         prompt = (
-            f"请根据以下逐页分析生成“{template}”漫画概览。"
+            f"本次只写{_OVERVIEW_TASKS[template]}不要逐页复述或输出其他栏目。内容短时按实际资料缩短。"
             "只依据输入，不补写不存在的情节。只输出一个 JSON 对象，"
             '格式为 {"title":"非空标题字符串","content":"非空 Markdown 正文字符串"}。'
             "title 与 content 必须直接位于顶层，值均为非空字符串；不要用模板名称包裹正文，"
-            "不要把 content 写成对象或数组。\n\n"
-            + _page_context(pages)
+            "不要把 content 写成对象或数组。"
         )
         return self._chat_json(
-            prompt, config=config, prompt_type="book_overview",
+            prompt, config=config, prompt_type="book_overview", source=context,
             validator=lambda result: validate_artifact_payload(
                 kind="overview", template=template, payload=result,
-            ),
-        )
-
-    def build_compressed_context(
-        self,
-        pages: Sequence[Mapping[str, Any]],
-        *,
-        config: Mapping[str, Any],
-    ) -> Mapping[str, Any]:
-        prompt = (
-            "把以下漫画逐页分析压缩成可供后续问答和剧情生成使用的上下文。"
-            "保留事件顺序、因果、角色状态变化和未解决线索。输出包含实质文本内容的 JSON 对象。\n\n"
-            + _page_context(pages)
-        )
-        return self._chat_json(
-            prompt, config=config, prompt_type="group_summary",
-            validator=lambda result: validate_artifact_payload(
-                kind="compressed_context", template="default", payload=result,
             ),
         )
 
@@ -828,26 +824,15 @@ class ProviderDerivedAlgorithms:
         self,
         pages: Sequence[Mapping[str, Any]],
         *,
+        context: str,
         config: Mapping[str, Any],
     ) -> Mapping[str, Any]:
-        # Summary units and compressed context can cover overlapping pages.
-        source_pages: dict[str, dict[str, Any]] = {}
-        for page in pages:
-            _page_context_label(page)
-            ids = page["pageIds"] if page.get("pageIds") is not None else [page["pageId"]]
-            numbers = page["pageNumbers"] if page.get("pageNumbers") is not None else [page["pageNumber"]]
-            for page_id, number in zip(ids, numbers, strict=True):
-                source = {"pageId": page_id, "pageNumber": number}
-                if page_id in source_pages and source_pages[page_id] != source:
-                    raise InsightConflict("timeline source page references do not match")
-                source_pages[page_id] = source
-
         def validate(result: object, *, mode: str, fallback_reason: str | None) -> dict[str, Any]:
             normalized = _normalized_timeline_result(
                 result, mode=mode, fallback_reason=fallback_reason,
             )
             normalized["events"], normalized["characters"] = _canonical_timeline_references(
-                pages=list(source_pages.values()),
+                pages=pages,
                 events=normalized["events"], characters=normalized["characters"],
             )
             return normalized
@@ -859,7 +844,7 @@ class ProviderDerivedAlgorithms:
             '"page_range":{"start":1,"end":2}}],'
             '"plot_threads":[{"id":"...","name":"...",'
             '"type":"伏笔","status":"未解决"}]},'
-            '"events":[{"summary":"...","page_ids":["..."]}],'
+            '"events":[{"summary":"...","page_numbers":[1]}],'
             '"characters":[{"name":"...","aliases":[],"description":"...",'
             '"personality":"...","arc":"...","first_page":1,'
             '"key_moments":[{"summary":"...","page":1}],'
@@ -868,21 +853,28 @@ class ProviderDerivedAlgorithms:
             "plot_threads 中每项必须包含非空文本 id、name、type、status，各自数组内的 id 不得重复。"
             "剧情线可选 description 为非空文本，introduced_at 为正整数页码，resolved_at 为正整数页码或 null。"
             "没有可确认的剧情阶段或剧情线时使用空数组，不要为了填充字段编造事实。"
-            "events 至少包含一个有来源的事件，使用输入中实际的 page_ids 或 page_numbers 关联页面；"
+            "events 至少包含一个有来源的事件，使用输入中实际的页码 page_numbers 关联页面；"
             "页码必须为正整数，page_range.end 不得小于 start。"
             "没有角色资料时 characters 为 []。不要输出系统生成的 eventId、characterId 或模式元数据。"
             "不要把推断写成事实。\n\n"
         )
         enhanced_prompt = (
-            "根据以下漫画分析生成增强时间线。" + output_contract
-            + _page_context(pages)
+            "本次只生成增强时间线。先按实际剧情划分覆盖开篇到结尾的阶段，"
+            "每个阶段选取改变目标、关系或结果的事件，串起支线的起因和回收，保留收尾场景和最终状态。"
+            "每件事列最直接的1～3页。排除封面、目录、预告和重复回顾。"
+            "同一件事只记一次。对照发生时的记录和后文当事人的回述，若人物、原因或结果互相矛盾，"
+            "只写双方一致的事实，将存疑部分注明未确认。人物表也要沿用这一判断。"
+            "长篇每个主要阶段通常有数个独立转折，不能把整个阶段合成一条，也不要为凑数拆分。"
+            "角色表收录主角和推动情节的有名配角。人物简介写清身份和关系方向；"
+            "用本人在不同场合做的选择说明性格和变化，关键时刻标注对应页，不把别人的言行移给本人。"
+            "只用分析记录中的全书页码，不用卷内页码或话数。" + output_contract
         )
         enhanced_error: Exception | None = None
         try:
             return self._chat_json(
                 enhanced_prompt,
+                source=context,
                 config=config,
-                prompt_type="book_overview",
                 validator=lambda result: validate(
                     result, mode="enhanced", fallback_reason=None,
                 ),
@@ -892,32 +884,15 @@ class ProviderDerivedAlgorithms:
                 raise
             enhanced_error = exc
 
-        compressed_inputs: list[Mapping[str, Any]] = []
-        for index, page in enumerate(pages):
-            analysis = _required_mapping(
-                page.get("analysis"),
-                f"timeline input {index + 1} analysis",
-            )
-            compressed_context = analysis.get("compressed_context")
-            if compressed_context is None:
-                continue
-            compressed_payload = _required_mapping(
-                compressed_context,
-                f"timeline input {index + 1} compressed_context",
-            )
-            if compressed_payload:
-                compressed_inputs.append(page)
+        guide, _, _ = context.partition(book_context.DETAILS)
         compressed_error: Exception | None = None
-        if compressed_inputs:
-            compressed_prompt = (
-                "根据以下压缩上下文生成漫画时间线。" + output_contract
-                + _page_context(compressed_inputs)
-            )
+        if "【剧情导读】" in guide or "【全书总览】" in guide:
+            compressed_prompt = "依据全书导读生成漫画时间线。保留主要阶段和推动转折的人物，不猜测未记录的细节。" + output_contract
             try:
                 return self._chat_json(
                     compressed_prompt,
+                    source=guide,
                     config=config,
-                    prompt_type="book_overview",
                     validator=lambda result: validate(
                         result, mode="compressed",
                         fallback_reason=_safe_timeline_error(enhanced_error),
@@ -929,63 +904,14 @@ class ProviderDerivedAlgorithms:
                 compressed_error = exc
 
         events = []
-        for page_index, page in enumerate(pages):
-            payload = _required_mapping(
-                page.get("analysis"),
-                f"timeline input {page_index + 1} analysis",
-            )
-            raw_events = payload.get("key_events", [])
-            if not isinstance(raw_events, list):
-                raise InsightConflict(
-                    f"timeline input {page_index + 1} key_events must be an array"
-                )
-            raw_page_ids = page.get("pageIds")
-            if raw_page_ids is None:
-                raw_page_ids = [page.get("pageId")]
-            if not isinstance(raw_page_ids, list) or any(
-                not isinstance(value, str) or not value for value in raw_page_ids
-            ):
-                raise InsightConflict(
-                    f"timeline input {page_index + 1} pageIds are invalid"
-                )
-            raw_page_numbers = page.get("pageNumbers")
-            if raw_page_numbers is None:
-                raw_page_numbers = [page.get("pageNumber")]
-            if not isinstance(raw_page_numbers, list) or any(
-                isinstance(value, bool)
-                or not isinstance(value, int)
-                or value < 1
-                for value in raw_page_numbers
-            ):
-                raise InsightConflict(
-                    f"timeline input {page_index + 1} pageNumbers are invalid"
-                )
-            for event_index, event in enumerate(raw_events):
-                if not isinstance(event, Mapping):
-                    raise InsightConflict(
-                        f"timeline input {page_index + 1} event "
-                        f"{event_index + 1} must be an object"
-                    )
-                summary = event.get("summary")
-                importance = event.get("importance", "normal")
-                if not isinstance(summary, str) or not summary.strip():
-                    raise InsightConflict(
-                        f"timeline input {page_index + 1} event "
-                        f"{event_index + 1} summary is invalid"
-                    )
-                if not isinstance(importance, str):
-                    raise InsightConflict(
-                        f"timeline input {page_index + 1} event "
-                        f"{event_index + 1} importance is invalid"
-                    )
-                events.append(
-                    {
-                        "summary": summary,
-                        "importance": importance,
-                        "page_ids": list(raw_page_ids),
-                        "page_numbers": list(raw_page_numbers),
-                    }
-                )
+        for page in pages:
+            for event in page["analysis"]["key_events"]:
+                events.append({
+                    "summary": event["summary"],
+                    "importance": event["importance"],
+                    "page_ids": [page["pageId"]],
+                    "page_numbers": [page["pageNumber"]],
+                })
         if not events:
             reasons = [f"enhanced: {_safe_timeline_error(enhanced_error)}"]
             if compressed_error is not None:
@@ -1034,7 +960,8 @@ class ProviderDerivedAlgorithms:
         prompt: str,
         *,
         config: Mapping[str, Any],
-        prompt_type: str,
+        prompt_type: str | None = None,
+        source: str = "",
         validator: Callable[[Any], Any] | None = None,
     ) -> object:
         from src.core.manga_insight.embedding_client import ChatClient
@@ -1048,18 +975,14 @@ class ProviderDerivedAlgorithms:
             prompts.get("analysis_system"),
             "frozen Insight analysis_system prompt",
         )
-        prompt_section = _required_mapping(
-            prompts.get(prompt_type),
-            f"frozen Insight {prompt_type} prompt",
-        )
         system = _required_string(
             system_section.get("content"),
             "frozen Insight analysis_system prompt content",
         )
-        configured = _required_string(
-            prompt_section.get("content"),
-            f"frozen Insight {prompt_type} prompt content",
-        )
+        if prompt_type:
+            section = _required_mapping(prompts.get(prompt_type), f"frozen Insight {prompt_type} prompt")
+            configured = _required_string(section.get("content"), f"frozen Insight {prompt_type} prompt content")
+            prompt = f"{configured}\n\n{prompt}".strip()
         client = ChatClient(chat_config)
 
         async def execute() -> object:
@@ -1070,7 +993,7 @@ class ProviderDerivedAlgorithms:
                     raise ValueError(str(exc)) from exc
 
             return await client.generate_json(
-                f"{configured}\n\n{prompt}".strip(),
+                book_context.with_book(source, prompt) if source else prompt,
                 system=system,
                 validator=validate,
             )
@@ -2321,245 +2244,106 @@ class InsightDerivedRepository:
             )
         return result
 
-    def summary_inputs(
+    def book_context(
         self,
         frozen: AnalysisInputSnapshot,
-    ) -> tuple[dict[str, Any], ...]:
-        """Use the highest complete summary layer, with compact pages as fallback."""
-
-        fallback_items: list[dict[str, Any]] = []
-        for index, page in enumerate(frozen.pages, start=1):
-            result_id = _required_string(
-                page.get("resultId"),
-                f"Insight summary input {index} resultId",
-            )
-            page_id = _required_string(
-                page.get("pageId"),
-                f"Insight summary input {index} pageId",
-            )
-            page_number = _required_integer(
-                page.get("pageNumber"),
-                f"Insight summary input {index} pageNumber",
-                minimum=1,
-            )
-            analysis = _required_mapping(
-                page.get("analysis"),
-                f"Insight summary input {index} analysis",
-            )
-            fallback_items.append(
-                {
-                    "resultId": result_id,
-                    "pageId": page_id,
-                    "pageIds": [page_id],
-                    "pageNumber": page_number,
-                    "pageNumbers": [page_number],
-                    "analysis": {
-                        key: value
-                        for key, value in analysis.items()
-                        if key
-                        in {
-                            "page_summary",
-                            "key_events",
-                            "continuity_notes",
-                            "warnings",
-                        }
-                    },
-                }
-            )
-        fallback = tuple(fallback_items)
-        if not frozen.source_run_id:
-            return fallback
+        *,
+        through_page: int | None = None,
+        rebuild: bool = False,
+    ) -> dict[str, Any]:
+        """Reuse one source-matched artifact. Legacy runs and prefixes use the same local assembler."""
+        selected = [p for p in frozen.pages if through_page is None or p["pageNumber"] <= through_page]
+        if not selected:
+            raise InsightConflict("指定范围没有可用的逐页分析")
+        run_id = frozen.source_run_id
         with self.engine.connect() as connection:
-            rows = list(
-                connection.execute(
-                    select(analysis_layer_results)
-                    .where(
-                        analysis_layer_results.c.run_id
-                        == frozen.source_run_id,
-                        analysis_layer_results.c.status.in_(
-                            ("staging", "published")
-                        ),
+            # A saved continuation may still be using a previous analysis run.
+            if not run_id:
+                runs = connection.scalars(
+                    select(analysis_page_results.c.run_id).where(
+                        analysis_page_results.c.id.in_(frozen.result_ids)
+                    ).distinct()
+                ).all()
+                if len(runs) == 1:
+                    run_id = runs[0]
+            count = through_page or connection.scalar(select(func.count()).select_from(pages).join(
+                chapters, chapters.c.id == pages.c.chapter_id
+            ).where(chapters.c.book_id == frozen.book_id))
+            if run_id and not frozen.source_run_id and through_page is None:
+                # Keep the original extent when later volumes have been added.
+                count = connection.scalar(select(analysis_runs.c.target_count).where(analysis_runs.c.id == run_id))
+            count = max(count, selected[-1]["pageNumber"])
+            if not rebuild and through_page is None:
+                saved = self._stored_context(connection, frozen, count)
+                if saved:
+                    return saved
+            layers = self._context_layers(connection, run_id, selected) if run_id else []
+
+        payload = book_context.assemble(selected, layers, page_count=count)
+        # Analysis jobs publish at their checkpoint. Materialize older books on first use,
+        # never replacing a full asset with a prefix or an unfinished run.
+        if not rebuild and through_page is None and frozen.source_run_status != "staging":
+            with immediate_transaction(self.engine) as connection:
+                if not self._stored_context(connection, frozen, count):
+                    self.publish_artifact(
+                        connection=connection, frozen=frozen, kind="compressed_context",
+                        template="default", payload=payload,
                     )
-                    .order_by(
-                        analysis_layer_results.c.layer_index.desc(),
-                        analysis_layer_results.c.unit_index,
-                    )
-                ).mappings()
-            )
-            covered_rows = list(
-                connection.execute(
-                    select(analysis_layer_result_pages).where(
-                        analysis_layer_result_pages.c.layer_result_id.in_(
-                            tuple(
-                                _required_string(
-                                    row["id"],
-                                    "analysis layer result id",
-                                )
-                                for row in rows
-                            )
-                        )
-                    )
-                ).mappings()
-            ) if rows else []
-        covered_by_result: dict[str, list[Mapping[str, Any]]] = {}
-        for page in covered_rows:
-            covered_by_result.setdefault(
-                _required_string(
-                    page["layer_result_id"],
-                    "analysis layer result id",
-                ),
-                [],
-            ).append(page)
-        by_layer: dict[int, list[Mapping[str, Any]]] = {}
-        for row in rows:
-            by_layer.setdefault(
-                _required_integer(
-                    row["layer_index"],
-                    "analysis layer index",
-                ),
-                [],
-            ).append(row)
-        expected = {
-            _required_string(page.get("pageId"), "Insight summary pageId")
-            for page in frozen.pages
-        }
-        for layer_index in sorted(by_layer, reverse=True):
-            layer_rows = by_layer[layer_index]
-            covered = {
-                _required_string(
-                    page["page_id_snapshot"],
-                    "analysis layer pageId",
-                )
-                for row in layer_rows
-                for page in covered_by_result.get(
-                    _required_string(row["id"], "analysis layer result id"),
-                    (),
-                )
-            }
-            if covered != expected:
+        return payload
+
+    @staticmethod
+    def _stored_context(connection, frozen, page_count):
+        artifact = analysis_artifacts.c
+        if frozen.source_run_status == "staging":
+            status = (artifact.status == "building") & (artifact.run_id == frozen.source_run_id)
+        else:
+            status = artifact.status.in_(("ready", "degraded", "stale"))
+        raw = connection.scalar(
+            select(artifact.payload_json).where(
+                artifact.book_id == frozen.book_id,
+                artifact.kind == "compressed_context",
+                artifact.template == "default",
+                artifact.dependency_fingerprint == frozen.fingerprint,
+                status,
+            ).order_by(artifact.revision.desc()).limit(1)
+        )
+        if raw:
+            payload = _json_object(raw, "book context")
+            if payload.get("format") == book_context.FORMAT and payload["pageCount"] == page_count:
+                return payload
+        return None
+
+    @staticmethod
+    def _context_layers(connection, run_id, selected):
+        # Validate every member, not just the end points: a failed batch can leave a hole in a parent.
+        expected = {p["pageNumber"]: p["pageId"] for p in selected}
+        refs = analysis_layer_result_pages.c
+        layer = analysis_layer_results.c
+        members = {}
+        for key, number, page_id in connection.execute(
+            select(refs.layer_result_id, refs.page_number_snapshot, refs.page_id_snapshot)
+            .join(analysis_layer_results, layer.id == refs.layer_result_id)
+            .where(layer.run_id == run_id)
+            .order_by(refs.layer_result_id, refs.ordinal)
+        ):
+            members.setdefault(key, []).append((number, page_id))
+        layers = {}
+        for key, index, raw in connection.execute(
+            select(layer.id, layer.layer_index, layer.content_json)
+            .where(layer.run_id == run_id, layer.status.in_(("staging", "published", "stale")))
+            .order_by(layer.layer_index, layer.unit_index)
+        ):
+            group = members.get(key)
+            if not group or any(number != group[0][0] + offset or expected.get(number) != page_id
+                                for offset, (number, page_id) in enumerate(group)):
                 continue
-            inputs: list[dict[str, Any]] = []
-            for row in layer_rows:
-                pages_for_result = sorted(
-                    covered_by_result.get(
-                        _required_string(
-                            row["id"],
-                            "analysis layer result id",
-                        ),
-                        (),
-                    ),
-                    key=lambda page: _required_integer(
-                        page["ordinal"],
-                        "analysis layer page ordinal",
-                        minimum=1,
-                    ),
-                )
-                page_ids = [
-                    _required_string(
-                        page["page_id_snapshot"],
-                        "analysis layer pageId",
-                    )
-                    for page in pages_for_result
-                ]
-                page_numbers = [
-                    _required_integer(
-                        page["page_number_snapshot"],
-                        "analysis layer pageNumber",
-                        minimum=1,
-                    )
-                    for page in pages_for_result
-                ]
-                if not page_ids:
-                    raise InsightConflict(
-                        "analysis layer has no covered pages"
-                    )
-                inputs.append(
-                    {
-                        "resultId": _required_string(
-                            row["id"],
-                            "analysis layer result id",
-                        ),
-                        "pageId": page_ids[0],
-                        "pageIds": page_ids,
-                        "pageNumber": page_numbers[0],
-                        "pageNumbers": page_numbers,
-                        "analysis": _json_object(
-                            row["content_json"],
-                            "analysis layer content",
-                        ),
-                    }
-                )
-            return tuple(inputs)
-        return fallback
-
-    def compressed_context_input(
-        self,
-        frozen: AnalysisInputSnapshot,
-    ) -> dict[str, Any] | None:
-        with self.engine.connect() as connection:
-            statement = select(analysis_artifacts).where(
-                analysis_artifacts.c.book_id == frozen.book_id,
-                analysis_artifacts.c.kind == "compressed_context",
-                analysis_artifacts.c.template == "default",
-            )
-            if frozen.source_run_id:
-                staged = connection.execute(
-                    statement.where(
-                        analysis_artifacts.c.run_id == frozen.source_run_id,
-                        analysis_artifacts.c.status == "building",
-                        analysis_artifacts.c.dependency_fingerprint
-                        == frozen.fingerprint,
-                    ).order_by(analysis_artifacts.c.revision.desc())
-                ).mappings().first()
-            else:
-                staged = None
-            row = staged or connection.execute(
-                statement.where(
-                    analysis_artifacts.c.is_active.is_(True),
-                    analysis_artifacts.c.status.in_(("ready", "degraded")),
-                    analysis_artifacts.c.dependency_fingerprint
-                    == frozen.fingerprint,
-                )
-                .order_by(analysis_artifacts.c.revision.desc())
-            ).mappings().first()
-        if row is None:
-            return None
-        return {
-            "resultId": _required_string(
-                row["id"],
-                "compressed context artifact id",
-            ),
-            "pageId": _required_string(
-                frozen.pages[0].get("pageId"),
-                "compressed context first pageId",
-            ),
-            "pageIds": [
-                _required_string(
-                    page.get("pageId"),
-                    "compressed context pageId",
-                )
-                for page in frozen.pages
-            ],
-            "pageNumber": _required_integer(
-                frozen.pages[0].get("pageNumber"),
-                "compressed context first pageNumber",
-                minimum=1,
-            ),
-            "pageNumbers": [
-                _required_integer(
-                    page.get("pageNumber"),
-                    "compressed context pageNumber",
-                    minimum=1,
-                )
-                for page in frozen.pages
-            ],
-            "analysis": {
-                "compressed_context": _json_object(
-                    row["payload_json"],
-                    "compressed context payload",
-                ),
-            },
-        }
+            result = _json_object(raw, "analysis layer content")
+            summary = result.get("summary")
+            if isinstance(summary, str) and summary.strip():
+                layers.setdefault(index, []).append(book_context.Section(
+                    group[0][0], group[-1][0], summary, _stored_layer_events(result), level=index + 1,
+                ))
+        return list(layers.values())
 
     @staticmethod
     def publish_layer(
@@ -3785,6 +3569,8 @@ class InsightDerivedWorkerService:
         )
         if kind in {"insight_build_vectors", "insight_stage_vectors"}:
             credential_sections = ("embedding",)
+        elif kind in {"insight_build_compressed_context", "insight_stage_compressed_context"}:
+            credential_sections = ()
         elif (
             layer_match is not None
             or kind
@@ -3792,8 +3578,6 @@ class InsightDerivedWorkerService:
                 "insight_build_overview",
                 "insight_stage_overview_no_spoiler",
                 "insight_stage_overview_story_summary",
-                "insight_build_compressed_context",
-                "insight_stage_compressed_context",
                 "insight_build_timeline",
                 "insight_stage_timeline",
             }
@@ -3801,10 +3585,7 @@ class InsightDerivedWorkerService:
             credential_sections = ("chat",)
         else:
             raise JobConflict(f"unsupported derived step: {kind}")
-        config = self._with_credentials(
-            raw_config,
-            section_names=credential_sections,
-        )
+        config = self._with_credentials(raw_config, section_names=credential_sections) if credential_sections else raw_config
         book_id = _required_string(config.get("bookId"), "Insight bookId")
         run_id_value = config.get("runId")
         run_id = (
@@ -3974,9 +3755,8 @@ class InsightDerivedWorkerService:
                     )
                 if template not in OVERVIEW_TEMPLATES:
                     raise JobConflict("unsupported Insight overview template")
-                summary_inputs = self.repository.summary_inputs(frozen)
                 payload = self.algorithms.build_overview(
-                    summary_inputs,
+                    self.repository.book_context(frozen)["content"],
                     template=template,
                     config=config,
                 )
@@ -4013,19 +3793,8 @@ class InsightDerivedWorkerService:
                 "insight_build_compressed_context",
                 "insight_stage_compressed_context",
             }:
-                summary_inputs = self.repository.summary_inputs(frozen)
-                payload = self.algorithms.build_compressed_context(
-                    summary_inputs,
-                    config=config,
-                )
-                if not isinstance(payload, Mapping) or not contains_nonempty_text(payload):
-                    raise InsightConflict(
-                        "compressed context algorithm returned an empty or non-object result"
-                    )
-                log_result(
-                    "压缩上下文生成结果",
-                    json_details(payload),
-                )
+                payload = self.repository.book_context(frozen, rebuild=True)
+                log_result(f"全书上下文已组装｜{payload['pageCount']} 页 · {payload['tokenCount']} tokens")
                 checkpoint = {}
 
                 def publish(connection: Connection) -> None:
@@ -4043,12 +3812,9 @@ class InsightDerivedWorkerService:
                 "insight_build_timeline",
                 "insight_stage_timeline",
             }:
-                timeline_inputs = list(self.repository.summary_inputs(frozen))
-                compressed_input = self.repository.compressed_context_input(frozen)
-                if compressed_input is not None:
-                    timeline_inputs.append(compressed_input)
                 timeline = self.algorithms.build_timeline(
-                    timeline_inputs,
+                    frozen.pages,
+                    context=self.repository.book_context(frozen)["content"],
                     config=config,
                 )
                 if not isinstance(timeline, Mapping):
@@ -4492,7 +4258,7 @@ class InsightDerivedWorkerService:
                     "analysis layer has no covered pages"
                 )
             try:
-                events = _normalize_layer_events(content.get("key_events", []))
+                events = _stored_layer_events(content)
             except ValueError as exc:
                 raise InsightConflict(str(exc)) from exc
             for index, event in enumerate(events, start=1):
@@ -4590,63 +4356,3 @@ def _layer_prompt_type(
     if layer_index == layer_count - 1:
         return "book_overview"
     return "segment_summary"
-
-
-def _page_context(pages: Sequence[Mapping[str, Any]]) -> str:
-    contexts = []
-    for index, page in enumerate(pages, start=1):
-        analysis = _required_mapping(
-            page.get("analysis"),
-            f"Insight context input {index} analysis",
-        )
-        if not analysis:
-            raise InsightConflict(
-                f"Insight context input {index} analysis must not be empty"
-            )
-        contexts.append(_page_context_label(page) + "\n" + _json(analysis))
-    if not contexts:
-        raise InsightConflict("Insight context inputs must not be empty")
-    return "\n\n".join(contexts)
-
-
-def _page_context_label(page: Mapping[str, Any]) -> str:
-    raw_page_ids = page.get("pageIds")
-    raw_page_numbers = page.get("pageNumbers")
-    if raw_page_ids is None:
-        page_ids = [_required_string(page.get("pageId"), "Insight context pageId")]
-    else:
-        if not isinstance(raw_page_ids, list) or not raw_page_ids:
-            raise InsightConflict("Insight context pageIds must be a non-empty array")
-        page_ids = [
-            _required_string(value, "Insight context pageId")
-            for value in raw_page_ids
-        ]
-    if raw_page_numbers is None:
-        page_numbers = [
-            _required_integer(
-                page.get("pageNumber"),
-                "Insight context pageNumber",
-                minimum=1,
-            )
-        ]
-    else:
-        if not isinstance(raw_page_numbers, list) or not raw_page_numbers:
-            raise InsightConflict(
-                "Insight context pageNumbers must be a non-empty array"
-            )
-        page_numbers = [
-            _required_integer(
-                value,
-                "Insight context pageNumber",
-                minimum=1,
-            )
-            for value in raw_page_numbers
-        ]
-    if len(page_ids) != len(page_numbers):
-        raise InsightConflict("Insight context page references do not match")
-    page_range = (
-        str(page_numbers[0])
-        if len(page_numbers) == 1
-        else f"{page_numbers[0]}-{page_numbers[-1]}"
-    )
-    return f"第 {page_range} 页（page_ids={_json(page_ids)}，page_numbers={_json(page_numbers)}）"

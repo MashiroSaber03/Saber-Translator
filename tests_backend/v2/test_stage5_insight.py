@@ -182,13 +182,10 @@ class FakeDerivedAlgorithms:
             ],
         }
 
-    def build_overview(self, pages, *, template, config):
-        return {"title": template, "content": f"{len(pages)} pages"}
+    def build_overview(self, context, *, template, config):
+        return {"title": template, "content": context}
 
-    def build_compressed_context(self, pages, *, config):
-        return {"content": f"compressed:{len(pages)}"}
-
-    def build_timeline(self, pages, *, config):
+    def build_timeline(self, pages, *, context, config):
         return {
             "mode": "enhanced",
             "content": {
@@ -672,6 +669,47 @@ def test_reanalysis_does_not_batch_noncontiguous_pages_through_reused_results(in
     assert algorithms.batches == [(1,), (4,)]
 
 
+def test_book_context_reused_by_jobs_and_rebuilt_locally_for_old_books(insight_platform, monkeypatch):
+    platform = insight_platform
+    book = platform["book"]["id"]
+    engine = platform["engine"]
+    contexts = []
+
+    class Capture(FakeDerivedAlgorithms):
+        def build_overview(self, context, *, template, config):
+            contexts.append(context)
+            return super().build_overview(context, template=template, config=config)
+
+        def build_timeline(self, pages, *, context, config):
+            contexts.append(context)
+            return super().build_timeline(pages, context=context, config=config)
+
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book, "scope": "full"}, idempotency_key="same-source",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms(), Capture()) == "completed"
+    repository = InsightDerivedRepository(engine)
+    frozen = repository.snapshot(book_id=book)
+    full = repository.book_context(frozen)
+    assert contexts == [full["content"]] * 3
+    assert "第 2 页摘要" in full["content"]
+    before = repository.book_context(frozen, through_page=1)["content"]
+    assert "第 1 页摘要" in before and "第 2 页摘要" not in before
+    assert "全书总结" not in before
+
+    # Replace only the derived artifact with a legacy model summary. No new VLM call is needed.
+    with engine.begin() as connection:
+        connection.execute(update(analysis_artifacts).where(
+            analysis_artifacts.c.book_id == book,
+            analysis_artifacts.c.kind == "compressed_context",
+        ).values(payload_json=json.dumps({"summary": "old summary"})))
+    assert repository.book_context(frozen) == full
+    monkeypatch.setattr("src.backend_v2.insight.book_context.assemble",
+                        lambda *a, **k: pytest.fail("a complete asset was recomputed"))
+    assert repository.book_context(frozen) == full
+    assert repository.get_artifact(book_id=book, kind="compressed_context", template="default")["payload"] == full
+
+
 def test_partial_analysis_context_is_readable_without_analyzing_other_pages(insight_platform):
     platform = insight_platform
     accepted = InsightAnalysisCommandService(platform["engine"]).create_analysis_job(
@@ -682,7 +720,7 @@ def test_partial_analysis_context_is_readable_without_analyzing_other_pages(insi
     repository = InsightDerivedRepository(platform["engine"])
     frozen = repository.snapshot(book_id=platform["book"]["id"])
     assert len(frozen.pages) == 1
-    assert repository.compressed_context_input(frozen) is not None
+    assert "缺少分析" in repository.book_context(frozen)["content"]
     artifact = repository.get_artifact(book_id=platform["book"]["id"], kind="compressed_context", template="default")
     assert artifact["runId"] == accepted["runId"]
     assert artifact["status"] == "degraded"
@@ -2435,7 +2473,7 @@ def test_derived_artifacts_timeline_and_vectors_publish_as_generations(
     )
     assert overview is not None
     assert overview["status"] == "ready"
-    assert overview["payload"]["content"] == "1 pages"
+    assert overview["payload"]["content"] == repository.book_context(repository.snapshot(book_id=platform["book"]["id"]))["content"]
     assert InsightRepository(platform["engine"]).list_overview_templates(
         str(platform["book"]["id"])
     ) == {"items": ["no_spoiler", "story_summary"]}
@@ -2589,7 +2627,7 @@ def test_local_reanalysis_does_not_reuse_older_full_run_derived_inputs(
     repository = InsightDerivedRepository(platform["engine"])
     full_snapshot = repository.snapshot(book_id=book_id)
     assert full_snapshot.source_run_id is not None
-    assert repository.compressed_context_input(full_snapshot) is not None
+    assert repository.book_context(full_snapshot)["content"]
 
     commands.create_analysis_job(
         command={
@@ -2605,9 +2643,8 @@ def test_local_reanalysis_does_not_reuse_older_full_run_derived_inputs(
     assert current.source_run_id is not None
     assert current.source_run_id != full_snapshot.source_run_id
     assert current.source_run_status == "completed"
-    assert repository.compressed_context_input(current) is not None
-    summary_inputs = repository.summary_inputs(current)
-    assert summary_inputs
+    assert repository.book_context(current)["content"]
+    assert repository.book_context(current)["pageCount"] == len(current.pages)
 
 
 def test_qa_status_does_not_report_corrupt_analysis_as_missing(
@@ -2883,7 +2920,7 @@ def test_vector_pause_resumes_from_checkpoint_and_switches_only_on_completion(
     assert active["event_count"] == 2
 
 
-def test_provider_timeline_falls_back_through_compressed_context(
+def test_provider_timeline_falls_back_to_the_same_book_guide(
     monkeypatch,
 ) -> None:
     algorithms = ProviderDerivedAlgorithms()
@@ -2906,23 +2943,8 @@ def test_provider_timeline_falls_back_through_compressed_context(
 
     monkeypatch.setattr(algorithms, "_chat_json", fake_chat_json)
     result = algorithms.build_timeline(
-        [
-            {
-                "pageId": "page-1",
-                "pageNumber": 1,
-                "analysis": {"key_events": [{"summary": "事件"}]},
-            },
-            {
-                "pageId": "page-1",
-                "pageIds": ["page-1"],
-                "pageNumber": 1,
-                "pageNumbers": [1],
-                "analysis": {
-                    "compressed_context": {"content": "压缩上下文"},
-                },
-            },
-        ],
-        config={},
+        [{"pageId": "page-1", "pageNumber": 1, "analysis": {"key_events": []}}],
+        context="【剧情导读】事件\n【逐页资料】第1页 事件", config={},
     )
 
     assert result["mode"] == "compressed"
@@ -2976,9 +2998,8 @@ def test_timeline_retries_incomplete_threads_before_publication(
     config["chat"]["openai_options"]["execution"]["business_retries"] = 1
     result = ProviderDerivedAlgorithms().build_timeline(
         [{"pageId": page_id, "pageNumber": 1, "analysis": {
-            "key_events": [{"summary": "决定归还红书"}],
-            "compressed_context": {"content": "发现红书，决定归还。"},
-        }}],
+            "key_events": [{"summary": "决定归还红书", "importance": "normal"}],
+        }}], context="【剧情导读】发现红书，决定归还。\n【逐页资料】第1页 发现红书",
         config=config,
     )
     assert len(prompts) == expected_attempts
@@ -2986,7 +3007,7 @@ def test_timeline_retries_incomplete_threads_before_publication(
     assert result["content"]["plot_threads"] == response["content"]["plot_threads"]
     assert all('"type":"伏笔","status":"未解决"' in prompt for prompt in prompts)
     if mode == "compressed":
-        assert "压缩上下文生成漫画时间线" in prompts[-1]
+        assert "全书导读生成漫画时间线" in prompts[-1]
     with platform["engine"].begin() as connection:
         repository.publish_timeline(connection=connection, frozen=frozen, result=result)
     timeline = repository.get_timeline(book_id=book_id)
@@ -3013,9 +3034,8 @@ def test_timeline_invalid_metadata_falls_back_to_page_events(monkeypatch) -> Non
     monkeypatch.setattr(algorithms, "_chat_json", fake_chat_json)
     result = algorithms.build_timeline(
         [{"pageId": "page-1", "pageNumber": 1, "analysis": {
-            "key_events": [{"summary": "发现红书"}],
-            "compressed_context": {"content": "压缩上下文"},
-        }}], config={},
+            "key_events": [{"summary": "发现红书", "importance": "normal"}],
+        }}], context="【剧情导读】发现红书\n【逐页资料】第1页 发现红书", config={},
     )
     assert len(calls) == 2
     assert result["mode"] == "simple"
@@ -3040,7 +3060,7 @@ def test_overview_prompt_example_matches_persisted_artifact_contract(monkeypatch
 
     monkeypatch.setattr(algorithms, "_chat_json", chat_json)
     result = algorithms.build_overview(
-        [{"pageId": "page-1", "pageNumber": 1, "analysis": {"page_summary": "发现红书"}}],
+        "第1页 发现红书",
         template=template, config={},
     )
     assert isinstance(result["content"], str)
@@ -3085,7 +3105,6 @@ def test_provider_layer_rejects_invalid_events_in_model_response(monkeypatch, ev
         ("build_layer", {"summary": " ", "key_events": ["事件"]}, "summary must be non-empty text"),
         ("build_overview", {}, "non-empty object"),
         ("build_overview", {"title": "title", "content": ""}, "content must be a non-empty string"),
-        ("build_compressed_context", {}, "non-empty object"),
     ],
 )
 def test_provider_derived_algorithms_reject_empty_or_partial_results(
@@ -3114,6 +3133,7 @@ def test_provider_derived_algorithms_reject_empty_or_partial_results(
             "promptType": "segment_summary",
         }
     elif method_name == "build_overview":
+        pages = "第1页 summary"
         kwargs["template"] = "story_summary"
 
     with pytest.raises((ValueError, InsightConflict), match=message):
@@ -3134,16 +3154,8 @@ def test_provider_timeline_does_not_fallback_after_memory_failure(
     monkeypatch.setattr(algorithms, "_chat_json", fail_chat_json)
     with pytest.raises(MemoryError, match="allocation failed"):
         algorithms.build_timeline(
-            [
-                {
-                    "pageId": "page-1",
-                    "pageNumber": 1,
-                    "analysis": {
-                        "compressed_context": {"content": "压缩上下文"},
-                    },
-                }
-            ],
-            config={},
+            [{"pageId": "page-1", "pageNumber": 1, "analysis": {"key_events": []}}],
+            context="【剧情导读】事件", config={},
         )
     assert calls == 1
 
@@ -3165,14 +3177,8 @@ def test_provider_timeline_does_not_fallback_after_memory_failure(
         ),
         (
             "build_overview",
-            ([{"pageId": "page-1", "pageNumber": 1, "analysis": {"page_summary": "summary"}}],),
+            ("第1页 summary",),
             {"template": "story_summary", "config": {}},
-            "Insight artifact payload must be a non-empty object",
-        ),
-        (
-            "build_compressed_context",
-            ([{"pageId": "page-1", "pageNumber": 1, "analysis": {"page_summary": "summary"}}],),
-            {"config": {}},
             "Insight artifact payload must be a non-empty object",
         ),
     ],
@@ -4123,7 +4129,7 @@ def test_continuation_page_generation_rejects_malformed_provider_results(
 
 
 def test_continuation_model_writes_only_one_storyboard(monkeypatch):
-    def complete(prompt, *, config, prompt_type, validator):
+    def complete(prompt, *, config, validator):
         assert '"finalPrompt"' not in prompt
         return validator({
             "storyText": "二人看告示牌", "continuityText": "", "characters": ["甲"], "readingOrder": "rtl",
@@ -4324,10 +4330,9 @@ def test_continuation_script_and_page_loops_are_worker_owned(
         assert worker.handle(fence, step)["__already_published__"]
     assert queue.finish_if_complete(fence) == "completed"
     assert project["sourceRunId"] == original_run_id
-    assert {
-        "overview:story_summary",
-        "compressed_context:default",
-    }.issubset(algorithms.script_contexts[0]["artifacts"])
+    assert "第 1 页摘要" in algorithms.script_contexts[0]["bookContext"]
+    assert "第 2 页摘要" in algorithms.script_contexts[0]["bookContext"]
+    assert "artifacts" not in algorithms.script_contexts[0]
 
     script_before_race = repository.bootstrap(
         book_id=str(platform["book"]["id"])
@@ -4883,13 +4888,9 @@ def test_continuation_freezes_a_composed_page_analysis_snapshot(
     while (step := queue.next_step(fence)) is not None:
         assert worker.handle(fence, step)["__already_published__"]
     assert queue.finish_if_complete(fence) == "completed"
-    assert len(algorithms.script_contexts[0]["pages"]) == len(
-        platform["page_ids"]
-    )
-    assert {
-        "overview:story_summary",
-        "compressed_context:default",
-    }.issubset(algorithms.script_contexts[0]["artifacts"])
+    assert "第 1 页摘要" in algorithms.script_contexts[0]["bookContext"]
+    assert "第 2 页摘要" in algorithms.script_contexts[0]["bookContext"]
+    assert "artifacts" not in algorithms.script_contexts[0]
 
 
 def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> None:
@@ -6254,7 +6255,8 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     assert jobs.get_job(accepted["jobIds"][0])["target"] == {"continuationAction": "chapter", "stepCount": 80}
     assert algorithms.script_contexts[0]["sourcePage"] == 1
     assert algorithms.script_contexts[0]["direction"] == ""
-    assert len(algorithms.script_contexts[0]["pages"]) == 1
+    assert "第 1 页摘要" in algorithms.script_contexts[0]["bookContext"]
+    assert "第 2 页摘要" not in algorithms.script_contexts[0]["bookContext"]
     assert len(requests) == 2 and requests[1]["outfits"] == {"中野三玖": "黄色雨衣"}
     current = repository.bootstrap(book_id=book_id)["project"]
     first, second, third, *_, last = current["pages"]

@@ -17,7 +17,7 @@ from src.backend_v2.insight.derived import (
     InsightDerivedRepository, ProviderDerivedAlgorithms, _normalized_timeline_result,
 )
 from src.backend_v2.insight.worker import ProviderInsightAlgorithms
-from src.backend_v2.insight.repository import InsightRepository
+from src.backend_v2.insight.repository import OVERVIEW_TEMPLATES, InsightRepository
 from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.storage.schema import timeline_versions, timeline_characters, timeline_events, provider_settings
 from src.backend_v2.studio.service import DefaultStudioAlgorithms
@@ -58,14 +58,13 @@ def responses(monkeypatch):
     return values, calls
 
 
-@pytest.mark.parametrize("kind", ["overview", "compressed", "script", "page", "summary", "terms"])
+@pytest.mark.parametrize("kind", ["overview", "script", "page", "summary", "terms"])
 @pytest.mark.parametrize("exhaust", [False, True])
 def test_result_field_validation_uses_configured_retries(insight_platform, responses, kind, exhaust):
     config = _config(insight_platform)
     values, calls = responses
     valid = {
         "overview": {"title": "Title", "content": "Story"},
-        "compressed": {"summary": {"events": ["Story"]}},
         "script": {"script": "Story"},
         "page": {
             "storyText": "Story", "continuityText": "", "characters": [], "readingOrder": "rtl",
@@ -78,15 +77,12 @@ def test_result_field_validation_uses_configured_retries(insight_platform, respo
     }[kind]
     bad = {"terms": [{"original": "A", "translation": "B"}]} if kind == "terms" else {}
     values.extend([bad, bad if exhaust else valid])
-    pages = [{"pageId": "p", "pageNumber": 1, "analysis": {"summary": "Story"}}]
 
     def generate():
         if kind == "overview":
-            return ProviderDerivedAlgorithms().build_overview(pages, template="story_summary", config=config)
-        if kind == "compressed":
-            return ProviderDerivedAlgorithms().build_compressed_context(pages, config=config)
+            return ProviderDerivedAlgorithms().build_overview("Story", template="story_summary", config=config)
         if kind == "script":
-            return DefaultContinuationAlgorithms().generate_script(context={}, config=config)
+            return DefaultContinuationAlgorithms().generate_script(context={"bookContext":"Story"}, config=config)
         if kind == "page":
             return DefaultContinuationAlgorithms().generate_page(ordinal=1, script="Story", previous=None, config=config)
         if kind == "summary":
@@ -110,6 +106,28 @@ def test_result_field_validation_uses_configured_retries(insight_platform, respo
         else:
             assert result == valid
     assert len(calls) == 2
+
+
+def test_book_tasks_keep_their_instructions_and_a_single_copy_of_the_source(insight_platform, responses):
+    config = _config(insight_platform)
+    config["prompts"]["book_overview"]["content"] = "使用简洁的中文"
+    values, calls = responses
+    book = "第1页 实验室忽然停电"
+    algorithms = ProviderDerivedAlgorithms()
+    for key in sorted(OVERVIEW_TEMPLATES):
+        values.append({"title": "Title", "content": "Story"})
+        algorithms.build_overview(book, template=key, config=config)
+    values.extend([_timeline(), {"script": "Story"}])
+    algorithms.build_timeline([{"pageNumber": 1, "pageId": "p1"}], context=book, config=config)
+    DefaultContinuationAlgorithms().generate_script(
+        context={"bookContext": book, "direction": "修好仪器"}, config=config,
+    )
+    prompts = [call.messages[-1]["content"] for call in calls]
+    assert len(set(prompts)) == len(OVERVIEW_TEMPLATES) + 2
+    assert all(s.count(book) == 1 for s in prompts)
+    assert all(s.count("使用简洁的中文") == 1 for s in prompts[:-2])
+    assert all("使用简洁的中文" not in s for s in prompts[-2:])
+    assert "修好仪器" in prompts[-1]
 
 
 def _page(number):
@@ -176,11 +194,28 @@ def test_timeline_retries_unpublishable_results(insight_platform, responses, fau
         bad["characters"][0]["arc"] = ["wrong type"]
     values.extend([bad, valid])
     result = ProviderDerivedAlgorithms().build_timeline([
-        {"pageIds": ["p1", "p2"], "pageNumbers": [1, 2], "analysis": {"summary": "Story"}},
-    ], config=_config(insight_platform))
+        {"pageId": f"p{n}", "pageNumber": n, "analysis": {"key_events": []}} for n in (1, 2)
+    ], context="第1页 Story\n第2页 Next", config=_config(insight_platform))
     assert len(calls) == 2
     assert result["mode"] == "enhanced"
     assert result["events"][0]["page_ids"] == ["p1"]
+
+
+def test_timeline_follows_the_first_source_page_with_stable_ties(insight_platform, responses):
+    valid = _timeline()
+    valid["events"] = [
+        {"summary": "Later", "page_numbers": [3]},
+        {"summary": "First", "page_numbers": [2, 1], "page_ids": ["p2", "p1"]},
+        {"summary": "Also first", "page_ids": ["p1"]},
+    ]
+    responses[0].append(valid)
+    result = ProviderDerivedAlgorithms().build_timeline(
+        [{"pageId": f"p{n}", "pageNumber": n} for n in (1, 2, 3)],
+        context="Story", config=_config(insight_platform),
+    )
+    assert [e["summary"] for e in result["events"]] == ["First", "Also first", "Later"]
+    assert result["events"][0]["page_ids"] == ["p1", "p2"]
+    assert result["events"][0]["page_numbers"] == [1, 2]
 
 
 def test_compressed_mode_retains_actual_source_pages(insight_platform, responses):
@@ -189,14 +224,13 @@ def test_compressed_mode_retains_actual_source_pages(insight_platform, responses
     valid["events"][0]["page_numbers"] = [237]
     valid["characters"] = []
     values.extend([{}, {}, valid])
-    result = ProviderDerivedAlgorithms().build_timeline([{
-        "pageIds": ["p237", "p239"], "pageNumbers": [237, 239],
-        "analysis": {"compressed_context": {"summary": {"events": ["Story"]}}},
-    }], config=_config(insight_platform))
+    result = ProviderDerivedAlgorithms().build_timeline([
+        {"pageId": f"p{n}", "pageNumber": n, "analysis": {"key_events": []}} for n in (237, 239)
+    ], context="【剧情导读】第237页 Story\n第239页 Next\n【逐页资料】原文", config=_config(insight_platform))
     assert result["mode"] == "compressed"
     assert result["events"][0]["page_ids"] == ["p237"]
     prompt = calls[-1].messages[-1]["content"]
-    assert 'page_numbers=[237,239]' in prompt and 'page_ids=["p237","p239"]' in prompt
+    assert '第237页 Story' in prompt and '第239页 Next' in prompt and '原文' not in prompt
 
 
 def test_structured_compressed_context_does_not_block_simple_fallback(insight_platform, responses):
@@ -204,9 +238,8 @@ def test_structured_compressed_context_does_not_block_simple_fallback(insight_pl
     values.extend([{}] * 4)
     result = ProviderDerivedAlgorithms().build_timeline([{
         "pageId": "p1", "pageNumber": 1,
-        "analysis": {"compressed_context": {"summary": {"text": "Structured story"}},
-                     "key_events": [{"summary": "Known event"}]},
-    }], config=_config(insight_platform))
+        "analysis": {"key_events": [{"summary": "Known event", "importance": "normal"}]},
+    }], context="【剧情导读】概要\n【逐页资料】第1页 Known event", config=_config(insight_platform))
     assert len(calls) == 4
     assert result["mode"] == "simple"
     assert result["content"]["story_summary"] == "Known event"
