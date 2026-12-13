@@ -17,6 +17,7 @@ from typing import Any, Callable, Iterator, Protocol
 
 from sqlalchemy import Engine, select
 
+from src.backend_v2.insight.book_context import with_book
 from src.backend_v2.operations.repository import (
     OperationFence,
     OperationFenced,
@@ -94,6 +95,7 @@ class DefaultStudioAlgorithms:
     ) -> Mapping[str, Any]:
         context = dict(analysis_context or {})
         images = context.pop("pageImages", {})
+        book = context.pop("bookContext", "")
         identity = document.get("identity", {})
         design = identity.get("design", {})
         persona = design.get("kind") == "personality"
@@ -120,8 +122,9 @@ class DefaultStudioAlgorithms:
                 # illustrated samples first, in the same order as their labels.
                 context["samples"] = sorted(context["samples"], key=lambda s: s["number"] not in images)
             brief = portrait_prompt(context, design=design)
+            evidence = _with_pages(brief, images) if images else brief
             portrait = self._chat_json(
-                _with_pages(brief, images) if images else brief,
+                with_book(book, evidence) if persona and book else evidence,
                 config=config, validator=accept_portrait,
             )
             if rewrite_profile:
@@ -142,12 +145,12 @@ class DefaultStudioAlgorithms:
         elif section == "review":
             prompt = (
                 ("请按提取范围审查人格卡是否引入未选的原作信息或无依据的具体设定。\n" + brief + "\n" if persona else
-                 "请结合漫画分析压缩上下文审查以下 Character Studio 角色文档，重点检查角色事实是否与原作一致。")
+                 "请结合漫画分析资料审查以下 Character Studio 角色文档，重点检查角色事实是否与原作一致。")
                 + "检查各字段是否自洽且可实际使用。"
                 "只输出一个 JSON 对象，且只允许包含："
                 "summary（字符串）、issues（字符串数组）、"
                 "suggestions（字符串数组）。不要回传原文档。\n\n"
-                f"漫画分析压缩上下文：\n{context_json}\n\n"
+                f"漫画分析资料：\n{context_json}\n\n"
                 f"当前角色文档：\n{document_json}"
             )
         else:
@@ -259,9 +262,10 @@ class DefaultStudioAlgorithms:
                 "triggerTiming 使用 initialization、message_received 或 message_sent。"
                 "没有需要的任务时 stateTasks 返回空数组。"
                 "不要回传数据库元数据、revision、status、meta 或解释文字。\n\n"
-                f"漫画分析压缩上下文：\n{context_json}\n\n"
+                f"漫画分析资料：\n{context_json}\n\n"
                 f"当前角色文档：\n{document_json}"
             )
+
         def validate_generated(result: object) -> Mapping[str, Any]:
             if not isinstance(result, Mapping):
                 raise ValueError("Studio generation did not return a JSON object")
@@ -276,7 +280,7 @@ class DefaultStudioAlgorithms:
             return result
 
         generated = self._chat_json(
-            prompt,
+            with_book(book, prompt) if book and not persona else prompt,
             config=config,
             validator=validate_generated,
         )

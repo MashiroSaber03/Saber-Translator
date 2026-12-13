@@ -112,7 +112,7 @@ def _supporting_cast(characters, lead, design):
     return {c["name"]: c["description"][:160] for c in sorted(others, key=priority, reverse=True)[:10]}
 
 
-def character_context(derived, document, section, compressed):
+def character_context(derived, document, section):
     """Only use current evidence. The timeline may still be usable after a partial analysis."""
     identity = document["identity"]
     design = identity.get("design")
@@ -123,33 +123,26 @@ def character_context(derived, document, section, compressed):
     )
     if design and (not source or (persona and not create_profile)):
         return {"profile": {k: identity[k] for k in ("description", "personality", "scenario")}}
-    if not source or section in ("translate", "regex", "state-tasks"):
-        return compressed
+    if section in ("translate", "regex", "state-tasks"):
+        return {}
     book_id = document["bookId"]
-    timeline = derived.get_timeline(book_id=book_id, event_limit=1)
-    if not timeline or timeline["status"] not in ("ready", "degraded"):
-        return {"target": source, "overview": compressed["payload"]} if compressed else None
-    characters = timeline["characters"]
-    if timeline["characterPage"]["nextCursor"]:
-        characters = derived.list_timeline_characters(book_id=book_id)["characters"]
+    snapshot = derived.snapshot(book_id=book_id)
+    context = {"bookContext": derived.book_context(snapshot)["content"]}
+    if not source:
+        return context
+    timeline = derived.list_timeline_characters(book_id=book_id, fingerprint=snapshot.fingerprint)
+    characters = timeline["characters"] if timeline and timeline["status"] in ("ready", "degraded") else []
     character = next((c for c in characters if c["name"] == source), None)
     if not character:
-        return {"target": source, "overview": compressed["payload"]} if compressed else None
+        return {**context, "target": source}
 
-    context = {"character": character}
+    context["character"] = character
     if persona:
         # Keep the cast out of the writing step. Names are only used to check the result.
         context["cast"] = [c["name"] for c in characters]
-        if "relationships" in design["facets"]:
-            context["supportingCast"] = _supporting_cast(characters, character, design)
-    else:
-        if design:
-            context["supportingCast"] = _supporting_cast(characters, character, design)
-        context["timeline"] = timeline["content"]
-        if compressed:
-            context["overview"] = compressed["payload"]
+    if design and (not persona or "relationships" in design["facets"]):
+        context["supportingCast"] = _supporting_cast(characters, character, design)
     if create_profile:
-        snapshot = derived.snapshot(book_id=book_id)
         available = {p["pageNumber"]: p["analysis"] for p in snapshot.pages}
         context["samples"] = []
         samples = _character_samples(character, characters, available)
@@ -233,6 +226,7 @@ def portrait_prompt(context, *, design):
             "\npreceding 是同页先前的他人言行，未必在对本人说话。对照 events 看本人怎样理解、作何选择、"
             "如何接话，不能把别人的话算作本人的。具体事实只采信 character 的档案与成长线，配角资料只用来核实关系。原页与 samples "
             "可能有扮演、误认、转述或多人同框，仅用来观察语气、行为和外貌，不用其补写身份、特长或经历。"
+            "用全书核对同一个人在不同关系下的取舍。形容词要落实为触发条件、第一反应和改变主意的原因。"
             "档案明写的稳定特征不因抽样原页缺席而删去。重视反例，分清对谁、为什么才这样做。"
             "对照本人实际做过的选择，保留有辨识度的反差和偏心，不把每个人都写成诚实、公平、为人着想。"
             "不要把和特定亲友冲突时的态度带进初识。"
@@ -440,6 +434,7 @@ def draft_prompt(document, context, section="full"):
     )
     focus = (
         "这是原作里从未发生过的番外。取人物的内在冲突，不得照搬材料中的地点、冲突起因、活动或台词。"
+        "先核准角色在故事起点认识谁、知道什么、曾经做过什么。不要让后来的经历、他人的秘密或争议归属成为开场前提。"
         "以用户构想优先。未指定时，从原作的生活环境里选贴合人物的日常关系。给读者一个有自己立场的身份，"
         "避免把冲突都变成限时任务或只有读者能解决的委托。两种后果要有客观差异，不限于好感变化。"
         "用有来历的细节留下伏笔，不靠神秘信件、日记或身世。不要改动原作重大经历。"

@@ -2507,6 +2507,10 @@ def test_derived_artifacts_timeline_and_vectors_publish_as_generations(
     assert timeline["events"][0]["summary"] == "event"
     assert timeline["characters"][0]["name"] == "Saber"
     assert timeline["pageThumbnails"]["1"].startswith("/api/v2/assets/")
+    assert repository.list_timeline_characters(
+        book_id=timeline["bookId"], fingerprint=timeline["dependencyFingerprint"],
+    )["characters"] == timeline["characters"]
+    assert repository.list_timeline_characters(book_id=timeline["bookId"], fingerprint="0" * 64) is None
 
     global_status = repository.qa_status(
         book_id=str(platform["book"]["id"]),

@@ -3155,19 +3155,21 @@ class InsightDerivedRepository:
         self,
         *,
         book_id: str,
+        fingerprint: str | None = None,
     ) -> dict[str, Any] | None:
+        query = select(
+            timeline_versions.c.id,
+            timeline_versions.c.mode,
+            timeline_versions.c.status,
+        ).where(
+            timeline_versions.c.book_id == book_id,
+            timeline_versions.c.is_active.is_(True),
+        )
+        if fingerprint is not None:
+            query = query.where(timeline_versions.c.dependency_fingerprint == fingerprint)
         with self.engine.connect() as connection:
             self._assert_book_owned(connection, book_id)
-            timeline = connection.execute(
-                select(
-                    timeline_versions.c.id,
-                    timeline_versions.c.mode,
-                    timeline_versions.c.status,
-                ).where(
-                    timeline_versions.c.book_id == book_id,
-                    timeline_versions.c.is_active.is_(True),
-                )
-            ).mappings().one_or_none()
+            timeline = connection.execute(query).mappings().one_or_none()
             if timeline is None:
                 return None
             rows = connection.execute(

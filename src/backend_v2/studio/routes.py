@@ -29,6 +29,7 @@ from src.backend_v2.api.request_helpers import (
 )
 from src.backend_v2.redaction import redact_sensitive_text
 from src.backend_v2.insight.derived import InsightDerivedRepository
+from src.backend_v2.insight.repository import InsightConflict, InsightNotFound
 from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.studio.repository import (
     StudioBusy,
@@ -263,20 +264,18 @@ def create_studio_blueprint(
     def generate(document_id: str):
         body = _json_body(allowed_keys={"baseRevision", "section"})
         document = repository.get_document(document_id)
-        compressed = derived.get_artifact(
-            book_id=str(document["bookId"]),
-            kind="compressed_context",
-            template="default",
-        )
         section = _required_string(body, "section")
-        context = character_context(
-            derived, document, section,
-            compressed if compressed and compressed["status"] in {"ready", "degraded"} else None,
-        )
-        if context is None and section != "translate":
-            raise ValueError(
-                "漫画分析的压缩上下文尚不可用；请先完成漫画分析并生成压缩概览"
+        try:
+            context = character_context(derived, document, section)
+        except InsightNotFound:
+            # Some imported libraries only have the old published context.
+            context = derived.get_artifact(
+                book_id=document["bookId"], kind="compressed_context", template="default",
             )
+            if not context or context["status"] not in {"ready", "degraded"}:
+                raise ValueError("请先完成漫画分析，再生成角色卡") from None
+        except InsightConflict as exc:
+            raise StudioConflict(str(exc)) from exc
         response = repository.create_generate_operation(
             document_id=document_id,
             base_revision=_revision(body, "baseRevision"),

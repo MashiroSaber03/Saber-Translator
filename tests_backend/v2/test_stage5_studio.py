@@ -1093,8 +1093,9 @@ def test_book_delete_rejects_active_studio_work_then_preserves_terminal_history(
         ).scalar_one_or_none() is None
 
 
+@pytest.mark.parametrize("book", [False, True])
 def test_generate_operation_freezes_analysis_context(
-    studio_platform,
+    studio_platform, book,
 ) -> None:
     repository = StudioRepository(studio_platform["engine"])
     document = repository.create_document(
@@ -1107,6 +1108,8 @@ def test_generate_operation_freezes_analysis_context(
         "dependencyFingerprint": "context-fingerprint",
         "payload": {"summary": "角色在第六页发现碎片"},
     }
+    if book:
+        context = {"bookContext": "角色在第六页发现碎片"}
     chat_config = {"provider": "chat-provider", "model_name": "chat-model"}
     accepted = repository.create_generate_operation(
         document_id=str(document["id"]),

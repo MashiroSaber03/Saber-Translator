@@ -30,6 +30,18 @@ def _document(kind="story", mode="original"):
     return doc
 
 
+def _source(characters, pages=()):
+    def cast(*, book_id, fingerprint):
+        assert book_id == "test-book" and fingerprint == "current"
+        return {"status": "ready", "characters": characters}
+
+    return SimpleNamespace(
+        list_timeline_characters=cast,
+        book_context=lambda _: {"content": "全书资料示例"},
+        snapshot=lambda **_: SimpleNamespace(pages=pages, fingerprint="current"),
+    )
+
+
 def _draft():
     return {
         "temperament": "外冷内热。", "speech": "窘迫时话变短。",
@@ -56,26 +68,23 @@ def test_evidence_finds_unambiguous_speakers_and_avoids_old_identity_on_partial_
     doc = _document("personality", "custom")
     character = {"name": "田中小雨", "aliases": ["雨酱"], "key_moments": [{"page": 1}]}
     cast = [character, {"name": "田中小雪"}]
-    timeline = {"status": "ready", "characters": cast, "characterPage": {"nextCursor": None}}
     pages = [
         {"pageNumber": n, "analysis": {
             "page_summary": "一段对白", "source_asset_id": f"image{n}",
             "key_events": [{"summary": name + "回答了问题"}],
         }} for n, name in enumerate(("田中小雨", "两人", "小雨", "雨酱", "小雪", "田中小雨", "小雨"), 1)
     ]
-    source = SimpleNamespace(
-        get_timeline=lambda **_: timeline, snapshot=lambda **_: SimpleNamespace(pages=pages),
-    )
-    context = character_context(source, doc, "full", None)
+    source = _source(cast, pages)
+    context = character_context(source, doc, "full")
     assert {p["number"] for p in context["samples"]} == {1, 3, 4, 6, 7}
-    assert character_context(source, doc, "identity", None)["samples"] == context["samples"]
+    assert character_context(source, doc, "identity")["samples"] == context["samples"]
     assert sum("sourceAssetId" in p for p in context["samples"]) == 4
     doc["identity"]["design"]["usePages"] = False
     cast.append({"name": "木村小雨"})
-    context = character_context(source, doc, "full", None)
+    context = character_context(source, doc, "full")
     assert {p["number"] for p in context["samples"]} == {1, 4, 6}
     assert not any("sourceAssetId" in p for p in context["samples"])
-    assert "田中小雨" not in str(character_context(None, doc, "greetings", {"payload": "田中小雨"}))
+    assert "田中小雨" not in str(character_context(None, doc, "greetings"))
 
 
 def test_story_uses_related_profiles_for_portrait_and_draft_but_not_detached_personas(monkeypatch):
@@ -87,12 +96,8 @@ def test_story_uses_related_profiles_for_portrait_and_draft_but_not_detached_per
         {"name": "川岛静", "aliases": ["静姐"], "description": "美术老师"},
         {"name": "田中小雪", "description": "小雨的堂妹"},
     ]
-    timeline = {"status": "ready", "characters": [lead], "characterPage": {"nextCursor": "2"}, "content": {}}
-    source = SimpleNamespace(
-        get_timeline=lambda **_: timeline, list_timeline_characters=lambda **_: {"characters": cast},
-        snapshot=lambda **_: SimpleNamespace(pages=[]),
-    )
-    context = character_context(source, doc, "full", None)
+    source = _source(cast)
+    context = character_context(source, doc, "full")
     assert len(context["supportingCast"]) == 10
     assert lead["name"] not in context["supportingCast"]
     calls = []
@@ -107,12 +112,16 @@ def test_story_uses_related_profiles_for_portrait_and_draft_but_not_detached_per
     monkeypatch.setattr(algo, "_complete", complete)
     card = algo.generate(doc, section="full", config={}, analysis_context={**context, "pageImages": {3: "image"}})
     assert len(calls) == 3 and card["identity"]["scenario"] == "与堂妹坐上末班车"
+    assert ["全书资料示例" in str(call) for call in calls] == [False, True, False]
     assert card["coreMessages"]["first_message"] == _draft()["foreshadowing"]["opening"]
     assert "<START>" not in calls[2] and _draft()["system_prompt"] not in calls[2]
     for prompt in (calls[0][-1]["text"], calls[1], calls[2]):
         assert "小雨的堂妹" in prompt and "美术老师" in prompt
-    detached = character_context(source, _document("personality", "unbound"), "full", None)
+    detached = character_context(source, _document("personality", "unbound"), "full")
     assert "小雨的堂妹" not in str(detached) and "田中小雪" in detached["cast"]
+    calls.clear()
+    algo.generate(_document("personality", "unbound"), section="full", config={}, analysis_context=detached)
+    assert ["全书资料示例" in str(call) for call in calls] == [True, False]
 
 
 @pytest.mark.parametrize("corrections", [{}, {"-1": "改写"}, {"0": "删掉对方占位符"}, {"1": " "}])
@@ -162,7 +171,6 @@ def test_story_keeps_the_hidden_fact_and_condition_when_only_a_pronoun_remains()
 def test_visual_evidence_prioritizes_the_speakers_lines_and_keeps_group_milestones():
     doc = _document()
     character = {"name": "田中小雨", "key_moments": [{"page": 1}, {"page": 3}]}
-    timeline = {"status": "ready", "characters": [character], "characterPage": {"nextCursor": None}, "content": {}}
     pages = [
         {"pageNumber": n, "analysis": {
             "page_summary": "在场的人相互让步", "source_asset_id": f"image{n}",
@@ -172,10 +180,8 @@ def test_visual_evidence_prioritizes_the_speakers_lines_and_keeps_group_mileston
             "小雨摇头", "小雨说「好吧」", "小雨叹气", "小雨收拾好行李",
         ], 1)
     ]
-    source = SimpleNamespace(
-        get_timeline=lambda **_: timeline, snapshot=lambda **_: SimpleNamespace(pages=pages),
-    )
-    samples = character_context(source, doc, "full", None)["samples"]
+    source = _source([character], pages)
+    samples = character_context(source, doc, "full")["samples"]
     assert {s["number"] for s in samples} == set(range(1, 8))
     assert [s["sourceAssetId"] for s in samples[:2]] == ["image2", "image5"]
     assert "反问" in samples[0]["events"]
@@ -186,10 +192,7 @@ def test_persona_samples_separate_speakers_and_retain_decisions_and_qualifiers()
     doc = _document("personality", "unbound")
     lead = {"name": "领航女孩（短发）", "key_moments": []}
     doc["origin"]["source_character"] = lead["name"]
-    timeline = {
-        "status": "ready", "characters": [lead, {"name": "领队女孩（长发）"}, {"name": "北辰"}],
-        "characterPage": {"nextCursor": None},
-    }
+    cast = [lead, {"name": "领队女孩（长发）"}, {"name": "北辰"}]
     scenes = [
         ["女孩说「谁知道呢」"],
         ["领航女孩停步，北辰答道「我自己走」"],
@@ -204,10 +207,8 @@ def test_persona_samples_separate_speakers_and_retain_decisions_and_qualifiers()
         "warnings": [{"message": "说话者不明"}] if n == 5 else [],
         "key_events": [{"summary": line, "importance": "high" if n == 4 else "normal"} for line in lines],
     }} for n, lines in enumerate(scenes, 1)]
-    source = SimpleNamespace(
-        get_timeline=lambda **_: timeline, snapshot=lambda **_: SimpleNamespace(pages=pages),
-    )
-    samples = character_context(source, doc, "full", None)["samples"]
+    source = _source(cast, pages)
+    samples = character_context(source, doc, "full")["samples"]
     assert [s["number"] for s in samples[:2]] == [3, 7]
     by_page = {s["number"]: s for s in samples}
     assert 1 not in by_page
@@ -225,20 +226,15 @@ def test_personality_balances_evidence_across_the_book_without_adding_image_requ
         "source_asset_id": f"asset-{n}", "page_summary": "多人场景",
         "key_events": [{"summary": "小雨答「我来吧」" if n <= 30 else "小雨把机会让给同伴"}],
     }} for n in range(1, 121)]
-    source = SimpleNamespace(
-        get_timeline=lambda **_: {
-            "status": "ready", "characters": [lead], "characterPage": {"nextCursor": None},
-        },
-        snapshot=lambda **_: SimpleNamespace(pages=pages),
-    )
-    samples = character_context(source, doc, "full", None)["samples"]
+    source = _source([lead], pages)
+    samples = character_context(source, doc, "full")["samples"]
     numbers = {sample["number"] for sample in samples}
     assert len(samples) == len(numbers) <= 18
     assert len({(n - 1) // 30 for n in numbers}) == 4
     images = [sample["number"] for sample in samples if "sourceAssetId" in sample]
     assert len(images) == 4 and 80 in images
     doc["identity"]["design"]["usePages"] = False
-    assert character_context(source, doc, "full", None)["samples"] == [
+    assert character_context(source, doc, "full")["samples"] == [
         {key: value for key, value in sample.items() if key != "sourceAssetId"} for sample in samples
     ]
 
@@ -707,7 +703,7 @@ def test_section_rewrite_filters_unselected_evidence_without_resending_the_old_c
     monkeypatch.setattr(algo, "_complete", complete)
     for section in ("identity", "greetings", "lorebook"):
         context = ({"character": {"name": "田中小雨", "description": "喜欢烤饼。"}}
-                   if section == "identity" else character_context(None, doc, section, None))
+                   if section == "identity" else character_context(None, doc, section))
         generated = algo.generate(doc, section=section, config={}, analysis_context=context)
         doc = _apply_generated_section(doc, generated, section=section)
         assert "语言风格与语气" in calls[-1] and "新设定：测绘师" in calls[-1]
@@ -763,7 +759,7 @@ def test_locked_personality_reuses_profile_and_skips_original_pages(monkeypatch)
     doc = _document("personality", "custom")
     doc["identity"].update(description="爱喝热茶", personality="递茶代替安慰")
     doc["status"]["frozen_sections"] = ["identity"]
-    context = character_context(None, doc, "full", None)
+    context = character_context(None, doc, "full")
     assert context["profile"]["description"] == "爱喝热茶"
     calls = []
 
