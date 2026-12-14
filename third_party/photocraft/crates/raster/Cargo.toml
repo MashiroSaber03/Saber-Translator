@@ -11,6 +11,36 @@ workspace = true
 photocraft-geom = { workspace = true }
 photocraft-color = { workspace = true }
 serde = { workspace = true }
+# Plain data (the engine holds documents in a `Tracked`): the marker and its derive, without the UI.
+craft-tracked = { workspace = true }
+craft-ui-macros = { workspace = true }
+crc32fast = "1"
+lz4_flex = { version = "0.11", default-features = false, features = ["std", "safe-encode", "safe-decode"] }
+
+# Native only: converting a region's tiles is independent per tile, so it runs on all cores;
+# sysinfo reads the physical RAM size for the memory limit.
+[target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+rayon = { workspace = true }
+sysinfo = { version = "=0.40.1", default-features = false, features = ["system"] }
+
+# macOS reports capacity including purgeable space only through sysinfo's volume properties.
+[target.'cfg(target_os = "macos")'.dependencies]
+sysinfo = { version = "=0.40.1", default-features = false, features = ["system", "disk"] }
+
+# statvfs on the scratch directory.
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "1.1", default-features = false, features = ["std", "fs"] }
+
+# Available physical memory and commit headroom (memory/system.rs) through winsafe's safe
+# `GlobalMemoryStatusEx` wrapper.
+[target.'cfg(windows)'.dependencies]
+winsafe = { version = "=0.0.29", default-features = false, features = ["kernel"] }
+# Not used directly. sysinfo builds on winapi, and criterion (algo's and compose's benchmarks) turns
+# on its `sysinfoapi` feature, but only in a build that includes those packages' tests. Turned on
+# here always, so a pull request's Windows CI build, which leaves unreached packages out, compiles
+# the same winapi as main's build and reuses main's cached crates above it instead of rebuilding
+# sysinfo, the craft-libs crates and every PhotoCraft crate from photocraft-raster up.
+winapi = { version = "0.3", default-features = false, features = ["sysinfoapi"] }
 
 [dev-dependencies]
 proptest = { workspace = true }

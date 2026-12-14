@@ -1,0 +1,13 @@
+[package]
+name = "photocraft-ipp"
+description = "A small IPP client for CUPS (list printers, default printer, print a PDF), pure Rust, no dependencies"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+rust-version.workspace = true
+
+[dependencies]
+craft-ipp = { git = "https://github.com/storytold/craft-libs", rev = "5645472602bd6021c93542c3706c83d58ee1795d" }
+
+[lints]
+workspace = true

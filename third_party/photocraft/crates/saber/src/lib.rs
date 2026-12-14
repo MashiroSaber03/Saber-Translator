@@ -5,8 +5,8 @@
 use std::collections::HashMap;
 
 use base64::Engine as _;
-use photocraft_doc::{ColorMode, Document, Layer, LayerContent, LayerId, PixelFormat};
 use photocraft_doc::text::BlockAlign;
+use photocraft_doc::{ColorMode, Document, Layer, LayerContent, LayerId, PixelFormat};
 use photocraft_engine::Session;
 use serde_json::{Value, json};
 use skrifa::{MetadataProvider, string::StringId};
@@ -66,20 +66,29 @@ pub fn register_font(bytes: Vec<u8>) -> Result<Value> {
     Ok(json!({"family":face.family,"fontStyle":face.style,"postscriptName":face.postscript_name,"weight":face.weight,"italic":face.italic}))
 }
 
-/// A sparse edit can change the font of just one run. Include both the loaded
-/// layers and incoming styles, and let the normal shaper choose among siblings.
-#[cfg(not(target_arch = "wasm32"))]
-pub fn register_page_fonts(session: &Session, request: &Value) -> Result<Value> {
-    use std::collections::HashSet;
+/// Let the browser choose the exact style before it requests a font file.
+pub fn set_served_fonts(catalog: &[Value]) -> Result<()> {
+    let styles = catalog
+        .iter()
+        .map(|font| serde_json::from_value(font["style"].clone()))
+        .collect::<serde_json::Result<Vec<photocraft_doc::text::CharStyle>>>()
+        .map_err(|e| format!("无效字体目录：{e}"))?;
+    photocraft_text::shared().lock().unwrap_or_else(|e| e.into_inner()).fonts.set_served_faces(styles);
+    Ok(())
+}
+
+/// The native renderer and the browser load the same families for the page.
+pub fn page_fonts<'a>(doc: Option<&Document>, request: &'a Value) -> Vec<&'a Value> {
     use photocraft_text::{cjk, fonts};
+    use std::collections::HashSet;
 
     let catalog = request.get("fonts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
     if request.get("commands").is_some() {
         // Arbitrary fine-editor commands can select a font not used by this document yet.
-        return register_font_paths(catalog);
+        return catalog.iter().collect();
     }
     let mut names: HashSet<_> = fonts::fallback_candidates(&cjk::ui_script_order()).into_iter().map(str::to_lowercase).collect();
-    for (_, _, layer) in active(session)?.walk() {
+    for (_, _, layer) in doc.into_iter().flat_map(Document::walk) {
         if let LayerContent::Text(text) = &layer.content {
             names.insert(text.font_family.to_lowercase());
             for run in &text.runs {
@@ -96,19 +105,28 @@ pub fn register_page_fonts(session: &Session, request: &Value) -> Result<Value> 
             names.extend(run.pointer("/style/postscript_name").and_then(Value::as_str).map(str::to_lowercase));
         }
     }
-    let selected: Vec<_> = catalog.iter().filter(|font| {
-        font.get("id").and_then(Value::as_str).is_some_and(|id| ids.contains(id))
-            || font.get("names").and_then(Value::as_array).is_none_or(|aliases| {
-                aliases.iter().filter_map(Value::as_str).any(|alias| names.contains(&alias.to_lowercase()))
-            })
-    }).cloned().collect();
+    catalog
+        .iter()
+        .filter(|font| {
+            font.get("id").and_then(Value::as_str).is_some_and(|id| ids.contains(id))
+                || font
+                    .get("names")
+                    .and_then(Value::as_array)
+                    .is_none_or(|aliases| aliases.iter().filter_map(Value::as_str).any(|alias| names.contains(&alias.to_lowercase())))
+        })
+        .collect()
+}
+
+#[cfg(not(target_arch = "wasm32"))]
+pub fn register_page_fonts(session: &Session, request: &Value) -> Result<Value> {
+    let selected = page_fonts(session.active().map(|state| state.doc.as_ref()), request);
     register_font_paths(&selected)
 }
 
 /// File-backed registration is native-only; the browser keeps its existing byte
 /// registration. Both paths use the same FontDb and shaping/fallback rules.
 #[cfg(not(target_arch = "wasm32"))]
-pub fn register_font_paths(fonts: &[Value]) -> Result<Value> {
+fn register_font_paths(fonts: &[&Value]) -> Result<Value> {
     let paths: Vec<_> = fonts
         .iter()
         .map(|font| {
@@ -158,7 +176,8 @@ pub fn open(session: &mut Session, bytes: &[u8], page_id: &str) -> Result<()> {
         return Err("编辑文档不属于当前页面".into());
     }
     rgb_document(&mut imported.document);
-    normalize_background(&mut imported.document)?;
+    let background = meta["background"].as_u64().map(LayerId).ok_or("页面缺少背景图层")?;
+    normalize_background(&mut imported.document, background)?;
     let entries = bubble_entries(&meta);
     for id in imported.document.walk().iter().map(|(_, _, layer)| layer.id).collect::<Vec<_>>() {
         if let Some(Layer { content: LayerContent::Text(text), psd_blocks, .. }) = imported.document.layer_mut(id) {
@@ -171,9 +190,7 @@ pub fn open(session: &mut Session, bytes: &[u8], page_id: &str) -> Result<()> {
             }
             // Previous dev documents kept this preference in host metadata and tried to
             // implement it with first-paragraph spacing, which the type engine ignores.
-            if let Some(align) = entries.get(&id).and_then(|entry| entry.pointer("/payload/blockAlign"))
-                .and_then(Value::as_str)
-            {
+            if let Some(align) = entries.get(&id).and_then(|entry| entry.pointer("/payload/blockAlign")).and_then(Value::as_str) {
                 text.block_align = block_align(align);
                 if text.block_align != BlockAlign::Start {
                     photocraft_engine::type_cmds::style_paragraphs(text, 0, 0, &|style| style.space_before_pt = 0.0);
@@ -181,9 +198,7 @@ pub fn open(session: &mut Session, bytes: &[u8], page_id: &str) -> Result<()> {
             }
         }
     }
-    session.type_overflow_visible = true;
-    session.add_document(imported.document, Some("page.pcraft".into()));
-    Ok(())
+    add_page(session, imported.document, background)
 }
 
 /// A host replacement is another revision of this page, not a new pixel history.
@@ -226,9 +241,19 @@ pub fn create(session: &mut Session, source: &[u8], clean: Option<&[u8]>, page_i
     replace_background(&mut doc, background, &pixels)?;
     doc.layers.truncate(1);
     put_metadata(&mut doc, &json!({"pageId":page_id, "background":background.0, "bubbles":{}, "fonts":{}}));
+    add_page(session, doc, background)
+}
+
+fn add_page(session: &mut Session, doc: Document, background: LayerId) -> Result<()> {
     session.type_overflow_visible = true;
     session.add_document(doc, Some("page.pcraft".into()));
+    let state = session.active_mut().ok_or("没有打开的文档")?;
+    state.required_layer = Some((background, "修复背景不能删除。如需隐藏，请点击图层旁的眼睛图标。"));
     Ok(())
+}
+
+fn background_id(session: &Session) -> Result<LayerId> {
+    session.active().and_then(|state| state.required_layer).map(|(id, _)| id).ok_or_else(|| "页面缺少背景图层".into())
 }
 
 // Gray source pixels keep their values; editing still needs RGB for coloured text and paint.
@@ -321,9 +346,18 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
             prior.and_then(|v| v.get("layer")).and_then(Value::as_u64).filter(|id| active(session).ok().and_then(|d| d.layer(LayerId(*id))).is_some());
         if !previous.contains_key(id) && source.is_some() {
             let original = existing.ok_or("复制的文字层不存在")?;
-            existing = Some(session.execute("layer.duplicate", json!({"layer":original,"inPlace":true,
-                "name":format!("译文 {}", entries.len()+1)})).map_err(|e| e.to_string())?
-                .get("layer").and_then(Value::as_u64).ok_or("无法复制文字层")?);
+            existing = Some(
+                session
+                    .execute(
+                        "layer.duplicate",
+                        json!({"layer":original,"inPlace":true,
+                "name":format!("译文 {}", entries.len()+1)}),
+                    )
+                    .map_err(|e| e.to_string())?
+                    .get("layer")
+                    .and_then(Value::as_u64)
+                    .ok_or("无法复制文字层")?,
+            );
         }
         let old = prior.and_then(|v| v.get("payload")).unwrap_or(&Value::Null);
         // Sparse host edits take all other values from the current native layer.
@@ -358,8 +392,7 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
                 .and_then(Value::as_u64)
                 .ok_or("无法建立文字层")?
         };
-        let requested = |key: &str| bubble.get("fields").and_then(Value::as_array)
-            .is_some_and(|fields| fields.iter().any(|field| field.as_str() == Some(key)));
+        let requested = |key: &str| bubble.get("fields").and_then(Value::as_array).is_some_and(|fields| fields.iter().any(|field| field.as_str() == Some(key)));
         let changed = |key: &str| requested(key) || old.get(key) != value(key);
         if old.get("translatedText") != value("translatedText") && existing.is_some() {
             // Reuse the engine's range edit so unchanged characters keep their styles.
@@ -409,16 +442,18 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
             if let Some(size) = style.get("size").and_then(Value::as_f64) {
                 // Ordinary size edits retain the spacing multiplier shown in the host UI.
                 // Native type.setStyle keeps its PS-style absolute leading semantics.
-                session.edit("行间距", |doc, _| {
-                    if let Some(Layer { content: LayerContent::Text(t), .. }) = doc.layer_mut(LayerId(layer)) {
-                        t.runs = t.char_runs();
-                        for run in &mut t.runs {
-                            run.style.leading_pt = run.style.leading_pt.map(|leading| leading * size as f32 / run.style.size_pt.max(0.001));
+                session
+                    .edit("行间距", |doc, _| {
+                        if let Some(Layer { content: LayerContent::Text(t), .. }) = doc.layer_mut(LayerId(layer)) {
+                            t.runs = t.char_runs();
+                            for run in &mut t.runs {
+                                run.style.leading_pt = run.style.leading_pt.map(|leading| leading * size as f32 / run.style.size_pt.max(0.001));
+                            }
+                            t.cache = None;
                         }
-                        t.cache = None;
-                    }
-                    Ok(())
-                }).map_err(|e| e.to_string())?;
+                        Ok(())
+                    })
+                    .map_err(|e| e.to_string())?;
             }
             session.execute("type.setStyle", style).map_err(|e| e.to_string())?;
         }
@@ -469,11 +504,8 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
             session.execute("type.edit", params).map_err(|e| e.to_string())?;
         }
         if changed("textDirection") || existing.is_none() {
-            let command = if value("textDirection").and_then(Value::as_str) == Some("vertical") {
-                "type.orientation.vertical"
-            } else {
-                "type.orientation.horizontal"
-            };
+            let command =
+                if value("textDirection").and_then(Value::as_str) == Some("vertical") { "type.orientation.vertical" } else { "type.orientation.horizontal" };
             session.execute(command, json!({"layer":layer})).map_err(|e| e.to_string())?;
         }
         if changed("inlineAlign") && (existing.is_some() || rich.is_none()) {
@@ -522,28 +554,32 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
                 "size": changed("strokeWidth").then(|| number("strokeWidth", 1.0)),
                 "color": value("strokeColor").filter(|_| changed("strokeColor")),
             });
-            session.edit("描边", |doc, _| {
-                use photocraft_engine::layer_style::{effect_from_params, overlay_effect};
-                let mode = doc.mode;
-                let id = LayerId(layer);
-                let effects = &mut doc.layer_mut(id).ok_or(photocraft_engine::EngineError::NoLayer(id))?.effects;
-                // The ordinary controls expose the first stroke. The remaining effect stack has its own controls.
-                if let Some(stroke) = effects.items.iter_mut().find(|effect| matches!(effect, photocraft_doc::Effect::Stroke(_))) {
-                    overlay_effect(stroke, &params);
-                    if changed("strokeColor") {
-                        *stroke = stroke.clone().in_mode(mode);
+            session
+                .edit("描边", |doc, _| {
+                    use photocraft_engine::layer_style::{effect_from_params, overlay_effect};
+                    let mode = doc.mode;
+                    let id = LayerId(layer);
+                    let effects = &mut doc.layer_mut(id).ok_or(photocraft_engine::EngineError::NoLayer(id))?.effects;
+                    // The ordinary controls expose the first stroke. The remaining effect stack has its own controls.
+                    if let Some(stroke) = effects.items.iter_mut().find(|effect| matches!(effect, photocraft_doc::Effect::Stroke(_))) {
+                        overlay_effect(stroke, &params);
+                        if changed("strokeColor") {
+                            *stroke = stroke.clone().in_mode(mode);
+                        }
+                    } else if enabled {
+                        // Manga outlines surround the glyph. A pre-existing fine-editor
+                        // stroke keeps its own position when the ordinary controls edit it.
+                        let stroke = effect_from_params("stroke", &json!({"position":"outside","size":number("strokeWidth",1.0),"color":value("strokeColor")}))
+                            .ok_or_else(|| photocraft_engine::EngineError::Other("无效描边".into()))?;
+                        effects.items.push(stroke.in_mode(mode));
                     }
-                } else if enabled {
-                    let stroke = effect_from_params("stroke", &json!({"size":number("strokeWidth",1.0),"color":value("strokeColor")}))
-                        .ok_or_else(|| photocraft_engine::EngineError::Other("无效描边".into()))?;
-                    effects.items.push(stroke.in_mode(mode));
-                }
-                if toggle && enabled {
-                    effects.enabled = true;
-                }
-                effects.psd_raw = None;
-                Ok(())
-            }).map_err(|e| e.to_string())?;
+                    if toggle && enabled {
+                        effects.enabled = true;
+                    }
+                    effects.psd_raw = None;
+                    Ok(())
+                })
+                .map_err(|e| e.to_string())?;
         }
         let mut entry = text_entry(bubble);
         entry["layer"] = json!(layer);
@@ -580,10 +616,18 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
 pub fn render_pending_text(session: &mut Session) {
     let layers = session
         .active()
-        .map(|st| st.doc.walk().into_iter().filter_map(|(_, _, layer)| match &layer.content {
-            LayerContent::Text(text) if text.cache.is_none() => Some((st.doc.id, layer.id)),
-            _ => None,
-        }).collect::<Vec<_>>())
+        .map(|st| {
+            st.doc
+                .walk()
+                .into_iter()
+                .filter_map(|(_, _, layer)| match &layer.content {
+                    LayerContent::Text(text) if text.cache.is_none() => {
+                        Some(photocraft_engine::TypeLayerRef { doc: st.doc.id, layer: layer.id, first_snapshot: false })
+                    }
+                    _ => None,
+                })
+                .collect::<Vec<_>>()
+        })
         .unwrap_or_default();
     session.refresh_type_layers(&layers);
 }
@@ -606,7 +650,9 @@ pub fn fit_text(session: &Session, ids: &[String], minimum: u32, maximum: u32) -
         let Some(id) = bubble.get("bubbleId").and_then(Value::as_str).filter(|id| ids.iter().any(|wanted| wanted == id)) else { continue };
         let Some(layer) = bubble.get("layer").and_then(Value::as_u64).and_then(|id| doc.layer(LayerId(id))) else { continue };
         let LayerContent::Text(text) = &layer.content else { continue };
-        if text.text.trim().is_empty() { continue; }
+        if text.text.trim().is_empty() {
+            continue;
+        }
         let (width, height) = match text.shape {
             photocraft_doc::text::TextShape::Box { width, height, .. } => (width, height),
             _ => {
@@ -637,9 +683,7 @@ pub fn fit_text(session: &Session, ids: &[String], minimum: u32, maximum: u32) -
             if f64::from(x1 - x0) > width || f64::from(y1 - y0) > height {
                 continue;
             }
-            if photocraft_text::render::ink_bounds(&layout, &Default::default(), None)
-                .is_none_or(|[x0, y0, x1, y1]| x1 - x0 <= width && y1 - y0 <= height)
-            {
+            if photocraft_text::render::ink_bounds(&layout).is_none_or(|[x0, y0, x1, y1]| x1 - x0 <= width && y1 - y0 <= height) {
                 best = size;
                 break;
             }
@@ -744,14 +788,14 @@ pub fn snapshot(session: &Session) -> Result<Vec<u8>> {
     meta["bubbles"] = Value::Object(entries);
     put_metadata(&mut doc, &meta);
     // Saber redraws these layers from the typed model after opening a page.
-    let ids = doc.walk().into_iter().filter_map(|(_, _, layer)|
-        matches!(layer.content, LayerContent::Text(_)).then_some(layer.id)).collect::<Vec<_>>();
+    let ids = doc.walk().into_iter().filter_map(|(_, _, layer)| matches!(layer.content, LayerContent::Text(_)).then_some(layer.id)).collect::<Vec<_>>();
     for id in ids {
         if let Some(Layer { content: LayerContent::Text(text), .. }) = doc.layer_mut(id) {
             text.cache = None;
         }
     }
-    photocraft_format::PcraftWriter::default().save_zip(&doc, &Default::default()).map(|(bytes, _)| bytes).map_err(|e| e.to_string())
+    let cache = session.pcraft_cache(doc.id).ok_or("页面未打开")?;
+    cache.encode(&doc, &Default::default()).map_err(|e| e.to_string())
 }
 
 pub fn png(session: &Session, background: bool) -> Result<Vec<u8>> {
@@ -775,12 +819,11 @@ pub fn psd(session: &Session) -> Result<Vec<u8>> {
 }
 
 // Only the host-owned background is flattened; other layers stay editable.
-fn normalize_background(doc: &mut Document) -> Result<()> {
-    let id = metadata(doc)["background"].as_u64().map(LayerId).ok_or("页面缺少背景图层")?;
+fn normalize_background(doc: &mut Document, id: LayerId) -> Result<()> {
     let layer = doc.layer(id).ok_or("页面背景图层不存在")?;
     if !matches!(layer.content, LayerContent::Raster(_)) {
         let mut solo = doc.clone();
-        solo.layers = vec![layer.clone()];
+        solo.layers = vec![layer.clone()].into();
         replace_background(doc, id, &solo)?;
     }
     let layer = doc.layer_mut(id).ok_or("页面背景图层不存在")?;
@@ -813,12 +856,12 @@ pub fn repair(session: &mut Session, bytes: &[u8]) -> Result<()> {
     if patch.size != active(session)?.size {
         return Err("修复区域尺寸与原图不一致".into());
     }
-    let background = metadata(active(session)?)["background"].as_u64().map(LayerId).ok_or("页面缺少背景图层")?;
+    let background = background_id(session)?;
     session
         .edit("背景修复", move |doc, _| {
             let layer = doc.layer(background).ok_or_else(|| photocraft_engine::EngineError::Other("页面背景图层不存在".into()))?;
             let mut solo = doc.clone();
-            solo.layers = vec![layer.clone()];
+            solo.layers = vec![layer.clone()].into();
             solo.layers.extend(patch.layers);
             replace_background(doc, background, &solo).map_err(photocraft_engine::EngineError::Other)?;
             Ok(())
@@ -833,8 +876,7 @@ fn text_document(session: &Session, background: Option<LayerId>) -> Result<Docum
         .walk()
         .into_iter()
         .filter_map(|(_, _, layer)| {
-            (Some(layer.id) != background && !matches!(layer.content, LayerContent::Text(_) | LayerContent::Group(_)))
-                .then_some(layer.id)
+            (Some(layer.id) != background && !matches!(layer.content, LayerContent::Text(_) | LayerContent::Group(_))).then_some(layer.id)
         })
         .collect::<Vec<_>>();
     for id in ids {
@@ -853,15 +895,11 @@ pub fn text_png(session: &Session) -> Result<Vec<u8>> {
 pub fn upscaled_png(session: &mut Session, bytes: &[u8]) -> Result<Vec<u8>> {
     let clean = photocraft_io::import("clean.png", bytes).map_err(|e| e.to_string())?.document;
     let original = active(session)?;
-    if original.size.width.checked_mul(2) != Some(clean.size.width)
-        || original.size.height.checked_mul(2) != Some(clean.size.height)
-    {
+    if original.size.width.checked_mul(2) != Some(clean.size.width) || original.size.height.checked_mul(2) != Some(clean.size.height) {
         return Err("超分底图必须是原图尺寸的两倍".into());
     }
-    let background = metadata(original)["background"].as_u64().map(LayerId).ok_or("页面缺少背景图层")?;
-    session
-        .execute("image.imageSize", json!({"percent": 200, "resample": "nearest"}))
-        .map_err(|e| e.to_string())?;
+    let background = background_id(session)?;
+    session.execute("image.imageSize", json!({"percent": 200, "resample": "nearest"})).map_err(|e| e.to_string())?;
     let mut doc = text_document(session, Some(background))?;
     // The clean image already includes the page's non-text layers.
     replace_background(&mut doc, background, &clean)?;
@@ -918,17 +956,19 @@ mod tests {
             set_bubbles(&mut session, &[bubble()], &fonts()).unwrap();
             let projection = project(&session).unwrap();
             let id = LayerId(projection["bubbles"][0]["layer"].as_u64().unwrap());
-            session.edit("legacy fixture", |doc, _| {
-                let layer = doc.layer_mut(id).unwrap();
-                let LayerContent::Text(text) = &mut layer.content else { panic!("text layer") };
-                assert!(text.psd_raw.is_none(), "new native edits do not maintain a PSD copy");
-                let tysh = std::sync::Arc::new(photocraft_text::psd::build_tysh(text, 72.0, None));
-                if imported {
-                    layer.psd_blocks.push((*b"TySh", tysh.clone()));
-                }
-                text.psd_raw = Some(tysh);
-                Ok(())
-            }).unwrap();
+            session
+                .edit("legacy fixture", |doc, _| {
+                    let layer = doc.layer_mut(id).unwrap();
+                    let LayerContent::Text(text) = &mut layer.content else { panic!("text layer") };
+                    assert!(text.psd_raw.is_none(), "new native edits do not maintain a PSD copy");
+                    let tysh = std::sync::Arc::new(photocraft_text::psd::build_tysh(text, 72.0, None).unwrap());
+                    if imported {
+                        layer.psd_blocks.push((*b"TySh", tysh.clone()));
+                    }
+                    text.psd_raw = Some(tysh);
+                    Ok(())
+                })
+                .unwrap();
             let legacy = snapshot(&session).unwrap();
             let before = png(&session, false).unwrap();
             open(&mut session, &legacy, "p").unwrap();
@@ -978,7 +1018,7 @@ mod tests {
             let LayerContent::Text(text) = &doc.layer(LayerId(layer)).unwrap().content else { panic!("text") };
             let layout = photocraft_text::shared().lock().unwrap_or_else(|e| e.into_inner()).layout(text, doc.resolution_dpi);
             let logical = layout.bounds().unwrap();
-            let [x0, y0, x1, y1] = photocraft_text::render::ink_bounds(&layout, &Default::default(), None).unwrap();
+            let [x0, y0, x1, y1] = photocraft_text::render::ink_bounds(&layout).unwrap();
             assert!(f64::from(logical[2] - logical[0]).max(x1 - x0) <= 100.5);
             assert!(f64::from(logical[3] - logical[1]).max(y1 - y0) <= 100.5);
             assert_eq!(text.char_runs()[1].style.size_pt / text.char_runs()[0].style.size_pt, 2.0);
@@ -1196,10 +1236,14 @@ mod tests {
         let before = png(&session, false).unwrap();
         let bytes = snapshot(&session).unwrap();
         let stored = photocraft_io::import("page.pcraft", &bytes).unwrap().document;
-        let text = stored.walk().into_iter().find_map(|(_, _, layer)| match &layer.content {
-            LayerContent::Text(text) => Some(text),
-            _ => None,
-        }).expect("saved text layer");
+        let text = stored
+            .walk()
+            .into_iter()
+            .find_map(|(_, _, layer)| match &layer.content {
+                LayerContent::Text(text) => Some(text),
+                _ => None,
+            })
+            .expect("saved text layer");
         assert!(text.cache.is_none(), "saved pages must not contain derived text pixels");
         assert_eq!(png(&session, false).unwrap(), before, "saving must keep the active canvas cache");
         let mut reopened = Session::new();
@@ -1289,12 +1333,37 @@ mod tests {
     fn file_backed_catalog_preserves_metadata_and_rejects_invalid_files() {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR"));
         let path = root.join("../../assets/fonts/Inter-Regular.ttf");
-        let catalog = register_font_paths(&[json!({"id":"a","path":path}), json!({"id":"b","path":path})]).unwrap();
+        let catalog = register_font_paths(&[&json!({"id":"a","path":path}), &json!({"id":"b","path":path})]).unwrap();
         assert_eq!(catalog["a"], catalog["b"]);
         assert_eq!(catalog["a"], register_font(photocraft_text::fonts::INTER_REGULAR.to_vec()).unwrap());
         for invalid in [json!({"id":"missing-path"}), json!({"id":"directory","path":root}), json!({"id":"invalid","path":root.join("Cargo.toml")})] {
-            assert!(register_font_paths(&[invalid]).is_err());
+            assert!(register_font_paths(&[&invalid]).is_err());
         }
+    }
+
+    #[test]
+    fn choosing_a_served_family_keeps_the_face_when_the_file_arrives_after_the_edit() {
+        let mut app = session();
+        set_bubbles(&mut app, &[bubble()], &fonts()).unwrap();
+        let layer = project(&app).unwrap()["bubbles"][0]["layer"].clone();
+        let entry = |name: &str| json!({"style": {"font_family":"Served", "font_style":name, "postscript_name":format!("Served-{name}"), "weight":400}});
+        set_served_fonts(&[entry("Thin"), entry("Regular")]).unwrap();
+        app.execute("type.setStyle", json!({"layer": layer, "font":"Served"})).unwrap();
+        let bytes = snapshot(&app).unwrap();
+        let mut reopened = Session::new();
+        open(&mut reopened, &bytes, "p").unwrap();
+        set_fonts(
+            &mut reopened,
+            &json!({
+                "regular":{"family":"Served", "postscriptName":"Served-Regular"},
+                "thin":{"family":"Served", "postscriptName":"Served-Thin"}
+            }),
+        )
+        .unwrap();
+        let after = project(&reopened).unwrap();
+        let item = &after["bubbles"][0];
+        assert_eq!(item["fontId"], "regular");
+        assert_eq!(item.pointer("/payload/richText/runs/0/style/postscript_name").unwrap(), "Served-Regular");
     }
 
     #[test]
@@ -1333,7 +1402,7 @@ mod tests {
         set_bubbles(&mut session, &[bubble()], &fonts()).unwrap();
         session
             .edit("文字组", |doc, _| {
-                let text = std::mem::take(&mut doc.layers);
+                let text = std::mem::take(&mut *doc.layers);
                 doc.layers.push(Layer::group("译文", text));
                 Ok(())
             })
@@ -1391,6 +1460,9 @@ mod tests {
             assert_eq!(png(&session, true).unwrap(), before);
             session.execute("edit.redo", json!({})).unwrap();
             assert_eq!(png(&session, true).unwrap(), after);
+            let mut reopened = Session::new();
+            open(&mut reopened, &snapshot(&session).unwrap(), "p").unwrap();
+            assert_eq!(png(&reopened, true).unwrap(), after, "a cached snapshot must contain the latest repair");
         }
         assert!(session.execute("layer.translate", json!({"layer":background.0,"dx":20,"dy":10})).is_err());
         let picked = session.execute("layer.pickAt", json!({"x":1,"y":1,"target":"group"})).unwrap();
@@ -1399,6 +1471,27 @@ mod tests {
         assert_eq!(active(&session).unwrap().layers.len(), 3);
         let surface = active(&session).unwrap().layer(background).unwrap().surface().unwrap();
         assert!((surface.sample_channel(160, 160, 0) - 120.0 / 255.0).abs() < 0.001, "a whole-page result replaces previous repair pixels");
+    }
+
+    #[test]
+    fn deleting_the_repair_layer_never_commits_an_unsaveable_page() {
+        let mut s = session();
+        set_bubbles(&mut s, &[bubble()], &fonts()).unwrap();
+        for _ in 0..2 {
+            let id = background_id(&s).unwrap();
+            let before = active(&s).unwrap().clone();
+            let revision = s.active().unwrap().revision;
+            assert!(s.execute("layer.delete", json!({"layer": id.0})).unwrap_err().to_string().contains("修复背景"));
+            assert_eq!(active(&s).unwrap(), &before);
+            assert_eq!(s.active().unwrap().revision, revision);
+            let bytes = snapshot(&s).unwrap();
+            open(&mut s, &bytes, "p").unwrap();
+        }
+        let text = project(&s).unwrap()["bubbles"][0]["layer"].clone();
+        s.execute("layer.delete", json!({"layer": text})).unwrap();
+        assert_eq!(project(&s).unwrap()["bubbles"], json!([]));
+        s.execute("edit.undo", json!({})).unwrap();
+        assert_eq!(project(&s).unwrap()["bubbles"][0]["layer"], text);
     }
 
     #[test]

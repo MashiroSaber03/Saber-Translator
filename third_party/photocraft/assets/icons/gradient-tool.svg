@@ -1,0 +1,10 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 24 24">
+  <defs>
+    <!-- The toolbar tints the alpha mask: reveal its background at left and the icon colour at right. -->
+    <linearGradient id="ramp" x1="0%" y1="0%" x2="100%" y2="0%">
+      <stop offset="0" stop-color="#000" stop-opacity="0"/>
+      <stop offset="1" stop-color="#000"/>
+    </linearGradient>
+  </defs>
+  <rect x="3" y="5" width="18" height="14" rx="2" fill="url(#ramp)" stroke="#000" stroke-width="2"/>
+</svg>

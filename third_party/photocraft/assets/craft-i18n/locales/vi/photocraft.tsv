@@ -1,0 +1,3262 @@
+# Tiếng Việt (vi) interface catalog for PhotoCraft.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+
+	(coming soon)	(sắp có)
+	(No neutral color exists for {mode} mode.)	(Không có màu trung tính cho chế độ {mode}.)
+	(none)	(none)
+	(print to the printer)	(in ra máy in)
+	+ Add variable	+ Thêm biến
+	0 turns this threshold off; SVG groups nested deeper than 100 levels are always rasterized.	0 tắt ngưỡng này; nhóm SVG lồng nhau sâu hơn 100 cấp luôn được raster hóa.
+	100%	100%
+	101 by 101 Average	Trung bình 101 × 101
+	105%	105%
+	11 by 11 Average	Trung bình 11 × 11
+	110%	110%
+	115%	115%
+	12 Columns	12 cột
+	120%	120%
+	125%	125%
+	150%	150%
+	16 Bits/Channel	16 bit/kênh
+	175%	175%
+	180°	180°
+	2-up Horizontal	2 cửa sổ ngang
+	2-up Vertical	2 cửa sổ dọc
+	200%	200%
+	250%	250%
+	3 by 3 Average	Trung bình 3 × 3
+	3 x 3	3 × 3
+	3-up Horizontal	3 cửa sổ ngang
+	3-up Stacked	3 cửa sổ xếp chồng
+	3-up Vertical	3 cửa sổ dọc
+	30 frames @ 30 fps	30 khung hình @ 30 fps
+	300%	300%
+	31 by 31 Average	Trung bình 31 × 31
+	32 bit (float)	32-bit (float)
+	32 Bits/Channel	32 bit/kênh
+	32-bit Preview Options	Tuỳ chọn xem trước 32 bit
+	32-bit Preview Options…	Tùy chọn xem trước 32-bit…
+	3D	3D
+	3D LUT File	Tệp 3D LUT
+	4 x 4	4 × 4
+	4-up	4 cửa sổ
+	5 by 5 Average	Trung bình 5 × 5
+	5 Columns, 3 Rows	5 cột, 3 hàng
+	5 x 5	5 × 5
+	50% Gray	Xám 50%
+	50% Threshold	Ngưỡng 50%
+	51 by 51 Average	Trung bình 51 × 51
+	6-up	6 cửa sổ
+	75%	75%
+	8 Bits/Channel	8 bit/kênh
+	8 Columns	8 cột
+	80%	80%
+	85%	85%
+	90%	90%
+	90° Clockwise	90° theo chiều kim đồng hồ
+	90° Counter Clockwise	90° ngược chiều kim đồng hồ
+	95%	95%
+	@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{binAdded} / −{binDeleted} binary assets, {first} – {last}	@{login}: {prs} PR, {commits} commit, dòng +{added} / −{deleted} (Δ {delta}), tài sản nhị phân +{binAdded} / −{binDeleted}, {first} – {last}
+	A brush preset with this name already exists	Đã có thiết lập sẵn cọ với tên này
+	A frame supports affine transforms; select its image for perspective transforms	Khung hỗ trợ các phép biến đổi affine; chọn ảnh trong khung để biến đổi phối cảnh
+	A frame supports affine transforms; select its image to warp it	Khung hỗ trợ các phép biến đổi affine; chọn ảnh trong khung để làm cong
+	A picked document is no longer a grayscale document of the same size.	Một tài liệu đã chọn không còn là tài liệu thang xám cùng kích thước.
+	A picked document is no longer open.	Một tài liệu đã chọn không còn mở.
+	A save to {name} is still running; try again when it finishes	Đang lưu {name}; thử lại khi hoàn tất
+	About PhotoCraft	Giới thiệu PhotoCraft
+	Accelerated	Tăng tốc
+	Accented Edges	Viền nhấn
+	Accept and Go to Conflict	Chấp nhận và đến xung đột
+	Action	Thao tác
+	Action playback stopped	Đã dừng phát hành động
+	Actions	Thao tác
+	Adaptive Wide Angle	Góc rộng thích ứng
+	Adaptive Wide Angle isn't open	Góc rộng thích ứng chưa mở
+	Adaptive Wide Angle…	Góc rộng thích ứng…
+	Add a layer style	Thêm kiểu lớp
+	Add a mask  (from the selection; {key} inverts)	Thêm mặt nạ  (từ vùng chọn; {key} đảo)
+	Add an adjustment	Thêm điều chỉnh
+	Add Anchor Point Tool	Công cụ thêm điểm neo
+	Add beauty precomp from the AOVs	Thêm precomp beauty từ các AOV
+	Add disk	Thêm đĩa
+	Add Layer Above to Selection	Thêm lớp phía trên vào vùng chọn
+	Add Layer Below to Selection	Thêm lớp phía dưới vào vùng chọn
+	Add Layer Mask	Thêm mặt nạ lớp
+	Add Mask to Selection	Thêm mặt nạ vào vùng chọn
+	Add New Artboard	Thêm artboard mới
+	Add Noise	Thêm nhiễu
+	Add Noise…	Thêm nhiễu…
+	Add Open Files	Thêm các tệp đang mở
+	Add pair	Thêm cặp
+	Add Shortcut	Thêm phím tắt
+	Add space after paragraph	Khoảng cách sau đoạn
+	Add space before paragraph	Khoảng cách trước đoạn
+	Add Stop	Thêm điểm dừng
+	Add to	Thêm vào
+	Add to Favorites	Thêm vào mục yêu thích
+	Add to Sample	Thêm vào mẫu
+	Add to selection  ({key})	Thêm vào vùng chọn  ({key})
+	Add Vector Mask	Thêm mặt nạ vector
+	Add vector mask	Thêm mặt nạ vector
+	Add “copy” to Copied Layers and Groups	Thêm “bản sao” vào lớp và nhóm được sao chép
+	Additional plugins folder	Thư mục plug-in bổ sung
+	Adds the current gradient to the Gradients panel	Thêm chuyển sắc hiện tại vào bảng Chuyển sắc
+	Adjust for Zoom	Điều chỉnh theo thu phóng
+	Adjust Interval For Loops	Điều chỉnh khoảng cách cho các vòng lặp
+	Adjustment	Điều chỉnh
+	Adjustment Layer	Lớp điều chỉnh
+	Adjustment layers have nothing to transform	Lớp điều chỉnh không có gì để biến đổi
+	Adjustment Preview	Xem trước điều chỉnh
+	Adjustment Properties	Thuộc tính điều chỉnh
+	Adjustment visible	Hiện lớp điều chỉnh
+	Adobe	Adobe
+	Adobe rgb	Adobe rgb
+	Adobe RGB (1998)	Adobe RGB (1998)
+	Adobe RGB (1998) compatible	Tương thích Adobe RGB (1998)
+	Adobe-rgb-compat	Adobe RGB (compat)
+	Advanced Blending	Pha trộn nâng cao
+	Adwaita	Adwaita
+	Adwaita dark	Adwaita tối
+	Adwaita Dark Theme	Chủ đề Adwaita tối
+	Adwaita Light Theme	Chủ đề Adwaita sáng
+	Again	Lặp lại
+	AHD (adaptive homogeneity)	AHD (đồng nhất thích ứng)
+	AI Integrations…	Tích hợp AI…
+smartSvg	AI/PDF/EPS contents will be edited as SVG. Saving replaces the embedded source; format-specific features may change.	Nội dung AI/PDF/EPS sẽ được chỉnh sửa dưới dạng SVG. Lưu sẽ thay thế nguồn nhúng; các tính năng riêng của định dạng có thể thay đổi.
+	Airbrush: keeps depositing paint while the pointer rests.	Bút phun: tiếp tục phủ màu khi con trỏ đứng yên.
+	Align and Distribute	Căn chỉnh và phân bố
+	Align and distribute	Căn chỉnh và phân bố
+	Align bottom edges	Căn các cạnh dưới
+	Align horizontal centers	Căn tâm ngang
+	Align left edges	Căn cạnh trái
+	Align right edges	Căn cạnh phải
+	Align top edges	Căn các cạnh trên
+	Align vertical centers	Căn các tâm dọc
+	Align with layer	Căn với lớp
+	Align {what}	Căn {what}
+	Aligned	Căn chỉnh
+	All Caps	Chữ hoa
+	All Classes	Tất cả các lớp
+	All Layers No Adjustments	Mọi lớp không điều chỉnh
+	All shortcuts reset to PhotoCraft defaults.	Đã đặt lại mọi phím tắt về mặc định PhotoCraft.
+	All User Slices	Mọi lát cắt người dùng
+	Allow agent control	Cho phép agent điều khiển
+	Allow Continue	Cho phép tiếp tục
+	Allow Non-Linear History	Cho phép lịch sử không tuyến tính
+	Allow scripts to connect	Cho phép script kết nối
+	Alt-click a plane to set the clone source	Nhấp Alt vào một mặt phẳng để đặt nguồn sao chép
+	Alt-click to define a source point to clone from	Alt+nhấp để chỉ định điểm nguồn nhân bản
+	Alt-click went to the desktop, which moves windows with Alt-drag. Set its window-move key to Super, or latch Alt in Window › Modifier Keys.	Alt+nhấp bị desktop chiếm (Alt-kéo để di chuyển cửa sổ). Đặt phím di chuyển cửa sổ thành Super, hoặc cố định Alt trong Cửa sổ › Phím bổ trợ.
+	Alternative	Thay thế
+	Altitude	Độ cao
+	Always create smart objects when placing	Luôn tạo đối tượng thông minh khi đặt
+	Always Show Overlay	Luôn hiện lớp phủ
+	Always use pressure for opacity	Luôn dùng áp lực cho độ mờ
+	Always use pressure for size	Luôn dùng áp lực cho kích thước
+	Ambience	Không khí
+	Ambient	Môi trường
+	Amount	Mức
+cameraRaw	Amount	Mức
+	Amount:	Lượng:
+	Amplitude Max	Biên độ lớn nhất
+	Amplitude Min	Biên độ nhỏ nhất
+	Analysis	Phân tích
+	Anamorphic 2:1 (2)	Anamorphic 2:1 (2)
+	Anchor:	Neo:
+	Android 1080p	Android 1080p
+	Angle Gradient	Chuyển sắc góc
+	Angle Jitter	Dao động góc
+	Angled Strokes	Nét chéo
+	Animated zoom	Thu phóng có chuyển động
+	Animation Options	Tùy chọn hoạt ảnh
+	Anisotropic	Dị hướng
+	Answer the unsaved-changes prompt first	Hãy trả lời hộp thoại thay đổi chưa lưu trước
+	Anti-aliased	Khử răng cưa
+	Anti-aliasing method	Phương pháp khử răng cưa
+	Aperture	Độ khẩu
+	Appearance	Giao diện
+shape	Appearance	Diện mạo
+	Appearance (Layer Style)	Diện mạo (Kiểu lớp)
+	Appearance Mode	Chế độ giao diện
+	Apple Watch 45mm	Apple Watch 45mm
+	Applies at next launch.	Áp dụng ở lần khởi chạy sau.
+	Applies immediately when saved. Memory is not reserved in advance.	Áp dụng ngay khi lưu. Bộ nhớ không được dành trước.
+	Apply At Canvas Bounds	Áp dụng tại biên vùng vẽ
+	Apply auto tone	Áp dụng tự động tông
+	Apply Data Set…	Áp dụng tập dữ liệu…
+	Apply Image	Áp dụng ảnh
+	Apply Image…	Áp dụng ảnh…
+	Apply Layer Comp	Áp dụng bố cục lớp
+	Apply Layer Mask	Áp dụng mặt nạ lớp
+	Apply mask to layer before removing?	Áp dụng mặt nạ vào lớp trước khi xóa?
+	Apply next selected layer comp	Áp dụng tổ hợp lớp đã chọn sau
+	Apply Per Tip	Áp dụng mỗi đầu cọ
+	Apply previous selected layer comp	Áp dụng tổ hợp lớp đã chọn trước
+	Apply the pen's tilt and rotation to the tip shape	Áp dụng độ nghiêng và góc xoay bút vào hình đầu cọ
+	Apply the removal ({key})	Áp dụng việc xóa ({key})
+	Apply Vanishing Point ({key})	Áp dụng Điểm tụ ({key})
+	Aqua	Xanh ngọc
+cameraRaw	Aqua	Xanh ngọc
+	Arbitrary	Tùy ý
+	Arbitrary…	Tùy ý…
+	Arc Lower	Cung dưới
+	Arc Upper	Cung trên
+	Arch	Vòm
+	Around Center	Quanh tâm
+	Arrangement	Sắp xếp
+	Art & Illustration	Nghệ thuật & Minh họa
+	Art History Brush	Cọ lịch sử nghệ thuật
+	Art History Brush Tool	Công cụ Cọ lịch sử nghệ thuật
+	Artboard Background Color	Màu nền bảng vẽ
+	Artboard from Group	Khung vẽ từ nhóm
+	Artboard from Group…	Artboard từ nhóm…
+	Artboard from Layers	Khung vẽ từ các lớp
+	Artboard from Layers…	Artboard từ các lớp…
+	Artboard Guides	Đường căn artboard
+	Artboard Tool	Công cụ khung vẽ
+	Artboards to Files…	Artboard thành tệp…
+	Artboards to PDF…	Artboard thành PDF…
+	Artboard…	Artboard…
+	Artist	Nghệ sĩ
+	Ask	Hỏi
+	Ask before saving layered tiff	Hỏi trước khi lưu TIFF nhiều lớp
+	Ask On Mismatch	Hỏi khi hồ sơ không khớp
+	Ask On Missing	Hỏi khi thiếu hồ sơ
+	Ask On Paste	Hỏi khi dán
+	Assign Profile	Gán hồ sơ
+	Assign working space	Gán không gian làm việc
+	At	Tại
+	Attempt to Automatically Align Source Images	Thử tự căn các ảnh nguồn
+	Auto Add/Delete	Tự động thêm/xóa
+	Auto Adjust Opacity	Tự động điều chỉnh độ mờ
+	Auto Center Preview	Tự động căn giữa xem trước
+	Auto collapse icon panels	Tự động thu gọn các bảng biểu tượng
+	Auto Color	Tự chỉnh màu
+	Auto Contrast	Tự chỉnh tương phản
+	Auto Erase	Tự động tẩy
+	Auto Hide	Tự động ẩn
+	Auto Hide Notifications	Tự động ẩn thông báo
+	Auto Scale	Tự động căn cỡ
+	Auto show hidden panels	Tự động hiện các bảng đang ẩn
+	Auto show home screen	Tự hiện màn hình chính
+	Auto Show Overlay	Tự động hiện lớp phủ
+	Auto Tone	Tự chỉnh tông
+	Auto-Align Layers	Tự động căn lớp
+	Auto-Align Layers…	Tự căn lớp…
+	Auto-Blend Layers	Tự động pha trộn lớp
+	Auto-Blend Layers…	Tự hòa trộn lớp…
+	Auto-nest Layers	Tự động lồng các lớp
+	Auto-Select:	Tự chọn:
+	Auto-size Canvas	Tự động đổi kích thước vùng vẽ
+	Automatic (recommended)	Tự động (khuyến nghị)
+	Automatic paragraph direction	Hướng đoạn văn tự động
+	Automatic uses GPU acceleration when available and falls back to CPU rendering on errors.	Tự động dùng tăng tốc GPU khi có và chuyển sang kết xuất CPU nếu lỗi.
+	Automatically Check for Updates	Tự động kiểm tra bản cập nhật
+	Automatically Create First Snapshot	Tự động tạo ảnh chụp trạng thái đầu tiên
+	Automatically Create New Snapshot When Saving	Tự động tạo ảnh chụp trạng thái mới khi lưu
+	Automatically level near-horizontal line segments	Tự cân ngang các đoạn gần nằm ngang
+	Automatically straighten and level	Tự chỉnh thẳng và cân ngang
+	Automatically straighten near-vertical line segments	Tự chỉnh thẳng các đoạn gần thẳng đứng
+	Autosave	Tự động lưu
+	Autosave minutes	Phút giữa các lần tự động lưu
+	Background (Default)	Nền (mặc định)
+	Background (default)	Nền (mặc định)
+	Background (default):	Nền (mặc định):
+	Background Eraser	Tẩy nền
+	Background Eraser Tool	Công cụ Tẩy nền
+	Background From Layer	Nền từ lớp
+	Background from Layer	Nền từ lớp
+	Background Level	Mức màu sau
+cameraRaw	Balance	Cân bằng
+	Bamboo	Tre
+	Bas Relief	Phù điêu nổi
+	Base Tree Type	Loại cây nền
+	Baseline ("Standard")	Đường cơ sở ("Chuẩn")
+	Baseline Optimized	Đường cơ sở tối ưu
+	Baseline Shift	Dịch đường cơ sở
+	Baseline shift	Dịch đường cơ sở
+	Beep when done	Kêu bíp khi hoàn tất
+	Before (Y)	Trước (Y)
+	Begin recording	Bắt đầu ghi
+	Behind	Phía sau
+	Bend:	Độ uốn:
+	Berries	Quả mọng
+	Best	Tốt nhất
+	Bevel	Vát
+	Bevel & Emboss	Vát & nổi
+	Bevel & Emboss…	Vát & nổi…
+	Bicubic (smooth gradients)	Bicubic (chuyển sắc mượt)
+	Bicubic Automatic	Bicubic tự động
+	Bicubic automatic	Bicubic tự động
+	Bicubic Sharper	Bicubic sắc hơn
+	Bicubic sharper	Bicubic sắc hơn
+	Bicubic Sharper (reduction)	Bicubic sắc hơn (thu nhỏ)
+	Bicubic Smoother	Bicubic mượt hơn
+	Bicubic smoother	Bicubic mượt hơn
+	Bicubic Smoother (enlargement)	Bicubic mượt hơn (phóng to)
+	Bilinear	Song tuyến
+	Binary assets added	Tài sản nhị phân thêm
+	Binary assets removed	Tài sản nhị phân xóa
+	Bit depth	Độ sâu bit
+	Bitmap…	Bitmap…
+fontWeight	Black	Đen
+	Black & White…	Đen trắng…
+	Black Clip	Cắt đen
+	Black Matte	Nền lót đen
+	Black Point Compensation	Bù điểm đen
+	Black, White	Đen, Trắng
+	Blackletter	Blackletter
+cameraRaw	Blacks	Điểm đen
+	Blade Curvature	Độ cong lưỡi
+	BLANK DOCUMENT PRESETS ({n})	Thiết lập sẵn tài liệu trống ({n})
+	Blast	Nổ
+	Bleach Bypass	Bypass tẩy
+	Blend	Trộn
+	Blend If	Điều kiện hòa trộn
+	Blend If:	Điều kiện hòa trộn:
+	Blend Text Gamma	Hòa trộn màu chữ theo gamma
+	Blending	Pha trộn
+cameraRaw	Blending	Độ hòa trộn
+	Blending Options	Tùy chọn hòa trộn
+	Blending Options ({filter})	Tùy chọn hòa trộn ({filter})
+	Blending Options…	Tùy chọn hòa trộn…
+	Bloat	Phồng ra
+cameraRaw	Blue	Xanh dương
+	blue	Xanh dương
+	Blue Primary	Màu lam cơ bản
+	Blue Yellow	Xanh dương Vàng
+	Blue, Red, Yellow	Xanh dương, Đỏ, Vàng
+	Blues	Xanh dương
+	Blur	Làm mờ
+	Blur Gallery	Thư viện làm mờ
+	Blur More	Làm mờ thêm
+	Blur Tool	Công cụ Làm mờ
+fontWeight	Bold	Đậm
+	Bold Italic	Đậm nghiêng
+	Border…	Viền…
+	Both Axes	Cả hai trục
+	Bottom	Dưới
+	Bottom Edges	Cạnh dưới
+	Box Blur	Làm mờ hộp
+	Box Blur…	Làm mờ hộp…
+	Bpc	Bù điểm đen
+	Branches Color	Màu cành
+	Branches Height	Chiều cao cành
+	Branches Thickness	Độ dày cành
+	Breeze	Breeze
+	Breeze dark	Breeze tối
+	Breeze Dark Theme	Chủ đề Breeze tối
+	Breeze light	Breeze sáng
+	Breeze Light Theme	Chủ đề Breeze sáng
+	Brightness Cube	Khối độ sáng
+	Brightness Jitter	Dao động độ sáng
+	Brightness/Contrast	Độ sáng/Độ tương phản
+	Brightness/Contrast…	Độ sáng/Độ tương phản…
+	Bring the selected pin forward	Đưa ghim đã chọn lên trước
+	Bristle Detail	Chi tiết sợi
+	Browser storage is unavailable; brushes are session-only. Keep this tab open to retain them.	Bộ nhớ trình duyệt không dùng được; các cọ chỉ tồn tại trong phiên này. Hãy giữ thẻ này mở để giữ chúng.
+	Brush	Cọ
+	Brush Detail	Chi tiết cọ
+	Brush Name	Tên cọ
+	Brush name	Tên cọ
+	Brush picker	Bộ chọn cọ
+	Brush Pose	Tư thế cọ
+	Brush preset changes are not saved: {error}	Thay đổi cài đặt trước cọ chưa được lưu: {error}
+	Brush Preset Options	Tùy chọn thiết lập sẵn cọ
+	Brush Preset picker	Bộ chọn cài đặt cọ
+	Brush Preview	Xem trước cọ
+	Brush preview color	Màu xem trước cọ
+	Brush Projection	Chiếu cọ
+	Brush Reconstruct Options	Tùy chọn khôi phục cọ
+	Brush Settings	Thiết lập cọ
+	Brush Settings…  (F5): every option of this brush	Cài đặt cọ…  (F5): mọi tuỳ chọn của cọ này
+	Brush Stroke	Nét cọ
+	Brush Tip	Đầu cọ
+	Brush Tip Shape	Hình dạng đầu cọ
+	Brush Tool	Công cụ Cọ
+	Brush Tool Options	Tùy chọn công cụ cọ
+	Brush Type	Loại cọ
+	Build-up	Tích tụ
+	Bundle Arrow-Key Nudges	Gộp dịch chuyển bằng phím mũi tên
+	Burn	Làm tối
+	Burn Tool	Công cụ Làm tối
+	Butt / Flat	Phẳng
+	Button Mode	Chế độ nút
+	Button Mode On	Chế độ nút bật
+	Cache Level:	Mức đệm:
+	Cache levels	Mức bộ nhớ đệm
+	Cache tile size	Kích thước ô đệm
+	Calculations	Tính toán
+	Calculations…	Tính toán…
+	Calibration	Hiệu chuẩn
+	Camera Calibration	Hiệu chuẩn máy ảnh
+	Camera Data	Dữ liệu máy ảnh
+	Cancel (Esc)	Hủy (Esc)
+	Cancel any current edits (Esc)	Hủy chỉnh sửa hiện tại (Esc)
+	Cancel current crop operation  (Esc)	Hủy thao tác cắt hiện tại  (Esc)
+	Cancel opening	Hủy mở tệp
+	Cancel transform (Esc)	Hủy biến đổi (Esc)
+	Cancel warp (Esc)	Hủy biến dạng (Esc)
+	Canceled opening {name}	Đã hủy mở {name}
+	Canceled {label}	Đã hủy {label}
+	Candle Light	Ánh nến
+	Canvas	Canvas
+	Canvas border	Viền canvas
+	Canvas color	Màu canvas
+	Canvas custom color	Màu canvas tùy chỉnh
+	Canvas extension color:	Màu mở rộng canvas:
+	Canvas Guides	Đường căn canvas
+	Canvas Size	Kích thước vùng vẽ
+	Canvas Size…	Kích thước canvas…
+	Caps	Đầu nét
+	Capture	Ghi lại
+	Capture Brush Size in Preset	Lưu kích thước cọ vào thiết lập sẵn
+	Capture the visibility, position and style of every layer with + below, then switch between versions.	Dùng + bên dưới để ghi hiển thị, vị trí và kiểu của mọi lớp, rồi chuyển giữa các phiên bản.
+	Catch-up on Stroke End	Bù khi kết thúc nét
+	Cell Size	Cỡ ô
+	Center Columns	Căn giữa các cột
+	Center Crop Marks	Dấu cắt giữa
+	Center text	Căn chữ giữa
+	Center the gradient (offset 0, 0)	Căn giữa chuyển sắc (dịch lệch 0, 0)
+	Chalk & Charcoal	Phấn & than
+	Chalk Area	Vùng phấn
+	Change	Thay
+	Change All	Thay tất cả
+	Change Panel Group	Đổi nhóm bảng
+	Change Panel Layout	Đổi bố cục bảng
+	Change Screen Mode  (F)	Đổi chế độ màn hình  (F)
+	Change To:	Thay thành:
+	Changes undone.	Đã hoàn tác thay đổi.
+	Channel Color	Màu kênh
+	Channel Mixer…	Trộn kênh…
+	Channel Options…	Tùy chọn kênh…
+	Channel1	Kênh 1
+	Channel2	Kênh 2
+	Channel3	Kênh 3
+	Channel4	Kênh 4
+	Channel:	Kênh:
+	Channels:	Kênh:
+	Character Panel	Bảng ký tự
+	Character Styles	Kiểu ký tự
+	Character Styles Panel	Bảng kiểu ký tự
+	Charcoal	Than chì
+	Charcoal Area	Vùng than chì
+	Charcoal Thickness	Độ dày than chì
+	Check All Layers	Kiểm tra mọi lớp
+	Check for Updates…	Kiểm tra bản cập nhật…
+	Check Spelling	Kiểm tra chính tả
+	Chisel Hard	Đục cứng
+	Chisel Soft	Đục mềm
+	Choke	Thu hẹp
+	Choose a format that keeps it, such as Photoshop (PSD), or save a copy.	Hãy chọn một định dạng giữ được mọi thứ, như Photoshop (PSD), hoặc lưu bản sao.
+	Choose a gradient file (.grd).	Chọn tệp chuyển sắc (.grd).
+	Choose a new shortcut for this command, or leave it without one.	Chọn phím tắt mới cho lệnh này, hoặc để lệnh không có phím tắt.
+smartSvg	Choose executable…	Chọn tệp thực thi…
+	Choose Stack Mode:	Chọn chế độ chồng:
+smartSvg	Choose the application used to edit this SVG:	Chọn ứng dụng dùng để chỉnh sửa SVG này:
+	Chrome	Crom
+	Circle	Tròn
+	Circularity	Độ tròn
+cameraRaw	Clarity	Độ rõ
+	Classic Theme	Chủ đề cổ điển
+	Clean Brush	Làm sạch cọ
+	Clean the brush after each stroke	Làm sạch cọ sau mỗi nét vẽ
+	Cleanliness	Độ sạch
+	Clear Amount	Mức trong
+	Clear aspect ratio values	Xóa các giá trị tỷ lệ
+	Clear Brush Controls	Xóa điều khiển cọ
+	Clear Brush Strokes	Xóa nét cọ
+	Clear Canvas Guides	Xóa đường căn canvas
+	Clear Existing Guides	Xóa các đường căn hiện có
+	Clear Layer Style	Xóa kiểu lớp
+	Clear Override	Xóa ghi đè
+	Clear Recent File List	Xóa tệp gần đây
+	Clear Samples	Xóa mẫu
+	Clear Selected Artboard Guides	Xóa đường căn artboard đã chọn
+	Clear Selected Guides	Xóa đường căn đã chọn
+	Clear Selection	Xóa vùng chọn
+	Clear Slices	Xóa lát cắt
+	Clear Smart Filters	Xóa bộ lọc thông minh
+	Click a red pupil to neutralize it	Nhấp vào đồng tử đỏ để trung hòa
+	Click a segment to add an anchor point · {alt}-click an anchor to delete it	Bấm vào một đoạn để thêm điểm neo · {alt}-bấm vào điểm neo để xóa
+	Click an anchor point to delete it · {alt}-click a segment to add one	Bấm vào điểm neo để xóa · {alt}-bấm vào một đoạn để thêm điểm neo
+	Click sets foreground · right-click sets background	Bấm đặt nền trước · chuột phải đặt nền
+	Click the first point or press {key} to close · Esc cancels	Bấm điểm đầu hoặc nhấn {key} để đóng · Esc hủy
+	Click the first point or press {key} to close · {del} removes a point · Esc cancels	Bấm điểm đầu hoặc nhấn {key} để đóng · {del} xóa điểm · Esc hủy
+	Click the image to add a pin; drag a pin to move it, or its ring to change its blur. Delete removes the selected pin.	Bấm vào ảnh để thêm ghim; kéo ghim để di chuyển, hoặc kéo vòng của ghim để đổi độ mờ. Delete xóa ghim đã chọn.
+	Click to add a point · drag off or {key}-click or Delete to remove	Bấm để thêm điểm · kéo ra hoặc {key}-bấm hoặc Delete để xóa
+	Click to add a point, right-click to remove	Nhấp để thêm điểm, nhấp chuột phải để xóa
+	Click to add text	Bấm để thêm chữ
+	Click to apply, {key}-click to clear overrides, double-click for Style Options	Bấm để áp dụng, {key}-bấm để xóa ghi đè, nhấp đúp cho Tùy chọn kiểu
+	Click to edit the gradient	Bấm để chỉnh chuyển sắc
+	Click to fill similar colors	Bấm để tô các màu tương tự
+	Click to pick · Esc to cancel	Nhấp để chọn · Esc để hủy
+	Click to place · Alt-click or drag off-canvas to remove	Bấm để đặt · Alt-bấm hoặc kéo ra ngoài canvas để xóa
+	Click to restore the current color	Nhấp để khôi phục màu hiện tại
+	Click to sample the foreground color  ·  {key}-click for background	Bấm để lấy mẫu màu nền trước  ·  {key}-bấm cho nền
+	Click to zoom in  ·  {key}-click to zoom out  ·  drag right/left to zoom in/out	Bấm để phóng to  ·  {key}-bấm để thu nhỏ  ·  kéo phải/trái để thu phóng
+	Click with the Note tool to add a note.	Nhấp bằng công cụ Ghi chú để thêm ghi chú.
+	Click, then move along an edge · click to fasten a point · {alt}-click for a straight segment · double-click to close	Bấm, rồi di chuyển dọc cạnh · bấm để ghim điểm · {alt}-bấm cho đoạn thẳng · nhấp đúp để đóng
+	Click: corner · Drag: smooth · Click first point: close · {key} finish · Esc cancel	Bấm: góc · Kéo: mượt · Bấm điểm đầu: đóng · {key} xong · Esc hủy
+	Click: corner · Drag: smooth · {alt}-drag: break handle · Click or drag first point: close · {key} finish · Esc cancel	Bấm: điểm góc · Kéo: điểm trơn · {alt}-kéo: tách tay nắm · Bấm hoặc kéo điểm đầu: đóng · {key} hoàn tất · Esc hủy
+	Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath	Bấm: chọn điểm neo · Kéo: di chuyển điểm neo, tay nắm hoặc đoạn · {shift}-bấm: thêm · {alt}-bấm: cả nhánh con
+	Click: smooth point · Double-click: corner · Drag a point: move · Click first point: close · {key} finish	Bấm: điểm trơn · Bấm đúp: điểm góc · Kéo một điểm: di chuyển · Bấm điểm đầu: đóng · {key} hoàn tất
+	Clip Thumbnails to Document Bounds	Cắt hình thu nhỏ theo biên của tài liệu
+	Clip Thumbnails to Layer Bounds	Cắt hình thu nhỏ theo biên của lớp
+	Clip thumbnails to layer bounds	Cắt hình thu nhỏ theo biên của lớp
+	Clip to layer below	Cắt theo lớp dưới
+	Clipped	Cắt theo lớp
+	Clipping Path	Đường dẫn cắt
+	Clone Source	Nguồn nhân bản
+	Clone source {n} ({key}-click with Clone Stamp to set)	Nguồn nhân bản {n} ({key}+nhấp bằng Dấu nhân bản để đặt)
+	Clone Stamp	Đóng dấu nhân bản
+	Clone Stamp Tool	Công cụ Dấu nhân bản
+	Close Others	Đóng các tệp khác
+	Close Style Options	Đóng Tùy chọn kiểu
+	Close Tab Group	Đóng nhóm tab
+	Clouds	Mây
+	Clumped	Kết tụ
+	CMYK Sliders	Thanh trượt CMYK
+	CMYK Spectrum	Phổ CMYK
+	Coated CMYK	CMYK giấy tráng
+	Coated-cmyk	Coated CMYK
+	Collapse All Groups	Thu gọn mọi nhóm
+	Collapse group  ({key}-click: all groups)	Thu gọn nhóm  ({key}-bấm: mọi nhóm)
+	Collapse Panel Group	Thu gọn nhóm bảng
+cameraRaw	Color	Màu
+	Color & Swatches	Màu & Mẫu màu
+	Color Adaptation	Thích ứng màu
+	Color Aware	Nhận biết màu
+	Color Balance…	Cân bằng màu…
+	Color Blindness - Deuteranopia-type	Mù màu - kiểu Deuteranopia
+	Color Blindness - Protanopia-type	Mù màu - kiểu Protanopia
+	Color Burn (Paint.NET)	Trộn màu tối (Paint.NET)
+	Color Decontaminate	Khử ô nhiễm màu
+	Color Decontaminate…	Khử nhiễm màu…
+	Color Detail	Chi tiết màu
+cameraRaw	Color Detail	Chi tiết màu
+	Color Dodge	Làm sáng màu
+	Color Dodge (Paint.NET)	Trộn màu sáng (Paint.NET)
+	Color Dynamics	Biến thiên màu
+	Color Grading	Phân cấp màu
+cameraRaw	Color Grading	Phân cấp màu
+	Color Halftone	Chữ điểm bán tông
+	Color Halftone…	Bán tông màu…
+	Color indicates	Màu biểu thị
+	Color Indicates Masked Areas	Màu chỉ vùng bị che
+	Color Indicates Selected Areas	Màu chỉ vùng được chọn
+	Color Indicates:	Màu biểu thị:
+	Color Lookup	Tra cứu màu
+	Color Lookup Tables	Bảng tra màu
+	Color Lookup Tables…	Bảng tra màu…
+	Color Lookup…	Tra màu…
+	Color Management Policies	Chính sách quản lý màu
+	Color Mixer	Bộ trộn màu
+cameraRaw	Color Mixer	Bộ trộn màu
+	Color Overlay	Phủ màu
+	Color Overlay…	Phủ màu…
+	Color picker	Bộ chọn màu
+	Color Picker (Crop Shield Color)	Bộ chọn màu (màu màn chắn cắt)
+	Color Picker (Fill Color)	Ống hút màu (Màu tô)
+	Color Picker (Layer Style Color)	Ống hút màu (Màu kiểu lớp)
+	Color Picker (Solid Color)	Bộ chọn màu (màu đặc)
+	Color Picker (Stroke Color)	Ống hút màu (Màu nét)
+	Color Picker (Text Color)	Ống hút màu (Màu chữ)
+	Color Picker ({name})	Bộ chọn màu ({name})
+	Color Priority	Ưu tiên màu
+	Color Profile	Hồ sơ màu
+	Color Range	Dải màu
+	Color Range preview	Xem trước Phạm vi màu
+	Color Range…	Phạm vi màu…
+	Color Replacement	Thay thế màu
+	Color Replacement Tool	Công cụ thay thế màu
+	Color space	Không gian màu
+	Color Table…	Bảng màu…
+	Color to Alpha…	Màu sang alpha…
+	Color Wheel	Bánh xe màu
+	Colored Pencil	Bút chì màu
+	Combine Shapes	Kết hợp hình
+	Comic Book	Truyện tranh
+	command or shortcut	lệnh hoặc phím tắt
+	Commit any current edits ({key})	Áp dụng chỉnh sửa hiện tại ({key})
+	Commit current crop operation  ({key})	Áp dụng thao tác cắt hiện tại  ({key})
+	Commit Perspective Warp ({key})	Áp dụng biến dạng phối cảnh ({key})
+	Commit Puppet Warp ({key})	Áp dụng biến dạng con rối ({key})
+	Commit transform ({key})	Áp dụng biến đổi ({key})
+	Commit warp ({key})	Áp dụng biến dạng ({key})
+	Compare	Compare
+	Compose	Bố cục
+	Concise	Ngắn gọn
+	Condensed	Hẹp
+	Conditional Mode Change	Đổi chế độ có điều kiện
+	Conditional Mode Change…	Đổi chế độ có điều kiện…
+	Cone (Inverted)	Hình nón (đảo ngược)
+	Cone - Inverted	Hình nón - Đảo ngược
+	Confirm or cancel the open action step dialog first	Hãy xác nhận hoặc hủy hộp thoại bước hành động đang mở trước
+	Conform	Tuân theo
+	Consolidate All to Here	Gom tất cả vào đây
+	Consolidate All to Tabs	Gom tất cả vào tab
+	Constant	Hằng số
+	Constrain proportions	Giữ tỷ lệ
+	Constraints	Ràng buộc
+	Constraints ({n})	Ràng buộc ({n})
+	Contact Sheet II	Contact Sheet II
+	Contact Sheet II…	Contact Sheet II…
+	Content-Aware	Theo nội dung
+	Content-Aware Fill	Tô nhận biết nội dung
+	Content-aware fill	Lấp đầy theo nội dung
+	Content-Aware Fill needs a selection on a pixel layer	Tô nhận biết nội dung cần một vùng chọn trên lớp điểm ảnh
+	Content-Aware Fill…	Tô theo nội dung…
+	Content-Aware Move	Di chuyển nhận biết nội dung
+	Content-Aware Move Tool	Công cụ Di chuyển theo nội dung
+	Content-Aware Scale	Co giãn theo nội dung
+	Contents:	Nội dung:
+	Contextual Alternates	Thay thế theo ngữ cảnh
+	Contextual Task Bar	Thanh tác vụ theo ngữ cảnh
+	Contiguous	Liền kề
+	Contour	Đường bao
+	Contour Editor	Trình chỉnh sửa đường bao
+	Contract	Thu nhỏ
+	Contract…	Thu hẹp…
+	Contrast	Độ tương phản
+cameraRaw	Contrast	Độ tương phản
+	Contrasty	Tương phản mạnh
+	Contributors: {contributors} · Commits: {commits}	Người đóng góp: {contributors} · Commit: {commits}
+	Control port	Cổng điều khiển
+	Control:	Điều khiển:
+	Conté Crayon	Bút sáp Conté
+	Convert	Chuyển sang không gian màu làm việc
+	Convert for Smart Filters	Chuyển cho bộ lọc thông minh
+	Convert Point Tool	Công cụ Chuyển đổi điểm
+	Convert to Alpha Channel	Chuyển thành kênh alpha
+	Convert to Embedded	Chuyển thành nhúng
+	Convert to Frame…	Chuyển thành khung…
+	Convert to Layers	Chuyển thành lớp
+	Convert to Linked	Chuyển thành liên kết
+	Convert to Linked…	Chuyển thành liên kết…
+	Convert to Paragraph Text	Chuyển thành văn bản đoạn
+	Convert to Point Text	Chuyển thành văn bản điểm
+	Convert to Profile	Chuyển sang hồ sơ
+	Convert to Profile…	Chuyển sang hồ sơ màu…
+	Convert to Shape	Chuyển thành hình
+	Convert to Smart Object	Chuyển thành đối tượng thông minh
+	Convert to srgb	Chuyển sang sRGB
+	Convert to the working space ({profile})	Chuyển sang không gian làm việc ({profile})
+	Cool	Mát
+	Cooling L B B	Lạnh L B B
+	Cooling80	Lạnh80
+	Cooling82	Lạnh82
+	Copper	Đồng
+	Copy Color as HTML	Sao chép màu dạng HTML
+	Copy Color's Hex Code	Sao chép mã hex của màu
+	Copy Layer Style	Sao chép kiểu lớp
+	Copy Merged	Sao chép đã gộp
+	Copy Texture to Other Tools	Sao chép họa tiết sang các công cụ khác
+	Copyright and Contact Info	Bản quyền và thông tin liên hệ
+	Copyright Info URL	URL thông tin bản quyền
+	Copyright Notice	Thông báo bản quyền
+	Copyright Status	Trạng thái bản quyền
+	Corner Crop Marks	Dấu cắt góc
+	Corner radius	Bán kính góc
+	Corners	Góc
+	Correct C A	Hiệu chỉnh C A
+	Correct Distortion	Hiệu chỉnh độ méo
+	Correct Vignette	Hiệu chỉnh làm tối viền
+	Could not complete the Free Transform command because the layer is locked.	Không thể hoàn tất lệnh Biến đổi tự do vì lớp đã bị khoá.
+	Could not open	Không thể mở
+	Could not transform because the layer is locked.	Không thể biến đổi vì lớp đã bị khoá.
+	Could not transform: the layer is empty	Không thể biến đổi: lớp rỗng
+	Could not use Perspective Warp: the layer is empty	Không thể dùng Uốn phối cảnh: lớp rỗng
+	Could not use Puppet Warp: no opaque pixels	Không thể dùng Uốn búp bê: không có điểm ảnh đục
+	Could not use Puppet Warp: the layer is empty	Không thể dùng Uốn búp bê: lớp rỗng
+	Could not use the move tool because the layer is locked.	Không thể dùng công cụ di chuyển vì lớp đã bị khoá.
+	Could not write {name}: {error}	Không thể ghi {name}: {error}
+	Couldn't place {name}: {error}	Không thể đặt {name}: {error}
+	Count	Đếm
+	Count Jitter	Dao động số lượng
+	Count Tool	Công cụ đếm
+	Count: {n}	Đếm: {n}
+	Cove - Deep	Lõm - Sâu
+	Cove - Shallow	Lõm - Nông
+	CPU (no GPU acceleration)	CPU (không tăng tốc GPU)
+	CPU / Compatibility	CPU / Tương thích
+	Craquelure	Vết nứt
+	Create a new count group	Tạo nhóm đếm mới
+	Create a new custom frame	Tạo khung tùy chỉnh mới
+	Create a new document or open an existing file.	Tạo tài liệu mới hoặc mở tệp hiện có.
+	Create a new elliptical frame	Tạo khung elip mới
+	Create a new group	Tạo nhóm mới
+	Create a new layer	Tạo lớp mới
+	Create a new polygonal frame	Tạo khung đa giác mới
+	Create a new rectangular frame	Tạo khung chữ nhật mới
+	Create a new triangular frame	Tạo khung tam giác mới
+	Create a single history state	Tạo một trạng thái lịch sử duy nhất
+	Create By	Tạo theo
+	Create Droplet	Tạo Droplet
+	Create Droplet…	Tạo Droplet…
+	Create Ellipse	Tạo hình elip
+	Create Layer	Tạo lớp
+	Create new action	Tạo thao tác mới
+	Create new brush from the current settings	Tạo cọ mới từ cài đặt hiện tại
+	Create new brush from these settings	Tạo cọ mới từ các thiết lập này
+	Create new brush preset from the current settings	Tạo cài đặt trước cọ mới từ cài đặt hiện tại
+	Create new channel	Tạo kênh mới
+	Create new document from current state	Tạo tài liệu mới từ trạng thái hiện tại
+	Create new fill or adjustment layer	Tạo lớp tô hoặc lớp điều chỉnh mới
+	Create new gradient	Tạo chuyển sắc mới
+	Create new group	Tạo nhóm mới
+	Create new layer comp	Tạo tổ hợp lớp
+	Create new path	Tạo đường dẫn mới
+	Create new pattern from the selection	Tạo họa tiết mới từ vùng chọn
+	Create new shape from the current path	Tạo hình mới từ đường dẫn hiện tại
+	Create new snapshot	Tạo ảnh chụp trạng thái mới
+	Create new style (from the selected type)	Tạo kiểu mới (từ chữ đang chọn)
+	Create new style from the selected layer	Tạo kiểu mới từ lớp đã chọn
+	Create new swatch	Tạo mẫu màu mới
+	Create new tool preset	Tạo thiết lập sẵn công cụ mới
+	Create Plane	Tạo mặt phẳng
+	Create Polygon	Tạo đa giác
+	Create Rectangle	Tạo hình chữ nhật
+	Create Smart Object after Loading Layers	Tạo đối tượng thông minh sau khi tải lớp
+	Create Texture	Tạo kết cấu
+	Create Triangle	Tạo tam giác
+	Create Video Timeline	Tạo dòng thời gian video
+	Create Warped Text	Tạo chữ uốn
+	Create warped text	Tạo chữ uốn
+	Create Work Path	Tạo đường dẫn làm việc
+	Crisp	Rõ nét
+	Crop	Cắt
+	Crop and Straighten Photos	Cắt và chỉnh thẳng ảnh
+	Crop Factor	Hệ số crop
+	Crop Shield color	Màu màn che vùng cắt
+	Crop Tool	Công cụ Cắt
+	Cross Process	Xử lý chéo
+	Crosshatch	Chéo sọc
+	Crosswise	Ngang
+	Crystallize	Tinh thể hoá
+	Currency	Tiền tệ
+	current	hiện tại
+	Current & Below	Hiện tại & dưới
+	Current & Below No Adjustments	Hiện tại & dưới không điều chỉnh
+	Current Brush Load	Lượng sơn hiện tại của cọ
+	Current Colors	Màu hiện tại
+	Current Layer	Lớp hiện tại
+	Current Layer:	Lớp hiện tại:
+	Current Path	Đường dẫn hiện tại
+	Current Size	Kích thước hiện tại
+	Current Tool	Công cụ hiện tại
+	Current Tool Only	Chỉ công cụ hiện tại
+	Cursors	Con trỏ
+	Cursors…	Con trỏ…
+	Curvature Pen Tool	Công cụ bút độ cong
+cameraRaw	Curve	Đường cong
+	Curve Darks	Đường cong vùng tối đậm
+	Curve Fit:	Độ khớp đường cong:
+	Curve Highlights	Đường cong vùng sáng
+	Curve Lights	Đường cong vùng sáng nhấn
+	Curve Shadows	Đường cong vùng tối
+	Curve Splits	Đường cong tách đôi
+	Custom background color	Màu nền tùy chỉnh
+	Custom Branch Color	Màu cành tuỳ chỉnh
+	Custom dark	Tối tùy chỉnh
+	Custom light	Sáng tùy chỉnh
+	Custom Pattern	Họa tiết tùy chỉnh
+	Custom Pattern:	Họa tiết tùy chỉnh:
+	Custom Pixel Aspect Ratio…	Tỷ lệ khung pixel tùy chỉnh…
+	Custom Shape Tool	Công cụ Hình tùy chỉnh
+	Custom Shapes	Hình tùy chỉnh
+	Custom…	Tùy chỉnh…
+	Cutout	Cắt ra
+	Cyan	Cyan
+	Cyan  ·  Red	Cyan  ·  Đỏ
+	Cyans	Cyan
+	Cycle Orientation	Đổi hướng khung
+	Cycle Overlay	Đổi lớp phủ
+	Cycle Screen Mode	Đổi chế độ màn hình
+	Cyrillic	Kirin
+	D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+	D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Widescreen (1.21)
+	D1/DV PAL (1.09)	D1/DV PAL (1.09)
+	D1/DV PAL Widescreen (1.46)	D1/DV PAL Widescreen (1.46)
+	Dab	Chấm
+	Daisies	Cúc hoa
+	Damaged Photoshop document	Tài liệu Photoshop bị hỏng
+	Dark Intensity	Cường độ tối
+	Dark Rough	Tối thô
+	Darken Amount	Mức làm tối
+	Darken Interface	Làm tối giao diện
+	Darken Only	Chỉ làm tối
+	Darker Color	Màu tối hơn
+	Darks	Vùng tối vừa
+cameraRaw	Darks	Vùng tối vừa
+	Dash	Nét đứt
+	Dash / gap lengths × stroke width	Độ dài nét đứt / khoảng trống × độ dày nét
+	Dash offset	Độ lệch nét đứt
+	Dashed	Đứt quãng
+	Dashed line	Nét đứt
+	Dashed lines	Đường đứt
+	Data Sets as Files…	Tập dữ liệu thành tệp…
+	Data Sets…	Tập dữ liệu…
+cameraData	Date Taken	Ngày chụp
+	Day For Night	Ngày đổi thành đêm
+	DDS Options	Tùy chọn DDS
+	De-Interlace…	Khử xen kẽ…
+	Decontaminate	Khử nhiễm màu
+	Decontaminate Colors	Khử nhiễm màu
+	Decorative	Trang trí
+	Decrease Brush Hardness	Giảm độ cứng của cọ
+	Decrease Brush Size	Giảm kích thước cọ
+	Deep Blue	Xanh dương đậm
+	Deep Emerald	Ngọc lục bảo đậm
+	Deep Red	Đỏ đậm
+	Deep Yellow	Vàng đậm
+	Default Features	Tính năng mặc định
+	Default Foreground and Background Colors	Màu trước và màu sau mặc định
+	Default Foreground and Background Colors (D)	Màu trước và màu sau mặc định (D)
+	Default Leaves	Lá mặc định
+	Default PhotoCraft Size	Kích thước mặc định của PhotoCraft
+	Default printer	Máy in mặc định
+	Default restored.	Đã khôi phục mặc định.
+	Define	Định nghĩa
+	Define at least one variable first.	Hãy định nghĩa ít nhất một biến trước.
+	Define Brush Preset	Định nghĩa cài đặt cọ
+	Define Brush Preset…	Định nghĩa thiết lập sẵn cọ…
+	Define Custom Shape	Định nghĩa hình tuỳ chỉnh
+	Define Custom Shape…	Định nghĩa hình tùy chỉnh…
+	Define Pattern	Định nghĩa mẫu
+	Define Pattern…	Định nghĩa họa tiết…
+	Define…	Định nghĩa…
+	Definition	Độ rõ nét
+	Defringe	Khử viền sai màu
+	Defringe…	Gỡ viền…
+	Dehaze	Khử sương
+cameraRaw	Dehaze	Khử sương
+	Delete All Empty Layers	Xóa mọi lớp trống
+	Delete Anchor Point Tool	Công cụ xoá điểm neo
+	Delete and Fill Selection	Xoá và tô vùng chọn
+	Delete brush	Xoá cọ
+	Delete Channel	Xóa kênh
+	Delete Contour	Xóa đường viền
+	Delete count group	Xóa nhóm đếm
+	Delete Crop Preset…	Xóa thiết lập sẵn cắt…
+	Delete Cropped Pixels	Xóa pixel đã cắt
+	Delete current channel	Xóa kênh hiện tại
+	Delete current state	Xóa trạng thái hiện tại
+	Delete effect	Xóa hiệu ứng
+	Delete effect layer	Xóa lớp hiệu ứng
+	Delete Filter Mask	Xóa mặt nạ bộ lọc
+	Delete Frame	Xóa khung
+	Delete layer	Xóa lớp
+	Delete layer comp	Xóa tổ hợp lớp
+	Delete Layer Mask	Xóa mặt nạ lớp
+	Delete layer ‘{name}’?	Xóa lớp ‘{name}’?
+	Delete layer?	Xóa lớp?
+	Delete Layers	Xóa các lớp
+	Delete note	Xóa ghi chú
+	Delete Path	Xóa đường dẫn
+	Delete path	Xóa đường dẫn
+	Delete selected measurements	Xóa các phép đo đã chọn
+	Delete Shortcut	Xóa phím tắt
+	Delete style	Xóa kiểu
+	Delete the vector mask?	Xóa mặt nạ vectơ?
+	Delete this set	Xóa bộ này
+	Delete Timeline	Xóa dòng thời gian
+	Delete Tool Preset	Xóa thiết lập sẵn công cụ
+	Delete tool preset	Xóa thiết lập sẵn công cụ
+	Delete Vector Mask	Xóa mặt nạ vector
+	Delete vector mask	Xóa mặt nạ vector
+	Delete Workspace	Xoá không gian làm việc
+	Delete Workspace…	Xóa không gian làm việc…
+	Delete {count} layers? {names}	Xóa {count} lớp? {names}
+	Demosaic	Giải khảm
+	Density	Mật độ
+	Density:	Mật độ:
+	Depth Jitter	Dao động độ sâu
+	Depth Map	Bản đồ độ sâu
+	Depth Mode	Chế độ độ sâu
+	Deselect Layers	Bỏ chọn lớp
+	Despeckle	Khử đốm
+	Detail	Chi tiết
+cameraRaw	Detail	Chi tiết
+	Detailed	Chi tiết
+	Determines if pixel data outside the crop box is retained or deleted	Xác định xem các điểm ảnh ngoài khung cắt được giữ lại hay xóa
+	Developing {name}	Đang xử lý {name}
+	Diagonal (Descending)	Chéo (giảm dần)
+	Diamond Gradient	Chuyển sắc hình thoi
+	Difference Clouds	Mây sai khác
+	Diffuse	Khuếch tán
+	Diffuse…	Khuếch tán…
+	Diffusion Dither	Hòa sắc khuếch tán
+	Dimensions:	Kích thước:
+	DirectX 12	DirectX 12
+	Disable Filter Mask	Tắt mặt nạ bộ lọc
+	Disable Layer Mask	Tắt mặt nạ lớp
+	Disable Smart Filters	Tắt bộ lọc thông minh
+	Discard Layers and Save a Copy	Bỏ các lớp và lưu bản sao
+	Discard the embedded profile (don't color manage)	Bỏ hồ sơ nhúng (không quản lý màu)
+	Discontiguous	Không liền kề
+	Discretionary Ligatures	Chữ nối tùy chọn
+	Disks	Các ổ đĩa
+	Displace	Dịch chuyển
+	Displace…	Dịch chuyển…
+	Display	Display
+	Display P3	Display P3
+	Display p3	Display p3
+	Display Text	Hiển thị văn bản
+	Display-p3	Display P3
+	Displays pop-up help for the fill methods	Hiển thị trợ giúp bật lên về các phương pháp lấp đầy
+	Dissolve	Hoà tan
+	Dissolve is approximated: it blends without Photoshop's dither.	Hoà tan chỉ được mô phỏng gần đúng: hòa trộn không có dither của Photoshop.
+	Distort	Bóp méo
+	Distortion	Độ méo
+	Distribute Heights	Phân bố chiều cao
+	Distribute horizontally	Phân bố theo chiều ngang
+	Distribute vertically	Phân bố theo chiều dọc
+	Distribute Widths	Phân bố chiều rộng
+	Distribution	Phân bố
+	Dither	Hòa sắc
+	Divide…	Chia…
+	Do not append "copy" to filename when saving a copy	Không thêm "copy" vào tên tệp khi lưu bản sao
+	Do you want to save the changes you made to “{name}” before closing?	Bạn có muốn lưu các thay đổi trên “{name}” trước khi đóng không?
+	Do you want to save the changes you made to “{name}” before quitting?	Bạn có muốn lưu các thay đổi trên “{name}” trước khi thoát không?
+	Doc: {flat}/{layered}	Tài liệu: {flat}/{layered}
+	Doc: {w} × {h} px	Tài liệu: {w} × {h} px
+	Dock Panel	Gắn bảng
+	Document Bounds	Ranh giới tài liệu
+	Document Dimensions	Kích thước tài liệu
+	Document Profile	Hồ sơ tài liệu
+	Document Sizes	Cỡ tài liệu
+	Dodge	Làm sáng
+	Dodge Tool	Công cụ Làm sáng
+	Domed	Vòm
+	Domed (Inverted)	Vòm (đảo ngược)
+	Don't also tick Mirror Image in Print Settings…: the two flips cancel out.	Đừng bật thêm Ảnh phản chiếu trong thiết lập in: hai lần lật sẽ triệt tiêu nhau.
+	Don't Import	Không nhập
+	Don't show again	Không hiện lại
+	Done	Hoàn tất
+	Dot	Chấm
+	Double click layer mask launches select and mask	Nhấp đúp vào mặt nạ lớp để mở Chọn và Mặt nạ
+	Double Line	Đường đôi
+	Draft	Bản nháp
+	Drag (lasso) or click points (polygonal) · {add} add · {sub} subtract	Kéo (dây mềm) hoặc bấm các điểm (đa giác) · {add} thêm · {sub} trừ
+	Drag a box or click four corners · drag the corners onto the edges of a skewed shape · {commit} commits · Esc cancels	Kéo một hộp hoặc bấm bốn góc · kéo các góc lên cạnh của một hình bị méo · {commit} chốt · Esc huỷ
+	Drag a crop box · drag inside to move · edges resize ({ratio} ratio, {centre} center) · Space moves while drawing · arrows nudge · X swaps orientation · {commit} commits · Esc cancels	Kéo hộp cắt · kéo bên trong để di chuyển · cạnh để đổi kích thước ({ratio} tỉ lệ, {centre} giữa) · Space di chuyển khi đang vẽ · phím mũi tên dịch nhẹ · X đổi chiều · {commit} chốt · Esc huỷ
+	Drag a crop box · drag inside to move · edges resize ({ratio} ratio, {centre} centre) · Space moves while drawing · {commit} commits · Esc cancels	Kéo khung cắt · kéo bên trong để di chuyển · cạnh đổi kích thước ({ratio} tỷ lệ, {centre} tâm) · Space di chuyển khi vẽ · {commit} áp dụng · Esc hủy
+	Drag a rectangle around the object	Kéo hình chữ nhật quanh đối tượng
+	Drag around the center to rotate the view  ·  Shift constrains to 15°	Kéo vòng quanh tâm để xoay khung nhìn  ·  Shift giới hạn ở 15°
+	Drag on the image to add a constraint; Shift for horizontal/vertical; right-click a constraint to change or delete it.	Kéo trên ảnh để thêm ràng buộc; Shift cho ngang/dọc; nhấp chuột phải vào ràng buộc để thay đổi hoặc xóa.
+	Drag or click polygon points · hold Alt during lasso for straight segments · {add} add · {sub} before drawing subtracts	Kéo hoặc bấm điểm đa giác · giữ Alt khi Lasso để có đoạn thẳng · {add} thêm · {sub} trước khi vẽ sẽ trừ
+	Drag the arrow to set the angle, the dots to set the roundness	Kéo mũi tên để đặt góc, các chấm để đặt độ tròn
+	Drag the handles on the outline to resize and turn it, the square to round its corners, and the dots inside to set where the blur starts.	Kéo các tay nắm trên đường viền để đổi kích thước và xoay, kéo ô vuông để bo tròn góc, và kéo các chấm bên trong để đặt nơi bắt đầu làm mờ.
+	Drag the handles on the outline to resize and turn it; the ring sets the blur angle.	Kéo các tay nắm trên đường viền để đổi kích thước và xoay; vòng tròn đặt góc làm mờ.
+	Drag the pin to move the band, or its ring to change its blur. Drag the solid lines to widen the sharp band, the dashed lines to set the transition, and the dots to turn it.	Kéo ghim để di chuyển dải, hoặc kéo vòng của ghim để đổi độ mờ. Kéo các đường liền để nới rộng dải sắc nét, các đường nét đứt để đặt vùng chuyển tiếp, và các chấm để xoay dải.
+	Drag to draw a gradient	Kéo để vẽ chuyển sắc
+	Drag to draw the curve · {key}-click draws a straight line	Kéo để vẽ đường cong · {key}-bấm để vẽ đường thẳng
+	Drag to move the active layer	Kéo để di chuyển lớp đang chọn
+	Drag to move the active shape's path or the Work Path	Kéo để di chuyển đường dẫn hình đang chọn hoặc Đường dẫn làm việc
+	Drag to move the selected path	Kéo để di chuyển đường dẫn đã chọn
+	Drag to pan  ·  hold Space with any tool	Kéo để xem toàn cảnh  ·  giữ Space với mọi công cụ
+	Drag to pan · Scroll to zoom · Double-click to fit	Kéo để xem toàn cảnh · Cuộn để thu phóng · Bấm đúp để vừa khung
+	Drag: draw freehand · {alt}-click: straight segment · Release on the start point: close	Kéo: vẽ tự do · {alt}-bấm: đoạn thẳng · Thả tại điểm đầu: đóng
+	Draw to modify the curve	Vẽ để chỉnh đường cong
+	Draw with the Pen tool (P) or make a work path from a selection.	Vẽ bằng công cụ Bút (P) hoặc tạo đường dẫn làm việc từ vùng chọn.
+	Drop an image or PSD anywhere to open it.	Thả hình ảnh hoặc tệp PSD vào đây để mở.
+	Drop shadow	Đổ bóng
+	Dry Brush	Cọ khô
+	Dual Axis	Hai trục
+	Dual Brush	Cọ kép
+	Duotone	Hai tông
+	Duotone…	Hai tông…
+	Duplicate Channel	Nhân bản kênh
+	Duplicate Frame	Nhân bản khung
+	Duplicate Layer Comp	Nhân bản bố cục lớp
+	Duplicate Layers	Nhân bản các lớp
+	Duplicate Layers…	Nhân bản các lớp…
+	Duplicate Layer…	Nhân bản lớp…
+	Duplicate Path	Nhân bản đường dẫn
+	Duplicate style	Nhân bản kiểu
+	Dust & Scratches	Bụi & vết xước
+	Dust & Scratches…	Bụi và vết xước…
+	DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
+	Dynamic color sliders	Thanh trượt màu động
+	East asian	Đông Á
+	East Asian Features	Tính năng Đông Á
+	Edge Detection	Phát hiện cạnh
+	Edge Extension	Mở rộng cạnh
+	Edge Fidelity	Độ trung thành của cạnh
+	Edit Brush…	Chỉnh sửa cọ…
+	Edit in Quick Mask Mode	Chỉnh trong chế độ mặt nạ nhanh
+	Edit in Quick Mask Mode  (Q)	Chỉnh sửa ở chế độ Mặt nạ nhanh  (Q)
+	Edit in Standard Mode  (Q)	Chỉnh sửa ở chế độ chuẩn  (Q)
+	Edit Pins	Chỉnh ghim
+	Edit Plane	Sửa mặt phẳng
+	Edit points to modify the curve	Chỉnh các điểm để thay đổi đường cong
+	Edit Selected Guides	Sửa đường căn đã chọn
+smartSvg	Edit SVG Smart Object	Chỉnh sửa Đối tượng thông minh SVG
+	Edit Toolbar…	Sửa thanh công cụ…
+	Edit Type	Chỉnh sửa chữ
+	Edit › Keyboard Shortcuts › Reset All to Defaults undoes an import.	Chỉnh sửa › Phím tắt › Đặt lại tất cả về mặc định sẽ hoàn tác lần nhập.
+	Edit › Paste	Chỉnh sửa › Dán
+	Edits	Chỉnh sửa
+	Edits that change the whole document, such as a layer's blend mode, opacity or visibility, redraw all of it.	Các chỉnh sửa thay đổi cả tài liệu, như chế độ hòa trộn, độ mờ hoặc hiện/ẩn của lớp, sẽ vẽ lại toàn bộ.
+	Effect cache mb	Bộ nhớ đệm hiệu ứng (mb)
+cameraRaw	Effects	Hiệu ứng
+	Efficiency	Hiệu suất
+	Efficiency: 100%	Hiệu suất: 100%
+	Ellipse	Elip
+	Elliptical Marquee Tool	Công cụ Vùng chọn elip
+	Embed All Linked	Nhúng tất cả mục liên kết
+	Embed Color Profile	Nhúng hồ sơ màu
+	Embed Linked	Nhúng mục liên kết
+	Embedded Profile Mismatch	Hồ sơ nhúng không khớp
+	Emboss…	Dập nổi…
+	Emulsion Down	Mặt thuốc ở dưới
+	Enable airbrush-style build-up effects	Bật hiệu ứng tích tụ kiểu bút phun
+	Enable Crop Shield	Bật màn che vùng cắt
+	Enable flick panning	Bật cuộn kiểu flick
+	Enable floating document window docking	Bật gắn cửa sổ tài liệu nổi
+	Enable Generator	Bật bộ tạo
+	Enable Layer Mask	Bật mặt nạ lớp
+	Enable narrow options bar	Bật thanh tuỳ chọn hẹp
+	Enable Vector Mask	Bật mặt nạ vector
+	Enable {name}	Bật {name}
+	Enabled	Bật
+	End X	Kết thúc X
+	End Y	Kết thúc Y
+	Enhance Edge	Tăng cường cạnh
+	Enhanced Controls	Điều khiển nâng cao
+	Enhanced Controls…	Điều khiển nâng cao…
+	Enlarged	Phóng lớn
+	Enter a name for the brush preset	Nhập tên cho thiết lập sẵn cọ
+	Enter a name for the crop preset	Nhập tên cho thiết lập sẵn cắt
+	Entire Document	Toàn bộ tài liệu
+	Entropy	Entropy
+	Equalize	Cân bằng histogram
+	Equalize Entire Image Based On Selected Area	Cân bằng histogram toàn bộ hình ảnh theo vùng chọn
+	Equalize Selected Area Only	Chỉ cân bằng histogram vùng chọn
+	Eraser	Tẩy
+	Eraser Tool	Công cụ Tẩy
+	Errors	Lỗi
+	Esc to cancel	Esc để hủy
+	Essentials	Cơ bản
+	Even Fields	Trường đều
+	Exclude Overlapping Shapes	Loại phần chồng hình
+	Excluded Area	Vùng loại trừ
+	EXIF	EXIF
+	Exit Quick Mask	Thoát mặt nạ nhanh
+	Expand Detection Area	Mở rộng vùng phát hiện
+	Expand group  ({key}-click: all groups)	Mở rộng nhóm  ({key}-bấm: mọi nhóm)
+	Expand layer group on click	Mở rộng nhóm lớp khi nhấp
+	Expand New Effects	Mở rộng hiệu ứng mới
+	Expand Panel Group	Mở rộng nhóm bảng
+	Expand…	Mở rộng…
+	Expansion:	Mở rộng:
+	Export As	Xuất dạng
+	Export As…	Xuất dạng…
+	Export clipboard	Xuất bảng nhớ tạm
+	Export Contents	Xuất nội dung
+	Export Contents…	Xuất nội dung…
+	Export Preferences	Xuất tùy chọn
+	Export Preferences…	Tùy chọn xuất…
+	Export Presets	Xuất thiết lập sẵn
+	Export selected measurements (CSV)	Xuất các phép đo đã chọn (CSV)
+	Export Selected Styles…	Xuất các kiểu đã chọn…
+	Export Styles…	Xuất kiểu…
+	Export Swatches for Exchange…	Xuất mẫu màu để trao đổi…
+	Export Swatches…	Xuất mẫu màu…
+	Export/Import Presets	Xuất/Nhập thiết lập sẵn
+	Export/Import Presets…	Xuất/Nhập thiết lập sẵn…
+@plural	Exported {n} style to {file}|Exported {n} styles to {file}	Đã xuất {n} kiểu sang {file}
+@plural	Exported {n} swatch to {file}|Exported {n} swatches to {file}	Đã xuất {n} mẫu màu vào {file}
+cameraData	Exposure	Phơi sáng
+cameraRaw	Exposure	Phơi sáng
+	Exposure and Gamma	Phơi sáng và gamma
+	Exposure:	Phơi sáng:
+	Exposure…	Phơi sáng…
+	EXR	EXR
+	Extend	Mở rộng
+	Extensions	Tiện ích
+	Extra Bold	Rất đậm
+	Extra Large	Rất lớn
+	Extra large	Rất lớn
+	Extra Light	Rất mỏng
+	ExtraBold	Rất đậm
+fontWeight	ExtraBold	Rất đậm
+	ExtraLight	Rất mỏng
+fontWeight	ExtraLight	Rất mỏng
+	Extras	Thành phần phụ
+	Extrude	Đúc nổi
+	Extrude…	Đùn khối…
+	Eyedroppers:	Ống hút màu:
+	F	F
+	F cycles the views; hold X to see the image	F để chuyển chế độ xem; giữ X để xem ảnh
+cameraData	F-Stop	Khẩu độ F
+	Facet	Mặt cắt
+	Factor:	Hệ số:
+	Fade	Giảm dần
+	Fade steps	Số bước giảm dần
+	Fade…	Pha…
+	Faux Bold	Đậm giả
+	Faux Italic	Nghiêng giả
+	Favorite fonts	Phông chữ yêu thích
+cameraRaw	Feather	Độ mềm cạnh
+	Feather…	Làm mềm cạnh…
+	Fewer Points	Ít điểm hơn
+	Fiber Length	Độ dài sợi
+	Fibers	Sợi
+	Fibers…	Sợi…
+	Field Blur	Làm mờ trường
+	Field Blur…	Làm mờ vùng…
+	File Handling…	Xử lý tệp…
+	File Info	Thông tin tệp
+	File Naming	Đặt tên tệp
+	File path	Đường dẫn tệp
+	File Settings	Cài đặt tệp
+layers	Fill	Độ tô
+	Fill color	Màu tô
+	Fill Content	Nội dung tô
+	Fill Layer	Lớp tô
+	Fill new type layers with placeholder	Tô lớp chữ mới bằng nội dung tạm
+	Fill Opacity	Độ mờ tô
+	Fill options	Tùy chọn lấp đầy
+	Fill Path	Tô đường dẫn
+	Fill path with foreground color	Tô đường dẫn bằng màu nền trước
+	Fill Screen	Lấp đầy màn hình
+	Fill Settings	Cài đặt tô
+	Fill the expanded area with your background color or transparent pixels	Lấp đầy vùng mở rộng bằng màu nền hoặc điểm ảnh trong suốt
+	Fill with {mode}-neutral color (50% gray)	Tô bằng màu trung tính của {mode} (xám 50%)
+	Fill with {mode}-neutral color (black)	Tô bằng màu trung tính của {mode} (đen)
+	Fill with {mode}-neutral color (white)	Tô bằng màu trung tính của {mode} (trắng)
+layers	Fill:	Độ tô:
+	Fill…	Tô…
+	Film & Video	Phim & Video
+	Film Grain	Hạt phim
+	Filter for adjustment layers	Lọc lớp điều chỉnh
+	Filter for pixel layers	Lọc lớp pixel
+	Filter for shape layers	Lọc lớp hình
+	Filter for smart objects	Lọc đối tượng thông minh
+	Filter for type layers	Lọc lớp chữ
+	Filter Gallery	Thư viện bộ lọc
+	Filter Gallery…	Thư viện bộ lọc…
+	Filter Options	Tùy chọn bộ lọc
+	Filter:	Bộ lọc:
+	Find and Replace Text…	Tìm và thay chữ…
+	Find Edges	Tìm cạnh
+	Find Layers	Tìm lớp
+	Fine	Mịn
+	Finger Painting	Vẽ bằng ngón
+	First	Đầu
+	First Brush	Cọ đầu tiên
+	First commit	Commit đầu
+	First Line Indent	Thụt lề dòng đầu
+	Fish	Cá
+	Fisheye	Mắt cá
+	Fit	Vừa
+	Fit Artboard on Screen	Vừa artboard trên màn hình
+	Fit Content to Frame	Khớp nội dung với khung
+	Fit Frame to Content	Khớp khung với nội dung
+	Fit Image	Vừa khung ảnh
+	Fit Image…	Vừa khung ảnh…
+	Fit in View	Vừa khung nhìn
+	Fit Layer(s) on Screen	Vừa lớp trên màn hình
+	Fit on Screen	Vừa màn hình
+	Fit Screen	Vừa màn hình
+	Fix the red plane first: its corners must form a convex quad	Hãy sửa mặt phẳng đỏ trước: các góc phải tạo thành tứ giác lồi
+	Fixed Ratio	Tỷ lệ cố định
+	Fixed Size	Kích thước cố định
+	Flag	Cờ
+	Flame	Ngọn lửa
+	Flame Bottom Alignment	Căn đáy ngọn lửa
+	Flame Lines	Các vệt ngọn lửa
+	Flame Shape	Hình ngọn lửa
+	Flame Style	Kiểu ngọn lửa
+	Flame Type	Loại ngọn lửa
+	Flame…	Ngọn lửa…
+	Flat	Phẳng
+	Flat Shading	Tô bóng phẳng
+	Flatten All Layer Effects	Làm phẳng mọi hiệu ứng lớp
+	Flatten All Masks	Làm phẳng mọi mặt nạ
+	Flatten Image	Làm phẳng ảnh
+	Flip Canvas Horizontal	Lật canvas ngang
+	Flip Canvas Vertical	Lật canvas dọc
+	Flip X	Lật X
+	Flip X Jitter	Dao động lật X
+	Flip Y	Lật Y
+	Flip Y Jitter	Dao động lật Y
+	Float All in Windows	Thả nổi tất cả trong cửa sổ
+	Float in Window	Thả nổi trong cửa sổ
+	Float Panel	Thả nổi bảng
+	Floating point	Số thực
+	Flow	Lưu lượng
+	Flow Jitter	Dao động lưu lượng
+	Flower Color	Màu hoa
+	Focal Distance	Khoảng cách lấy nét
+	Focal Length	Tiêu cự
+cameraData	Focal Length	Tiêu cự
+cameraData	Focal Length (35 mm)	Tiêu cự (35 mm)
+	Focal Length35mm	Tiêu cự 35mm
+	Focus Area	Vùng lấy nét
+	Focus Area…	Vùng nét…
+	Follows only edges this close to the pointer ([ and ] change it)	Chỉ theo cạnh gần con trỏ trong khoảng này ([ và ] để đổi)
+	Font preview	Xem trước phông chữ
+	Font Preview Size	Cỡ xem trước phông
+	Font preview:	Xem trước phông chữ:
+	Font size presets	Cỡ chữ đặt sẵn
+	Foreground	Nền trước
+	Foreground Color	Màu trước
+	Foreground Level	Mức màu trước
+	Foreground to Background	Nền trước đến nền
+	Foreground/Background Jitter	Dao động nền trước/nền
+	Format Options	Tùy chọn định dạng
+	Forward Warp	Đẩy biến dạng
+	Fragment	Mảnh vỡ
+	Frame coordinates must be finite and within 600000 pixels	Tọa độ khung phải hữu hạn và nằm trong giới hạn 600000 pixel
+	Frame from Layers	Khung từ các lớp
+	Frame from Layers…	Frame từ các lớp…
+	Frame Tool	Công cụ Khung
+	Frame {current} / {total}	Khung hình {current} / {total}
+	Free Transform a Copy	Biến đổi tự do một bản sao
+	Free Transform is still being applied; try again when it has finished.	Biến đổi tự do vẫn đang được áp dụng; hãy thử lại khi hoàn tất.
+	Freeform Pen Tool	Công cụ bút tự do
+	Freeze Lasso	Lasso đóng băng
+	Freeze Lasso: drag to freeze an area, Alt-drag to thaw it (L)	Lasso đóng băng: kéo để đóng băng vùng, Alt-kéo để rã đông (L)
+	Freeze Mask	Đóng băng mặt nạ
+	Frequency	Tần suất
+	Frequency:	Tần số:
+	Fresco	Tranh fresco
+	From Center	Từ tâm
+	From Left	Từ trái
+	From Right	Từ phải
+	From Transparency	Từ độ trong suốt
+	From:	Từ:
+	Front Image	Ảnh phía trước
+	Frosted	Sương giá
+	Fuchsia	Đỏ tươi
+	Full Document	Toàn bộ tài liệu
+	Full Screen	Full Screen
+	Full Screen Mode	Toàn màn hình
+	Full Screen Mode With Menu Bar	Toàn màn hình có thanh menu
+	Full size tip	Đầu cọ đủ kích thước
+	Full Spherical	Toàn cầu
+	Full-resolution preview unavailable	Không có bản xem trước độ phân giải đầy đủ
+	Fuzziness	Độ mờ
+	Fuzziness:	Độ dung sai:
+	Gamma:	Gamma:
+	Gamut Warning	Cảnh báo ngoài gam màu
+	Gamut warning color	Màu cảnh báo gam
+	Gamut warning opacity	Độ mờ cảnh báo gam
+	Gap	Khoảng hở
+	Gaussian	Gauss
+	Gaussian Blur	Làm mờ Gauss
+	Generate Mipmaps	Tạo mipmap
+	Generator enabled	Đã bật bộ tạo
+	Generators	Bộ sinh
+	Generic	Tổng quát
+	Gif	GIF
+cameraRaw	Global	Tổng thể
+	Global Light	Ánh sáng toàn cục
+	Global Light…	Ánh sáng toàn cục…
+	Global Refinements	Tinh chỉnh tổng thể
+	Gloss	Độ bóng
+	Gloss Contour	Đường bao bóng
+	Glossy	Bóng
+	Glow Amount	Mức ánh sáng
+	Glow Color	Màu phát sáng
+	Glow Size	Cỡ ánh sáng
+	Glowing Edges	Viền phát sáng
+	Glyph	Glyph
+	Glyphs Panel	Bảng glyph
+	Golden Ratio	Tỉ lệ vàng
+	Golden Spiral	Xoắn ốc vàng
+	GPU	GPU
+	GPU acceleration could not continue. Your documents are unchanged.	Không thể tiếp tục tăng tốc GPU. Tài liệu của bạn không đổi.
+	GPU acceleration resumed.	Đã tiếp tục tăng tốc GPU.
+	GPU adapter	Bộ điều hợp GPU
+	GPU Backend	Backend GPU
+	GPU backend	Nền tảng GPU
+	GPU Memory (MB, 0 = Automatic)	Bộ nhớ GPU (MB, 0 = Tự động)
+	GPU memory budget: {budget}	Ngân sách bộ nhớ GPU: {budget}
+	GPU Memory Full	Bộ nhớ GPU đầy
+	Grab bag	Tổng hợp
+	Grade Balance	Phân cấp cân bằng
+	Grade Blending	Phân cấp pha trộn
+	Grade Global	Phân cấp toàn cục
+	Grade Highlights	Phân cấp vùng sáng
+	Grade Midtones	Phân cấp vùng trung tính
+	Grade Shadows	Phân cấp vùng tối
+	Gradient Editor	Trình sửa chuyển sắc
+	Gradient Map	Bản đồ chuyển sắc
+	Gradient Map…	Ánh xạ chuyển sắc…
+	Gradient Options	Tùy chọn chuyển sắc
+	Gradient Overlay	Phủ chuyển sắc
+	Gradient Overlay…	Phủ chuyển sắc…
+	Gradient picker	Bộ chọn chuyển sắc
+	Gradient Preset Options	Tùy chọn thiết lập sẵn chuyển sắc
+	Gradient stops	Điểm dừng chuyển sắc
+	Gradient-corrected interpolation: sharp and fast, with some color fringing on fine detail.	Nội suy hiệu chỉnh gradient: sắc nét và nhanh, có chút viền màu ở chi tiết nhỏ.
+	Gradient…	Chuyển sắc…
+	Grain	Hạt phim
+	Grain Amount	Mức hạt
+	Grain Roughness	Độ thô của hạt
+	Grain Size	Cỡ hạt
+	Graphic and Web	Đồ họa và Web
+	Graphic and web	Đồ hoạ và web
+	Graphic Pen	Bút vẽ
+	Graphics memory: {size}	Bộ nhớ đồ họa: {size}
+	gray	Xám
+	Gray Value (Maximum)	Giá trị xám (lớn nhất)
+	Gray Value (Mean)	Giá trị xám (trung bình)
+	Gray Value (Median)	Giá trị xám (trung vị)
+	Gray Value (Minimum)	Giá trị xám (nhỏ nhất)
+	Gray-gamma-2.2	Gray Gamma 2.2
+	Grayscale Ramp	Dải thang xám
+	Grayscale Slider	Thanh trượt thang xám
+	Greek	Hy Lạp
+cameraRaw	Green	Xanh lá
+	green	Xanh lục
+	Green Primary	Màu lục cơ bản
+	Greens	Xanh lá
+	Grid color	Màu lưới
+	Grid colors	Màu lưới
+	Grid size	Cỡ lưới
+	Grid Size:	Cỡ lưới:
+	Grid style	Kiểu lưới
+	Grid unit	Đơn vị lưới
+	Grid view	Chế độ xem lưới
+	Grid:	Lưới:
+	Group from Layers…	Nhóm từ các lớp…
+	Group Layer	Lớp nhóm
+	Group Layers	Nhóm các lớp
+	Group name	Tên nhóm
+@plural	Group · {n} layer|Group · {n} layers	Nhóm · {n} lớp
+	Group…	Nhóm…
+	Grout Width	Bề rộng đường chỉa
+	Grow	Mở rộng theo màu
+	Guide color	Màu đường căn
+	Guide style	Kiểu đường căn
+	Guides, Grid & Slices	Đường căn, lưới & lát cắt
+	Guides, Grid & Slices…	Đường căn, lưới & lát cắt…
+	Gutter	Lề
+	H	C
+	Half Round	Nửa tròn
+	Halftone Pattern	Mẫu chữ điểm bán tông
+	Halftone Screen	Màn bán sắc
+	Handwritten	Viết tay
+	Hard Light	Ánh sáng cứng
+	Hardness	Độ cứng
+	Hardness:	Độ cứng:
+	HDR Toning	Tô màu HDR
+	HDR Toning…	Tông HDR…
+	HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+	Heal	Vá
+	Healing	Vá
+	Healing Brush	Cọ phục hồi
+	Healing Brush Tool	Công cụ Cọ phục hồi
+	Hearts	Trái tim
+	Heptagon	Thất giác
+	Hidden Layers	Lớp ẩn
+	Hide All Effects	Ẩn mọi hiệu ứng
+	Hide Auto Slices	Ẩn lát cắt tự động
+	Hide bar	Ẩn thanh
+	Hide Font Classes	Ẩn lớp phông chữ
+	Hide Layers	Ẩn các lớp
+	Hide Properties	Ẩn Thuộc tính
+	Hide Selection	Ẩn vùng chọn
+	Hide Styles	Ẩn kiểu
+	Hide the layer's effects  ({key}-click: all layers)	Ẩn hiệu ứng lớp  ({key}-bấm: mọi lớp)
+	Hide the layer's effects and Smart Filters  ({key}-click: all layers)	Ẩn hiệu ứng và bộ lọc thông minh của lớp  ({key}-bấm: tất cả các lớp)
+	High Pass…	Thông cao…
+	High Quality Preview	Xem trước chất lượng cao
+	Higher values follow only edges that contrast sharply with their surroundings	Giá trị cao hơn chỉ theo cạnh tương phản rõ với xung quanh
+	Highlight	Vùng sáng
+	Highlight Amount	Mức vùng sáng
+	Highlight Area	Vùng sáng
+	Highlight Clipping Warning (O)	Cảnh báo cắt vùng sáng (O)
+	Highlight Color	Màu vùng sáng
+	Highlight Compression	Nén vùng sáng
+	Highlight Mode	Chế độ vùng sáng
+	Highlight Opacity	Độ mờ vùng sáng
+	Highlight Priority	Ưu tiên vùng sáng
+	Highlight Radius	Bán kính vùng sáng
+	Highlight Strength	Cường độ vùng sáng
+	Highlight Tone	Tông vùng sáng
+cameraRaw	Highlights	Vùng sáng
+	Highlights from:	Vùng sáng từ:
+	Hirakawa–Parks: the cleanest edges and the least color fringing, the slowest.	Hirakawa–Parks: cạnh sạch nhất và ít viền màu nhất, chậm nhất.
+	Histories	Lịch sử
+	History Brush	Cọ lịch sử
+	History Brush Tool	Công cụ Cọ lịch sử
+	History Log	Nhật ký lịch sử
+	History Log…	Nhật ký lịch sử…
+	History Options…	Tùy chọn lịch sử…
+	History states	Số trạng thái lịch sử
+	Hold Alt while drawing for straight segments	Giữ Alt khi vẽ để có đoạn thẳng
+	Horizontal Centers	Tâm ngang
+	Horizontal Only	Chỉ theo chiều ngang
+	Horizontal type	Chữ ngang
+	Horizontal Type Mask Tool	Công cụ mặt nạ chữ ngang
+	Horizontal Type Tool	Công cụ Chữ ngang
+	Hotspot	Điểm nóng
+	How expanded crop area gets filled	Cách vùng cắt mở rộng được lấp đầy
+	How often fastening points are placed by themselves	Tần suất tự đặt điểm ghim
+	How the camera's color filter mosaic is filled in. It is applied when the file opens; the preview shows the method it was opened with.	Cách lấp đầy khảm lọc màu của máy ảnh. Áp dụng khi mở tệp; bản xem trước hiển thị phương pháp đã dùng khi mở.
+	Hsb	Hsb
+	HSB Sliders	Thanh trượt HSB
+	HSB/HSL	HSB/HSL
+	Hsl	Hsl
+	Hsl Hue	HSL sắc độ
+	Hsl Lum	HSL độ sáng
+	Hsl Sat	HSL bão hoà
+	Hue	Sắc màu
+cameraRaw	Hue	Sắc màu
+	Hue Cube	Khối sắc màu
+	Hue Jitter	Dao động tông màu
+	Hue/Saturation	Tông màu/Độ bão hòa
+	Hue/Saturation…	Tông màu/Độ bão hòa…
+	Huge	Cực lớn
+	Hyphenate	Ngắt từ
+	ICO is limited to 256 × 256 pixels	ICO giới hạn ở 256 × 256 pixel
+	If you continue, saving over the original may permanently discard unreadable data. Save a copy to keep the original.	Nếu tiếp tục, việc lưu đè lên bản gốc có thể loại bỏ vĩnh viễn dữ liệu không đọc được. Hãy lưu một bản sao để giữ bản gốc.
+	Ignore exif profile tag	Bỏ qua thẻ hồ sơ exif
+	Image Assets	Tài nguyên ảnh
+	Image Balance	Cân bằng ảnh
+	Image Compression	Nén hình ảnh
+	image file path	đường dẫn tệp ảnh
+	Image interpolation	Nội suy ảnh
+	Image Options	Tùy chọn hình ảnh
+	Image previews	Ảnh xem trước
+	Image Processor	Xử lý ảnh
+	Image Processor…	Xử lý ảnh…
+	Image Rotation	Xoay ảnh
+	Image Size:	Kích thước ảnh:
+	Image Size…	Kích thước ảnh…
+	Import .GRD	Nhập .GRD
+	Import Brushes	Nhập các cọ
+	Import brushes (.abr)	Nhập cọ (.abr)
+	Import Brushes…	Nhập cọ…
+	Import Brushes… (.abr)	Nhập các cọ… (.abr)
+	Import Image…	Nhập ảnh…
+	Import keyboard shortcuts?	Nhập phím tắt?
+	Import Photoshop brushes (.abr)	Nhập cọ Photoshop (.abr)
+	Import Presets	Nhập thiết lập sẵn
+	Import Shortcuts…	Nhập phím tắt…
+	Import Styles…	Nhập kiểu…
+	Import Swatches…	Nhập mẫu màu…
+	Imported	Đã nhập
+@plural	Imported {n} brush from {group}|Imported {n} brushes from {group}	Đã nhập {n} cọ từ {group}
+	Imported {n} shortcuts from {file}. Click OK to keep them.	Đã nhập {n} phím tắt từ {file}. Nhấp OK để giữ.
+@plural	Imported {n} style from {file}|Imported {n} styles from {file}	Đã nhập {n} kiểu từ {file}
+@plural	Imported {n} swatch from {file}|Imported {n} swatches from {file}	Đã nhập {n} mẫu màu từ {file}
+	Impressionist	Ấn tượng
+	In	Bắt đầu
+	In Black	Vào đen
+	In Front	Phía trước
+	In White	Vào trắng
+	Include All Subfolders	Bao gồm tất cả thư mục con
+	Include Color	Bao gồm màu
+	Include in playback	Bao gồm khi phát lại
+	Include Tool Settings	Bao gồm thiết lập công cụ
+	Including layers will increase file size.	Bao gồm các lớp sẽ làm tăng kích thước tệp.
+	Increase Brush Hardness	Tăng độ cứng của cọ
+	Increase Brush Size	Tăng kích thước cọ
+	Indent First	Thụt dòng đầu
+	Indent first line	Thụt dòng đầu
+	Indent Left	Thụt trái
+	Indent left margin	Thụt lề trái
+	Indent Right	Thụt phải
+	Indent right margin	Thụt lề phải
+	Indexed	Lập chỉ mục
+	Indexed Color	Màu lập chỉ mục
+	Indexed Color…	Màu lập chỉ mục…
+	Indicates	Biểu thị
+	Indigo	Chàm
+	Infinite	Vô hạn
+	Initial Direction	Hướng ban đầu
+	Ink Characteristics	Đặc tính mực
+	Ink Outlines	Nét viền mực
+	Inner Bevel	Vát trong
+	Inner Glow	Phát sáng trong
+	Inner Shadow	Bóng trong
+	Inner Shadow…	Bóng trong…
+	Input Mode	Chế độ đầu vào
+	Insert Blank Frame	Chèn khung trống
+	Insert Stop…	Chèn điểm dừng…
+	Inside	Trong
+	Install Plug-in…	Cài plug-in…
+	Installed RAM: {ram} MB; this limit: {percent}%	RAM đã cài: {ram} MB; giới hạn này: {percent}%
+	Integer	Số nguyên
+	Integrated Density	Mật độ tích phân
+	Integrations	Tích hợp
+	Integrations…	Tích hợp…
+	Intensity	Cường độ ánh sáng
+	Intent	Phương thức chuyển màu
+	Interface…	Giao diện…
+	Internet Standard RGB (sRGB)	RGB chuẩn Internet (sRGB)
+	Interpolation:	Nội suy:
+	Interpret Footage	Diễn giải dữ liệu video
+	Interpret Footage…	Diễn giải footage…
+	Intersect Mask with Selection	Giao mặt nạ với vùng chọn
+	Intersect Shape Areas	Giao vùng hình
+	Intersect with selection  ({key})	Giao với vùng chọn  ({key})
+	Interval	Khoảng cách
+	Invalid delete command	Lệnh xóa không hợp lệ
+	Invalid frame transform	Phép biến đổi khung không hợp lệ
+	Invalid guide layout	Bố cục đường căn không hợp lệ
+	Invalid nested file drop	Thả tệp lồng nhau không hợp lệ
+	Invalid numeric entry. An integer between {min}% and {max}% is required. Previous value was inserted.	Giá trị số không hợp lệ. Cần một số nguyên từ {min}% đến {max}%. Đã chèn giá trị trước đó.
+	Invalid {mode} profile	Hồ sơ {mode} không hợp lệ
+	Inverse	Đảo vùng chọn
+colorRange	Invert	Đảo ngược
+	Invert All	Đảo tất cả
+	Invert has no settings.	Đảo không có thiết lập.
+	Invert Mask	Đảo mặt nạ
+	Invert…	Đảo màu…
+	Iris Blur	Làm mờ mống mắt
+	Iris Blur…	Làm mờ khẩu độ…
+	ISO	ISO
+	ISO Speed	Tốc độ ISO
+cameraData	ISO Speed	Tốc độ ISO
+	Isolate Layers	Cô lập lớp
+	Italic	Italic
+fontWeight	Italic	Nghiêng
+	Its layers need {needed} of GPU memory; the budget leaves them {budget}.	Các lớp cần {needed} bộ nhớ GPU; ngân sách chỉ dành cho chúng {budget}.
+	Ivy	Cây thường xuân
+	Jag	Răng cưa
+	JPEG Options	Tùy chọn JPEG
+	Jpeg quality	Chất lượng JPEG
+	Jpg	JPG
+	Justify all	Căn đều tất cả
+	Justify last centered	Căn đều, dòng cuối giữa
+	Justify last left	Căn đều, dòng cuối trái
+	Justify last right	Căn đều, dòng cuối phải
+	Keep Relative Position During Layer Reordering	Giữ vị trí tương đối khi sắp xếp lại lớp
+	Keep this tab open to retain your brushes.	Hãy giữ thẻ này mở để giữ các cọ của bạn.
+	Keep Using CPU	Tiếp tục dùng CPU
+	Kept {name}: written by another application	Đã giữ {name}: do ứng dụng khác ghi
+	Kernel	Hạt nhân
+	Kerning: Metrics, Optical or a value in 1/1000 em (Alt+←/→ at the caret)	Kerning: Metrics, Optical hoặc giá trị 1/1000 em (Alt+←/→ tại con trỏ)
+	Keyboard Shortcuts and Menus	Phím tắt và menu
+	Keyboard shortcuts imported	Đã nhập phím tắt
+	Keywords	Từ khoá
+	Knockout	Đục lỗ
+	Kurtosis	Kurtosis
+	Lab Color	Màu Lab
+	Lab Sliders	Thanh trượt Lab
+	Label Size	Cỡ nhãn
+	Lanczos (sharp)	Lanczos (sắc)
+	Landscape, 10 x 8	Ngang, 10 x 8
+	Landscape, 6 x 4	Ngang, 6 x 4
+	Landscape, 7 x 5	Ngang, 7 x 5
+	Large document: redrawing on the CPU	Tài liệu lớn: đang vẽ lại trên CPU
+	Large tabs	Thẻ lớn
+	Large Thumbnails	Hình thu nhỏ cỡ lớn
+	Lasso around an area, then drag the selection	Khoanh vùng bằng Lasso, rồi kéo vùng chọn
+	Last	Cuối
+	Last Brush	Cọ cuối cùng
+	Last commit	Commit cuối
+	Last Document State	Trạng thái tài liệu cuối
+	Last Filter	Bộ lọc vừa dùng
+	Latin 1	Latin 1
+	Latin Extended-A	Latin mở rộng A
+	Latin Extended-B	Latin mở rộng B
+	Layer Bounds	Đường biên lớp
+	Layer Comp	Bố cục lớp
+	Layer Comps	Tổ hợp lớp
+	Layer Comps to Files…	Tổ hợp lớp thành tệp…
+	Layer Content Options	Tuỳ chọn nội dung lớp
+	Layer Content Options…	Tùy chọn nội dung lớp…
+	Layer Count	Số lớp
+	Layer deleted, but confirmation preference could not be saved: {error}	Đã xóa lớp, nhưng không lưu được tùy chọn xác nhận: {error}
+	Layer Edges	Cạnh lớp
+	Layer From Background	Lớp từ nền
+	Layer From Background…	Lớp từ nền…
+	Layer from Background…	Lớp từ nền…
+	Layer Knocks Out Drop Shadow	Lớp cắt xuyên bóng đổ
+	Layer Mask	Mặt nạ lớp
+	Layer Mask Display Options…	Tùy chọn hiển thị mặt nạ lớp…
+	Layer Properties	Thuộc tính lớp
+	Layer Style	Kiểu lớp
+	Layer Via Copy	Lớp bằng sao chép
+	Layer Via Cut	Lớp bằng cắt
+	Layers Panel Options	Tùy chọn bảng Lớp
+	Layers to Files…	Lớp thành tệp…
+	Layer…	Lớp…
+	Leading (set to the font size × auto-leading when Auto)	Giãn dòng (đặt bằng cỡ chữ × giãn dòng tự động khi Tự động)
+	Leading presets	Giãn dòng đặt sẵn
+	Leaf Color	Màu lá
+	Learn	Học hỏi
+	Leave as is (don't color manage)	Giữ nguyên (không quản lý màu)
+	Leave empty for automatic size	Để trống để tự động chọn kích thước
+	Leaves Amount	Mức lá
+	Leaves Color	Màu lá
+	Leaves Size	Cỡ lá
+	Left align text	Căn chữ trái
+	Left Edges	Cạnh trái
+	Left-to-right paragraph direction	Hướng đoạn văn từ trái sang phải
+	Legacy	Kiểu cũ
+	Legacy compositing	Ghép ảnh kiểu cũ
+	Legacy Macintosh RGB (Gamma 1.8)	RGB Macintosh cũ (Gamma 1.8)
+	Lens	Ống kính
+cameraData	Lens	Ống kính
+	Lens Blur	Làm mờ ống kính
+	Lens Blur…	Làm mờ ống kính…
+	Lens Correction	Sửa ống kính
+	Lens Correction…	Hiệu chỉnh ống kính…
+	Lens Flare…	Lóa ống kính…
+	Letter Spacing	Khoảng cách chữ
+	Level Based	Theo mức
+	Levels	Mức
+	Levels…	Mức…
+	Ligature	Liên kết chữ
+cameraRaw	Light	Ánh sáng
+fontWeight	Light	Nhẹ
+	Light Dark Balance	Cân bằng sáng tối
+	Light Intensity	Cường độ sáng
+	Light Red	Đỏ nhạt
+	Light Rough	Sáng thô
+	Light Source	Nguồn sáng
+	Light X	Ánh sáng X
+	Light Y	Ánh sáng Y
+	Light Z	Ánh sáng Z
+	Lighten Grout	Làm sáng đường chỉa
+	Lighten Interface	Làm sáng giao diện
+	Lighten Only	Chỉ làm sáng
+	Lighting	Ánh sáng
+	Lighting Effects…	Hiệu ứng ánh sáng…
+	Lights	Vùng sáng vừa
+cameraRaw	Lights	Vùng sáng vừa
+	Limits each open document's pixels plus History. Oldest undo states are discarded when the limit is exceeded.	Giới hạn pixel cộng Lịch sử của mỗi tài liệu đang mở. Các trạng thái hoàn tác cũ nhất bị bỏ khi vượt giới hạn.
+	Limits:	Giới hạn:
+	Line	Đường
+	Line Tool	Công cụ Đường thẳng
+	Linear Dodge (Add)	Trộn tuyến tính sáng (Cộng)
+	Linear Height	Cao tuyến tính
+	Linear-srgb	Linear sRGB
+	Lines	Đường liền
+	Lines/Centimeter	Đường/centimet
+	Lines/Inch	Đường/inch
+	Link	Link
+	Link Layer Mask	Liên kết mặt nạ lớp
+	Link Layers	Liên kết lớp
+	Link layers	Liên kết lớp
+	Link radii	Liên kết bán kính
+	Link the mask to the layer	Liên kết mặt nạ với lớp
+	Link Vector Mask	Liên kết mặt nạ vector
+	Link width and height	Liên kết chiều rộng và chiều cao
+	Link with Layer	Liên kết với lớp
+	Linux display server	Máy chủ hiển thị Linux
+	Liquify	Hoà lỏng
+	Liquify is not open	Hóa lỏng chưa mở
+	Liquify…	Hóa lỏng…
+	List view	Chế độ xem danh sách
+	Load	Tải
+	Load 3D LUT…	Tải 3D LUT…
+	Load a keyboard shortcut set saved as .kys	Tải bộ phím tắt đã lưu dạng .kys
+	Load Actions…	Nạp hành động…
+	Load Brush	Nạp sơn cho cọ
+	Load channel as selection	Tải kênh thành vùng chọn
+	Load Contours…	Tải đường viền…
+	Load Default Type Styles	Tải kiểu chữ mặc định
+	Load Files into Stack…	Tải tệp thành chồng…
+	Load path as a selection	Tải đường dẫn thành vùng chọn
+	Load Selection	Tải vùng chọn
+	Load Selection…	Tải vùng chọn…
+	Load settings from a Camera Raw .xmp file	Tải cài đặt từ tệp .xmp Camera Raw
+	Load Settings…	Tải cài đặt…
+	Load the brush after each stroke	Nạp sơn cho cọ sau mỗi nét vẽ
+	Loaded contours from {file}	Đã tải đường viền từ {file}
+	Loaded RAW Develop settings from {file}	Đã tải cài đặt Xử lý RAW từ {file}
+	Loaded RAW Develop settings from {file} ({n} not supported)	Đã tải cài đặt Xử lý RAW từ {file} ({n} không được hỗ trợ)
+@plural	Loaded {n} action from {file}|Loaded {n} actions from {file}	Đã nạp {n} hành động từ {file}
+	Loading fonts…	Đang tải phông chữ…
+	Load…	Tải…
+	Localized Color Clusters	Cụm màu cục bộ
+	Lock all	Khóa tất cả
+	Lock image pixels	Khóa pixel ảnh
+	Lock layer	Khóa lớp
+	Lock Layers	Khoá các lớp
+	Lock Layers…	Khóa lớp…
+	Lock position	Khóa vị trí
+	Lock transparent pixels	Khóa pixel trong suốt
+	Lock Workspace	Khóa không gian làm việc
+	Lock:	Khóa:
+	Lock: keep these settings when picking another preset	Khóa: giữ các thiết lập này khi chọn thiết lập sẵn khác
+	Logical Length:	Độ dài logic:
+	Logical Units:	Đơn vị logic:
+	Long Lines	Đường dài
+	Long Strokes	Nét dài
+	Loop	Lặp
+	Loose Curl	Xoắn lỏng
+	Loose Long	Lỏng dài
+	Loose Medium	Lỏng vừa
+	Lorem Ipsum	Lorem Ipsum
+	Lossless	Không mất dữ liệu
+	Low resolution previews	Ảnh xem trước độ phân giải thấp
+	Low-Latency Drawing (vsync off, applies at next launch)	Vẽ độ trễ thấp (tắt vsync, áp dụng ở lần khởi động sau)
+	Lower	Dưới
+	Lowercase extension	Đuôi tệp chữ thường
+	Lum	Độ sáng
+cameraRaw	Luminance	Độ sáng
+	Luminance Detail	Chi tiết độ sáng
+cameraRaw	Luminance Detail	Chi tiết độ sáng
+	Luminosity	Độ sáng
+	Lut	LUT
+	LUT folder	Thư mục LUT
+	LZW	LZW
+	Magenta	Đỏ tía
+cameraRaw	Magenta	Đỏ tía
+	Magenta  ·  Green	Magenta  ·  Xanh lục
+	Magentas	Đỏ tía
+	Magic Eraser Tool	Công cụ Tẩy thần
+	Magnetic Lasso	Dây mềm từ tính
+	Magnetic Lasso Tool	Công cụ Lasso từ tính
+	Maintain aspect ratio	Giữ tỷ lệ
+	Make	Hãng sản xuất
+cameraData	Make	Hãng sản xuất
+	Make Default	Đặt làm mặc định
+	Make Landscape	Chuyển sang khổ ngang
+	Make Layer Visibility Changes Undoable	Cho phép hoàn tác thay đổi hiển thị lớp
+	Make Portrait	Chuyển sang khổ dọc
+	Make Ramp Web Safe	Giới hạn dải màu ở màu web
+	Make Selection	Tạo vùng chọn
+	Make Shape	Tạo hình
+	Make Work Path	Tạo đường dẫn làm việc
+	Make work path from selection	Tạo đường dẫn làm việc từ vùng chọn
+	Malvar–He–Cutler	Malvar–He–Cutler
+	Manage submitted jobs in the system print queue	Quản lý các lệnh in đã gửi trong hàng đợi in của hệ thống
+	Map Document	Ánh xạ tài liệu
+	Map Layer	Ánh xạ lớp
+	Map Path	Ánh xạ đường dẫn
+	Marching Ants	Đường viền kiến bò
+	Margin	Lề
+	Marker Size	Cỡ dấu
+	Marquee	Chọn hình
+	Mask All	Mặt nạ tất cả
+	Mask All Objects	Che mọi đối tượng
+	Mask Incomplete Blocks	Che các khối chưa hoàn chỉnh
+	Mask None	Bỏ mặt nạ
+	Mask Options	Tùy chọn mặt nạ
+	Mask Options…	Tùy chọn mặt nạ…
+	Masked Areas	Vùng được che
+	Masking	Che
+cameraRaw	Masking	Mặt nạ
+	Master	Chính
+	Match All	Đồng bộ tất cả
+	Match Canvas	Khớp canvas
+	Match Color	Khớp màu
+	Match Color…	Khớp màu…
+	Match Location	Đồng bộ vị trí
+	Match Rotation	Đồng bộ góc xoay
+	Match Zoom	Đồng bộ thu phóng
+	Math Symbols	Ký hiệu toán
+	Matte	Matte
+	Matting	Matte
+	Max Offset	Độ lệch lớn nhất
+	Max Radius	Bán kính lớn nhất
+	Maximize psd compatibility	Tối đa hoá tương thích psd
+	Maximum	Cực đại
+	Maximum…	Cực đại…
+	Mean	Trung bình
+	Mean:	Trung bình:
+	Measurement Log	Nhật ký đo
+	Measurement Scale	Tỉ lệ đo
+	Measurement Scale Marker	Dấu tỉ lệ đo
+	Median:	Trung vị:
+	Median…	Trung vị…
+fontWeight	Medium	Vừa
+	Medium Blue	Xanh lam vừa
+	Medium gray	Xám vừa
+	Medium Lines	Đường vừa
+	Medium Strokes	Nét vừa
+	Medium Thumbnails	Hình thu nhỏ cỡ vừa
+	Memory Usage	Sử dụng bộ nhớ
+	Memory usage mb	Mức dùng bộ nhớ (MB)
+	Memory usage percent	Tỷ lệ sử dụng bộ nhớ
+	Menus	Menu
+	Menus…	Menu…
+	Merge Channels…	Gộp kênh…
+	Merge Down	Gộp xuống
+	Merge Group	Gộp nhóm
+	Merge Layers	Gộp lớp
+	Merge Shape Components	Gộp thành phần hình
+	Merge Spot Channel	Gộp kênh spot
+	Merge to HDR Pro…	Ghép HDR Pro…
+	Merge Visible	Gộp các lớp hiển thị
+	Merged Layers	Các lớp đã gộp
+	Mesh Size	Kích thước lưới
+	Message	Thông báo
+	Message:	Thông báo:
+	Metal	Metal
+	Metallic	Ánh kim
+	Metrics	Số đo
+	Middle Eastern & South Asian Composer	Bộ soạn thảo Trung Đông & Nam Á
+	Middle Eastern Features	Tính năng Trung Đông
+cameraRaw	Midpoint	Điểm giữa
+	Midtone	Trung tính
+cameraRaw	Midtones	Tông trung gian
+	Midtones from:	Tông trung gian từ:
+	Midtones to:	Tông trung gian đến:
+	Migrate Presets	Di chuyển thiết lập sẵn
+	Millimeters	Milimet
+	Minimum	Cực tiểu
+	Minimum Depth	Độ sâu tối thiểu
+	Minimum Diameter	Đường kính tối thiểu
+	Minimum Roundness	Độ tròn tối thiểu
+	Minimum…	Cực tiểu…
+	Mirror	Phản chiếu
+	Missing delete command	Thiếu lệnh xóa
+	Missing glyph protection	Bảo vệ khi thiếu glyph
+	Miter	Vát xiên
+	Miter limit	Giới hạn góc nhọn
+	Mix	Trộn
+	Mix Jitter	Dao động độ trộn
+	Mixer Brush	Cọ trộn
+	Mixer Brush Tool	Công cụ Cọ trộn
+cameraData	Model	Kiểu máy
+	modified	đã sửa
+	Modifier Keys	Phím bổ trợ
+	Monitor Profile	Hồ sơ màn hình
+	Mono Contrast	Tương phản đơn sắc
+	Monochromatic	Đơn sắc
+	Monospace	Đơn cách
+	More documents	Thêm tài liệu
+	More options	Tùy chọn khác
+	More panels	Thêm bảng
+	More Points	Nhiều điểm hơn
+	Mosaic Tiles	Ô khảm
+	Mosaic…	Khảm…
+	Motion Blur	Làm mờ chuyển động
+	Motion Blur…	Làm mờ chuyển động…
+	Move bar	Di chuyển thanh
+	Move effect down	Chuyển hiệu ứng xuống
+	Move effect layer down	Di chuyển lớp hiệu ứng xuống
+	Move effect layer up	Di chuyển lớp hiệu ứng lên
+	Move effect up	Chuyển hiệu ứng lên
+	Move Group Down	Di chuyển nhóm xuống
+	Move Group Up	Di chuyển nhóm lên
+	Move Layer	Di chuyển lớp
+	Move to	Chuyển tới
+	Move to New Window	Di chuyển sang cửa sổ mới
+	Move Tool	Công cụ Di chuyển
+	Move Toolbar to the Left	Di chuyển thanh công cụ sang trái
+	Move Toolbar to the Right	Di chuyển thanh công cụ sang phải
+	Movie Prime	Phim Prime
+	Multichannel	Đa kênh
+	Multiple Flames Along Path	Nhiều ngọn lửa dọc đường dẫn
+	Multiple Flames One Direction	Nhiều ngọn lửa cùng hướng
+	Multiple Flames Path Directions	Nhiều ngọn lửa theo hướng đường dẫn
+	Multiple Flames Various Length	Nhiều ngọn lửa với độ dài khác nhau
+	My Brushes	Cọ của tôi
+	name	tên
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or copy the image in your file manager and paste it with {paste}.	Chưa hỗ trợ kéo-thả tệp gốc trên Wayland. Hãy dùng Tệp › Mở, hoặc sao chép ảnh trong trình quản lý tệp và dán bằng {paste}.
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or run PhotoCraft under XWayland with `WAYLAND_DISPLAY= photocraft`.	Kéo thả tệp gốc chưa được hỗ trợ trên Wayland. Dùng Tệp › Mở, hoặc chạy PhotoCraft dưới XWayland với `WAYLAND_DISPLAY= photocraft`.
+	Native file drag-and-drop is unavailable	Kéo thả tệp gốc không khả dụng
+	Navigator	Điều hướng
+	Nearest Neighbor	Nearest Neighbor
+	Nearest neighbor	Lân cận gần nhất
+	Nearest Neighbor (hard edges)	Nearest Neighbor (cạnh cứng)
+	Negation	Phủ định
+	Neon Glow	Ánh sáng neon
+	Netscape Gray	Xám Netscape
+	Neutralize	Trung tính hoá
+	Neutrals	Vùng trung tính
+	Never Show Overlay	Không bao giờ hiện lớp phủ
+	new	mới
+	New Action…	Hành động mới…
+	New Adjustment Layer	Lớp điều chỉnh mới
+	New Artboard…	Bảng vẽ mới…
+	New Blank Video Layer	Lớp video trống mới
+	New Brush Preset…	Thiết lập sẵn cọ mới…
+	New Channel	Kênh mới
+	New Channel…	Kênh mới…
+	New Crop Preset…	Thiết lập sẵn cắt mới…
+	New Document With Mask	Tài liệu mới có mặt nạ
+	New Document…	Tài liệu mới…
+	New document…	Tài liệu mới…
+	New document…     ⌘N	Tài liệu mới…     ⌘N
+	New effect layer	Lớp hiệu ứng mới
+	New file	Tệp mới
+	New Fill Layer	Lớp tô mới
+	New Frame	Khung mới
+	New from Clipboard	Mới từ Bảng tạm
+	New Group from Layers…	Nhóm mới từ các lớp…
+	New Group…	Nhóm mới…
+	New Guide	Đường dẫn mới
+	New Guide Layout	Bố cục đường dẫn mới
+	New Guide Layout…	Bố cục đường căn mới…
+	New Guides From Shape	Đường căn từ hình
+	New Guide…	Đường căn mới…
+	New Layer Based Slice	Lát dựa trên lớp mới
+	New Layer Comp	Bố cục lớp mới
+	New Layer With Mask	Lớp mới có mặt nạ
+	New selection	Vùng chọn mới
+	New Set…	Bộ mới…
+	New Shape Layer	Lớp hình mới
+	New Size	Kích thước mới
+	New Smart Object via Copy	Đối tượng thông minh mới bằng sao chép
+	New Snapshot	Ảnh chụp trạng thái mới
+	New Snapshot…	Ảnh chụp trạng thái mới…
+	New Spot Channel…	Kênh spot mới…
+	New Swatch Group…	Nhóm mẫu màu mới…
+	New Type Layer	Lớp chữ mới
+	New Video Layer from File	Lớp video mới từ tệp
+	New Video Layer from File…	Lớp video mới từ tệp…
+	Next Brush	Cọ tiếp theo
+	Next Document	Tài liệu tiếp theo
+	Next frame	Khung hình tiếp theo
+	Next note	Ghi chú tiếp theo
+	Next Theme	Chủ đề tiếp theo
+	No author	Không có tác giả
+	No brush presets	Không có thiết lập sẵn cọ
+	No character style	Không có kiểu ký tự
+	No Color Management	Không quản lý màu
+	No contributor data was built into this copy.	Bản sao này không có dữ liệu người đóng góp.
+	No favorite fonts yet: click the star beside a font to add it.	Chưa có phông chữ yêu thích: nhấp vào ngôi sao bên cạnh phông chữ để thêm.
+	No fonts match these filters.	Không có phông chữ nào khớp với các bộ lọc này.
+	No matching settings	Không có cài đặt phù hợp
+	No model credits were built into this copy.	Bản sao này không có ghi công mô hình.
+	No object found there — drag a rectangle around it	Không tìm thấy đối tượng ở đó — hãy kéo một hình chữ nhật quanh nó
+	No path to make a selection from: draw one with the Pen tool or select one in the Paths panel.	Không có đường dẫn để tạo vùng chọn: vẽ bằng công cụ Bút hoặc chọn một đường dẫn trong bảng Đường dẫn.
+	No patterns	Không có họa tiết
+	No pin selected	Chưa chọn ghim nào
+	No presets for the current tool.	Không có thiết lập sẵn cho công cụ hiện tại.
+	No presets of this type.	Không có thiết lập sẵn loại này.
+	No properties	Không có thuộc tính
+	No saved presets yet.	Chưa có thiết lập sẵn nào.
+	No settings saved: these raws can't keep a sidecar here	Không lưu được gì: các ảnh raw này không thể có tệp sidecar ở đây
+	No similar fonts: the current font doesn't say what it looks like.	Không có phông chữ tương tự: phông chữ hiện tại không mô tả hình dáng của nó.
+	No Spelling Suggestions	Không có gợi ý chính tả
+	No subject found — try a rectangle around the object	Không tìm thấy chủ thể — thử khung chữ nhật quanh đối tượng
+	No subject found — try Object Selection or the Lasso	Không tìm thấy chủ thể — thử Chọn đối tượng hoặc Lasso
+	No Thumbnails	Không có hình thu nhỏ
+	No tool presets.	Không có thiết lập sẵn công cụ.
+	Noise Color	Nhiễu màu
+	Noise Color Detail	Nhiễu chi tiết màu
+	Noise Luminance	Nhiễu độ sáng
+	Noise Luminance Detail	Nhiễu chi tiết độ sáng
+	Noise Reduction	Giảm nhiễu
+	None	Không
+	none	Không
+	Normal	Bình thường
+	Normal tip	Đầu cọ thường
+	Not a web color: click for the nearest web color	Không phải màu web: nhấp để lấy màu web gần nhất
+	Not enough grayscale documents for this mode.	Không đủ tài liệu thang xám cho chế độ này.
+	Not in Dictionary:	Không có trong từ điển:
+	Not rendered: this adjustment ({key}) is kept as imported.	Không được kết xuất: điều chỉnh này ({key}) được giữ nguyên như khi nhập.
+	Note Paper	Giấy ghi chú
+	Note Tool	Công cụ Ghi chú
+	Notes	Ghi chú
+	Notes…	Ghi chú…
+	Nothing to paste: PhotoCraft can't read the system clipboard here	Không có gì để dán: PhotoCraft không thể đọc bộ nhớ tạm của hệ thống ở đây
+	Nothing to save: these raws are at their default settings	Không có gì để lưu: các ảnh raw này đang ở cài đặt mặc định
+	Notification Duration (seconds)	Thời lượng thông báo (giây)
+	Now drag the selection onto another area	Bây giờ kéo vùng chọn sang vùng khác
+	Nudge Bundle Pause (ms)	Thời gian chờ gộp dịch chuyển (ms)
+	Number Of Levels	Số mức
+	Numbers	Số
+	Object Aware	Nhận biết đối tượng
+	Object Aware needs a segmentation model, which isn't available yet	Nhận biết đối tượng cần mô hình phân đoạn, hiện chưa có
+	Object Finder	Trình tìm đối tượng
+	Object Selection found nothing there — try a tighter rectangle	Chọn đối tượng không tìm thấy gì — thử khung chữ nhật chặt hơn
+	Object Selection Tool	Công cụ Chọn đối tượng
+	Ocean Ripple	Gợn sóng biển
+	Odd Fields	Trường lệch
+	Off: the speed of the pointer sets the spacing	Tắt: tốc độ con trỏ quyết định khoảng cách
+	Offset	Dịch lệch
+	Offset…	Dịch lệch…
+	Oil Paint	Sơn dầu
+	Oil Paint…	Sơn dầu…
+	Oldstyle	Cổ điển
+	On Black	Trên nền đen
+	On Layers	Trên các lớp
+	On White	Trên nền trắng
+	On your computer	Trên máy tính của bạn
+	One Flame Along Path	Một ngọn lửa dọc đường dẫn
+	Onion Skin	Hiện khung lân cận
+	Opacity Jitter	Dao động độ mờ
+	Opacity must be between 0% and 100%.	Độ mờ phải nằm trong khoảng từ 0% đến 100%.
+	Opacity Threshold	Ngưỡng độ mờ
+	Open a document to define variables.	Mở một tài liệu để định nghĩa biến.
+	Open a document to select a color range.	Mở một tài liệu để chọn phạm vi màu.
+	Open a document to use the timeline.	Mở một tài liệu để dùng dòng thời gian.
+	Open As	Mở bằng
+	Open as smart object	Mở dưới dạng đối tượng thông minh
+	Open As…	Mở dạng…
+	Open color-less EXR as ACEScg	Mở EXR không khai báo màu sắc dưới dạng ACEScg
+	Open documents as tabs	Mở tài liệu dưới dạng thẻ
+	Open Document…	Mở…
+	Open EXR Parts…	Mở các phần EXR…
+	Open paths use centered strokes	Đường dẫn mở dùng nét căn giữa
+	open source	mã nguồn mở
+	Open the release page to choose an installer for your system.	Mở trang phát hành để chọn bộ cài đặt cho hệ thống của bạn.
+	Opened {name}	Đã mở {name}
+	OpenGL	OpenGL
+	Opening	Đang mở
+	Opening {name}	Đang mở {name}
+	Opening {name}…	Đang mở {name}…
+	Opening…	Đang mở…
+	OpenType font	Phông chữ OpenType
+	Operation	Thao tác
+	Optical	Quang học
+	Optimized	Tối ưu
+	Option-click to define a source point to clone from	Option+nhấp để chỉ định điểm nguồn nhân bản
+	Options	Thanh tùy chọn
+	Or set Preferences › Performance › Linux display server to X11: PhotoCraft then always starts under XWayland.	Hoặc đặt Tùy chọn › Hiệu năng › Máy chủ hiển thị Linux thành X11: PhotoCraft sẽ luôn khởi chạy dưới XWayland.
+cameraRaw	Orange	Cam
+	orange	Cam
+	Orientation	Hướng chữ
+document	Orientation	Hướng trang
+	Original	Gốc
+	Original Ratio	Tỉ lệ gốc
+	Ornaments	Họa tiết chữ
+smartSvg	Other application	Ứng dụng khác
+	Other…	Khác…
+	Out	Kết thúc
+	Out Black	Ra đen
+	Out From Center	Từ tâm ra ngoài
+	Out Of Gamut	Ngoài gamut
+	Out of gamut for printing: click for the nearest printable color	Ngoài gamut in: nhấp để lấy màu in được gần nhất
+	Out White	Ra trắng
+	Outer Bevel	Vát ngoài
+	Outer Glow	Phát sáng ngoài
+	Output Channel:	Kênh đầu ra:
+	Output Levels:	Mức đầu ra:
+	Output Settings	Cài đặt đầu ra
+	Output To	Đầu ra tới
+	Outside	Ngoài
+	Overlay	Phủ
+	Overlay Color	Màu phủ
+	Overlay Edge	Phủ viền
+	Overlay Opacity	Độ mờ phủ
+	Overlay: Rule of Thirds	Phủ: Quy tắc một phần ba
+	Overprint	In chồng
+	Override Pressure	Ghi đè áp lực
+	Override Rotation	Ghi đè xoay
+	Override Tilt	Ghi đè nghiêng
+	Override Tilt X	Ghi đè độ nghiêng X
+	Override Tilt Y	Ghi đè độ nghiêng Y
+	Overscroll	Cuộn vượt biên
+	Package	Đóng gói
+	Package…	Đóng gói…
+	Paint Bucket Tool	Công cụ Tô màu
+	Paint Daubs	Vết sơn
+	Paint over hair or fur on the image; Alt paints the other mode	Tô lên tóc hoặc lông trong ảnh; Alt tô theo chế độ còn lại
+	Paint Overlay	Phủ vẽ
+	Paints from the document's opening state	Vẽ theo trạng thái khi mở tài liệu
+	Paints from the History panel's source state	Vẽ từ trạng thái nguồn của bảng Lịch sử
+	Palette Knife	Dao vẽ
+	Panel locations are saved in the workspace. Keyboard shortcuts, menus and toolbar are optional.	Vị trí bảng được lưu trong không gian làm việc. Phím tắt, menu và thanh công cụ là tùy chọn.
+	Paper Brightness	Độ sáng giấy
+	Paper Height	Chiều cao giấy
+	Paper Width	Chiều rộng giấy
+	Paragraph Panel	Bảng đoạn văn
+	Paragraph Styles Panel	Bảng kiểu đoạn văn
+	Parallel	Song song
+	Pass Through	Chuyển tiếp
+	Paste in Place	Dán tại chỗ
+	Paste Into	Dán vào trong
+	Paste Layer Style	Dán kiểu lớp
+	Paste Lorem Ipsum	Dán Lorem Ipsum
+	Paste Outside	Dán ra ngoài
+	Pasting from other apps is unavailable	Không thể dán từ ứng dụng khác
+	Patch	Vá lấp
+	Patch Tool	Công cụ Vá
+	Patch:	Vá:
+	Patchwork	Vá ví dụ
+	Path Blur	Làm mờ theo đường dẫn
+	Path Blur…	Làm mờ theo đường dẫn…
+	Path operations	Thao tác đường dẫn
+	Path Selection Tool	Công cụ Chọn đường dẫn
+	Paths to Illustrator…	Đường dẫn sang Illustrator…
+	Pattern Dither	Hòa sắc họa tiết
+	Pattern Overlay	Phủ họa tiết
+	Pattern Overlay…	Phủ họa tiết…
+	Pattern Preview	Xem trước họa tiết
+	Pattern Size	Kích thước họa tiết
+	Pattern Stamp	Con dấu họa tiết
+	Pattern Stamp Tool	Công cụ Con dấu họa tiết
+	Patterns	Họa tiết
+	Pattern…	Họa tiết…
+	Pause For	Tạm dừng trong
+	Pause For:	Tạm dừng trong:
+	Pen Pressure	Áp lực bút
+	Pen Tilt	Độ nghiêng bút
+	Pencil Width	Độ rộng nét bút chì
+	Per-document RAM limit (MB)	Giới hạn RAM mỗi tài liệu (MB)
+	Perceptual	Cảm nhận
+	Performance	Hiệu năng
+	Performance…	Hiệu năng…
+	Perspective Crop	Cắt phối cảnh
+	Perspective Crop Tool	Công cụ cắt phối cảnh
+	Perspective Warp	Biến dạng phối cảnh
+	Perspective Warp is not active	Biến dạng phối cảnh chưa hoạt động
+	Perspective Warp: draw planes along the image's perspective, then switch to Warp	Biến dạng phối cảnh: vẽ mặt phẳng theo phối cảnh ảnh, rồi chuyển sang Biến dạng
+	Phone	Điện thoại
+	Photo Filter	Bộ lọc ảnh
+	Photo Filter…	Bộ lọc ảnh…
+	PhotoCraft	PhotoCraft
+smartSvg	PhotoCraft (internal editor)	PhotoCraft (trình chỉnh sửa nội bộ)
+	PhotoCraft can't reach the system clipboard in this session. On Wayland, a Flatpak sandbox hides the protocol that images from other apps are read through.	PhotoCraft không truy cập được bộ nhớ tạm của hệ thống trong phiên này. Trên Wayland, sandbox của Flatpak ẩn giao thức dùng để đọc hình ảnh từ ứng dụng khác.
+	PhotoCraft Defaults	Mặc định của PhotoCraft
+	PhotoCraft found your keyboard shortcut set {set} from another image editor on this computer: {n} of its shortcuts differ from PhotoCraft's. Import it?	PhotoCraft tìm thấy bộ phím tắt {set} từ trình chỉnh sửa ảnh khác trên máy này: {n} phím tắt khác với PhotoCraft. Nhập vào?
+	PhotoCraft is using the CPU image compositor. The window may still use your graphics adapter.	PhotoCraft đang dùng bộ kết hợp ảnh CPU. Cửa sổ vẫn có thể dùng bộ điều hợp đồ họa của bạn.
+	PhotoCraft Manages Colors	PhotoCraft quản lý màu
+	PhotoCraft on GitHub	PhotoCraft trên GitHub
+	PhotoCraft Website	Trang web PhotoCraft
+	PhotoCraft website	Trang web PhotoCraft
+	PhotoCraft — an open-source, native image editor written in Rust.	PhotoCraft — trình chỉnh sửa ảnh gốc mã nguồn mở viết bằng Rust.
+	PhotoCraft — Screen Color Picker	PhotoCraft — Bộ chọn màu màn hình
+	Photography	Nhiếp ảnh
+	Photomerge	Ghép ảnh
+	Photomerge…	Photomerge…
+	Pick a different document for each channel.	Chọn một tài liệu khác cho mỗi kênh.
+	Pick a screen pixel or press Esc to cancel	Chọn một điểm ảnh trên màn hình hoặc nhấn Esc để hủy
+	Pick Color From Image	Lấy màu từ hình ảnh
+	Pick screen color	Lấy màu màn hình
+	Picture Frame	Khung tranh
+	Picture Frame…	Khung ảnh…
+	Pillow Emboss	Dập nổi đệm
+	Pin bar position	Ghim vị trí thanh
+	Pin Depth:	Độ sâu ghim:
+	Pinch	Bóp
+	Pinch…	Co bóp…
+	Pins	Các ghim
+	Pixel Art	Pixel Art
+	Pixel Art Preview	Xem trước pixel art
+	Pixel Aspect Ratio	Tỷ lệ khung pixel
+	Pixel Aspect Ratio Correction	Hiệu chỉnh tỷ lệ khung pixel
+	Pixel Grid	Lưới pixel
+	Pixel Layer	Lớp pixel
+	Pixel Length:	Độ dài pixel:
+	Pixel Replacement	Thay thế điểm ảnh
+	Pixels/Centimeter	Pixel/centimet
+	Pixels/Inch	Pixel/inch
+	Pixels:	Pixel:
+	Place Embedded	Đặt gài trong
+	Place Embedded…	Đặt nhúng…
+	Place Linked	Đặt liên kết
+	Place Linked…	Đặt liên kết…
+	Place Scale Marker	Đặt dấu tỉ lệ
+	Place Scale Marker…	Đặt dấu tỷ lệ…
+	Plane	Mặt phẳng
+	Planes	Các mặt phẳng
+	Plaster	Thạch cao
+	Plastic Wrap	Màng bọc
+	Play selection	Chạy mục đã chọn
+	Playback Options	Tùy chọn phát
+	Playback Options…	Tùy chọn phát…
+@plural	Played {n} step|Played {n} steps	Đã phát {n} bước
+	Plug-ins…	Plug-in…
+	Plugins	Plug-in
+	Plugins…	Plug-in…
+	Png	PNG
+	Point Curve	Đường cong điểm
+	Point Curve Blue	Đường cong điểm xanh dương
+	Point Curve Green	Đường cong điểm xanh lá
+	Point Curve Red	Đường cong điểm đỏ
+	Point Sample	Mẫu điểm
+	Point size	Cỡ point
+	Pointed	Nhọn
+	Pointillize	Chấm điểm
+	Pointillize…	Chấm điểm…
+	Points	Point
+	Polar Coordinates	Toạ độ cực
+	Polar Coordinates…	Tọa độ cực…
+	Polar To Rectangular	Cực sang chữ nhật
+	Policy Cmyk	Chính sách CMYK
+	Policy Gray	Chính sách xám
+	Policy Rgb	Chính sách RGB
+	Polygonal Lasso Tool	Công cụ Lasso đa giác
+	Pond Ripples	Gợn sóng ao
+	Portrait, 4 x 6	Dọc, 4 x 6
+	Portrait, 5 x 7	Dọc, 5 x 7
+	Position and Size	Vị trí và kích thước
+	Posterization	Dàn màu
+	Posterize…	Poster hóa…
+	PostScript (72 points/inch)	PostScript (72 point/inch)
+	Precise	Chính xác
+	Presentation	Trình bày
+	Preserve Details	Giữ chi tiết
+	Preserve details	Giữ chi tiết
+	Preserve Transparency	Giữ độ trong suốt
+	PRESET DETAILS	Chi tiết thiết lập sẵn
+	Preset Manager…	Quản lý thiết lập sẵn…
+	Preset Name	Tên thiết lập sẵn
+	Preset Type	Loại thiết lập sẵn
+	Pressure curve	Đường cong áp lực
+	Pressure for Opacity	Áp lực cho độ mờ
+	Pressure for Size	Áp lực cho kích thước
+	Prevent Auto-Nesting	Chặn tự lồng
+	Prevent auto-nesting in and out of Artboards and Frames	Chặn tự lồng vào/ra Artboard và Frame
+	Preview on canvas when reordering layers	Xem trước trên Canvas khi sắp xếp lại lớp
+	Preview size	Preview size
+	Previous Brush	Cọ trước
+	Previous Document	Tài liệu trước
+	Previous frame	Khung hình trước
+	Previous note	Ghi chú trước
+	Prime105	Prime105
+	Prime35	Prime35
+	Print One Copy	In một bản
+	Print preview image	Print preview image
+	Print resolution	Độ phân giải in
+	Print Resolution:	Độ phân giải in:
+	Print Settings…	Thiết lập in…
+	Print Size	Kích thước in
+	Printer Manages Colors	Máy in quản lý màu
+	Printer Setup	Thiết lập máy in
+	Printing Marks	Dấu in
+	Pro	Pro
+	Pro (Dark)	Pro (Tối)
+	Pro (Light Gray)	Pro (Xám nhạt)
+	Pro (Light)	Pro (Sáng)
+	Pro (Medium Gray)	Pro (Xám trung bình)
+	Pro Light	Pro sáng
+	Pro light	Pro sáng
+	Pro Light Gray	Pro xám nhạt
+	Pro light gray	Pro xám nhạt
+	Pro Light Gray Theme	Chủ đề Pro xám nhạt
+	Pro Light Theme	Chủ đề Pro sáng
+	Pro Medium	Pro trung bình
+	Pro medium	Pro vừa
+	Pro Medium Gray	Pro xám vừa
+	Pro Medium Gray Theme	Chủ đề Pro xám vừa
+	Pro photo	Pro ảnh chụp
+	Pro Theme	Chủ đề Pro
+	Promote	Nâng cấp
+	Proof Colors	Mô phỏng màu
+	Proof Setup	Thiết lập mô phỏng màu
+	ProPhoto	ProPhoto
+	Prophoto-compat	ProPhoto RGB (compat)
+	Protect Detail	Bảo vệ chi tiết
+	Protect Foreground Color	Bảo vệ màu nền trước
+	Protect skin tones	Bảo vệ tông da
+	Protect Texture	Bảo vệ kết cấu
+	Protect Tones	Bảo vệ tông
+	Protect:	Bảo vệ:
+	Proximity Match	Khớp gần
+	PSD	PSD
+	Pucker	Co vào
+	Pulled String Mode	Chế độ dây kéo
+	Pupil Size	Kích thước đồng tử
+	Puppet Warp	Biến dạng con rối
+	Puppet Warp is not active	Biến dạng con rối chưa hoạt động
+	Purge	Dọn
+	Purity	Độ tinh khiết
+cameraRaw	Purple	Tím
+	Push Left	Đẩy trái
+	Put this command's shortcuts back as they were	Khôi phục phím tắt của lệnh này như cũ
+	Pyramids	Kim tự tháp
+	Quick Export as PNG	Xuất nhanh dạng PNG
+	Quick export format	Định dạng xuất nhanh
+	Quick export location	Vị trí xuất nhanh
+	Quick Mask	Mặt nạ nhanh
+	Quick Selection	Chọn nhanh
+	Quick Selection found nothing there	Chọn nhanh không tìm thấy gì
+	Quick Selection Tool	Công cụ Chọn nhanh
+	Radial	Xuyên tâm
+	Radial Blur	Làm mờ toả tròn
+	Radial Blur…	Làm mờ xuyên tâm…
+	Radial Gradient	Chuyển sắc xuyên tâm
+cameraRaw	Radius	Bán kính
+	Radius X	Bán kính X
+	Radius Y	Bán kính Y
+	Randomize Length	Ngẫu nhiên hoá độ dài
+	Randomize Shapes	Ngẫu nhiên hoá các hình
+	Rasterize Fill Content	Raster hoá nội dung tô
+	Rasterize Layer	Raster hoá lớp
+	Rasterize Layer Style	Raster hoá kiểu lớp
+	Rasterize Layers	Raster hoá các lớp
+	Rasterize Shape	Raster hóa hình
+	Rasterize Smart Object	Raster hoá đối tượng thông minh
+	Rasterize svg groups deeper than	Raster hoá các nhóm svg sâu hơn
+	Rasterize Type	Raster hóa chữ
+	Rasterize Type Layer	Raster hóa lớp chữ
+	Rate	Tốc độ
+	Ratio	Tỉ lệ
+	Raw Data	Dữ liệu thô
+	RAW Defaults	Mặc định RAW
+	Raw Defaults	Mặc định Raw
+	RAW Defaults…	Mặc định RAW…
+	Raw Defaults…	Mặc định RAW…
+	RAW Develop	Xử lý RAW
+	RAW Develop ({name})	Xử lý RAW ({name})
+	RAW Develop Filter	Bộ lọc Xử lý RAW
+	RAW Develop Filter ({layer})	Bộ lọc Xử lý RAW ({layer})
+	RAW Develop Filter…	Bộ lọc Xử lý RAW…
+	RAW Develop isn't open	Xử lý RAW chưa mở
+	Reading	Đang đọc
+	Reading…	Đang đọc…
+	Real-Time Refinement	Tinh chỉnh theo thời gian thực
+	Rec2020	Rec. 2020
+	Recent file count	Số tệp gần đây
+	Recent files	Tệp gần đây
+	Recent fonts	Phông chữ gần đây
+	Recently Used	Dùng gần đây
+	Recently Used Colors	Màu dùng gần đây
+	Reconstruct	Khôi phục
+	Reconstruct All	Khôi phục tất cả
+	Record Measurements	Ghi phép đo
+	Record ● a sequence of edits, then play ▶ it on any document.	Ghi ● một chuỗi chỉnh sửa, rồi chạy ▶ trên bất kỳ tài liệu nào.
+	Recover on launch	Khôi phục khi khởi chạy
+	Recovery	Khôi phục
+	Rectangular Marquee Tool	Công cụ Vùng chọn chữ nhật
+	Rectangular Selection	Vùng chọn hình chữ nhật
+	Rectangular To Polar	Chữ nhật sang cực
+cameraRaw	Red	Đỏ
+	red	Đỏ
+	Red Cyan	Đỏ Cyan
+	Red Eye	Đỏ mắt
+	Red Eye Tool	Công cụ đỏ mắt
+	Red Primary	Màu đỏ cơ bản
+	Redefine style by current selection	Định nghĩa lại kiểu theo vùng chọn hiện tại
+	Redrawing	Đang vẽ lại
+	Reds	Đỏ
+	Reduce Color Noise	Giảm nhiễu màu
+	Reduce Noise…	Giảm nhiễu…
+	Reference point location	Vị trí điểm tham chiếu
+	Refine Edge	Tinh chỉnh cạnh
+	Refine Edge Brush (R)	Cọ tinh chỉnh cạnh (R)
+	Refine Edge Brush Tool	Công cụ cọ tinh chỉnh cạnh
+	Refine Hair	Tinh chỉnh tóc
+	Refine Hair needs hair detection, which isn't available yet	Tinh chỉnh tóc cần tính năng phát hiện tóc, hiện chưa có
+	Refine Mode	Chế độ tinh chỉnh
+	Refine Strokes	Tinh chỉnh nét
+	Reflect	Phản chiếu
+	Reflected Gradient	Chuyển sắc phản chiếu
+	Registration Marks	Dấu chồng màu
+	Regular	Regular
+fontWeight	Regular	Thường
+	Release Clipping Mask	Nhả mặt nạ cắt
+	Relief	Phù điêu
+	Relight…	Chiếu sáng lại…
+	Relink to File	Liên kết lại với tệp
+	Relink to File…	Liên kết lại với tệp…
+	Reload Frame	Tải lại khung
+	Remember Settings	Ghi nhớ cài đặt
+	Remember this choice for future images	Ghi nhớ lựa chọn này cho các ảnh sau
+	Remember to turn off the printer's own color management in Print Settings…	Nhớ tắt quản lý màu riêng của máy in trong thiết lập in…
+	Remember workspace changes	Ghi nhớ thay đổi không gian làm việc
+	Remove after each stroke	Xóa sau mỗi nét vẽ
+	Remove All Pins	Xóa mọi ghim
+	Remove Black Matte	Gỡ matte đen
+	Remove from Favorites	Xóa khỏi mục yêu thích
+	Remove from Recent	Xóa khỏi Gần đây
+	Remove Jpeg Artifact	Loại artefact JPEG
+	Remove pair	Xóa cặp
+	Remove Planes	Xóa mặt phẳng
+	Remove stop	Xóa điểm dừng
+	Remove Tool	Gỡ bỏ công cụ
+	Remove variable	Xóa biến
+	Remove Warp Split	Gỡ tách biến dạng
+	Remove White Matte	Gỡ matte trắng
+	Remove {name} from Recent	Xóa {name} khỏi Gần đây
+	Rename Brush	Đổi tên cọ
+	Rename Brush…	Đổi tên cọ…
+	Rename Channel…	Đổi tên kênh…
+	Rename Group	Đổi tên nhóm
+	Rename Layer	Đổi tên lớp
+	Rename Layer Comp	Đổi tên bố cục lớp
+	Rename Layer…	Đổi tên lớp…
+	Rename Path…	Đổi tên đường dẫn…
+	Rename Tool Preset…	Đổi tên thiết lập sẵn công cụ…
+	Render	Kết xuất
+	Render Video	Kết xuất video
+	Render Video…	Xuất video…
+	Rendering Mode	Chế độ kết xuất
+	Rendering mode	Chế độ kết xuất
+	Reorder Layer	Sắp xếp lại lớp
+	Replace All Missing Fonts	Thay mọi phông chữ thiếu
+	Replace Color	Thay thế màu
+	Replace Color…	Thay màu…
+	Replace Contents	Thay nội dung
+	Replace Contents…	Thay nội dung…
+	Replace Contours…	Thay thế đường viền…
+	Replace Footage	Thay dữ liệu video
+	Replace Footage…	Thay footage…
+	Replace Image…	Thay ảnh…
+	Replace it with this document, or cancel and use File › Save As to keep both.	Thay thế bằng tài liệu này, hoặc hủy và dùng Tệp › Lưu thành để giữ cả hai.
+	Replace Swatches…	Thay thế mẫu màu…
+	Resample	Lấy mẫu lại
+	Reset Alignment	Đặt lại căn chỉnh
+	Reset All Locked Settings	Đặt lại tất cả cài đặt đã khóa
+	Reset All to Defaults	Đặt lại tất cả về mặc định
+	Reset All Tools	Đặt lại mọi công cụ
+	Reset all tools to their default settings?	Đặt lại mọi công cụ về thiết lập mặc định?
+	Reset bar position	Đặt lại vị trí thanh
+	Reset GPU Backend	Đặt lại nền tảng GPU
+	Reset Section	Đặt lại mục
+	Reset Swatches	Đặt lại mẫu màu
+	Reset the brush to the defaults	Đặt lại cọ về mặc định
+	Reset the crop box, image rotation, and aspect ratio settings	Đặt lại khung cắt, độ xoay ảnh và tỷ lệ
+	Reset to Default	Đặt lại mặc định
+	Reset to defaults	Đặt lại mặc định
+	Reset Tool	Đặt lại công cụ
+	Reset Transform	Đặt lại biến đổi
+	Reset View	Đặt lại khung nhìn
+	Reset Workspace	Đặt lại không gian làm việc
+	Resize image during place	Căn cỡ ảnh khi đặt
+	Resize Windows to Fit	Đổi cỡ cửa sổ cho vừa ảnh
+	Resolution: {dpi} pixels/inch	Độ phân giải: {dpi} pixel/inch
+	Resolve Missing Fonts	Khôi phục phông còn thiếu
+	Resolve Missing Fonts…	Xử lý phông chữ thiếu…
+	Response curve	Đường cong phản hồi
+	Restore All	Khôi phục tất cả
+	Restore All Frames	Khôi phục mọi khung
+	Restore Defaults	Khôi phục mặc định
+	Restore Frame	Khôi phục khung
+	Restore Original Edge	Khôi phục cạnh gốc
+	Restore original size	Khôi phục kích thước gốc
+	Restrictive (Web)	Hạn chế (Web)
+	Reticulation	Mạng lưới nổi
+	Retry GPU	Thử lại GPU
+	Retry GPU requires a restart. Save your work first.	Thử lại GPU cần khởi động lại. Hãy lưu công việc trước.
+	Retry GPU tries the graphics processor again now.	Thử lại GPU sẽ thử lại bộ xử lý đồ họa ngay bây giờ.
+	Retry saving presets	Thử lưu cài đặt trước lại
+	Reveal All	Hiện tất cả
+	Reveal in Explorer	Hiện trong Explorer
+	Reveal Selection	Hiện vùng chọn
+	Reverse the order	Đảo thứ tự
+	Revert “{name}” to the last saved version? Your changes will be lost.	Hoàn nguyên “{name}” về bản đã lưu gần nhất? Các thay đổi của bạn sẽ bị mất.
+	Rgb	Rgb
+	RGB Sliders	Thanh trượt RGB
+	RGB Spectrum	Phổ RGB
+	Ridges	Sống lưng
+	Right align text	Căn chữ phải
+	Right click with painting tools	Chuột phải với công cụ vẽ
+	Right Edges	Cạnh phải
+	Right-to-left paragraph direction	Hướng đoạn văn từ phải sang trái
+	Rigid	Cứng
+	Ring	Vòng
+	Ring - Double	Vòng - Kép
+	Ripple	Gợn sóng
+	Ripple Magnitude	Biên độ gợn sóng
+	Ripple Size	Cỡ gợn sóng
+	Ripple…	Gợn sóng…
+	Rise	Nhô
+	Rolling Slope - Descending	Dốc lượn - Đi xuống
+	Roman	Chữ thường
+	Rope	Dây thừng
+	Roses	Hoa hồng
+	Rotate 180°	Xoay 180°
+	Rotate 90° Clockwise	Xoay 90° theo chiều kim đồng hồ
+	Rotate 90° Counter Clockwise	Xoay 90° ngược chiều kim đồng hồ
+	Rotate View	Xoay khung nhìn
+	Rotate View Left	Xoay chế độ xem sang trái
+	Rotate View Right	Xoay chế độ xem sang phải
+	Rotate View Tool	Công cụ xoay khung nhìn
+	Rotate view with trackpad	Xoay khung nhìn bằng trackpad
+	Rotation Adaptation	Thích ứng xoay
+	Rough Pastels	Màu phấm thô
+	Roughness	Độ thô
+cameraRaw	Roughness	Độ thô
+	Round	Tròn
+	Rounded Steps	Bậc bo tròn
+cameraRaw	Roundness	Độ tròn
+	Roundness Jitter	Dao động độ tròn
+	Row Order	Thứ tự hàng
+	Rule of Thirds	Quy tắc 1/3
+	Ruler Tool	Công cụ thước
+	Same folder	Cùng thư mục
+	Sample a pixel anywhere on the screen	Lấy mẫu một điểm ảnh bất kỳ trên màn hình
+	Sample All Layers	Lấy mẫu mọi lớp
+	Sample content from part of the image and use it to fill a small area	Lấy nội dung từ một phần của ảnh để lấp đầy vùng nhỏ
+	Sample Size:	Kích thước mẫu:
+	Sample:	Lấy mẫu:
+	Sample: foreground color	Mẫu: màu nền trước
+	Sampled Colors	Màu lấy mẫu
+	Sampler	Lấy mẫu
+	Sampling Area	Vùng lấy mẫu
+	Sampling Area Options	Tùy chọn vùng lấy mẫu
+	Sampling Area Overlay	Lớp phủ vùng lấy mẫu
+	Sampling Brush Tool	Công cụ Cọ lấy mẫu
+	Sampling: Background Swatch	Lấy mẫu: Mẫu màu nền
+	Sampling: Continuous	Lấy mẫu: Liên tục
+	Sampling: Once	Lấy mẫu: Một lần
+	Sandstone	Đá sa mạc
+	Sans Serif	Không chân
+	Sat	Bão hoà
+	Satin	Satin
+	Satin…	Satin…
+	Saturate	Tăng bão hòa
+cameraRaw	Saturation	Độ bão hòa
+	Saturation Jitter	Dao động độ bão hòa
+	Save a list of these shortcuts as a web page	Lưu danh sách các phím tắt này thành trang web
+	Save Actions…	Lưu hành động…
+	Save As Preset	Lưu thành thiết lập sẵn
+	Save canceled	Đã hủy lưu
+	Save Contours…	Lưu đường viền…
+	Save Default Type Styles	Lưu kiểu chữ mặc định
+	Save failed: {error}	Không thể lưu: {error}
+	Save for Web (Legacy)	Lưu cho web (bản cũ)
+	Save for Web (Legacy)…	Lưu cho Web (cũ)…
+	Save Full-Size Composite in .pcraft Files	Lưu ảnh tổng hợp kích thước đầy đủ trong tệp .pcraft
+	Save HTML and Images	Lưu HTML và hình ảnh
+	Save Image Pyramid	Lưu kim tự tháp hình ảnh
+	Save in background	Lưu ở nền
+	Save Path	Lưu đường dẫn
+	Save Pixel Aspect Ratio	Lưu tỉ lệ khung hình điểm ảnh
+	Save selection as channel	Lưu vùng chọn thành kênh
+	Save Settings…	Lưu cài đặt…
+	Save Set…	Lưu bộ…
+	Save the changes to this set	Lưu thay đổi vào bộ này
+	Save the settings to each raw's sidecar without opening it	Lưu thiết lập vào tệp sidecar của từng ảnh raw mà không mở
+	Save these settings as a Camera Raw .xmp file	Lưu các cài đặt này thành tệp .xmp Camera Raw
+	Save these shortcuts as a .kys file	Lưu các phím tắt này thành tệp .kys
+	Save these shortcuts as a new set	Lưu các phím tắt này thành bộ mới
+smartSvg	Save to the opened SVG file. Each saved change becomes one undo step in PhotoCraft.	Lưu vào tệp SVG đã mở. Mỗi lần lưu thay đổi tạo một bước hoàn tác trong PhotoCraft.
+	Save Transparency	Lưu độ trong suốt
+	Saved contours to {file}	Đã lưu đường viền vào {file}
+@plural	Saved for Web: {n} file|Saved for Web: {n} files	Lưu cho web: {n} tệp
+	Saved RAW Develop settings to {file}	Đã lưu cài đặt Xử lý RAW vào {file}
+	Saved {name}	Đã lưu {name}
+@plural	Saved {n} action to {file}|Saved {n} actions to {file}	Đã lưu {n} hành động vào {file}
+@plural	Saved {n} color to {file}|Saved {n} colors to {file}	Đã lưu {n} màu vào {file}
+	Saving brush presets… Keep this tab open until saving finishes.	Đang lưu cài đặt trước cọ… Hãy giữ thẻ này mở cho tới khi lưu xong.
+	Saving {name}	Đang lưu {name}
+	Saving {percent}	Đang lưu {percent}
+	Sawtooth 1	Răng cưa 1
+	Scale Effects	Căn cỡ hiệu ứng
+	Scale Effects…	Co giãn hiệu ứng…
+	Scale Factor	Hệ số tỉ lệ
+	Scale or rotate the moved area, then press {key}	Co giãn hoặc xoay vùng đã di chuyển, rồi nhấn {key}
+	Scale to Fit Media	Co giãn vừa khổ giấy
+	Scale Units	Đơn vị đo
+	Scaling	Tỉ lệ
+	Scallops	Vỏ sò
+	Scatter	Độ phân tán
+	Scattering	Phân tán
+	Scope	Phạm vi
+	Scratch disks	Đĩa tạm
+	Scratch Size Limit (MB, 0 = No Limit)	Giới hạn dung lượng đĩa tạm (MB, 0 = Không giới hạn)
+	Scratch Sizes	Cỡ đĩa tạm
+	Scratch: {size}	Tạm: {size}
+	Screen resolution	Độ phân giải màn hình
+	Script	Viết tay nghệ thuật
+	Script Events Manager	Trình quản lý sự kiện script
+	Script Events Manager…	Quản lý sự kiện script…
+	Scroll All Windows	Cuộn mọi cửa sổ
+	Scroll to zoom	Cuộn để thu phóng
+	Scrubby slider acceleration	Gia tốc thanh trượt nhấp nháy
+	Scrubby Zoom	Thu phóng kéo
+	Seafoam	Màu biển sóng
+	Search	Tìm kiếm
+	Search Brushes	Tìm cọ
+	Search commands	Tìm kiếm lệnh
+	Search commands, tools and panels…	Tìm kiếm lệnh, công cụ và bảng…
+	Search fonts	Tìm phông chữ
+	Search menus	Tìm trong trình đơn
+	Search settings…	Tìm cài đặt…
+	Search…	Tìm…
+	seconds	giây
+	Seed	Hạt giống
+	Select a preset aspect ratio or crop size	Chọn tỷ lệ khung hình hoặc kích thước cắt đặt trước
+	Select a type layer or click into text to insert glyphs	Chọn lớp chữ hoặc bấm vào văn bản để chèn glyph
+	Select a type layer to edit its character and paragraph settings.	Chọn lớp chữ để chỉnh thiết lập ký tự và đoạn văn.
+	Select All Layers	Chọn tất cả lớp
+	Select an action first	Hãy chọn một hành động trước
+	Select and Mask	Chọn và Mặt nạ
+	Select and Mask was closed: another layer was selected	Đã đóng Chọn và Mặt nạ: một lớp khác đã được chọn
+	Select and Mask was closed: its document is no longer the active one	Đã đóng Chọn và Mặt nạ: tài liệu của nó không còn là tài liệu đang hoạt động
+	Select and Mask…	Chọn và tạo mặt nạ…
+	Select Bottom Layer	Chọn lớp dưới cùng
+	Select Data Points	Chọn điểm dữ liệu
+	Select Data Points…	Chọn điểm dữ liệu…
+	Select Layer	Chọn lớp
+	Select Layer Above	Chọn lớp phía trên
+	Select Layer Below	Chọn lớp phía dưới
+	Select Layer Under Cursor	Chọn lớp dưới con trỏ
+	Select Linked Layers	Chọn các lớp liên kết
+	Select Subject	Chọn chủ thể
+	Select text to apply a character style	Chọn văn bản để áp dụng kiểu ký tự
+	Select the crop presets to delete	Chọn các thiết lập sẵn cắt cần xóa
+	Select the crop presets to delete:	Chọn các thiết lập sẵn cắt cần xóa:
+	Select Top Layer	Chọn lớp trên cùng
+@id	select.all	Chọn tất cả
+	Selected	Đã chọn
+	Selected Areas	Vùng đã chọn
+	Selected Artboards	Các artboard đã chọn
+	Selection Edges	Cạnh vùng chọn
+	Selection Preview:	Xem trước vùng chọn:
+	Selections	Vùng chọn
+	Selective Color	Màu chọn lọc
+	Selective Color…	Màu chọn lọc…
+	Semi Bold	Nửa đậm
+	SemiBold	Nửa đậm
+fontWeight	SemiBold	Nửa đậm
+	Send the selected pin backward	Đưa ghim đã chọn ra sau
+	Sepia	Nâu sepia
+	Serif	Có chân
+	Sessions only	Chỉ phiên
+	Set additional Crop options	Đặt tùy chọn Cắt bổ sung
+	Set additional smoothing options	Đặt các tuỳ chọn làm mượt bổ sung
+	Set background color	Đặt màu nền
+	Set Black Point	Đặt điểm đen
+	Set Colors	Đặt màu
+	Set deleted.	Đã xóa bộ.
+	Set foreground color	Đặt màu nền trước
+	Set GPU Memory in Preferences › Performance to what your graphics card can hold, at most 3/8 of its memory. Automatic follows Memory Usage, within a quarter of this computer's memory and 3/8 of the card's, and doesn't count the document against a card whose memory is known. The status bar shows GPU Memory Full while they don't fit.	Đặt Bộ nhớ GPU trong Tùy chọn › Hiệu năng bằng mức card đồ họa của bạn chứa được, tối đa 3/8 bộ nhớ của card. Tự động theo mức sử dụng bộ nhớ, trong giới hạn một phần tư bộ nhớ máy này và 3/8 bộ nhớ card, và không tính tài liệu vào card đã biết dung lượng bộ nhớ. Khi chúng chưa vừa, thanh trạng thái hiện Bộ nhớ GPU đầy.
+	Set horizontal skew	Đặt độ nghiêng ngang
+	set in Print Settings…	đặt trong thiết lập in…
+	Set Measurement Scale	Đặt tỉ lệ đo
+	Set Measurement Scale…	Đặt tỷ lệ đo…
+	set name	tên bộ
+	Set Neutral Gray Point	Đặt điểm xám trung tính
+	Set painting symmetry options	Đặt tùy chọn đối xứng khi vẽ
+	Set saved.	Đã lưu bộ.
+	Set shape fill type	Đặt kiểu tô hình
+	Set shape stroke type	Đặt kiểu nét hình
+	Set the aspect ratio for the crop box	Đặt tỷ lệ khung hình cho khung cắt
+	Set the overlay options for the Crop Tool	Đặt tùy chọn lớp phủ cắt
+	Set the overlay options for the Crop tool	Đặt tùy chọn lớp phủ cho công cụ Cắt
+	Set the text color	Đặt màu chữ
+	Set the tone sliders from the image	Đặt các thanh trượt tông từ ảnh
+	Set vertical skew	Đặt độ nghiêng dọc
+	Set White Point	Đặt điểm trắng
+	Sets the source for the history brush	Đặt nguồn cho cọ lịch sử
+	Settings from {name}	Thiết lập từ {name}
+	Settings from {name}; {count} not supported: {names}	Thiết lập từ {name}; {count} không được hỗ trợ: {names}
+	Sgray	sGray
+	Shadow Amount	Mức bóng
+	Shadow Clipping Warning (U)	Cảnh báo cắt vùng tối (U)
+	Shadow Color	Màu bóng
+	Shadow Intensity	Cường độ vùng tối
+	Shadow Mode	Chế độ bóng
+	Shadow Opacity	Độ mờ bóng
+	Shadow Radius	Bán kính bóng
+	Shadow Tint	Sắc độ bóng tối
+	Shadow Tone	Tông bóng
+cameraRaw	Shadows	Vùng tối
+	Shadows up to:	Vùng tối đến:
+	Shadows/Highlights	Vùng tối/Vùng sáng
+	Shadows/Highlights…	Vùng tối/Vùng sáng…
+	Shape	Hình
+	Shape Blur	Làm mờ hình
+	Shape Blur…	Làm mờ theo hình…
+	Shape Dynamics	Biến thiên hình dạng
+	Shape Layer	Lớp hình
+	Shape:	Hình:
+	Shapes	Hình
+	Shapes can't use patterns yet	Hình chưa thể dùng mẫu tô
+	Sharp	Sắc
+	Sharpen	Làm nét
+	Sharpen Amount	Mức tăng nét
+	Sharpen Detail	Chi tiết tăng nét
+	Sharpen Details	Tăng nét chi tiết
+	Sharpen Edges	Làm nét cạnh
+	Sharpen for	Tăng nét cho
+	Sharpen Masking	Che tăng nét
+	Sharpen More	Làm nét thêm
+	Sharpen Radius	Bán kính tăng nét
+	Sharpen Tool	Công cụ Làm nét
+	Sharpening	Làm nét
+	Sharpness	Độ nét
+	Shear	Cắt chéo
+	Shear…	Xô lệch…
+	Shell Lower	Vỏ dưới
+	Shell Upper	Vỏ trên
+	Shift Edge	Dịch cạnh
+	Shine	Ánh loáng
+	Short Lines	Đường ngắn
+	Short Strokes	Nét ngắn
+	shortcut	phím tắt
+	Shortcut removed.	Đã xóa phím tắt.
+	Show All Fonts	Hiển thị tất cả phông chữ
+	Show All Menu Items	Hiện tất cả mục menu
+	Show Altered Video	Hiện video đã chỉnh
+	Show Backdrop	Hiện nền sau
+	Show bounding box when dragging layer	Hiện khung bao khi kéo lớp
+	Show canvas dots	Hiện chấm vùng vẽ
+	Show channels in color	Hiện kênh bằng màu
+	Show Cropped Area	Hiện vùng đã cắt
+	Show crosshair in brush tip	Hiện tâm chữ thập trong đầu cọ
+	Show dialog during playback	Hiện hộp thoại khi phát
+	Show Edge	Hiện cạnh
+	Show extension panels	Hiện các bảng tiện ích
+	Show Extras Options	Tuỳ chọn hiện phụ
+	Show Extras Options…	Tùy chọn thành phần phụ…
+	Show Favorite Fonts	Hiển thị phông chữ yêu thích
+	Show file name in title	Hiển thị tên tệp trong tiêu đề
+	Show Font Classes	Hiện lớp phông chữ
+	Show font names in english	Hiện tên phông bằng tiếng Anh
+	Show Guides	Hiện đường dẫn
+	Show highlight on rollover	Hiện làm nổi bật khi rê chuột
+	Show home recent files	Hiện tệp gần đây trên màn hình chính
+	Show hover bounds from Layers	Hiện ranh giới khi di chuột từ bảng Lớp
+	Show in Explorer	Hiện trong Explorer
+	Show Lab Color Readouts	Hiện số đọc màu Lab
+	Show layer bounds on hover	Hiện ranh giới lớp khi di chuột
+	Show layer mask badges	Hiện huy hiệu mặt nạ lớp
+	Show Layers	Hiện các lớp
+	Show menu colors	Hiện màu mục menu
+	Show New Snapshot Dialog by Default	Mặc định hiện hộp thoại Ảnh chụp trạng thái mới
+	Show only crosshair while painting	Chỉ hiện tâm chữ thập khi vẽ
+	Show or hide the Notes panel	Hiện hoặc ẩn bảng Ghi chú
+	Show Original	Hiện bản gốc
+	Show Overlay	Hiện lớp phủ
+	Show Red at 3 o'clock	Hiện đỏ ở vị trí 3 giờ
+	Show Sampling Area	Hiện vùng lấy mẫu
+	Show Sampling Ring	Hiện vòng lấy mẫu
+	Show Selected Region	Hiện vùng đã chọn
+	Show Similar Fonts	Hiện phông chữ tương tự
+	Show Skin Tone Indicator	Hiện chỉ báo tông da
+	Show slice numbers	Hiện số lát cắt
+	Show Styles	Hiện kiểu
+	Show the layer mask as an overlay	Hiện mặt nạ lớp dạng phủ
+	Show the layer's effects  ({key}-click: all layers)	Hiện hiệu ứng lớp  ({key}-bấm: mọi lớp)
+	Show the layer's effects and Smart Filters  ({key}-click: all layers)	Hiện hiệu ứng và bộ lọc thông minh của lớp  ({key}-bấm: tất cả các lớp)
+	Show tooltips	Hiện chú giải
+	Show Transform Controls	Hiện điều khiển biến đổi
+	Show transformation values	Hiện giá trị biến đổi
+	Show Variable Fonts	Hiện phông chữ biến thiên
+	Show Vectorscope	Hiện Vectorscope
+	Show/Hide All Panels	Hiện/Ẩn mọi bảng
+	Show/Hide Panels	Hiện/Ẩn bảng
+	Shrinkwrap Canvas on Save	Thu nhỏ vùng vẽ theo nội dung khi lưu
+	Sides	Số cạnh
+	Sides:	Số cạnh:
+	Similar	Tương tự
+	Simple	Đơn giản
+	Simulate Pressure	Mô phỏng áp lực
+	Sine	Sin
+	Single Column Marquee Tool	Công cụ chọn một cột
+	Single Row Marquee Tool	Công cụ chọn một hàng
+cameraRaw	Size	Kích thước
+	Size Jitter	Dao động kích thước
+	Skew	Nghiêng
+	Skewness	Độ lệch
+	Skip transform when placing	Bỏ qua biến đổi khi đặt
+	Sky	Bầu trời
+	Slab Serif	Chân vuông
+	Slant	Độ nghiêng
+	Slice color	Màu lát cắt
+	Slice Options	Tuỳ chọn lát cắt
+	Slice Select Tool	Công cụ Chọn lát cắt
+	Slices are locked (View › Lock Slices)	Lát cắt đã khóa (Hiển thị › Khóa lát cắt)
+	Slices From Guides	Lát cắt từ đường căn
+	Small Thumbnails	Hình thu nhỏ cỡ nhỏ
+	Smart Blur	Làm mờ thông minh
+	Smart Blur…	Làm mờ thông minh…
+	Smart Filter	Bộ lọc thông minh
+	Smart Filters	Các bộ lọc thông minh
+	Smart guide color	Màu đường căn thông minh
+	Smart Object	Đối tượng thông minh
+	Smart Object Layer	Lớp đối tượng thông minh
+	Smart Objects	Đối tượng thông minh
+	Smart Radius	Bán kính thông minh
+	Smart Sharpen	Tăng nét thông minh
+	Smart Sharpen…	Làm nét thông minh…
+	Smooth	Mượt
+curves	Smooth	Làm mượt
+	Smooth the curve values	Làm mượt giá trị đường cong
+	Smoothing	Làm mượt
+	Smoothness	Độ mượt
+	Smooth…	Làm mượt…
+	Smudge	Bôi nhòe
+	Smudge Stick	Thanh nhoè
+	Smudge Tool	Công cụ Bôi nhòe
+	Snap	Bắt dính
+	Snap To	Bắt dính vào
+	Snap to Origin	Bám vào gốc tọa độ
+	Snap vector tools and transforms to pixel grid	Bắt dính công cụ vector và biến đổi vào lưới pixel
+	Snapshots	Ảnh chụp
+	Snowflakes	Bông tuyết
+	Soft dark	Dịu tối
+	Soft Dark Theme	Giao diện dịu tối
+	Soft light	Dịu sáng
+	Soft Light Theme	Giao diện dịu sáng
+	Software	Phần mềm
+	Solarized	Solarized
+	Solarized dark	Solarized tối
+	Solarized Dark Theme	Chủ đề Solarized tối
+	Solid	Liền
+	Solid Color	Màu đặc
+	Solid Color…	Màu đặc…
+	Solid Front Faces	Mặt trước kín
+	Solidity:	Độ đặc:
+	Some brush presets could not be loaded	Không tải được một số cài đặt trước cọ
+	Some layers, pixels or masks could not be read. Do you want to continue opening it?	Không thể đọc một số lớp, pixel hoặc mặt nạ. Bạn có muốn tiếp tục mở không?
+	Some settings could not be saved; the raws stay open	Không thể lưu một số cài đặt; các ảnh raw vẫn mở
+	Sort By Name	Sắp xếp theo tên
+	Source Files	Tệp nguồn
+	Source Layer	Lớp nguồn
+	Source: not set ({key}-click with Clone Stamp)	Nguồn: chưa đặt ({key}+nhấp bằng Dấu nhân bản)
+	Source: set	Nguồn: bộ
+	Source: {name}	Nguồn: {name}
+	Space After	Sau đoạn
+	Space Before	Trước đoạn
+	Sparkle	Lấp lánh
+	Spatter	Vẩy
+	Specify Channels:	Chỉ định kênh:
+	Speckle	Lấm tấm
+	Spell check complete.	Đã kiểm tra chính tả xong.
+	Spherize…	Cầu hóa…
+	Spin	Xoáy
+	Spin Blur	Làm mờ xoáy
+	Spin Blur…	Làm mờ xoay…
+	Split Channels	Tách kênh
+	Split Warp Crosswise	Tách biến dạng chéo
+	Split Warp Horizontally	Tách biến dạng ngang
+	Split Warp Vertically	Tách biến dạng dọc
+	Split:	Chia:
+	Sponge	Xốp
+	Sponge Tool	Công cụ Bọt biển
+	Spot	Điểm
+	Spot Color	Màu điểm
+	Spot Healing	Vá điểm
+	Spot Healing Brush	Cọ sửa khuyết điểm
+	Spot Healing Brush Tool	Công cụ Cọ sửa khuyết điểm
+	Sprayed Strokes	Nét phun
+	Spread	Lan rộng
+	Sprinkles	Rắc
+	Square	Vuông
+	Square Size	Cỡ ô vuông
+	Square, 12 x 12	Vuông, 12 x 12
+	Square, 5 x 5	Vuông, 5 x 5
+	Squareness	Độ vuông
+	Squeeze	Ép
+	Srgb	sRGB
+	sRGB	sRGB
+	Stack Mode	Chế độ chồng
+	Stagger	So le
+	Stamp Down	Đóng dấu xuống
+	Stamp Visible	Đóng dấu lớp hiện thấy
+	Standard	Chuẩn
+	Standard Deviation	Độ lệch chuẩn
+	Standard Ligatures	Chữ nối chuẩn
+	Standard Screen Mode	Chế độ màn hình chuẩn
+	Star ratio	Tỷ lệ sao
+	Star Ratio:	Tỷ lệ sao:
+	Stars	Các ngôi sao
+	Start Recording	Bắt đầu ghi
+	Start X	Bắt đầu X
+	Start Y	Bắt đầu Y
+	Starting serial	Số thứ tự bắt đầu
+	Statistics…	Thống kê…
+	Std Dev:	Độ lệch chuẩn:
+	Step Backward	Lùi một bước
+	Step by Step	Từng bước
+	Step Forward	Tiến một bước
+	Step {step} is waiting for its dialog	Bước {step} đang chờ hộp thoại của nó
+	Stippled	Gạch chấm
+	Stop Color	Màu điểm dừng
+	Stop playing/recording	Dừng chạy/ghi
+	Stop Recording	Dừng ghi
+smartSvg	Stop syncing this Smart Object	Dừng đồng bộ Đối tượng thông minh này
+	Stops	Các điểm dừng
+	Straighten	Chỉnh thẳng
+	Straighten Layer	Làm thẳng lớp
+	Straighten the image by drawing a line on it	Chỉnh thẳng ảnh bằng cách vẽ một đường trên ảnh
+	Strength:	Cường độ:
+	Stroke	Viền
+	Stroke Catch-up	Bù theo nét
+	Stroke Color	Stroke Color
+	Stroke color	Màu nét
+	Stroke Detail	Chi tiết nét vẽ
+	Stroke Direction	Hướng nét
+	Stroke Path	Đi nét đường dẫn
+	Stroke path with brush	Đi nét đường dẫn bằng cọ
+	Stroke Path…	Đi nét đường dẫn…
+	Stroke Pressure	Áp lực nét vẽ
+	Stroke Size	Cỡ nét vẽ
+	Stroke Width	Độ rộng nét
+	Strokes	Các nét
+	Strokes to remove: {n} (Enter applies, Esc cancels)	Nét vẽ cần xóa: {n} (Enter áp dụng, Esc hủy)
+	Stroke…	Viền…
+	Strong	Mạnh
+	Structure:	Cấu trúc:
+	Studio (Dark)	Studio (Tối)
+	Studio (Light)	Studio (Sáng)
+	Studio Light	Studio sáng
+	Studio light	Studio sáng
+	Studio Light Theme	Chủ đề Studio sáng
+	Studio Theme	Chủ đề Studio
+	Style Options	Tùy chọn kiểu
+	Style Options…	Tùy chọn kiểu…
+	Style {name} saved	Đã lưu kiểu {name}
+	Style: Normal	Kiểu: Bình thường
+	Stylistic Alternates	Thay thế kiểu dáng
+	Stylization	Phong cách hoá
+	Stylize	Cách điệu
+	Stylized dabs from a history state	Các chấm cách điệu từ một trạng thái lịch sử
+	Stylus Wheel	Bánh xe bút
+	Subject	Chủ thể
+	Subtract from Sample	Bớt khỏi mẫu
+	Subtract from selection  ({key})	Bớt khỏi vùng chọn  ({key})
+	Subtract Front Shape	Trừ hình phía trước
+	Subtract Mask from Selection	Trừ mặt nạ khỏi vùng chọn
+	Subtract Shapes at Overlap	Loại phần chồng hình
+	Suggestions:	Gợi ý:
+	Summarize…	Tóm tắt…
+	Summation	Tổng
+	Surface Blur	Làm mờ bề mặt
+	Surface Blur…	Làm mờ bề mặt…
+smartSvg	SVG editor opened. Save the SVG to update this Smart Object.	Đã mở trình chỉnh sửa SVG. Lưu SVG để cập nhật Đối tượng thông minh này.
+	Swaps height and width	Đổi chiều cao và chiều rộng
+	Swash	Nét hoa
+	Switch between free transform and warp modes	Chuyển giữa biến đổi tự do và biến dạng
+	Switch Foreground and Background Colors	Đổi chỗ màu trước và màu sau
+	Switch Foreground and Background Colors (X)	Đổi chỗ màu trước và màu sau (X)
+	Switch theme	Đổi giao diện
+	Switched to CPU rendering	Đã chuyển sang kết xuất CPU
+	Symmetry Off	Tắt đối xứng
+	System Info	Thông tin hệ thống
+	System Info…	Thông tin hệ thống…
+	System title bar	Thanh tiêu đề hệ thống
+	Take the shortcut from the other command and select it	Lấy phím tắt khỏi lệnh kia và chọn lệnh đó
+	Taper	Độ thon
+	Targa Options	Tùy chọn Targa
+	Target	Đích
+	Target Path	Đường dẫn đích
+	Target X	Đích X
+	Target Y	Đích Y
+	Target:	Đích:
+	Teal Orange	Xanh ngọc & Cam
+	Technique	Kỹ thuật
+cameraRaw	Temperature	Nhiệt độ màu
+	Temporary	Tạm thời
+	Tetrahedral	Tetrahedral
+	Text engine	Bộ xử lý văn bản
+	Text file	Tệp văn bản
+	Text Position:	Vị trí văn bản:
+	Text Replacement	Thay thế văn bản
+cameraRaw	Texture	Kết cấu
+	Texture Coverage	Độ phủ kết cấu
+	Texture Each Tip	Kết cấu mỗi đầu cọ
+	Texturizer	Tạo kết cấu
+	Thaw Mask	Rã đông mặt nạ
+	The active layer has no pixels here — turn on Sample All Layers or select a layer with pixels	Lớp đang hoạt động không có điểm ảnh ở đây — hãy bật Lấy mẫu mọi lớp hoặc chọn một lớp có điểm ảnh
+	The current gradient (pick one in Window › Gradients)	Chuyển sắc hiện tại (chọn trong Cửa sổ › Chuyển sắc)
+	The document is closed	Tài liệu đã đóng
+	The document or selected layers changed. Please request deletion again.	Tài liệu hoặc các lớp đã chọn đã thay đổi. Hãy yêu cầu xóa lại.
+	The document or Smart Filter changed. Reopen its dialog.	Tài liệu hoặc bộ lọc thông minh đã thay đổi. Hãy mở lại hộp thoại của nó.
+	The document “{name}” does not have an embedded {mode} profile.	Tài liệu “{name}” không có hồ sơ {mode} nhúng.
+	The document “{name}” has an embedded color profile that does not match the current {mode} working space.	Tài liệu “{name}” có hồ sơ màu nhúng không khớp với không gian làm việc {mode} hiện tại.
+	The document “{name}” may be damaged.	Tài liệu “{name}” có thể đã bị hỏng.
+	The fastest and the softest, with color fringing on fine detail.	Nhanh nhất và mềm nhất, có viền màu ở chi tiết nhỏ.
+	The frame is locked	Khung đã bị khóa
+	The frame is unavailable	Khung không khả dụng
+	The GPU compositor is still being prepared	The GPU compositor is still being prepared
+	The GPU compositor wasn't used: {reason}	Không dùng bộ tổng hợp GPU: {reason}
+	The gradient the Gradient tool paints with	Chuyển sắc mà công cụ Chuyển sắc dùng để tô
+	The History Brush source was deleted: set a new source in the History panel	Nguồn của cọ lịch sử đã bị xóa: đặt nguồn mới trong bảng Lịch sử
+	The keyboard shortcut set was not imported: {error}	Không nhập được bộ phím tắt: {error}
+	The layer or its mask changed. Drag the mask onto the Trash again.	Lớp hoặc mặt nạ của nó đã thay đổi. Hãy kéo mặt nạ vào Thùng rác lần nữa.
+	The layers need {needed} of GPU memory and may hold {budget}, so edits that redraw the whole document do it on the CPU. Click to set GPU Memory.	Các lớp cần {needed} bộ nhớ GPU và chỉ được dùng {budget}, nên những chỉnh sửa vẽ lại toàn bộ tài liệu sẽ làm trên CPU. Nhấp để đặt Bộ nhớ GPU.
+	The name in the save dialog was “{name}”.	Tên trong hộp thoại lưu là “{name}”.
+	The path was discarded	Đường dẫn đã bị loại bỏ
+	The path was kept as the Work Path	Đường dẫn được giữ lại làm Đường dẫn làm việc
+	The transform couldn't be applied.	Không thể áp dụng phép biến đổi.
+	There are too many sets: delete one first.	Có quá nhiều bộ: hãy xóa một bộ trước.
+	There is no color table to save.	Không có bảng màu nào để lưu.
+	There is no crop size or ratio to save	Không có kích thước hoặc tỷ lệ cắt để lưu
+	These settings aren't available in PhotoCraft yet.	Các thiết lập này chưa có trong PhotoCraft.
+	Thin	Mỏng
+fontWeight	Thin	Mỏng
+	This document's layers need {needed} but may hold {budget}: whole-document redraws use the CPU	Các lớp của tài liệu này cần {needed} nhưng chỉ được dùng {budget}: vẽ lại toàn bộ tài liệu dùng CPU
+	This document's layers: {needed} of {budget} for layers	Các lớp của tài liệu này: {needed} trên {budget} dành cho lớp
+	This redraw took {seconds} s on the CPU.	Lần vẽ lại này mất {seconds} s trên CPU.
+	Threshold Level	Mức ngưỡng
+	Threshold…	Ngưỡng…
+	Thumbnail Contents	Nội dung hình thu nhỏ
+	Thumbnail Size	Kích thước hình thu nhỏ
+	Thumbnail size (smallest: list)	Cỡ hình thu nhỏ (nhỏ nhất: danh sách)
+	TIFF Options	Tùy chọn TIFF
+	Tight Curl	Xoắn chặt
+	Tight Long	Chặt dài
+	Tight Medium	Chặt vừa
+	Tight Short	Chặt ngắn
+	Tile	Xếp ô
+	Tile All Horizontally	Xếp ô theo chiều ngang
+	Tile All Vertically	Xếp ô theo chiều dọc
+	Tile Size	Cỡ ô
+	Tiles	Gạch men
+	Tiles…	Ô lát…
+	Tilt Scale	Tỷ lệ nghiêng
+	Tilt X	Độ nghiêng X
+	Tilt Y	Độ nghiêng Y
+	Tilt-Shift	Dốc lệch dịch chuyển
+	Tilt-Shift…	Tilt-Shift…
+	Timing	Định thời
+	Tint	Sắc độ
+cameraRaw	Tint	Sắc độ
+	Tiny	Rất nhỏ
+	Tiny Lens	Ống kính nhỏ
+	Title	Title
+	Titling Alternates	Thay thế tiêu đề
+	To Center	Về tâm
+	To drop files, start PhotoCraft under XWayland: `{command}`	Để thả tệp, hãy khởi chạy PhotoCraft dưới XWayland: `{command}`
+	To paste from other apps, start PhotoCraft under XWayland: `{command}`	Để dán từ ứng dụng khác, hãy khởi động PhotoCraft dưới XWayland: `{command}`
+	Toggle count group visibility	Hiện/ẩn nhóm đếm
+	Toggle Last State	Chuyển trạng thái trước
+	Toggle reference point	Bật/tắt điểm tham chiếu
+	Toggle text orientation	Đổi hướng chữ
+	Toggle the Brush Settings panel  (F5)	Bật/tắt bảng Cài đặt cọ  (F5)
+	Toggle visibility	Hiện/ẩn
+	Tone Curve	Đường cong tông
+	Tone Histogram	Biểu đồ tông
+	Tone:	Tông:
+	Too many clone strokes: apply Vanishing Point first	Quá nhiều nét sao chép: hãy áp dụng Điểm tụ trước
+	Tool Presets	Thiết lập sẵn công cụ
+	Toolbar	Thanh công cụ
+	Toolbars	Các thanh công cụ
+	Toolbar…	Thanh công cụ…
+	Tools…	Công cụ…
+	Top Edges	Cạnh trên
+	Torn Edges	Cạnh xé
+	Touch gestures	Cử chỉ chạm
+	Trace Contour	Đường viền nét
+	Trace Contour…	Lần đường viền…
+	Tracking	Giãn ký tự
+	Tracking (1/1000 em)	Giãn ký tự (1/1000 em)
+	Tracking presets	Khoảng cách chữ đặt sẵn
+	Traditional (72.27 points/inch)	Truyền thống (72,27 point/inch)
+	Transfer	Truyền
+	Transform Again on a Copy	Biến đổi lại trên một bản sao
+	Transform On Drop	Biến đổi khi thả
+	Transform Selection	Biến đổi vùng chọn
+	Transform Symmetry	Biến đổi đối xứng
+	Transition	Chuyển tiếp
+	Transparency & Gamut	Độ trong suốt & gam màu
+	Transparency & Gamut…	Độ trong suốt & gam màu…
+	Transparency Threshold	Ngưỡng trong suốt
+	Transparent (default)	Trong suốt (mặc định)
+	Trap	Bẫy
+	Trap…	Trap…
+	Tree	Cây
+	Tree…	Cây…
+	Triangle Tool	Công cụ Hình tam giác
+	Trilinear	Trilinear
+	Trim	Cắt bỏ
+	Trim…	Cắt gọn…
+	TrueType font	Phông chữ TrueType
+	Turn the prompt back on with Ask On Mismatch in Edit › Color Settings.	Bật lại câu hỏi bằng Ask On Mismatch trong Chỉnh sửa › Cài đặt màu.
+	Twirl Clockwise	Xoáy thuận
+	Twirl Counterclockwise	Xoáy ngược
+	Twirl…	Xoáy…
+	Type	Chữ
+	Type Layer	Lớp chữ
+	Type Options	Tùy chọn chữ
+	Type Styles	Kiểu chữ
+	Type units	Đơn vị chữ
+	Type:	Kiểu:
+	UI font size	Cỡ chữ giao diện
+	UI scale	Tỷ lệ giao diện
+	Unaltered	Không thay đổi
+	Unavailable in this color mode	Không dùng được ở chế độ màu này
+	Undefined Areas	Vùng chưa xác định
+	Underlying Layer:	Lớp bên dưới:
+	Underpainting	Lớp nền
+	Underwater	Dưới nước
+	Undo Changes	Hoàn tác thay đổi
+	Ungroup Layers	Bỏ nhóm các lớp
+	Unite Shapes	Hợp nhất hình
+	Unite Shapes at Overlap	Giao vùng hình
+	Units & Rulers	Đơn vị & thước
+	Units & Rulers…	Đơn vị & thước…
+	Unix	Unix
+	Unlink Layer Mask	Bỏ liên kết mặt nạ lớp
+	Unlink the mask from the layer	Bỏ liên kết mặt nạ khỏi lớp
+	Unlock: picking a preset replaces these settings	Mở khóa: chọn thiết lập sẵn sẽ thay các thiết lập này
+	Unnamed {mode} profile	Hồ sơ {mode} chưa đặt tên
+	Unsharp Mask	Mặt nạ không làm nét
+	Unsharp Mask…	Mặt nạ làm nét…
+	Untagged {mode}	{mode} chưa gắn hồ sơ
+	Untitled-1	Chưa đặt tên-1
+	Update All Modified Content	Cập nhật mọi nội dung đã sửa
+	Update All Text Layers	Cập nhật mọi lớp văn bản
+	Update Layer Comp	Cập nhật bố cục lớp
+	Update layer comp (visibility, position and appearance)	Cập nhật tổ hợp lớp (hiển thị, vị trí và diện mạo)
+	Update Modified Content	Cập nhật nội dung đã sửa
+	Update the current brush with these settings	Cập nhật cọ hiện tại với các thiết lập này
+@plural	Updated {n} linked smart object changed on disk|Updated {n} linked smart objects changed on disk	Đã cập nhật {n} đối tượng thông minh liên kết đã thay đổi trên đĩa
+smartSvg	Updates wait while another document or an editing dialog is active.	Các cập nhật sẽ chờ khi tài liệu khác hoặc hộp thoại chỉnh sửa đang hoạt động.
+	Upper	Trên
+	Use	Dùng
+	Use additional plugins folder	Dùng thư mục plug-in bổ sung
+	Use Classic Mode	Dùng chế độ cổ điển
+	Use Custom Color	Dùng màu tuỳ chỉnh
+	Use Default Masks on Fill Layers	Dùng mặt nạ mặc định cho lớp tô
+	Use esc to commit	Dùng esc để chốt
+	Use File › Open to open an image.	Dùng Tệp › Mở để mở hình ảnh.
+	Use File › Open, or paste a copied image with {paste}.	Dùng Tệp › Mở, hoặc dán ảnh đã sao chép bằng {paste}.
+	Use finite lengths and a positive pattern total	Dùng độ dài hữu hạn và tổng họa tiết dương
+	Use Global Light	Dùng ánh sáng chung
+	Use gpu	Dùng gpu
+	Use Legacy	Dùng bản cũ
+	Use legacy free transform	Dùng biến đổi tự do kiểu cũ
+	Use Measurement Scale	Dùng tỷ lệ đo
+	Use Previous Layer to Create Clipping Mask	Dùng lớp trước để tạo mặt nạ cắt
+	Use Selection In Source	Dùng vùng chọn trong nguồn
+	Use Selection In Target	Dùng vùng chọn trong đích
+	Use shift key for tool switch	Dùng phím Shift để đổi công cụ
+	Use tablet pressure	Dùng áp lực bảng vẽ
+	Use tablet pressure to change pen width	Dùng áp lực bảng vẽ để đổi độ rộng nét
+	Use the embedded profile ({profile})	Dùng hồ sơ nhúng ({profile})
+	Use:	Dùng:
+	Uses the foreground and background colors.	Dùng màu nền trước và màu nền sau.
+	Vanishing Point	Điểm tụ
+	Vanishing Point is not active	Điểm tụ chưa được kích hoạt
+	Vanishing Point: click four corners to create a plane	Điểm tụ: bấm bốn góc để tạo mặt phẳng
+	Vanishing Point…	Điểm tụ…
+	Variable Data Sets	Tập dữ liệu biến
+	Variable Data Sets…	Tập dữ liệu biến…
+	Variable font	Phông chữ biến thiên
+	Variables	Biến
+	Variables bind a layer's visibility, text or pixels to a named data slot.	Biến gắn trạng thái hiện, văn bản hoặc pixel của lớp với một khe dữ liệu có tên.
+	Variance	Phương sai
+	Vary round brush hardness on hud	Đổi độ cứng cọ tròn trên thanh hiển thị
+	Vector Mask	Mặt nạ vector
+	Vector Mask from Current Path	Mặt nạ vector từ đường dẫn hiện tại
+	Vertical Centers	Tâm dọc
+	Vertical Only	Chỉ theo chiều dọc
+	Vertical scale	Tỷ lệ dọc
+	Vertical type	Chữ dọc
+	Vertical Type Mask Tool	Công cụ mặt nạ chữ dọc
+cameraRaw	Vibrance	Độ sống động
+	Vibrance…	Độ sống động…
+	Video Cache	Bộ nhớ đệm video
+	Video Frames to Layers	Khung hình video ra lớp
+	Video Frames to Layers…	Khung video thành lớp…
+	Video Layers	Lớp video
+	View	Hiển thị
+	View Mode	Chế độ xem
+	View Options	Tùy chọn xem
+	Vignette Amount	Mức làm tối viền
+	Vignette Feather	Làm mềm viền
+	Vignette Highlights	Vùng sáng viền
+	Vignette Midpoint	Điểm giữa viền
+	Vignette Roundness	Độ tròn viền
+	Vignette Style	Kiểu viền
+	Vignetting	Viền tối
+	Vine Color	Màu dây leo
+	Vine With Flowers	Dây leo có hoa
+	Vine With Leaves	Dây leo có lá
+	Violent	Dữ dội
+	violet	Tím
+	Violet, Orange	Tím, Cam
+	Visible	Hiện
+	Vulkan	Vulkan
+	W	R
+	W x H x Resolution	Rộng x Cao x Độ phân giải
+	Wait for the current job to finish.	Hãy chờ tác vụ hiện tại hoàn tất.
+	Wand	Cọ thần thánh
+	Warm	Ấm
+	Warming L B A	Ấm L B A
+	Warming81	Ấm81
+	Warming85	Ấm85
+	Warmth	Độ ấm
+	Warning	Warning
+	Warp Text	Uốn chữ
+	Warp Text…	Biến dạng chữ…
+	Warp:	Biến dạng:
+	Water Paper	Giấy nước
+	Watercolor	Màu nước
+	Wavelength Max	Bước sóng lớn nhất
+	Wavelength Min	Bước sóng nhỏ nhất
+	Waves	Sóng
+	Web Color Sliders	Thanh trượt màu web
+	Web Large	Web lớn
+	Web Minimum	Web nhỏ nhất
+	Web Most Common	Web phổ biến nhất
+	Web Snap	Khớp Web
+	Webp	WebP
+	WebP (lossless)	WebP (không mất dữ liệu)
+	Weight:	Độ dày:
+	Wet Edges	Cạnh ướt
+	Wetness	Độ ướt
+	Wetness Jitter	Dao động độ ướt
+	White Balance: As Shot	Cân bằng trắng: Theo ảnh gốc
+	White Clip	Cắt trắng
+	White Matte	Nền lót trắng
+cameraRaw	Whites	Điểm trắng
+	WIA Support…	Hỗ trợ WIA…
+	Wide Blurry	Rộng mờ
+	Wide Sharp	Rộng sắc nét
+	Wind	Gió
+	Windows LCD	Windows LCD
+	Wind…	Gió…
+	With GPU Memory set to Automatic, this also limits the GPU layer budget. That budget is capped at one quarter of installed RAM and, when known, three eighths of the graphics card's memory, with a 512 MB minimum. Raising this limit beyond those caps does not increase the GPU budget.	Khi Bộ nhớ GPU là Tự động, cũng giới hạn ngân sách GPU. Trần là 1/4 RAM và, nếu biết, 3/8 bộ nhớ card, tối thiểu 512 MB. Tăng giới hạn không làm tăng ngân sách GPU.
+	Work Path	Đường dẫn làm việc
+	Working	Đang xử lý
+	Working Black Plate	Bản Black làm việc
+	Working CMY Plates	Bản CMY làm việc
+	Working Cmyk	CMYK làm việc
+	Working Cyan Plate	Bản Cyan làm việc
+	Working Gray	Xám làm việc
+	Working Magenta Plate	Bản Magenta làm việc
+	Working Rgb	RGB làm việc
+	Working Spaces	Không gian màu làm việc
+	Working Yellow Plate	Bản Yellow làm việc
+	Working: {working}	Không gian làm việc: {working}
+	Working…	Đang xử lý…
+	Workspace…	Không gian làm việc…
+	World ready	Sẵn sàng cho thế giới
+	Wrap	Cuộn
+	Write xmp sidecars	Ghi tệp phụ XMP
+	X11	X11
+	XOR	XOR
+cameraRaw	Yellow	Vàng
+	yellow	Vàng
+	Yellow  ·  Blue	Vàng  ·  Xanh dương
+	Yellows	Vàng
+	Your keyboard shortcut set {set} is in use here: {n} shortcuts differ from the defaults. Edit › Keyboard Shortcuts shows them; Reset All to Defaults undoes this.	Bộ phím tắt {set} của bạn đang được dùng ở đây: {n} phím tắt khác với mặc định. Chỉnh sửa › Phím tắt hiển thị chúng; Đặt lại tất cả về mặc định huỷ thay đổi này.
+	ZigZag	Zigzag
+	Zigzag	Zigzag
+	ZigZag…	Zigzag…
+	ZIP	ZIP
+	Zoom clicked point to center	Thu phóng điểm đã nhấp vào giữa
+	Zoom resizes windows	Thu phóng đổi kích thước cửa sổ
+	Zoom Tool	Công cụ Thu phóng
+	Zoom with scroll wheel	Thu phóng bằng bánh xe cuộn
+	Zoom with trackpad pinch	Thu phóng bằng pinch trên trackpad
+	{added}, {removed} subtracted	{added}, đã bớt {removed}
+	{file} is not a style library (.asl)	{file} không phải là thư viện kiểu (.asl)
+	{key} to subtract	{key} để trừ
+	{key}-click to set the source	{key}-bấm để đặt nguồn
+	{label} is writing the file and can no longer be canceled	{label} đang ghi tệp và không thể hủy nữa
+	{message} ({note})	{message} ({note})
+	{mode} Color · {bits} bit	Màu {mode} · {bits} bit
+	{name} (Photoshop)	{name} (Photoshop)
+	{name} can't keep everything in this document	{name} không thể giữ mọi thứ trong tài liệu này
+	{name} options	Tùy chọn {name}
+	{name} Properties	Thuộc tính {name}
+	{name} was changed by another app after it was opened or saved here.	{name} đã bị một ứng dụng khác thay đổi sau khi được mở hoặc lưu ở đây.
+@plural	{n} action file loaded|{n} action files loaded	Đã nạp {n} tệp hành động
+@plural	{n} action|{n} actions	{n} hành động
+	{n} commands are not in PhotoCraft.	{n} lệnh không có trong PhotoCraft.
+@plural	{n} file could not be loaded: {errors}|{n} files could not be loaded: {errors}	Không thể nạp {n} tệp: {errors}
+@plural	{n} layer recorded by this comp was deleted. Update the comp, or clear the warning.|{n} layers recorded by this comp were deleted. Update the comp, or clear the warning.	{n} lớp được ghi trong tổ hợp này đã bị xóa. Hãy cập nhật tổ hợp hoặc xóa cảnh báo.
+@plural	{n} layer|{n} layers	{n} lớp
+	{n} of {max} sample points	{n} trên {max} điểm lấy mẫu
+@plural	{n} plane|{n} planes	{n} mặt phẳng
+@plural	{n} preset|{n} presets	{n} thiết lập sẵn
+@plural	{n} sample point removed|{n} sample points removed	Đã xóa {n} điểm lấy mẫu
+@plural	{n} sample|{n} samples	{n} mẫu
+@plural	{n} slice|{n} slices	{n} lát cắt
+@plural	{n} step has no PhotoCraft equivalent yet|{n} steps have no PhotoCraft equivalent yet	{n} bước chưa có chức năng tương ứng trong PhotoCraft
+@plural	{n} step with no Photoshop equivalent left out|{n} steps with no Photoshop equivalent left out	Đã bỏ qua {n} bước không có chức năng tương ứng trong Photoshop
+	{path}: the path is not valid Unicode; rename the file and open it again.	{path}: đường dẫn không phải Unicode hợp lệ; hãy đổi tên tệp và mở lại.
+	{path}: the path is not valid Unicode; save under another name.	{path}: đường dẫn không phải Unicode hợp lệ; hãy lưu với tên khác.
+	{set} (modified)	{set} (đã sửa đổi)
+	{set} from {file} replaced the one from {earlier}	Bộ {set} từ {file} đã thay thế bộ từ {earlier}
+	{shortcut} is reserved by the system and can't be assigned.	{shortcut} được hệ thống dành riêng và không thể gán.
+	{size} (was {old})	{size} (trước là {old})
+@plural	{warning} (+{n} more brush preset warning)|{warning} (+{n} more brush preset warnings)	{warning} (+{n} cảnh báo thiết lập sẵn cọ khác)
+@plural	{what} with {n} warning|{what} with {n} warnings	{what} với {n} cảnh báo
+	{w} px x {h} px ({ppi} ppi)	{w} px x {h} px ({ppi} ppi)
+	{w} {unit} x {h} {unit} ({ppi} ppi)	{w} {unit} x {h} {unit} ({ppi} ppi)
+	“{name}” already exists. Replace it?	“{name}” đã tồn tại. Thay thế?
+	…and {n} more	…và {n} nữa
+	↑↓ navigate   {key} run   esc close	↑↓ điều hướng   {key} chạy   esc đóng
+	✓ Color Indicates Masked Areas	✓ Màu chỉ vùng bị che
+	✓ Color Indicates Selected Areas	✓ Màu chỉ vùng được chọn

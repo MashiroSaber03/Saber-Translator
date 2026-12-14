@@ -1,31 +1,63 @@
 name: Release
 
 on:
+  # A nightly dry run on main: every release build except macOS, nothing signed or released
+  # (craft-common-actions release.yml `dry-run`). Finds release-only breakage before release day.
+  schedule:
+    - cron: "28 2 * * *"
   push:
     branches: [release]
+  # Publishing the draft (in the UI) pushes its staged Flatpak OCI images: nothing reaches
+  # ghcr.io/storytold/photocraft, and stable-<arch> does not move, while the release is a draft.
+  release:
+    types: [published]
   workflow_dispatch:
     inputs:
       version:
         description: "Version override for a test run, e.g. 0.2.0-rc.1 (empty: Cargo.toml)"
         type: string
         default: ""
+      flatpak-oci-tag:
+        description: "Only push the staged Flatpak OCI images of this published release, e.g. v0.2.0 (empty: build)"
+        type: string
+        default: ""
 
 permissions:
   contents: write
+  packages: write
 
 concurrency:
   group: release-${{ github.ref }}
   cancel-in-progress: false
 
 jobs:
+  # Regenerates contributors/contributors.json for the release commit; every build bundles it.
+  credits:
+    if: github.event_name != 'release' && inputs.flatpak-oci-tag == ''
+    permissions:
+      contents: read
+      pull-requests: read
+    uses: storytold/craft-common-actions/.github/workflows/refresh-contributors.yml@main
   release:
+    needs: credits
+    if: github.event_name != 'release' && inputs.flatpak-oci-tag == ''
     # Intentionally tracked at @main (not SHA-pinned) so org-wide CI improvements, security fixes, and build optimizations propagate without PR churn across all craftapp repos.
     uses: storytold/craft-common-actions/.github/workflows/release.yml@main
     with:
+      dry-run: ${{ github.event_name == 'schedule' }}
+      # Build and sign the Flatpak OCI layout, but push it only from the flatpak-oci job below.
+      stage-flatpak-oci: true
       app-name: photocraft
       app-title: PhotoCraft
-      craft-fonts-ref: abb83316d96aa59c1cf64784289e378fe9fa5695
+      # Standard runner: free for a public repository; the shared default (macos-15-xlarge) is billed.
+      macos-runner: macos-15
+      # Each architecture compiles on its own runner, in parallel: one universal job on the standard runner takes hours.
+      macos-split-build: true
+      # package.sh builds with heif; the split compile jobs need it passed explicitly.
+      macos-cargo-features: heif
+      craft-fonts-ref: cc9269cd8d8258785dac603fba3122e5d2556795
       version: ${{ inputs.version }}
+      contributors-artifact: ${{ needs.credits.outputs.artifact-name }}
     secrets:
       APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
       APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
@@ -41,3 +73,14 @@ jobs:
       AZURE_SIGNING_ENDPOINT: ${{ secrets.AZURE_SIGNING_ENDPOINT }}
       AZURE_SIGNING_ACCOUNT: ${{ secrets.AZURE_SIGNING_ACCOUNT }}
       AZURE_CERT_PROFILE: ${{ secrets.AZURE_CERT_PROFILE }}
+      LINUX_SIGNING_KEY: ${{ secrets.LINUX_SIGNING_KEY }}
+      ARTCRAFT_SERVICES_DISPATCH_TOKEN: ${{ secrets.ARTCRAFT_SERVICES_DISPATCH_TOKEN }}
+  flatpak-oci:
+    if: github.event_name == 'release' || inputs.flatpak-oci-tag != ''
+    permissions:
+      contents: read
+      packages: write
+      actions: read
+    uses: storytold/craft-common-actions/.github/workflows/publish-flatpak-oci.yml@main
+    with:
+      tag: ${{ github.event.release.tag_name || inputs.flatpak-oci-tag }}

@@ -1,12 +1,20 @@
 //! Catalog metadata, strict tool envelopes and live resources.
-use super::*;
+use std::sync::atomic::Ordering;
+
 use rmcp::RoleServer;
-use rmcp::model::*;
+use rmcp::model::{
+    CallToolRequestParams, CallToolResponse, Implementation, ListResourcesResult, ListToolsResult, PaginatedRequestParams, ReadResourceRequestParams,
+    ReadResourceResponse, ReadResourceResult, ServerCapabilities, ServerConfig, Tool, ToolAnnotations,
+};
 use rmcp::service::RequestContext;
+
+use super::{
+    Arc, Backend, BatchParams, DocIndex, HEADLESS_FILE_TOOL_ERROR, ListParams, McpError, Parameters, PhotocraftMcp, RunParams, ServerHandler, Value, fail, json,
+};
 
 const DOCUMENT: &str = "photocraft://document";
 const COMMANDS: &str = "photocraft://commands";
-const INSTRUCTIONS: &str = "PhotoCraft image editor. Start with doc_new/doc_open, discover ids and parameter docs with command_list, edit with command_run or command_batch (one history step per command). Inspect with doc_inspect and render_preview; doc_save writes native .pcraft or exports by extension. File paths are relative to the read/write roots granted at launch. ui_inspect/ui_screenshot and other ui_* tools require bridge mode. Read photocraft://document and photocraft://commands for live JSON state.";
+const INSTRUCTIONS: &str = "PhotoCraft image editor. Start with doc_new/doc_open. Discover command ids with command_list {\"compact\":true}, then pass the exact id to command_list for parameters and the disabled reason. Edit with command_run or command_batch (one history step per command). Inspect with doc_inspect and render_preview; doc_save writes native .pcraft or exports by extension. File paths are relative to the read/write roots granted at launch; agent_folders tells where they are. ui_* tools and control_call, where listed, need the open app (bridge mode). Read photocraft://document and photocraft://commands for live JSON state.";
 
 fn annotated(mut tool: Tool) -> Tool {
     let words = tool.name.replace('_', " ");
@@ -14,29 +22,56 @@ fn annotated(mut tool: Tool) -> Tool {
     let title = chars.next().map(|c| c.to_uppercase().collect::<String>() + chars.as_str()).unwrap_or_default();
     let read = matches!(
         tool.name.as_ref(),
-        "command_list" | "doc_inspect" | "session_list" | "render_preview" | "doc_render_preview" | "ui_inspect" | "ui_screenshot"
+        "agent_folders" | "command_list" | "doc_inspect" | "session_list" | "render_preview" | "ui_inspect" | "ui_screenshot" | "jobs_list"
     );
-    let additive = matches!(tool.name.as_ref(), "doc_new" | "doc_open" | "doc_place");
+    // Changes state without discarding anything: the scoped exports refuse to overwrite a file,
+    // and switching the active document edits nothing.
+    let additive = matches!(tool.name.as_ref(), "doc_new" | "doc_open" | "doc_place" | "doc_select" | "doc_export_layers" | "doc_export_data_sets");
+    let idempotent = read || tool.name == "doc_select";
     tool.title = Some(title.clone());
-    tool.annotations = Some(ToolAnnotations::from_raw(Some(title), Some(read), Some(!read && !additive), Some(read), Some(false)));
+    tool.annotations = Some(ToolAnnotations::from_raw(Some(title), Some(read), Some(!read && !additive), Some(idempotent), Some(false)));
     Arc::make_mut(&mut tool.input_schema).insert("additionalProperties".into(), json!(false));
     tool
 }
 
+fn tool_available(name: &str, headless: bool) -> bool {
+    headless || !matches!(name, "doc_place" | "doc_replace_smart_object" | "doc_import_data_sets" | "doc_export_layers" | "doc_export_data_sets")
+}
+
+impl PhotocraftMcp {
+    async fn ready_with_catalog(&self, context: &RequestContext<RoleServer>) -> Result<(), String> {
+        let result = self.ready().await;
+        if matches!(&*self.backend, Backend::Live(_)) {
+            // Revoking consent can discard a headless session that holds the app's folders.
+            let headless = self.headless_session().is_some();
+            if self.last_headless_catalog.swap(headless, Ordering::Relaxed) != headless {
+                let _ = context.peer.notify_tool_list_changed().await;
+            }
+        }
+        result
+    }
+}
+
 impl ServerHandler for PhotocraftMcp {
     fn get_info(&self) -> ServerConfig {
-        ServerConfig::new(ServerCapabilities::builder().enable_tools().enable_resources().build())
-            .with_server_info(Implementation::new("photocraft", env!("CARGO_PKG_VERSION")))
-            .with_instructions(INSTRUCTIONS)
+        let capabilities = ServerCapabilities::builder().enable_tools().enable_resources();
+        let capabilities = if matches!(&*self.backend, Backend::Live(_)) { capabilities.enable_tool_list_changed() } else { capabilities };
+        ServerConfig::new(capabilities.build()).with_server_info(Implementation::new("photocraft", env!("CARGO_PKG_VERSION"))).with_instructions(INSTRUCTIONS)
     }
 
     async fn list_tools(&self, _: Option<PaginatedRequestParams>, _: RequestContext<RoleServer>) -> Result<ListToolsResult, McpError> {
-        let tools: Vec<_> = self.tool_router.list_all().into_iter().map(annotated).collect();
-        serde_json::from_value(json!({"resultType":"complete", "ttlMs":600000, "cacheScope":"private", "tools":tools}))
+        let headless = self.headless_session().is_some();
+        let ttl_ms = if matches!(&*self.backend, Backend::Live(_)) { 0 } else { 600000 };
+        let tools: Vec<_> = self.tool_router.list_all().into_iter().filter(|tool| tool_available(&tool.name, headless)).map(annotated).collect();
+        serde_json::from_value(json!({"resultType":"complete", "ttlMs":ttl_ms, "cacheScope":"private", "tools":tools}))
             .map_err(|e| McpError::internal_error(e.to_string(), None))
     }
 
-    async fn call_tool(&self, request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, McpError> {
+    async fn call_tool(&self, mut request: CallToolRequestParams, context: RequestContext<RoleServer>) -> Result<CallToolResponse, McpError> {
+        // Keep the old spelling callable through the canonical schema without advertising a second tool.
+        if request.name == "doc_render_preview" {
+            request.name = "render_preview".into();
+        }
         if let Some(tool) = self.tool_router.get(&request.name) {
             let properties = tool.input_schema.get("properties").and_then(Value::as_object);
             if let Some(args) = &request.arguments
@@ -49,7 +84,13 @@ impl ServerHandler for PhotocraftMcp {
             let args = Value::Object(request.arguments.clone().unwrap_or_default());
             let _: BatchParams = serde_json::from_value(args).map_err(|e| McpError::invalid_params(e.to_string(), None))?;
         }
-        if request.name == "command_run" && matches!(&*self.backend, Backend::Headless(_)) {
+        if let Err(error) = self.ready_with_catalog(&context).await {
+            return Ok(fail(error).into());
+        }
+        if !tool_available(&request.name, self.headless_session().is_some()) {
+            return Ok(fail(HEADLESS_FILE_TOOL_ERROR).into());
+        }
+        if request.name == "command_run" && self.headless_session().is_some() {
             let args = Value::Object(request.arguments.clone().unwrap_or_default());
             let params: RunParams = serde_json::from_value(args).map_err(|e| McpError::invalid_params(e.to_string(), None))?;
             if params.id == "file.export.renderVideo" {
@@ -67,7 +108,10 @@ impl ServerHandler for PhotocraftMcp {
         ]})).map_err(|e| McpError::internal_error(e.to_string(), None))
     }
 
-    async fn read_resource(&self, request: ReadResourceRequestParams, _: RequestContext<RoleServer>) -> Result<ReadResourceResponse, McpError> {
+    async fn read_resource(&self, request: ReadResourceRequestParams, context: RequestContext<RoleServer>) -> Result<ReadResourceResponse, McpError> {
+        if let Err(error) = self.ready_with_catalog(&context).await {
+            return Err(McpError::internal_error(error, None));
+        }
         let result = match request.uri.as_str() {
             DOCUMENT => self.doc_inspect(Parameters(DocIndex::default())).await?,
             COMMANDS => self.command_list(Parameters(ListParams::default())).await?,

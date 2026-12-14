@@ -1,5 +1,7 @@
 # syntax=docker/dockerfile:1
-FROM rust:1.95.0-bookworm AS editor
+FROM scratch AS editor-bundle
+
+FROM rust:1.100.0-bookworm AS editor
 WORKDIR /build
 ENV CARGO_BUILD_JOBS=2 CARGO_INCREMENTAL=0
 RUN apt-get update && apt-get install -y --no-install-recommends python3 pkg-config libfontconfig1-dev \
@@ -14,8 +16,11 @@ COPY scripts/build_editor.py scripts/
 COPY scripts/editor scripts/editor
 COPY third_party/photocraft third_party/photocraft
 RUN --mount=type=cache,target=/usr/local/cargo/registry,sharing=locked \
+    --mount=type=cache,target=/usr/local/cargo/git,sharing=locked \
     --mount=type=cache,target=/tmp/editor-target,sharing=locked \
-    CARGO_TARGET_DIR=/tmp/editor-target python3 scripts/build_editor.py
+    --mount=type=bind,from=editor-bundle,target=/bundle \
+    RUSTUP_TOOLCHAIN="$RUST_VERSION" CARGO_TARGET_DIR=/tmp/editor-target \
+    python3 scripts/build_editor.py --reuse-web /bundle
 
 FROM node:22-bookworm-slim AS web
 WORKDIR /build/vue-frontend

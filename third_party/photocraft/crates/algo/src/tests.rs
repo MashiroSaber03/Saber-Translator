@@ -1,5 +1,81 @@
 use super::*;
 use photocraft_color::{PixelFormat, SampleType};
+mod adversarial_native;
+mod ext;
+mod mosaic;
+mod selection_mix;
+
+#[test]
+fn small_local_filters_reserve_the_clipped_window() {
+    let page = Rect::new(0, 0, 4096, 4096);
+    let patch = Rect::new(40, 50, 104, 98);
+    let blur = FilterParams::GaussianBlur { radius: 4.0 };
+    let bytes = working_bytes(&blur, patch, page, 4);
+    assert!(bytes < 1 << 20, "a small selection fits the minimum transient allowance");
+    assert!(bytes >= patch.size().area() * 16 * 3, "still admits the result buffers");
+    assert!(working_bytes(&FilterParams::GaussianBlur { radius: 300.0 }, patch, page, 4) > 1 << 20, "the halo still counts");
+}
+
+#[test]
+fn relight_admission_tracks_the_document_dependent_working_set() {
+    let params = FilterParams::Relight { angle: 0.0, elevation: 45.0, intensity: 50.0, ambient: 50.0, warmth: 0.0, softness: 100.0 };
+    let small = Rect::new(0, 0, 128, 128);
+    let large = Rect::new(0, 0, 86400, 43200);
+    assert!(working_bytes(&params, small, small, 4) < working_bytes(&params, small, large, 4));
+    assert_eq!(working_bytes(&params, Rect::EMPTY, large, 4), 0);
+    // A tiny image must not reserve the 256 MiB group budget three times over.
+    let tiny = Rect::new(0, 0, 24, 18);
+    assert!(working_bytes(&params, tiny, tiny, 4) < 64 << 20, "{}", working_bytes(&params, tiny, tiny, 4));
+}
+
+/// Shape Blur admits each worker's f64 prefix sums over its halo-expanded tile, and a custom
+/// shape also the kernel mask it keeps for the whole run and its worst-case coverage runs.
+#[test]
+fn shape_blur_admission_counts_prefix_sums_and_the_retained_kernel() {
+    let area = Rect::new(0, 0, 4096, 4096);
+    let radius = 100.0f32;
+    let plain = FilterParams::ShapeBlur { radius, shape: BlurShape::Circle };
+    let Halo::Radius(reach) = plain.halo_for(area) else { panic!("Shape Blur has a radius halo") };
+    let threads = rayon::current_num_threads().max(1) as u64;
+    let tile = auto_tile(&plain, area) as u64;
+    let window = tile + 2 * reach as u64;
+    // The float windows every radius filter admits (4 channels of f32), then the f64 prefix sums.
+    let windows = (area.size().area() * 16).min(RESULT_BUDGET as u64) * 3 + (window * window + tile * tile * 3) * 16 * threads;
+    let prefix = (window + 1) * (window + 1) * 4 * 8 * threads;
+    assert_eq!(working_bytes(&plain, area, area, 4), windows + prefix);
+
+    let size = (2 * shape_blur::radius(radius).ceil() as usize + 1) as i32;
+    let mask = Image { rect: Rect::new(0, 0, size, size), ch: 1, data: vec![1.0; (size * size) as usize] };
+    let custom = FilterParams::CustomShapeBlur { radius, kernel: Some(std::sync::Arc::new(mask)) };
+    let kernel = (size * size) as u64 * 4 + shape_blur::max_spans(size as usize) as u64 * 20;
+    assert_eq!(working_bytes(&custom, area, area, 4), working_bytes(&plain, area, area, 4) + kernel);
+    // Unresolved, it holds no kernel yet.
+    assert_eq!(working_bytes(&FilterParams::CustomShapeBlur { radius, kernel: None }, area, area, 4), working_bytes(&plain, area, area, 4));
+}
+
+/// Only as many workers as there are tiles hold a tile's windows at once: a 24 MP Shape Blur
+/// at radius 500 (24 tiles of 1024 px) counts 24 workers' windows, not one per thread.
+#[test]
+fn radius_filter_admission_counts_no_more_workers_than_tiles() {
+    let area = Rect::new(0, 0, 6000, 4000);
+    let plain = FilterParams::ShapeBlur { radius: 500.0, shape: BlurShape::Heart };
+    let Halo::Radius(reach) = plain.halo_for(area) else { panic!("Shape Blur has a radius halo") };
+    let tile = auto_tile(&plain, area) as u64;
+    let tiles = 6000u64.div_ceil(tile) * 4000u64.div_ceil(tile);
+    let workers = (rayon::current_num_threads().max(1) as u64).min(tiles);
+    let window = tile + 2 * reach as u64;
+    let windows = (area.size().area() * 16).min(RESULT_BUDGET as u64) * 3 + (window * window + tile * tile * 3) * 16 * workers;
+    let prefix = (window + 1) * (window + 1) * 4 * 8 * workers;
+    assert_eq!(working_bytes(&plain, area, area, 4), windows + prefix);
+    // One tile: one worker, whatever the thread count.
+    let small = Rect::new(0, 0, 200, 200);
+    let one = FilterParams::ShapeBlur { radius: 10.0, shape: BlurShape::Circle };
+    let Halo::Radius(r) = one.halo_for(small) else { panic!("Shape Blur has a radius halo") };
+    let t = u64::from(small.width());
+    let w = t + 2 * r as u64;
+    let single = (small.size().area() * 16).min(RESULT_BUDGET as u64) * 3 + (w * w + t * t * 3) * 16 + (w + 1) * (w + 1) * 4 * 8;
+    assert_eq!(working_bytes(&one, small, small, 4), single);
+}
 
 fn fmt(s: SampleType) -> PixelFormat {
     PixelFormat::new(ColorMode::Rgb, s, true)
@@ -45,6 +121,8 @@ fn all_filters() -> Vec<FilterParams> {
         FilterParams::SmartSharpen { amount: 100.0, radius: 1.0, reduce_noise: 20.0 },
         FilterParams::HighPass { radius: 3.0 },
         FilterParams::AddNoise { amount: 25.0, distribution: Distribution::Gaussian, monochromatic: false, seed: 3 },
+        FilterParams::AddNoise { amount: 25.0, distribution: Distribution::Uniform, monochromatic: true, seed: 3 },
+        FilterParams::AddNoise { amount: 25.0, distribution: Distribution::Gaussian, monochromatic: true, seed: 3 },
         FilterParams::Median { radius: 2.0 },
         FilterParams::DustAndScratches { radius: 2.0, threshold: 10.0 },
         FilterParams::Minimum { radius: 1.0, preserve: Preserve::Squareness },
@@ -88,6 +166,27 @@ fn radial_blur_quality_defaults_for_older_serialized_parameters() {
     });
     let decoded: FilterParams = serde_json::from_value(params).unwrap();
     assert_eq!(decoded, FilterParams::RadialBlur { amount: 20.0, method: RadialMethod::Spin, quality: RadialQuality::Good, center_x: 0.5, center_y: 0.5 });
+}
+
+#[test]
+fn nonpositive_tile_sizes_match_one_pixel_tiles() {
+    let area = Rect::new(0, 0, 4, 3);
+    for depth in [SampleType::U8, SampleType::U16, SampleType::F32] {
+        let source = pattern(depth, area);
+        for params in all_filters().into_iter().chain([FilterParams::ShapeBlur { radius: 3.0, shape: BlurShape::Star }]) {
+            let expected = apply_tiled(&source, &params, area, area, None, 1, Some(area));
+            for tile in [0, -64, i32::MIN] {
+                let actual = apply_tiled(&source, &params, area, area, None, tile, Some(area));
+                assert_eq!(actual.read_region(area), expected.read_region(area), "{}: {depth:?}, tile={tile}", params.label());
+                let cancellable = apply_tiled_with(&source, &params, area, area, None, tile, Some(area), &photocraft_raster::Interrupt::NONE)
+                    .expect("a nonpositive tile size is normalized, not rejected");
+                assert_eq!(cancellable.read_region(area), expected.read_region(area), "{}: {depth:?}, tile={tile}", params.label());
+                let cancelled = photocraft_raster::Interrupt::cancel_only(&|| true);
+                assert!(apply_tiled_with(&source, &params, area, area, None, tile, Some(area), &cancelled).is_none());
+            }
+        }
+        assert_eq!(source.read_region(area), pattern(depth, area).read_region(area));
+    }
 }
 
 #[test]
@@ -205,24 +304,49 @@ fn high_pass_of_flat_is_mid_gray() {
     assert!((p[0] - 0.5).abs() < 1e-5 && (p[1] - 0.5).abs() < 1e-5);
 }
 
+/// Both noise distributions preserve alpha and share a seeded value across color channels.
 #[test]
 fn noise_is_deterministic_monochrome_and_centred() {
-    let s = flat(SampleType::F32, R, [0.5, 0.5, 0.5, 1.0]);
-    let p = FilterParams::AddNoise { amount: 50.0, distribution: Distribution::Uniform, monochromatic: true, seed: 1 };
-    let a = run(&s, &p);
-    assert_eq!(a, run(&s, &p));
-    let v = a.read_region(R);
-    let mut mean = 0.0;
-    for px in v.as_chunks::<4>().0 {
-        assert_eq!(px[0], px[1]);
-        assert_eq!(px[1], px[2]);
-        assert!((px[0] - 0.5).abs() <= 0.25 + 1e-6);
-        mean += px[0];
+    for distribution in [Distribution::Uniform, Distribution::Gaussian] {
+        let s = flat(SampleType::F32, R, [0.5, 0.5, 0.5, 1.0]);
+        let p = FilterParams::AddNoise { amount: 50.0, distribution, monochromatic: true, seed: 1 };
+        let a = run(&s, &p);
+        assert_eq!(a, run(&s, &p));
+        let v = a.read_region(R);
+        let mut mean = 0.0;
+        for px in v.as_chunks::<4>().0 {
+            assert_eq!(px[0], px[1]);
+            assert_eq!(px[1], px[2]);
+            if matches!(distribution, Distribution::Uniform) {
+                assert!((px[0] - 0.5).abs() <= 0.25 + 1e-6);
+            }
+            assert_eq!(px[3], 1.0);
+            mean += px[0];
+        }
+        mean /= (v.len() / 4) as f32;
+        assert!((mean - 0.5).abs() < 0.03, "{mean}");
+        let other_seed = run(&s, &FilterParams::AddNoise { amount: 50.0, distribution, monochromatic: true, seed: 2 });
+        assert_ne!(a, other_seed);
     }
-    mean /= (v.len() / 4) as f32;
-    assert!((mean - 0.5).abs() < 0.03, "{mean}");
-    let other_seed = run(&s, &FilterParams::AddNoise { amount: 50.0, distribution: Distribution::Uniform, monochromatic: true, seed: 2 });
-    assert_ne!(a, other_seed);
+}
+
+/// RGB8 goldens from 799e1296's original Add Noise, before monochrome sampling was hoisted.
+#[test]
+fn monochrome_noise_matches_original_rgb8_bytes() {
+    let area = Rect::new(0, 0, 3, 2);
+    let mut source = Surface::new(PixelFormat::new(ColorMode::Rgb, SampleType::U8, false));
+    source.fill_rect(area, &[0.5, 0.5, 0.5]);
+    let rgb_bytes = |surface: &Surface| surface.read_region(area).iter().map(|v| (v * 255.0).round() as u8).collect::<Vec<_>>();
+    let cases: [(Distribution, [u8; 18]); 2] = [
+        (Distribution::Uniform, [65, 65, 65, 96, 96, 96, 134, 134, 134, 67, 67, 67, 86, 86, 86, 118, 118, 118]),
+        (Distribution::Gaussian, [105, 105, 105, 104, 104, 104, 117, 117, 117, 103, 103, 103, 167, 167, 167, 136, 136, 136]),
+    ];
+    for (distribution, expected) in cases {
+        let monochrome = apply(&source, &FilterParams::AddNoise { amount: 50.0, distribution, monochromatic: true, seed: 1 }, area, area, None);
+        assert_eq!(rgb_bytes(&monochrome).as_slice(), expected.as_slice(), "{distribution:?}");
+        let colored = apply(&source, &FilterParams::AddNoise { amount: 50.0, distribution, monochromatic: false, seed: 1 }, area, area, None);
+        assert!(rgb_bytes(&colored).as_chunks::<3>().0.iter().any(|pixel| pixel[0] != pixel[1] || pixel[1] != pixel[2]), "{distribution:?}");
+    }
 }
 
 #[test]
@@ -246,6 +370,32 @@ fn minimum_maximum_spread() {
     assert!((mx.pixel(12, 10)[0] - 0.5).abs() < 1e-6);
     let mn = run(&s, &FilterParams::Minimum { radius: 1.0, preserve: Preserve::Squareness });
     assert!((mn.pixel(10, 10)[0] - 0.5).abs() < 1e-6);
+}
+
+/// CMYK samples are ink, so Maximum spreads paper white and Minimum spreads ink, as Photoshop
+/// does: Maximum r 1 removes a 1-px C 100% line on white, Minimum widens it to 3 px. Alpha keeps
+/// the usual polarity (Maximum grows opaque areas, Minimum grows transparent ones).
+#[test]
+fn minimum_maximum_treat_cmyk_as_ink() {
+    for depth in [SampleType::U8, SampleType::U16, SampleType::F32] {
+        let mut s = Surface::new(PixelFormat::new(ColorMode::Cmyk, depth, true));
+        s.fill_rect(R, &[0.0, 0.0, 0.0, 0.0, 1.0]);
+        s.fill_rect(Rect::new(20, 0, 21, 30), &[1.0, 0.0, 0.0, 0.0, 1.0]);
+        s.write_pixel(5, 5, &[0.0, 0.0, 0.0, 0.0, 0.0]);
+        for preserve in [Preserve::Squareness, Preserve::Roundness] {
+            let mx = run(&s, &FilterParams::Maximum { radius: 1.0, preserve });
+            for x in 17..24 {
+                assert!(mx.pixel(x, 15)[0].abs() < 1e-6, "{depth:?} {preserve:?} Maximum C at x {x}: {:?}", mx.pixel(x, 15));
+            }
+            assert!((mx.pixel(5, 5)[4] - 1.0).abs() < 1e-6, "{depth:?} {preserve:?} Maximum grows alpha");
+            let mn = run(&s, &FilterParams::Minimum { radius: 1.0, preserve });
+            for x in 17..24 {
+                let want = if (19..=21).contains(&x) { 1.0 } else { 0.0 };
+                assert!((mn.pixel(x, 15)[0] - want).abs() < 1e-6, "{depth:?} {preserve:?} Minimum C at x {x}: {:?}", mn.pixel(x, 15));
+            }
+            assert!(mn.pixel(6, 5)[4].abs() < 1e-6, "{depth:?} {preserve:?} Minimum shrinks alpha");
+        }
+    }
 }
 
 #[test]
@@ -414,6 +564,24 @@ fn twirl_keeps_centre_and_outside() {
     assert_ne!(out.pixel(20, 12), s.pixel(20, 12));
 }
 
+/// #5643: on a wide image Twirl, Pinch and Spherize fill the ellipse inscribed in the bounds, as
+/// Photoshop's do, not just a circle fitted to the height: a point near the left and right edges
+/// on the middle row changes, the corners don't, and a square still uses its inscribed circle.
+#[test]
+fn round_distortions_fill_the_inscribed_ellipse() {
+    let b = Rect::new(0, 0, 80, 40);
+    let s = pattern(SampleType::F32, b);
+    for p in [FilterParams::Twirl { angle: 180.0 }, FilterParams::Pinch { amount: 80.0 }, FilterParams::Spherize { amount: 80.0, mode: SpherizeMode::Normal }] {
+        let out = apply(&s, &p, b, b, None);
+        // 30 px left of centre on the middle row: outside the old 20 px circle, inside the ellipse.
+        assert_ne!(out.pixel(10, 21), s.pixel(10, 21), "{p:?}");
+        assert_ne!(out.pixel(69, 18), s.pixel(69, 18), "{p:?}");
+        for (x, y) in [(0, 0), (79, 0), (0, 39), (79, 39)] {
+            assert_eq!(out.pixel(x, y), s.pixel(x, y), "{p:?}: corner ({x}, {y}) is outside the ellipse");
+        }
+    }
+}
+
 #[test]
 fn motion_blur_spreads_along_angle_only() {
     let mut s = flat(SampleType::F32, R, [0.0, 0.0, 0.0, 1.0]);
@@ -573,5 +741,36 @@ fn mix_selection_reads_the_selection_once_per_tile() {
         mix_selection(&mut a, t, &sel, &orig, alpha);
         mix_selection_reference(&mut b, t, &sel, &orig, alpha);
         assert!(a.iter().zip(&b).all(|(x, y)| x.to_bits() == y.to_bits()), "alpha {alpha}: results differ");
+    }
+}
+
+#[test]
+fn blur_halos_follow_the_clamped_radius_and_never_overflow() {
+    let smart = |radius| FilterParams::SmartBlur { radius, threshold: 25.0, quality: BlurQuality::default(), mode: SmartBlurMode::default() };
+    assert_eq!(smart(1e9).halo(), Halo::Radius(101));
+    assert_eq!(smart(f32::INFINITY).halo(), Halo::Radius(101));
+    let gaussian = FilterParams::GaussianBlur { radius: f32::INFINITY };
+    assert_eq!(gaussian.halo(), Halo::Radius(i32::MAX));
+}
+
+/// Radial Blur reads past the frame as its edge pixels, as Photoshop does (#10542): a Spin arc
+/// leaves the canvas near the corners, and an opaque layer stays opaque there instead of fading.
+/// Photoshop 2025, Spin 10 on an opaque 200 × 200 layer: every pixel keeps full alpha.
+#[test]
+fn radial_spin_keeps_an_opaque_layer_opaque_at_the_corners() {
+    let b = Rect::new(0, 0, 64, 64);
+    let mut src = crate::image::Image::new(b, 4);
+    for px in src.data.as_chunks_mut::<4>().0 {
+        px.copy_from_slice(&[0.8, 0.5, 0.2, 1.0]);
+    }
+    let ctx = Ctx { bounds: b, mode: photocraft_color::ColorMode::Rgb, alpha: true };
+    for method in [RadialMethod::Spin, RadialMethod::Zoom] {
+        let params = FilterParams::RadialBlur { amount: 10.0, method, quality: RadialQuality::Good, center_x: 0.5, center_y: 0.5 };
+        let out = kernel(&params, &src, b, &ctx);
+        for (i, px) in out.as_chunks::<4>().0.iter().enumerate() {
+            let (x, y) = (i % 64, i / 64);
+            assert!((px[3] - 1.0).abs() < 1e-5, "{method:?} at ({x}, {y}): alpha {}", px[3]);
+            assert!((px[0] - 0.8).abs() < 1e-5, "{method:?} at ({x}, {y}): red {}", px[0]);
+        }
     }
 }

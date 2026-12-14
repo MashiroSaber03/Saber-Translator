@@ -540,8 +540,10 @@ def test_gray_manga_supports_colour_without_changing_background(content_platform
     with engine.connect() as connection:
         rendered = editor.prepare(connection, page, render=True, text_only=True)
         repaired = editor.prepare(connection, page, repair=upload.getvalue())
-    repair_layer = _manifest(repaired.document)['document']['layers'][0]
-    assert repair_layer['content']['surface']['format']['mode'] == 'Rgb'
+    layers = _manifest(repaired.document)['document']['layers']
+    assert layers[0]['content']['surface']['format']['mode'] == 'Rgb'
+    text_layer = next(layer for layer in layers if layer['content']['kind'] == 'text')
+    assert text_layer['effects']['items'][0]['Stroke']['position'] == 'Outside'
     with Image.open(BytesIO(rendered.text)) as overlay:
         pixels = list(overlay.convert('RGBA').get_flattened_data())
         assert any(r > g + 60 and r > b + 60 and a > 200 for r, g, b, a in pixels)
@@ -721,6 +723,8 @@ def test_native_routes_keep_public_ownership_and_csrf_checks(public_platform):
         data={'baseRevision': '1', 'file': (BytesIO(loaded.data), 'page.pcraft')})
     assert missing_csrf.status_code == 403
     assert platform['app'].test_client().get('/api/v2/editor/fonts', base_url=PUBLIC_BASE).status_code == 401
+    fonts = alice.get('/api/v2/editor/fonts', base_url=PUBLIC_BASE).get_json()['items']
+    assert fonts and all(font['style']['font_family'] in font['names'] for font in fonts)
 
 
 def test_editor_wasm_policy_does_not_relax_other_pages(public_platform, tmp_path, monkeypatch):

@@ -6,13 +6,14 @@ import json
 import os
 from pathlib import Path
 import threading
+from types import SimpleNamespace
 from urllib.error import HTTPError
 from urllib.request import urlopen
 from zipfile import ZipFile
 
 import pytest
 
-from scripts.build_editor import package_runtime, source_fingerprint
+from scripts.build_editor import package_runtime, reuse_web, source_fingerprint
 from src.backend_v2 import editor_runtime as runtime
 
 
@@ -29,7 +30,10 @@ def write_runtime(root, build):
 
 
 @pytest.fixture
-def checkout(tmp_path):
+def checkout(tmp_path, monkeypatch):
+    # Create the published Windows package even when running the tests on Linux.
+    monkeypatch.setattr(runtime, "platform", SimpleNamespace(system=lambda: "Windows", machine=lambda: "AMD64"))
+    monkeypatch.setattr(runtime, "NATIVE_EDITOR", runtime.WINDOWS_EDITOR)
     root = tmp_path / "source checkout 中文"
     root.mkdir()
     (root / "editor-runtime.json").write_text(json.dumps({"build": BUILD}), encoding="utf-8")
@@ -76,6 +80,33 @@ def serve_bundle(tmp_path, monkeypatch, build=BUILD, *, transform=None, bad_chec
         server.shutdown()
         server.server_close()
         thread.join(5)
+
+
+@pytest.mark.parametrize("local", [True, False])
+def test_docker_reuses_only_the_verified_web_files(checkout, tmp_path, monkeypatch, local):
+    native = checkout / "native/saber-editor"
+    native.parent.mkdir()
+    native.write_bytes(b"linux")
+    with serve_bundle(tmp_path, monkeypatch) as (requests, archive):
+        monkeypatch.setattr(runtime.platform, "system", lambda: "Linux")
+        monkeypatch.setattr(runtime, "NATIVE_EDITOR", native.relative_to(checkout))
+        assert reuse_web(checkout, archive.parent if local else tmp_path, BUILD)
+        assert len(requests) == (0 if local else 2)
+        assert (checkout / runtime.WEB_ROOT / "photocraft_bg.wasm").read_bytes() == (
+            tmp_path / "built" / runtime.WEB_ROOT / "photocraft_bg.wasm"
+        ).read_bytes()
+        assert list(native.parent.iterdir()) == [native]
+        assert native.read_bytes() == b"linux"
+        with pytest.raises(RuntimeError, match="Windows x64"):
+            runtime.ensure_editor_runtime(root=checkout, bundle=archive)
+
+
+def test_docker_compiles_unpublished_web_but_rejects_damaged_package(checkout, tmp_path, monkeypatch):
+    with serve_bundle(tmp_path, monkeypatch, bad_checksum=True) as (_, archive):
+        assert not reuse_web(checkout, tmp_path, NEXT_BUILD)
+        with pytest.raises(ValueError, match="校验失败"):
+            reuse_web(checkout, archive.parent, BUILD)
+    assert not (checkout / runtime.WEB_ROOT).exists()
 
 
 def test_first_start_downloads_one_pair_and_repeated_start_works_offline(checkout, tmp_path, monkeypatch):
@@ -266,6 +297,25 @@ def test_launcher_aborts_before_children_or_database_when_runtime_preparation_fa
     assert not (root / "saber.sqlite3").exists()
 
 
+def test_bundle_includes_only_imported_web_snippets(checkout, tmp_path):
+    built = tmp_path / "built"
+    write_runtime(built, BUILD)
+    web = built / runtime.WEB_ROOT
+    snippet = Path("snippets/eframe-1013abc/inline0.js")
+    (web / snippet).parent.mkdir(parents=True)
+    (web / snippet).write_bytes(b"export function listen() {}")
+    (web / snippet.with_name("inline1.js")).write_bytes(b"stale")
+    (web / "photocraft.js").write_text(f"import {{ listen }} from './{snippet.as_posix()}';", encoding="ascii")
+    (built / runtime.STAMP).write_text(json.dumps(runtime.runtime_stamp(built, BUILD)), encoding="utf-8")
+    archive = package_runtime(built, tmp_path / "out", BUILD)
+    runtime.ensure_editor_runtime(root=checkout, bundle=archive)
+    installed = checkout / runtime.WEB_ROOT / snippet
+    assert installed.read_bytes() == (web / snippet).read_bytes()
+    assert not installed.with_name("inline1.js").exists()
+    installed.unlink()
+    assert not runtime.runtime_ready(checkout, BUILD)
+
+
 def test_frozen_packages_do_not_read_manifest_or_contact_network(monkeypatch, tmp_path):
     monkeypatch.setattr(runtime.sys, "frozen", True, raising=False)
     runtime.ensure_editor_runtime(root=tmp_path / "does-not-exist")
@@ -277,7 +327,8 @@ def test_build_fingerprint_matches_lf_and_crlf_checkout(tmp_path):
     source = root / "third_party/photocraft"
     manifests = [path.relative_to(root) for group in ("apps", "crates")
                  for path in (source / group).glob("*/Cargo.toml")]
-    for relative in ("third_party/photocraft/Cargo.toml", "third_party/photocraft/Cargo.lock", *manifests,
+    for relative in ("third_party/photocraft/Cargo.toml", "third_party/photocraft/Cargo.lock",
+                     "third_party/photocraft/rust-toolchain.toml", *manifests,
                      "third_party/photocraft/crates/text/src/layout.rs", "scripts/build_editor.py",
                      "scripts/editor/host.js", "scripts/editor/index.html", "src/backend_v2/editor_runtime.py",
                      ".github/workflows/editor-runtime.yml", "third_party/photocraft/contributors/contributors.json",

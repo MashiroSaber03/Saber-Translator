@@ -7,12 +7,21 @@ license.workspace = true
 [lints]
 workspace = true
 
+[features]
+# craft's component derives gate their story-suite registrations on a crate's own `suite` feature
+# (storytold/craft-libs#2363); without one they need craft's test kit in every build. PhotoCraft runs
+# no craft story suite, so this stays off.
+suite = ["craft/suite"]
+
 [dependencies]
+chrono = { workspace = true }
 craft-print = { workspace = true }
-craft-ui = { workspace = true }
+craft-xml = { workspace = true }
+craft = { workspace = true, features = ["ui", "layers", "color-ui", "draw", "imaging", "window", "keymap", "automation", "theme-store", "print", "menu", "timeline", "text", "text-font-picker", "font-catalog", "font-manager", "quit", "cms", "tracked-serde"] }
+# Interface translations over the embedded craft-i18n catalogs (`build.rs`, `src/i18n.rs`).
+craft-i18n = { workspace = true }
 photocraft-geom = { workspace = true }
 photocraft-color = { workspace = true }
-photocraft-cms = { workspace = true }
 photocraft-raster = { workspace = true }
 photocraft-doc = { workspace = true }
 photocraft-compose = { workspace = true }
@@ -29,42 +38,75 @@ photocraft-paint = { workspace = true }
 photocraft-format = { workspace = true }
 # Decoding the brand mark's PNG (`brand.rs`); already linked through photocraft-io.
 photocraft-codecs = { workspace = true }
-egui = { workspace = true }
-egui_extras = { version = "0.36", default-features = false, features = ["svg"] }
-eframe = { workspace = true, features = ["wgpu", "accesskit"] }
+photocraft-formats = { workspace = true }
+# Reading embedded thumbnail resources (1036/1033) for recent files in Home screen.
+craft-psd = { workspace = true }
+# `serde`: the dialog state the control channel and the saved memories read holds `egui::Id`s. Asked for
+# here so this crate builds on its own (`cargo test -p photocraft-ui-egui`) and in the browser build.
+egui = { workspace = true, features = ["serde"] }
+egui_extras = { version = "0.37", default-features = false, features = ["svg"] }
+eframe = { workspace = true, features = ["wgpu", "accesskit", "clipboard"] }
+rustc-hash = { workspace = true }
 serde = { workspace = true }
 serde_json = { workspace = true }
+# The tables of craft-host's `SectionStore` (`app/framework.rs`); already linked through craft-host.
+toml = { version = "1.1", default-features = false, features = ["std", "serde"] }
 log = { workspace = true }
-base64 = "0.22"
-# Inflating the translation catalogs, stored deflated (build.rs); already linked through photocraft-io.
-flate2 = { workspace = true }
+base64 = "0.23"
+# Reading Contact Sheet II settings files (`contact_sheet_settings_file.rs`); already linked through photocraft-io.
+roxmltree = "0.21"
+unicode-normalization = "0.1"
+web-time = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+# `FilePanels::pump_with`: rfd's folder picker and file paths exist on native only. Agents in the
+# open window (`craft::automation::agents`: the link, the launcher's switch, the Agents page) too.
+# RAW Develop's Done moves raws marked for deletion to the system's trash (`platform-trash`).
+craft = { workspace = true, features = ["dialogs", "update", "automation-agents", "platform-trash"] }
 rayon = { workspace = true }
 # Safe native UI-language APIs (Windows/macOS); no subprocess or web dependency.
 sys-locale = "=0.3.2"
 
-# Installed RAM for the GPU memory budget (`gpu_canvas::physical_memory`): the safe binding the
-# desktop app already uses, pinned to the same version.
+# Installed RAM for the GPU memory budget (`gpu_canvas::physical_memory`) and the user's decimal
+# symbol (`i18n::decimal_separator`, a registry read): the safe binding the desktop app already
+# uses, pinned to the same version.
 [target.'cfg(target_os = "windows")'.dependencies]
-winsafe = { version = "=0.0.29", default-features = false, features = ["kernel"] }
+winsafe = { version = "=0.0.29", default-features = false, features = ["kernel", "dxgi", "advapi", "user"] }
+# Share window on Windows (`dialogs/export_dialog.rs`, `share`). Pinned like winsafe above.
+robius-share = "=0.3.0"
+
+# Safe physical display dimensions for View > Actual Size. Both are already in the lockfile.
+[target.'cfg(target_os = "macos")'.dependencies]
+core-graphics = "=0.23.2"
+
+[target.'cfg(target_os = "linux")'.dependencies]
+x11rb = { version = "=0.13.2", features = ["randr"] }
 
 [dev-dependencies]
-# egui's own default fonts in tests: the oracle for egui_fonts.rs, and contexts made with
-# `Context::default()` (no install_fonts) can lay out text.
-egui = { workspace = true, features = ["default_fonts"] }
+photocraft-io = { workspace = true, features = ["testgen"] }
+# egui's own default fonts in tests, so contexts made with `Context::default()` (no
+# install_fonts) can lay out text.
+egui = { workspace = true, features = ["default_fonts", "monochrome_emoji_fonts"] }
 # Synthetic raw files for the open-time Camera Raw dialog tests.
 photocraft-raw = { workspace = true, features = ["testgen"] }
 egui_kittest = { workspace = true, features = ["wgpu", "snapshot", "eframe"] }
 # Benchmark helpers for the `--json` benches `cargo xtask perf` runs (in-process RSS, percentiles).
 photocraft-testkit = { workspace = true }
-# Only for examples/perf_scenarios.rs (a 500-brush .abr for the #210 import row).
-photocraft-psd = { workspace = true }
+# examples/perf_scenarios.rs (a 500-brush .abr for the #210 import row) and large_file_bench.rs
+# (the generated 2 GB PSD and 4.4 GB PSB of P20, `fixtures`).
+craft-psd = { workspace = true, features = ["testgen"] }
+# Isolated, self-cleaning folders for filesystem tests (the LUT folder, #6558).
+tempfile = "3"
+# The framework's test helpers, e.g. the thumbnail and fx badge rects of a Layers panel row
+# (`craft::layers::testing`), and the in-memory settings files (`craft::settings::testing`).
+craft = { workspace = true, features = ["screen-testing", "settings-testing"] }
+# The prefs tests write a saved settings file (`toml::to_string`).
+toml = { version = "1.1", default-features = false, features = ["std", "serde", "display"] }
 
 [build-dependencies]
-# Deflates the translation catalogs and egui's default fonts (build.rs); already linked at run time to inflate them.
-flate2 = { workspace = true }
-# egui's default fonts, deflated by build.rs for egui_fonts.rs (the same version egui uses).
-epaint_default_fonts = "0.36"
 serde_json = { workspace = true }
 toml = "1"
+
+[[example]]
+name = "flat_open_bench"
+test = true

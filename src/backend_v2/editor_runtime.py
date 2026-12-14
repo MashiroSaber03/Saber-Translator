@@ -8,6 +8,7 @@ import json
 import os
 from pathlib import Path
 import platform
+import re
 import shutil
 import sys
 from tempfile import TemporaryDirectory
@@ -20,6 +21,8 @@ from src.backend_v2.paths import project_root
 
 WEB_ROOT = Path("src/backend_v2/static/photocraft")
 STAMP = Path("native/editor-runtime.json")
+WINDOWS_EDITOR = Path("native/saber-editor.exe")
+NATIVE_EDITOR = WINDOWS_EDITOR if os.name == "nt" else WINDOWS_EDITOR.with_suffix("")
 RUNTIME_REPOSITORY = "MashiroSaber03/Saber-Translator-Runtimes"
 LEGACY_REPOSITORY = "MashiroSaber03/Saber-Translator"
 NOTICE_FILES = (
@@ -27,23 +30,31 @@ NOTICE_FILES = (
     "assets/fonts/OFL-Inter.txt", "assets/fonts/OFL-JetBrainsMono.txt",
     "assets/icons/LICENSE-lucide.txt", "assets/icons/LICENSE-symmetry-axes.txt",
     "assets/icons/LICENSE-noun-magnetic-lasso.txt", "assets/dict/LICENSE-SCOWL.txt",
-    "crates/ui-egui/src/i18n/LICENSE-translations.txt",
+    "assets/app-icon/LICENSE.txt", "crates/ui-egui/src/LICENSE-solarized.txt",
+    "crates/algo/data/LICENSE-libfacedetection.txt", "craft-i18n.rev",
+    "assets/craft-i18n/LICENSE-MIT", "assets/craft-i18n/LICENSE-APACHE", "assets/craft-i18n/ATTRIBUTION.md",
 )
 
 
-def platform_name() -> str:
+def require_windows_x64() -> None:
     system, machine = platform.system(), platform.machine().lower()
     if system != "Windows" or machine not in {"amd64", "x86_64"}:
         raise RuntimeError("当前预编译编辑内核支持 Windows x64；其他平台请使用 scripts/build_editor.py 构建")
-    return "windows-x86_64"
 
 
-def runtime_files() -> tuple[Path, ...]:
-    native = Path("native/saber-editor.exe" if os.name == "nt" else "native/saber-editor")
-    return (native, *(WEB_ROOT / name for name in (
+def runtime_files(root: Path | ZipFile | None = None, *, native: Path | None = None) -> tuple[Path, ...]:
+    # wasm-bindgen imports inline JS under a build-specific directory. Only ship
+    # modules referenced by this build, never stale files from a previous run.
+    snippets = set()
+    if root is not None:
+        script = WEB_ROOT / "photocraft.js"
+        glue = root.read(script.as_posix()) if isinstance(root, ZipFile) else (root / script).read_bytes()
+        snippets = set(re.findall(rb"""["']\./(snippets/[\w-]+/inline\d+\.js)["']""", glue))
+    return (native or NATIVE_EDITOR, *(WEB_ROOT / name for name in (
         "index.html", "host.js", "photocraft.js", "photocraft_bg.wasm",
         "photocraft.d.ts", "photocraft_bg.wasm.d.ts",
-    )), *(Path("native/licenses") / name for name in NOTICE_FILES))
+    )), *(WEB_ROOT / name.decode("ascii") for name in sorted(snippets)),
+            *(Path("native/licenses") / name for name in NOTICE_FILES))
 
 
 def checksum(path: Path) -> str:
@@ -51,16 +62,16 @@ def checksum(path: Path) -> str:
         return hashlib.file_digest(handle, "sha256").hexdigest()
 
 
-def runtime_stamp(root: Path, build: str) -> dict:
+def runtime_stamp(root: Path, build: str, *, native: Path | None = None) -> dict:
     return {"build": build, "files": {
-        path.as_posix(): checksum(root / path) for path in runtime_files()
+        path.as_posix(): checksum(root / path) for path in runtime_files(root, native=native)
     }}
 
 
-def runtime_ready(root: Path, build: str) -> bool:
+def runtime_ready(root: Path, build: str, *, native: Path | None = None) -> bool:
     try:
         recorded = json.loads((root / STAMP).read_text("utf-8"))
-        return isinstance(recorded, dict) and recorded.get("build") == build and recorded == runtime_stamp(root, build)
+        return isinstance(recorded, dict) and recorded.get("build") == build and recorded == runtime_stamp(root, build, native=native)
     except (OSError, ValueError):
         return False
 
@@ -73,7 +84,8 @@ def pinned_build(root: Path) -> str:
 
 
 def bundle_name(build: str) -> str:
-    return f"saber-editor-{build}-{platform_name()}.zip"
+    # The published ZIP pairs the Windows program with a platform-independent web editor.
+    return f"saber-editor-{build}-windows-x86_64.zip"
 
 
 def bundle_url(build: str, repository: str = RUNTIME_REPOSITORY) -> str:
@@ -89,7 +101,7 @@ def _install(root: Path, staged: Path) -> None:
     backup = staged.parent / "previous"
     installed = []
     try:
-        for relative in (*runtime_files(), STAMP):
+        for relative in (*runtime_files(staged), STAMP):
             target = root / relative
             target.parent.mkdir(parents=True, exist_ok=True)
             if target.is_file():
@@ -141,13 +153,15 @@ def unpack_runtime_bundle(archive_path: Path, staged: Path, build: str) -> None:
         expected = _expected_checksum(sidecar.read(1024))
     if checksum(archive_path) != expected:
         raise ValueError("编辑内核下载不完整或校验失败")
-    allowed = {path.as_posix() for path in (*runtime_files(), STAMP)}
     with ZipFile(archive_path) as archive:
-        if (set(archive.namelist()) != allowed or len(archive.infolist()) != len(allowed)
-                or sum(item.file_size for item in archive.infolist()) > 512 * 1024 * 1024):
+        entries = archive.infolist()
+        names = {item.filename for item in entries}
+        if ((WEB_ROOT / "photocraft.js").as_posix() not in names or len(names) != len(entries)
+                or sum(item.file_size for item in entries) > 512 * 1024 * 1024
+                or names != {path.as_posix() for path in (*runtime_files(archive, native=WINDOWS_EDITOR), STAMP)}):
             raise ValueError("编辑内核包的文件清单不正确")
-        archive.extractall(staged)
-    if not runtime_ready(staged, build):
+        archive.extractall(staged, members=entries)
+    if not runtime_ready(staged, build, native=WINDOWS_EDITOR):
         raise ValueError("编辑内核包与当前源码不匹配或内容损坏")
 
 
@@ -160,6 +174,7 @@ def ensure_editor_runtime(
     build = pinned_build(root)
     if bundle is None and runtime_ready(root, build):
         return
+    require_windows_x64()
     url = bundle_url(build)
     # Reuse the project's OS lock; different data directories share these binaries.
     from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock

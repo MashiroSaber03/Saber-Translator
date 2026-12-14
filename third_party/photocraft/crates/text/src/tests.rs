@@ -1,6 +1,6 @@
 use photocraft_color::{Color, PixelFormat, SampleType};
 use photocraft_doc::TextLayer;
-use photocraft_doc::text::{Caps, CharStyle, FontFeature, Orientation, ParagraphRun, ParagraphStyle, TextAlign, TextDirection, TextRun, TextShape};
+use photocraft_doc::text::{AntiAlias, Caps, CharStyle, FontFeature, Orientation, ParagraphRun, ParagraphStyle, TextAlign, TextDirection, TextRun, TextShape};
 use photocraft_geom::{Affine, Point};
 
 use crate::{TextEngine, fonts};
@@ -14,9 +14,10 @@ fn emphasis_marks_follow_character_styles_and_reserve_line_space() {
     let mut engine = TextEngine::new();
     for orientation in [Orientation::Horizontal, Orientation::Vertical] {
         let mut text = TextLayer { orientation, ..point("office C\nDEF", 40.0) };
-        text.runs = vec![TextRun { len: text.text.len(), style: CharStyle {
-            font_family: "Inter".into(), size_pt: 40.0, leading_pt: Some(40.0), ..Default::default()
-        } }];
+        text.runs = vec![TextRun {
+            len: text.text.len(),
+            style: CharStyle { font_family: "Inter".into(), size_pt: 40.0, leading_pt: Some(40.0), ..Default::default() },
+        }];
         let plain = engine.layout(&text, 72.0);
         assert!(plain.decorations.is_empty());
         text.runs[0].style.emphasis = true;
@@ -44,10 +45,17 @@ fn horizontal_emphasis_scales_its_baseline_distance_once() {
     let unscaled = engine.layout(&text, 72.0);
     for width in [0.7, 1.0, 1.5] {
         for height in [0.7, 1.0, 1.5] {
-            text.runs = vec![TextRun { len: text.text.len(), style: CharStyle {
-                font_family: "Inter".into(), size_pt: 40.0, emphasis: true,
-                horizontal_scale: width, vertical_scale: height, ..Default::default()
-            } }];
+            text.runs = vec![TextRun {
+                len: text.text.len(),
+                style: CharStyle {
+                    font_family: "Inter".into(),
+                    size_pt: 40.0,
+                    emphasis: true,
+                    horizontal_scale: width,
+                    vertical_scale: height,
+                    ..Default::default()
+                },
+            }];
             let layout = engine.layout(&text, 72.0);
             let dots: Vec<_> = layout.decorations.iter().filter(|d| d.round).collect();
             assert_eq!(dots.len(), 2);
@@ -58,8 +66,10 @@ fn horizontal_emphasis_scales_its_baseline_distance_once() {
                 let expected = unscaled.lines[i].ascent * height + 4.0;
                 assert!((distance - expected).abs() < 0.01, "{width}×{height}: {distance} vs {expected}");
             }
-            assert!(dots[1].y0 >= layout.lines[0].baseline + layout.lines[0].descent - 0.01,
-                "{width}×{height}: the next row's dots must clear the previous row");
+            assert!(
+                dots[1].y0 >= layout.lines[0].baseline + layout.lines[0].descent - 0.01,
+                "{width}×{height}: the next row's dots must clear the previous row"
+            );
         }
     }
 }
@@ -77,7 +87,7 @@ fn block_alignment_moves_glyphs_and_carets_without_moving_the_frame() {
                 text.block_align = align;
                 let positioned = engine.layout(&text, 72.0);
                 if align == BlockAlign::Center {
-                    let [x0, y0, x1, y1] = crate::render::ink_bounds(&positioned, &Affine::IDENTITY, None).unwrap();
+                    let [x0, y0, x1, y1] = crate::render::ink_bounds(&positioned).unwrap();
                     let (ink_center, frame_center) = if orientation == Orientation::Vertical { ((x0 + x1) * 0.5, 131.0) } else { ((y0 + y1) * 0.5, 137.0) };
                     assert!((ink_center - frame_center).abs() < 0.001);
                 } else {
@@ -106,8 +116,14 @@ fn horizontal_scale_is_measured_before_wrapping_and_alignment() {
     let mut engine = TextEngine::new();
     for source in ["H H H H H H", "AVATAR office fi e\u{301}", "one two three four five six"] {
         for (width, height) in [(1.5, 1.0), (0.7, 1.0), (1.5, 1.5)] {
-            let style = CharStyle { font_family: "Inter".into(), size_pt: 40.0, horizontal_scale: width, vertical_scale: height,
-                variations: vec![photocraft_doc::text::FontVariation { axis: "opsz".into(), value: 40.0 }], ..Default::default() };
+            let style = CharStyle {
+                font_family: "Inter".into(),
+                size_pt: 40.0,
+                horizontal_scale: width,
+                vertical_scale: height,
+                variations: vec![photocraft_doc::text::FontVariation { axis: "opsz".into(), value: 40.0 }],
+                ..Default::default()
+            };
             let layer = TextLayer {
                 shape: TextShape::Box { x: 30.0, y: 40.0, width: 230.0, height: 90.0 },
                 overflow_visible: true,
@@ -117,15 +133,19 @@ fn horizontal_scale_is_measured_before_wrapping_and_alignment() {
                 ..point(source, 40.0)
             };
             let reference = TextLayer {
-                runs: vec![TextRun { len: source.len(), style: CharStyle {
-                    size_pt: style.size_pt * width, horizontal_scale: 1.0, vertical_scale: height / width, ..style
-                } }],
+                runs: vec![TextRun {
+                    len: source.len(),
+                    style: CharStyle { size_pt: style.size_pt * width, horizontal_scale: 1.0, vertical_scale: height / width, ..style },
+                }],
                 ..layer.clone()
             };
             let actual = engine.layout(&layer, 72.0);
             let expected = engine.layout(&reference, 72.0);
-            assert_eq!(actual.lines.iter().map(|l| l.range.clone()).collect::<Vec<_>>(),
-                       expected.lines.iter().map(|l| l.range.clone()).collect::<Vec<_>>(), "{source} {width}×{height}");
+            assert_eq!(
+                actual.lines.iter().map(|l| l.range.clone()).collect::<Vec<_>>(),
+                expected.lines.iter().map(|l| l.range.clone()).collect::<Vec<_>>(),
+                "{source} {width}×{height}"
+            );
             assert_eq!(actual.glyphs.iter().map(|g| g.id).collect::<Vec<_>>(), expected.glyphs.iter().map(|g| g.id).collect::<Vec<_>>());
             for (a, b) in actual.clusters.iter().zip(&expected.clusters) {
                 assert!((a.x - b.x).abs() < 0.01 && (a.advance - b.advance).abs() < 0.01, "{source} {width}×{height}: {a:?} -> {b:?}");
@@ -145,20 +165,28 @@ fn horizontal_mixed_scales_keep_glyphs_and_scaled_auto_leading() {
     let layer = TextLayer {
         shape: TextShape::Box { x: 0.0, y: 0.0, width: 240.0, height: 80.0 },
         overflow_visible: true,
-        runs: [7, source.len() - 7].into_iter().zip(styles).map(|(len, mut style)| {
-            style.variations.push(photocraft_doc::text::FontVariation { axis: "opsz".into(), value: style.size_pt });
-            TextRun { len, style }
-        }).collect(),
+        runs: [7, source.len() - 7]
+            .into_iter()
+            .zip(styles)
+            .map(|(len, mut style)| {
+                style.variations.push(photocraft_doc::text::FontVariation { axis: "opsz".into(), value: style.size_pt });
+                TextRun { len, style }
+            })
+            .collect(),
         ..point(source, 40.0)
     };
     let reference = TextLayer {
-        runs: layer.runs.iter().map(|run| {
-            let mut run = run.clone();
-            run.style.size_pt *= run.style.horizontal_scale;
-            run.style.vertical_scale /= run.style.horizontal_scale;
-            run.style.horizontal_scale = 1.0;
-            run
-        }).collect(),
+        runs: layer
+            .runs
+            .iter()
+            .map(|run| {
+                let mut run = run.clone();
+                run.style.size_pt *= run.style.horizontal_scale;
+                run.style.vertical_scale /= run.style.horizontal_scale;
+                run.style.horizontal_scale = 1.0;
+                run
+            })
+            .collect(),
         ..layer.clone()
     };
     let actual = engine.layout(&layer, 72.0);
@@ -249,7 +277,10 @@ fn psd_visible_overflow_copy_preserves_all_glyphs_styles_and_positions() {
                     assert_eq!((a.id, a.style), (b.id, b.style));
                     let before = t.transform.apply(Point::new(f64::from(a.x), f64::from(a.y)));
                     let after = exported.transform.apply(Point::new(f64::from(b.x), f64::from(b.y)));
-                    assert!((before.x - after.x).abs() < 0.1 && (before.y - after.y).abs() < 0.1, "{orientation:?} {align:?} {inline}: {before:?} -> {after:?}");
+                    assert!(
+                        (before.x - after.x).abs() < 0.1 && (before.y - after.y).abs() < 0.1,
+                        "{orientation:?} {align:?} {inline}: {before:?} -> {after:?}"
+                    );
                 }
             }
         }
@@ -258,6 +289,54 @@ fn psd_visible_overflow_copy_preserves_all_glyphs_styles_and_positions() {
 
 fn styled(text: &str, style: CharStyle) -> TextLayer {
     TextLayer { text: text.into(), runs: vec![TextRun { len: text.len(), style }], ..Default::default() }
+}
+
+#[test]
+fn glyph_source_ranges_follow_shaped_clusters() {
+    let mut engine = TextEngine::new();
+    for text in ["office", "Aé B", "First\nSecond"] {
+        let layer = point(text, 24.0);
+        let layout = engine.layout(&layer, 72.0);
+        assert!(!layout.glyphs.is_empty());
+        assert_eq!(layout.glyphs.len(), layout.glyph_ranges.len());
+        for range in &layout.glyph_ranges {
+            assert!(range.start < range.end, "empty range in {text:?}");
+            assert!(text.get(range.clone()).is_some(), "invalid range {range:?} in {text:?}");
+            assert!(layout.clusters.iter().any(|cluster| cluster.range == *range), "missing cluster for {range:?}");
+        }
+    }
+}
+
+/// The rasteriser's pixel stages — composing one colour's coverage, unpremultiplying it, and
+/// converting the tiles — are per pixel: no pixel reads a slot another pixel wrote. Spreading them
+/// over threads therefore has to leave every byte as it was, which a one-thread pool checks.
+#[cfg(not(target_arch = "wasm32"))]
+#[test]
+fn parallel_raster_matches_a_single_thread() {
+    let one = rayon::ThreadPoolBuilder::new().num_threads(1).build().expect("one-thread pool");
+    let mut e = TextEngine::new();
+    let boxed = TextShape::Box { x: 0.0, y: 0.0, width: 220.0, height: 90.0 };
+    let paragraph = TextLayer {
+        text: "A paragraph box that wraps over several lines and covers many tiles, so the whole raster is exercised.".into(),
+        font_family: "Inter".into(),
+        size_pt: 18.0,
+        shape: boxed,
+        ..Default::default()
+    };
+    let no_aa = TextLayer { text: "No AA edge".into(), font_family: "Inter".into(), size_pt: 30.0, antialias: AntiAlias::None, ..Default::default() };
+    let cases: Vec<(TextLayer, f32, PixelFormat)> = vec![
+        (point("Parallel", 48.0), 72.0, PixelFormat::RGBA8),
+        (styled("Bold italic", CharStyle { size_pt: 40.0, faux_bold: true, faux_italic: true, ..Default::default() }), 300.0, PixelFormat::RGBA8),
+        (no_aa, 150.0, PixelFormat::RGBA16),
+        (styled("Wide gamut", CharStyle { size_pt: 36.0, color: Color::rgba(2.5, -0.25, 0.5, 0.4), ..Default::default() }), 96.0, PixelFormat::RGBA32F),
+        (with_para(paragraph, ParagraphStyle::default()), 144.0, PixelFormat::RGBA8),
+    ];
+    for (layer, dpi, format) in cases {
+        let (_, spread) = e.render(&layer, dpi, format);
+        let (_, single) = one.install(|| e.render(&layer, dpi, format));
+        assert_eq!(spread.rect, single.rect, "{}", layer.text);
+        assert_eq!(spread.surface, single.surface, "{}", layer.text);
+    }
 }
 
 #[test]
@@ -400,7 +479,7 @@ fn tabs_advance_to_the_next_default_tab_stop() {
 fn psd_round_trips_tabs() {
     for shape in [TextShape::Point, TextShape::Box { x: 0.0, y: 0.0, width: 300.0, height: 100.0 }] {
         let t = TextLayer { shape: shape.clone(), ..point("Name\tValue\n\tIndented", 20.0) };
-        let back = crate::psd::text_layer_from_tysh(&crate::psd::build_tysh(&t, 72.0, None), 72.0).unwrap();
+        let back = crate::psd::text_layer_from_tysh(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), 72.0).unwrap();
         assert_eq!(back.text, t.text, "{shape:?}");
     }
 }
@@ -517,6 +596,44 @@ fn box_text_wraps_inside_width() {
     t.shape = TextShape::Box { x: 0.0, y: 0.0, width: 100.0, height: 30.0 };
     let l2 = e.layout(&t, 72.0);
     assert_eq!(l2.lines.len(), 2);
+}
+
+/// #5565: paragraph text breaks at its horizontally scaled width. At 60% it breaks like 100%
+/// text in a box 1/0.6 as wide, and the lines fill the box instead of wrapping early.
+#[test]
+fn horizontal_scale_breaks_paragraph_lines_at_the_scaled_width() {
+    let mut e = TextEngine::new();
+    let text = "The quick brown fox jumps over the lazy dog again and again until the paragraph wraps";
+    let boxed = |scale: f32, width: f32, align: TextAlign| {
+        let style = CharStyle { font_family: "Inter".into(), size_pt: 12.0, horizontal_scale: scale, ..Default::default() };
+        let t = TextLayer { shape: TextShape::Box { x: 10.0, y: 0.0, width, height: 1000.0 }, ..styled(text, style) };
+        with_para(t, ParagraphStyle { align, ..Default::default() })
+    };
+    let ranges = |l: &crate::TextLayout| l.lines.iter().map(|ln| ln.range.clone()).collect::<Vec<_>>();
+    for scale in [0.6f32, 1.5] {
+        let scaled = e.layout(&boxed(scale, 120.0, TextAlign::Left), 72.0);
+        let plain = e.layout(&boxed(1.0, 120.0 / scale, TextAlign::Left), 72.0);
+        assert!(scaled.lines.len() > 1, "{scale}");
+        assert_eq!(ranges(&scaled), ranges(&plain), "{scale}: same breaks as unscaled text in the widened box");
+        for (li, ln) in scaled.lines.iter().enumerate() {
+            assert!(ln.x0 >= 10.0 - 1e-3 && ln.x1 <= 130.0 + 1e-3, "{scale}: {ln:?}");
+            // The extent ends at the last glyph, not after the scaled trailing space.
+            let ink = scaled.clusters.iter().filter(|c| c.line == li && !text[c.range.clone()].trim().is_empty());
+            assert!((ink.map(|c| c.x + c.advance).fold(0.0, f32::max) - ln.x1).abs() < 0.01, "{scale}: {ln:?}");
+        }
+    }
+    // At 60% the lines use the box: the first would not fit at 100%.
+    let scaled = e.layout(&boxed(0.6, 120.0, TextAlign::Left), 72.0);
+    assert!(scaled.lines[0].x1 > 110.0, "{:?}", scaled.lines[0]);
+    // Centred and right-aligned lines are placed by their scaled width.
+    let c = e.layout(&boxed(0.6, 120.0, TextAlign::Center), 72.0);
+    for ln in &c.lines {
+        assert!(((ln.x0 + ln.x1) * 0.5 - 70.0).abs() < 0.5, "{ln:?}");
+    }
+    let r = e.layout(&boxed(0.6, 120.0, TextAlign::Right), 72.0);
+    for ln in &r.lines {
+        assert!((ln.x1 - 130.0).abs() < 0.5, "{ln:?}");
+    }
 }
 
 #[test]
@@ -681,6 +798,32 @@ fn styles_change_pixels() {
     assert!(hrect.width() as f32 > prect.width() as f32 * 1.7);
 }
 
+/// #5645: superscript and subscript runs are drawn at 58.3% of their size, raised or lowered by
+/// 33.3% of it, as Photoshop draws them; they used to be drawn as plain text.
+#[test]
+fn superscript_and_subscript_shrink_and_shift_the_run() {
+    use photocraft_doc::text::FontBaseline;
+    let mut e = TextEngine::new();
+    let base = CharStyle { size_pt: 60.0, ..Default::default() };
+    let rect = |e: &mut TextEngine, baseline: FontBaseline| {
+        let (_, r) =
+            e.render(&TextLayer { transform: Affine::translate(5.0, 100.0), ..styled("H", CharStyle { baseline, ..base.clone() }) }, 72.0, PixelFormat::RGBA8);
+        r.rect
+    };
+    let plain = rect(&mut e, FontBaseline::Normal);
+    let sup = rect(&mut e, FontBaseline::Superscript);
+    let sub = rect(&mut e, FontBaseline::Subscript);
+    // Scripts render at 58.3% of the size. The pixel-snapped bounds of the antialiased glyph land
+    // within 2 px of the exact scaled height (measured: +2.2 / +1.2 px at 46 px plain height).
+    let expect = plain.height() as f32 * 0.583;
+    for r in [&sup, &sub] {
+        assert!((r.height() as f32 - expect).abs() <= 2.5, "plain {plain:?}, scripted {r:?}");
+    }
+    // The cap's foot sits on the shifted baseline: 20 px (33.3% of 60) above or below.
+    assert!((plain.y1 - sup.y1 - 20).abs() <= 2, "plain {plain:?}, superscript {sup:?}");
+    assert!((sub.y1 - plain.y1 - 20).abs() <= 2, "plain {plain:?}, subscript {sub:?}");
+}
+
 /// #4130: Faux bold at 72 dpi looked pixelated because the offset copies were summed into one
 /// coverage buffer, saturating every antialiased edge pixel. Edges must stay antialiased and the
 /// ink must grow only by the dilation (about perimeter x radius), not by edge saturation.
@@ -708,12 +851,66 @@ fn faux_bold_keeps_antialiased_edges_at_small_sizes() {
     let (plain_ink, plain_partial) = stats(&mut e, base.clone());
     let (bold_ink, bold_partial) = stats(&mut e, CharStyle { faux_bold: true, ..base });
     assert!(bold_ink > plain_ink, "bold must add ink");
-    // Weight: the old summed-coverage faux bold (before #4130) measured 282.7 total ink for this
-    // text at 12 px (plain 138.0). The antialiased version must stay close to that weight.
-    const MAIN_BOLD_INK: f64 = 282.7;
-    assert!(bold_ink >= MAIN_BOLD_INK * 0.85, "stems too thin: {bold_ink} vs old {MAIN_BOLD_INK}");
-    assert!(bold_ink <= MAIN_BOLD_INK * 1.15, "stems too heavy: {bold_ink} vs old {MAIN_BOLD_INK}");
+    // Weight: the ring is now `size/72` with a pixel floor (#9008), which is Photoshop's weight,
+    // so this guards the antialiased edges rather than the old, heavier 3.6% of the size.
+    const MAIN_BOLD_INK: f64 = 222.2;
+    assert!(bold_ink >= MAIN_BOLD_INK * 0.9, "stems too thin: {bold_ink} vs {MAIN_BOLD_INK}");
+    assert!(bold_ink <= MAIN_BOLD_INK * 1.1, "stems too heavy: {bold_ink} vs {MAIN_BOLD_INK}");
     assert!(bold_partial * 10 >= plain_partial * 8, "edges stay antialiased: {plain_partial} -> {bold_partial}");
+}
+
+/// #9008: the faux-bold ring is Photoshop's `size/72`, with a pixel floor that fades in below
+/// ~32 px (Photoshop's small type reads heavier than that) and a cap so a glyph smaller than a
+/// pixel does not grow into a blob.
+#[test]
+fn faux_bold_radius_has_a_pixel_floor_that_fades_for_tiny_type() {
+    let r = crate::render::faux_bold_radius;
+    assert!((r(300.0) - 300.0 / 72.0).abs() < 1e-3, "large type: {}", r(300.0));
+    assert!((r(72.0) - 1.0).abs() < 1e-3, "72 px: {}", r(72.0));
+    assert!((r(24.0) - 0.45).abs() < 1e-3, "the floor takes over below 32 px: {}", r(24.0));
+    assert!((r(4.0) - 0.1).abs() < 1e-3, "and fades out for tiny type: {}", r(4.0));
+    assert!(r(0.5) < 0.02, "sub-pixel type keeps a sub-pixel ring: {}", r(0.5));
+    // Monotonic: heavier text never grows a thinner ring as it gets larger.
+    assert!((1..400).all(|px| r(px as f32) <= r(px as f32 + 1.0)));
+}
+
+/// #9008: at display sizes the ring is `size/72`, so the extra ink is the outline's perimeter times
+/// `2 * size/72` — not the flat 7.2% of the size that made a PSD's faux-bold layer jump heavier as
+/// soon as clicking it re-rendered the text.
+#[test]
+fn faux_bold_at_display_sizes_grows_the_outline_by_size_over_72() {
+    let mut e = TextEngine::new();
+    // Display sizes, including the two ends the issue reported on (75-125 px layers) and the
+    // sizes where the pixel floor hands over to `size/72` (32 px) and where the ring is 1 px
+    // (72 px). The flat 3.6% ring this replaces grew the outline by 0.072 * size instead, so a
+    // regression to it fails the width check at every size but 12 px.
+    let mut ratios = Vec::new();
+    for px in [12.0f32, 32.0, 72.0, 120.0, 200.0] {
+        let ink = |e: &mut TextEngine, s: CharStyle| {
+            let (_, r) = e.render(&TextLayer { transform: Affine::translate(10.0, f64::from(px) * 1.4), ..styled("Hi", s) }, 72.0, PixelFormat::RGBA8);
+            (alpha_sum(&r.surface, r.rect), r.rect)
+        };
+        let base = CharStyle { size_pt: px, ..Default::default() };
+        let (plain, prect) = ink(&mut e, base.clone());
+        let (bold, brect) = ink(&mut e, CharStyle { faux_bold: true, ..base });
+        // The outline grows by the ring on every side, so the ink rectangle grows by twice it.
+        let ring = crate::render::faux_bold_radius(px);
+        let grew = (brect.width() - prect.width()) as f32;
+        assert!((grew - 2.0 * ring).abs() <= 1.5, "{px} px: width grew {grew}, expected about {}", 2.0 * ring);
+        // Heavier by the perimeter's worth of ink. Pinned per size, because a thicker ring here is
+        // exactly the jump a PSD's faux-bold layer shows when a click re-renders it.
+        ratios.push(bold / plain);
+    }
+    // Plain text's ink grows with the size, so the bold/plain ratio falls as the ring does relative
+    // to the stems: 1.9x at 12 px (the floor), about 1.35x at 120 px, 1.24x at 200 px.
+    // The ring is a fixed fraction of the size above the pixel floor, so the ratio does not move
+    // with the size: 1.35x at 32, 72, 120 and 200 px (the flat 3.6% ring measured 1.95x). At 12 px
+    // the floor is 3.75% of the size, so the type reads a little heavier, as Photoshop's does.
+    for (px, r) in [32.0f32, 72.0, 120.0, 200.0].iter().zip(&ratios[1..]) {
+        assert!((1.30..=1.40).contains(r), "{px} px: {r:.2}x, expected about 1.35x");
+    }
+    assert!((1.55..=1.75).contains(&ratios[0]), "12 px: {:.2}x, expected about 1.64x", ratios[0]);
+    assert!(ratios[0] > ratios[4], "the pixel floor fades out: {:.2}x at 12 px, {:.2}x at 200 px", ratios[0], ratios[4]);
 }
 
 /// #3705: Faux bold dilation must scale with horizontal and vertical glyph scaling.
@@ -998,6 +1195,38 @@ fn variable_font_axes() {
     assert!(heavy > light * 1.5, "{light} → {heavy}");
 }
 
+/// #8797: a style that carries the PostScript name of a variable font's named condensed light
+/// instance lays out as wide as that instance's axis values, not at the default instance. Uses
+/// Bahnschrift (Windows) or Ubuntu Sans (Ubuntu) when installed, and skips otherwise; the
+/// synthesized-font tests in `font_names_tests` cover the instance lookup and its layout width
+/// everywhere.
+#[test]
+fn postscript_name_of_a_variable_instance_lays_out_at_that_instance() {
+    use photocraft_doc::text::FontVariation;
+    let candidates = [
+        ("C:\\Windows\\Fonts\\bahnschrift.ttf", "Bahnschrift-LightCondensed"),
+        ("/usr/share/fonts/truetype/ubuntu/UbuntuSans[wdth,wght].ttf", "UbuntuSans-CondensedLight"),
+    ];
+    let Some((bytes, ps)) = candidates.iter().find_map(|(p, ps)| std::fs::read(p).ok().map(|b| (b, *ps))) else {
+        return;
+    };
+    let mut e = TextEngine::new();
+    let Some(fam) = e.fonts.register_font_data(bytes).first().cloned() else {
+        return;
+    };
+    let width = |e: &mut TextEngine, style: CharStyle| {
+        let l = e.layout(&styled("Hamburgefonstiv 0123", style), 96.0);
+        l.lines[0].x1 - l.lines[0].x0
+    };
+    let base = CharStyle { font_family: fam.clone(), size_pt: 72.0, weight: 300, ..Default::default() };
+    let axes = vec![FontVariation { axis: "wght".into(), value: 300.0 }, FontVariation { axis: "wdth".into(), value: 75.0 }];
+    let family = width(&mut e, base.clone());
+    let instance = width(&mut e, CharStyle { postscript_name: Some(ps.into()), ..base.clone() });
+    let explicit = width(&mut e, CharStyle { variations: axes, ..base });
+    assert!(explicit < family * 0.9, "the condensed light axes are narrower: {explicit} vs {family}");
+    assert!((instance - explicit).abs() < 0.5, "{ps}: {instance} px, its axes: {explicit} px, default instance: {family} px");
+}
+
 #[test]
 fn warp_bends_rendered_text_and_outlines() {
     use photocraft_doc::text::TextWarp;
@@ -1065,8 +1294,8 @@ fn txt2_with_styles(text: &str, styles: &[(usize, String)]) -> Vec<u8> {
 fn with_text_index(tysh: &[u8], index: i32) -> Vec<u8> {
     let mut t = crate::psd::parse_tysh(tysh).unwrap();
     t.text.items.retain(|(k, _)| !k.is("TextIndex"));
-    t.text.items.push((photocraft_psd::descriptor::Id::new("TextIndex"), photocraft_psd::descriptor::Value::Integer(index)));
-    crate::psd::write_tysh(&t)
+    t.text.items.push((craft_psd::descriptor::Id::new("TextIndex"), craft_psd::descriptor::Value::Integer(index)));
+    crate::psd::write_tysh(&t).unwrap()
 }
 
 /// Optical (and "0") kerning only lives in `Txt2`: import applies it when the layer's
@@ -1075,7 +1304,7 @@ fn with_text_index(tysh: &[u8], index: i32) -> Vec<u8> {
 fn txt2_carries_optical_kerning() {
     use photocraft_doc::text::Kerning;
     let t = styled("AVA", CharStyle::default());
-    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), 0);
     let mut back = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     assert!(back.char_runs().iter().all(|r| r.style.kerning == Kerning::Metrics));
     // "AVA\r": two optical characters, then manual ("0") for the last and the break.
@@ -1085,7 +1314,7 @@ fn txt2_carries_optical_kerning() {
     assert_eq!(modes, vec![(2, Kerning::Optical), (1, Kerning::Off)]);
     // Stale Txt2 (other text), another index or garbage: nothing changes, nothing panics.
     for (data, index) in [(txt2_with_modes("AVX", &[(4, 2)]), 0), (txt2_with_modes("AVA", &[(4, 2)]), 3), (b"<< /1 [ (x".to_vec(), 0), (Vec::new(), 0)] {
-        let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None), index);
+        let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), index);
         let mut l = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
         if let Some(txt2) = crate::psd::parse_txt2(&data) {
             crate::psd::apply_txt2(&mut l, &tysh, &txt2);
@@ -1116,7 +1345,7 @@ fn txt2_carries_opentype_features() {
     // Fractions on the rest.
     let text = "Il->36";
     let plain = styled(text, CharStyle { font_family: "Inter".into(), ..Default::default() });
-    let tysh = with_text_index(&crate::psd::build_tysh(&plain, 72.0, None), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&plain, 72.0, None).unwrap(), 0);
     let styles = [(2, "/11 1 /18 true /19 false /20 true /25 true /85 2".to_string()), (5, "/11 1 /20 false /23 true /85 1".to_string())];
     let txt2 = crate::psd::parse_txt2(&txt2_with_styles(text, &styles)).unwrap();
     let mut back = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
@@ -1153,29 +1382,73 @@ fn txt2_carries_opentype_features() {
 }
 
 #[test]
+fn editable_psd_preserves_explicit_contextual_alternates_even_when_shaping_defaults_to_on() {
+    for value in [0, 1] {
+        let style = CharStyle { features: vec![FontFeature { tag: "calt".into(), value }], ..CharStyle::default() };
+        let layer = runs_of("ab", &[(2, style)]);
+        let tysh = with_text_index(&crate::psd::build_tysh(&layer, 72.0, None).unwrap(), 0);
+        let bytes = crate::psd::build_composition_txt2(std::iter::once(tysh.as_slice()), &[(0, &layer)]).unwrap();
+        let parsed = crate::psd::parse_txt2(&bytes).unwrap();
+        let object = &parsed.path(&["1", "1"]).unwrap().as_array().unwrap()[0];
+        let run = &object.path(&["0", "6", "0"]).unwrap().as_array().unwrap()[0];
+        assert_eq!(run.path(&["0", "0", "6", "20"]).unwrap().as_bool(), Some(value > 0));
+    }
+}
+
+#[test]
+fn indexed_alternates_roundtrip_without_replacing_characters() {
+    let text = "甲🌙A乙";
+    let plain = CharStyle::default();
+    let feature = FontFeature { tag: "aalt".into(), value: 4 };
+    let selected = CharStyle { features: vec![feature.clone()], ..plain.clone() };
+    let layer = runs_of(text, &[(7, plain.clone()), (1, selected), (3, plain.clone())]);
+    let tysh = with_text_index(&crate::psd::build_tysh(&layer, 72.0, None).unwrap(), 0);
+    let bytes = crate::psd::build_composition_txt2(std::iter::once(tysh.as_slice()), &[(0, &layer)]).unwrap();
+    let parsed = crate::psd::parse_txt2(&bytes).unwrap();
+    let model = |data: &crate::engine_data::Value| data.path(&["1", "1"]).unwrap().as_array().unwrap()[0].get("0").unwrap().clone();
+    let object = model(&parsed);
+    let spans = object.path(&["9", "0"]).unwrap().as_array().unwrap();
+    assert_eq!(spans.iter().map(|r| r.get("1").unwrap().as_i64().unwrap()).collect::<Vec<_>>(), [3, 1, 2]);
+    let mut read = styled(text, plain.clone());
+    crate::psd::apply_txt2(&mut read, &tysh, &parsed);
+    assert_eq!(read.text, text);
+    assert_eq!(read.runs.iter().map(|r| r.len).collect::<Vec<_>>(), [7, 1, 3]);
+    assert!(read.runs[1].style.features.contains(&feature));
+    let reset = crate::psd::build_txt2(&[(0, &styled(text, plain))], Some(&bytes));
+    assert!(model(&crate::psd::parse_txt2(&reset).unwrap()).get("9").is_none());
+}
+
+#[test]
 fn editable_psd_writes_and_clears_opentype_in_txt2() {
     let plain = styled("12AB", CharStyle::default());
-    let featured = CharStyle {
-        features: ["onum", "salt", "ornm"].into_iter().map(|tag| FontFeature { tag: tag.into(), value: 1 }).collect(),
-        ..CharStyle::default()
-    };
+    let featured =
+        CharStyle { features: ["onum", "salt", "ornm"].into_iter().map(|tag| FontFeature { tag: tag.into(), value: 1 }).collect(), ..CharStyle::default() };
     let layer = runs_of("12AB", &[(2, featured.clone()), (2, CharStyle::default())]);
-    let tysh = with_text_index(&crate::psd::build_tysh(&layer, 72.0, None), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&layer, 72.0, None).unwrap(), 0);
     let bytes = crate::psd::build_composition_txt2(std::iter::once(tysh.as_slice()), &[(0, &layer)]).unwrap();
     let assert_styles = |raw: &[u8], enabled| {
         let parsed = crate::psd::parse_txt2(raw).unwrap();
         let objects = parsed.path(&["1", "1"]).unwrap().as_array().unwrap();
         let runs = objects[0].path(&["0", "6", "0"]).unwrap().as_array().unwrap();
         let first = runs[0].path(&["0", "0", "6"]).unwrap();
-        let second = runs[1].path(&["0", "0", "6"]).unwrap();
+        // The writer can coalesce adjacent runs after their differing styles are cleared.
+        if enabled {
+            assert_eq!(runs.len(), 2);
+        }
+        assert_eq!(runs.iter().map(|r| r.get("1").unwrap().as_i64().unwrap()).sum::<i64>(), 5);
         assert_eq!(first.get("30").unwrap().as_i64(), Some(if enabled { 2 } else { 0 }));
         for key in ["28", "29"] {
             assert_eq!(first.get(key).unwrap().as_bool(), Some(enabled));
-            assert!(second.get(key).is_none());
         }
-        assert!(second.get("30").is_none());
+        for other in &runs[1..] {
+            let data = other.path(&["0", "0", "6"]).unwrap();
+            assert!(data.get("30").is_none());
+            for key in ["28", "29"] {
+                assert!(data.get(key).is_none());
+            }
+        }
         // Read the numeric OpenType fields without the legacy EngineData feature flags.
-        let plain_tysh = with_text_index(&crate::psd::build_tysh(&plain, 72.0, None), 0);
+        let plain_tysh = with_text_index(&crate::psd::build_tysh(&plain, 72.0, None).unwrap(), 0);
         let mut reopened = crate::psd::text_layer_from_tysh(&plain_tysh, 72.0).unwrap();
         crate::psd::apply_txt2(&mut reopened, &plain_tysh, &parsed);
         if enabled {
@@ -1200,7 +1473,7 @@ fn build_txt2_round_trips_kerning_modes() {
     use photocraft_doc::text::Kerning;
     let style = |kerning: Kerning, kern: f32| CharStyle { kerning, kern, ..Default::default() };
     let t = runs_of("A😀AT", &[(5, style(Kerning::Optical, 0.0)), (1, style(Kerning::Metrics, 0.0)), (1, style(Kerning::Off, 0.0))]);
-    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), 0);
     let mut back = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     assert!(
         back.char_runs().iter().all(|r| r.style.kerning != Kerning::Optical),
@@ -1213,7 +1486,7 @@ fn build_txt2_round_trips_kerning_modes() {
     assert_eq!(modes, vec![(5, Kerning::Optical), (1, Kerning::Metrics), (1, Kerning::Off)]);
     // A manual kern (a nonzero pair value) is the manual mode, as in the EngineData pair fields.
     let manual = runs_of("AB", &[(1, style(Kerning::Metrics, 50.0)), (1, style(Kerning::Metrics, 0.0))]);
-    let tysh = with_text_index(&crate::psd::build_tysh(&manual, 72.0, None), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&manual, 72.0, None).unwrap(), 0);
     let mut back = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     let txt2 = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &manual)], None)).unwrap();
     crate::psd::apply_txt2(&mut back, &tysh, &txt2);
@@ -1221,12 +1494,12 @@ fn build_txt2_round_trips_kerning_modes() {
     assert_eq!(modes, vec![(1, Kerning::Off), (1, Kerning::Metrics)]);
 }
 
-/// #3514: the document `Txt2` is only needed for a non-Metrics (`Optical`) auto-kern mode. A fresh
-/// document of ordinary Metrics (or EngineData-carried Off) text must not write Photoshop's empty
-/// stub, which some readers (Photopea) reject.
+/// #3514 / #10308: the document `Txt2` is needed for Optical kerning and for OpenType settings
+/// EngineData can't carry (stylistic sets, swashes, …). A fresh document of ordinary Metrics text
+/// must not write Photoshop's empty stub, which some readers (Photopea) reject.
 #[test]
-fn needs_txt2_only_for_optical() {
-    use photocraft_doc::text::Kerning;
+fn needs_txt2_for_optical_and_txt2_only_opentype() {
+    use photocraft_doc::text::{FontFeature, Kerning};
     let style = |kerning: Kerning| CharStyle { kerning, ..Default::default() };
     let metrics = runs_of("AV", &[(2, style(Kerning::Metrics))]);
     assert!(!crate::psd::needs_txt2(&[(0, &metrics)]));
@@ -1235,6 +1508,57 @@ fn needs_txt2_only_for_optical() {
     let optical = runs_of("AV", &[(1, style(Kerning::Optical)), (1, CharStyle::default())]);
     assert!(crate::psd::needs_txt2(&[(0, &optical)]));
     assert!(!crate::psd::needs_txt2(&[]));
+    let with_ss = |tag: &str, value: u16| {
+        let mut s = style(Kerning::Metrics);
+        s.features = vec![FontFeature { tag: tag.into(), value }];
+        runs_of("AV", &[(2, s)])
+    };
+    assert!(crate::psd::needs_txt2(&[(0, &with_ss("ss01", 1))]), "stylistic set 1 lives only in Txt2");
+    assert!(crate::psd::needs_txt2(&[(0, &with_ss("ss05", 1))]), "stylistic set 5 lives only in Txt2");
+    assert!(!crate::psd::needs_txt2(&[(0, &with_ss("ss01", 0))]), "an off set is the default");
+    assert!(crate::psd::needs_txt2(&[(0, &with_ss("swsh", 1))]), "swash lives only in Txt2");
+    assert!(crate::psd::needs_txt2(&[(0, &with_ss("calt", 0))]), "calt off is Txt2-only");
+    assert!(!crate::psd::needs_txt2(&[(0, &with_ss("calt", 1))]), "calt on is the default");
+}
+
+/// #10308: the fresh objects, minimal style runs, seeded font list and frame list are only for a
+/// PhotoCraft-native block. A file's own block — here the older Photoshop's, with an empty
+/// numbered `/0` or none at all — gets no `/0` key, frame list or font list it didn't have, and
+/// a layer without a template object gets the stub it always got.
+#[test]
+fn photoshop_blocks_get_no_native_txt2_scaffolding() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::FontFeature;
+    let style = CharStyle { font_family: "Inter".into(), features: vec![FontFeature { tag: "ss01".into(), value: 1 }], ..Default::default() };
+    let t = styled("Hi", style);
+    let with_doc = photoshop_era_txt2(&["Line 1"]);
+    let without_doc = crate::engine_data::write_bare(&[
+        ("98".into(), E::Dict(vec![("0".into(), E::Int(14))])),
+        ("DocumentObjects".into(), photoshop_era_objects(&["Line 1"])),
+    ]);
+    for (label, prev, doc) in [("empty /0", with_doc, Some(E::dict())), ("no /0", without_doc, None)] {
+        let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap();
+        assert_eq!(out.get("0").cloned(), doc, "{label}: the file's /0 is left as it was");
+        let object = out.path(&["1", "1"]).and_then(E::as_array).and_then(|a| a.first()).expect("the numbered object");
+        assert!(object.get("1").is_none(), "{label}: no fresh view naming a frame the file has no list for");
+        assert!(object.path(&["0", "5"]).is_none(), "{label}: no fresh paragraph runs");
+    }
+}
+
+/// #10308: a fresh native object has one paragraph run per paragraph, each its UTF-16 length.
+#[test]
+fn fresh_native_txt2_object_has_a_paragraph_run_per_paragraph() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::FontFeature;
+    let style = CharStyle { features: vec![FontFeature { tag: "ss02".into(), value: 1 }], ..Default::default() };
+    let t = styled("Hi\nBy\u{e9}e", style);
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], None)).unwrap();
+    let object = out.path(&["1", "1"]).and_then(E::as_array).and_then(|a| a.first()).expect("the object");
+    assert_eq!(object.path(&["0", "0"]).and_then(E::as_str), Some("Hi\rBy\u{e9}e\r"));
+    let lens: Vec<i64> =
+        object.path(&["0", "5", "0"]).and_then(E::as_array).expect("paragraph runs").iter().filter_map(|r| r.get("1").and_then(E::as_i64)).collect();
+    assert_eq!(lens, vec![3, 5]);
+    assert_eq!(out.path(&["0", "8", "0"]).and_then(E::as_array).map(<[E]>::len), Some(1), "a native block names one frame");
 }
 
 /// A kept `Txt2` object — same text, so its extras are still true — keeps everything the file
@@ -1276,6 +1600,202 @@ fn txt2_keeps_a_kept_objects_extras_and_drops_them_with_its_text() {
     assert!(object.path(&["0", "keep"]).is_none(), "model extras of another text are dropped");
 }
 
+/// The `DocumentObjects` value older Photoshop writes beside the numbered objects
+/// (`/DocumentObjects /TextObjects`, named keys, run lengths under `/Length` in UTF-16 units,
+/// #6971): one entry per layer, its `\r`-terminated text in `Model /Text`, one paragraph run per
+/// paragraph, one style and kern run covering the whole text.
+fn photoshop_era_objects(texts: &[&str]) -> crate::engine_data::Value {
+    use crate::engine_data::Value as E;
+    let run = |len: i64| E::Dict(vec![("RunData".into(), E::Dict(vec![("0".into(), E::String(String::new()))])), ("Length".into(), E::Int(len))]);
+    let entries = texts
+        .iter()
+        .map(|t| {
+            let text = format!("{t}\r");
+            let paragraphs: Vec<i64> = text.split_inclusive('\r').map(|p| p.encode_utf16().count() as i64).collect();
+            let total = text.encode_utf16().count() as i64;
+            E::Dict(vec![
+                (
+                    "Model".into(),
+                    E::Dict(vec![
+                        ("Text".into(), E::String(text)),
+                        ("ParagraphRun".into(), E::Dict(vec![("RunArray".into(), E::Array(paragraphs.iter().map(|&n| run(n)).collect()))])),
+                        ("StyleRun".into(), E::Dict(vec![("RunArray".into(), E::Array(vec![run(total)]))])),
+                        ("KernRun".into(), E::Dict(vec![("RunArray".into(), E::Array(vec![run(total)]))])),
+                    ]),
+                ),
+                ("View".into(), E::Dict(vec![("0".into(), E::Array(vec![E::Dict(vec![("0".into(), E::Int(0))])]))])),
+            ])
+        })
+        .collect();
+    E::Dict(vec![("TextObjects".into(), E::Array(entries))])
+}
+
+/// A whole `Txt2` block shaped like the older Photoshop's: document resources and the objects at
+/// `/DocumentObjects /TextObjects`, no numbered `/1 /1` list at all.
+fn photoshop_era_txt2(texts: &[&str]) -> Vec<u8> {
+    use crate::engine_data::Value as E;
+    crate::engine_data::write_bare(&[
+        ("98".into(), E::Dict(vec![("0".into(), E::Int(14))])),
+        ("0".into(), E::dict()),
+        ("DocumentObjects".into(), photoshop_era_objects(texts)),
+    ])
+}
+
+/// #6971: Photoshop re-renders a type layer from the objects older Photoshop keeps at
+/// `/DocumentObjects /TextObjects` when the file has them, so an edit that left the old text
+/// there showed the old text back on reopen. The save refits that copy the way it refits the
+/// numbered ones — the new text, one paragraph run per paragraph of it, the other runs to its
+/// total — and keeps the entries' view and the rest.
+#[test]
+fn edited_text_updates_the_photoshop_era_objects() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::Kerning;
+    let prev = photoshop_era_txt2(&["Line 1\rLine 2"]);
+    let before = crate::psd::parse_txt2(&prev).unwrap();
+    let t = styled("Hi\nBye", CharStyle { kerning: Kerning::Optical, ..Default::default() });
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap();
+    let entries = out.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).expect("the objects");
+    assert_eq!(entries.len(), 1, "no entry is added");
+    let entry = entries.first().expect("the entry");
+    let model = entry.get("Model").expect("the model");
+    assert_eq!(model.get("Text").and_then(E::as_str), Some("Hi\rBye\r"), "the stale text is replaced");
+    let lens = |key: &str| -> Vec<i64> {
+        model
+            .path(&[key, "RunArray"])
+            .and_then(E::as_array)
+            .map(|rs| rs.iter().map(|r| r.get("Length").and_then(E::as_i64).unwrap_or(-1)).collect())
+            .unwrap_or_default()
+    };
+    assert_eq!(lens("ParagraphRun"), vec![3, 4], "one paragraph run per paragraph of the new text");
+    assert_eq!(lens("StyleRun"), vec![7], "the style runs cover the new text's UTF-16 units");
+    assert_eq!(lens("KernRun"), vec![7]);
+    assert_eq!(
+        entry.get("View"),
+        before.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).and_then(|e| e.first()).and_then(|e| e.get("View")),
+        "the view is kept"
+    );
+    // The numbered list is written alongside, as it was before this fix.
+    let slots = out.path(&["1", "1"]).and_then(E::as_array).expect("the numbered objects");
+    assert_eq!(slots.len(), 1);
+    assert_eq!(slots.first().and_then(|o| o.path(&["0", "0"])).and_then(E::as_str), Some("Hi\rBye\r"));
+}
+
+/// Only the entries of layers the save holds change: another layer's object — one no layer names
+/// — is written back as the file has it.
+#[test]
+fn only_the_edited_photoshop_era_object_changes() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::Kerning;
+    let prev = photoshop_era_txt2(&["One", "Two"]);
+    let before = crate::psd::parse_txt2(&prev).unwrap();
+    let style = |kerning: Kerning| CharStyle { kerning, ..Default::default() };
+    let t0 = runs_of("One", &[(3, style(Kerning::Metrics))]);
+    let t1 = runs_of("Changed", &[(7, style(Kerning::Optical))]);
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t0), (1, &t1)], Some(&prev))).unwrap();
+    let entries = out.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).expect("the objects");
+    let was = before.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).expect("the objects before");
+    assert_eq!(entries.len(), 2, "no entry is added");
+    assert_eq!(entries.first(), was.first(), "the unchanged entry is written back as it was");
+    assert_eq!(entries.get(1).and_then(|e| e.path(&["Model", "Text"])).and_then(E::as_str), Some("Changed\r"), "the edited entry takes the new text");
+}
+
+/// Files saved by the old code have both lists: the numbered object current, the older copy still
+/// holding the text of an earlier edit. Re-saving repairs the stale copy even when the numbered
+/// object's text matches the layer (nothing else about the file changes).
+#[test]
+fn legacy_file_with_both_object_lists_repairs_the_stale_one() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::Kerning;
+    let mut prev = photoshop_txt2(&[(4, 1)]);
+    prev.extend_from_slice(&crate::engine_data::write_bare(&[("DocumentObjects".into(), photoshop_era_objects(&["Old stuff"]))]));
+    let before = crate::psd::parse_txt2(&prev).unwrap();
+    let t = styled("AVA", CharStyle { kerning: Kerning::Metrics, ..Default::default() });
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap();
+    let entries = out.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).expect("the objects");
+    assert_eq!(entries.len(), 1);
+    let model = entries.first().expect("the entry").get("Model").expect("the model");
+    assert_eq!(model.get("Text").and_then(E::as_str), Some("AVA\r"), "the stale copy is repaired");
+    let lens = model
+        .path(&["StyleRun", "RunArray"])
+        .and_then(E::as_array)
+        .map(|rs| rs.iter().map(|r| r.get("Length").and_then(E::as_i64).unwrap_or(-1)).collect::<Vec<_>>());
+    assert_eq!(lens, Some(vec![4]), "its runs cover the layer's text");
+    let slots = out.path(&["1", "1"]).and_then(E::as_array).expect("the numbered objects");
+    assert_eq!(slots.first().and_then(|o| o.path(&["0", "0"])).and_then(E::as_str), Some("AVA\r"), "the numbered object is kept as it was");
+    assert_eq!(before.path(&["1", "1"]).and_then(E::as_array).and_then(|s| s.first()), slots.first(), "the numbered object changes not at all");
+}
+
+/// When both lists hold the layer's text, the block is written back byte for byte — #2374 holds
+/// for the older objects too: re-encoding them would only risk Photoshop refusing the file.
+#[test]
+fn unchanged_block_with_both_object_lists_is_byte_identical() {
+    use photocraft_doc::text::Kerning;
+    let mut prev = photoshop_txt2(&[(4, 1)]);
+    prev.extend_from_slice(&crate::engine_data::write_bare(&[("DocumentObjects".into(), photoshop_era_objects(&["AVA"]))]));
+    let t = styled("AVA", CharStyle { kerning: Kerning::Metrics, ..Default::default() });
+    assert_eq!(crate::psd::build_txt2(&[(0, &t)], Some(&prev)), prev);
+}
+
+/// An entry shaped unlike Photoshop writes it — a run without its `/Length`, a `RunArray` that
+/// isn't an array, an empty one, an object with no text to replace — is left exactly as the file
+/// has it: a half-refitted object (new text over old runs) is what made Photoshop quit (#6968),
+/// so the save never writes one.
+#[test]
+fn odd_photoshop_era_entries_are_left_as_the_file_has_them() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::Kerning;
+    let run = |len: i64| E::Dict(vec![("RunData".into(), E::dict()), ("Length".into(), E::Int(len))]);
+    let entry = |model: Vec<(&str, E)>| {
+        E::Dict(vec![("Model".into(), E::Dict(model.into_iter().map(|(k, v)| (k.to_string(), v)).collect())), ("View".into(), E::dict())])
+    };
+    let with_text = |text: E, style: E| {
+        entry(vec![
+            ("Text", text),
+            ("ParagraphRun", E::Dict(vec![("RunArray".into(), E::Array(vec![run(4)]))])),
+            ("StyleRun", E::Dict(vec![("RunArray".into(), style)])),
+        ])
+    };
+    let odd = [
+        with_text(E::String("Old\r".into()), E::Array(vec![E::Dict(vec![("RunData".into(), E::dict())])])),
+        with_text(E::String("Old\r".into()), E::Int(3)),
+        with_text(E::String("Old\r".into()), E::Array(vec![])),
+        E::Int(3),
+        entry(vec![("ParagraphRun", E::Dict(vec![("RunArray".into(), E::Array(vec![run(4)]))]))]),
+        with_text(E::Int(9), E::Array(vec![run(4)])),
+    ];
+    for (i, object) in odd.iter().enumerate() {
+        let prev = crate::engine_data::write_bare(&[
+            ("98".into(), E::Dict(vec![("0".into(), E::Int(14))])),
+            ("0".into(), E::dict()),
+            ("DocumentObjects".into(), E::Dict(vec![("TextObjects".into(), E::Array(vec![object.clone()]))])),
+        ]);
+        let was = crate::psd::parse_txt2(&prev).unwrap();
+        let t = styled("New", CharStyle { kerning: Kerning::Optical, ..Default::default() });
+        let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap();
+        let entries = out.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).expect("the objects");
+        assert_eq!(
+            entries.first(),
+            was.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).and_then(|e| e.first()),
+            "entry {i} is left as the file has it"
+        );
+    }
+}
+
+/// A `TextIndex` past the entries the block holds has no stale copy to fix: nothing is grown to
+/// the layer's number (the slot list grows as it always did), and the entries stay the file's.
+#[test]
+fn a_text_index_beyond_the_photoshop_era_entries_grows_nothing() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::Kerning;
+    let prev = photoshop_era_txt2(&["Only one"]);
+    let was = crate::psd::parse_txt2(&prev).unwrap();
+    let t = styled("Whatever", CharStyle { kerning: Kerning::Optical, ..Default::default() });
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(crate::psd::MAX_TEXT_INDEX, &t)], Some(&prev))).unwrap();
+    let entries = out.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).expect("the objects");
+    assert_eq!(entries.len(), 1, "no entry is grown to the layer's number");
+    assert_eq!(entries.first(), was.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).and_then(|e| e.first()));
+}
+
 /// A `Txt2` shaped like Photoshop's: document resources and settings beside the text objects
 /// (`/0`, `/1 /0`, `/1 /2`), style runs carrying a full style (font, size, leading) besides the
 /// auto-kern mode, a Latin-1 string without a byte-order mark, reals, and a second object no
@@ -1298,7 +1818,7 @@ fn photoshop_txt2(modes: &[(usize, i64)]) -> Vec<u8> {
 fn unchanged_txt2_is_written_back_byte_for_byte() {
     use photocraft_doc::text::Kerning;
     let prev = photoshop_txt2(&[(2, 1), (2, 1)]);
-    let tysh = with_text_index(&crate::psd::build_tysh(&styled("AVA", CharStyle::default()), 72.0, None), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&styled("AVA", CharStyle::default()), 72.0, None).unwrap(), 0);
     let mut t = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     crate::psd::apply_txt2(&mut t, &tysh, &crate::psd::parse_txt2(&prev).unwrap());
     assert!(t.char_runs().iter().all(|r| r.style.kerning == Kerning::Metrics));
@@ -1308,6 +1828,29 @@ fn unchanged_txt2_is_written_back_byte_for_byte() {
     crate::psd::apply_txt2(&mut t, &tysh, &crate::psd::parse_txt2(&prev).unwrap());
     assert_eq!(t.char_runs().first().map(|r| r.style.kerning), Some(Kerning::Optical));
     assert_eq!(crate::psd::build_txt2(&[(0, &t)], Some(&prev)), prev);
+}
+
+/// #9866: Photoshop leaves `/11` out of a Metrics style run. An unedited save added it, the block
+/// no longer matched the file's, and the whole `Txt2` was rewritten (Photoshop refused the file).
+/// An edit to another mode still writes it.
+#[test]
+fn metrics_run_without_a_kern_mode_is_written_back_byte_for_byte() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::Kerning;
+    let mut prev = photoshop_txt2(&[(4, 1)]);
+    let at = prev.windows(6).position(|w| w == b" /11 1").unwrap();
+    prev.drain(at..at + 6);
+    let tysh = with_text_index(&crate::psd::build_tysh(&styled("AVA", CharStyle::default()), 72.0, None).unwrap(), 0);
+    let mut t = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
+    crate::psd::apply_txt2(&mut t, &tysh, &crate::psd::parse_txt2(&prev).unwrap());
+    assert!(t.char_runs().iter().all(|r| r.style.kerning == Kerning::Metrics));
+    assert!(crate::psd::build_txt2(&[(0, &t)], Some(&prev)) == prev, "an unedited save keeps the file's block");
+    for r in &mut t.runs {
+        r.style.kerning = Kerning::Optical;
+    }
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap();
+    let runs = out.path(&["1", "1"]).and_then(E::as_array).and_then(|o| o.first()).and_then(|o| o.path(&["0", "6", "0"])).and_then(E::as_array).unwrap();
+    assert!(runs.iter().all(|r| r.path(&["0", "0", "6", "11"]).and_then(E::as_i64) == Some(2)), "an Optical edit is written");
 }
 
 /// An edited auto-kern mode changes only `/11` (splitting the run it falls inside); the file's
@@ -1339,11 +1882,198 @@ fn edited_txt2_keeps_the_files_styles_and_objects() {
         assert_eq!(r.path(&["0", "0", "6", "2"]).and_then(E::as_f64), Some(14.5), "the leading survives");
     }
     // And it reads back with the edited modes.
-    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), 0);
     let mut back = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     crate::psd::apply_txt2(&mut back, &tysh, &out);
     let modes: Vec<(usize, Kerning)> = back.char_runs().iter().map(|r| (r.len, r.style.kerning)).collect();
     assert_eq!(modes, vec![(1, Kerning::Optical), (2, Kerning::Metrics)]);
+}
+
+/// #6968: editing the text of a Photoshop type layer keeps its `Txt2` object — paragraph runs,
+/// the view naming its frame, the model's other run arrays and its style keys — refitted to the
+/// new text. It was replaced by a bare `<< /0 << /0 text /6 runs >> >>` stub, and Photoshop quit
+/// while opening the file.
+#[test]
+fn edited_text_keeps_the_files_txt2_object() {
+    use crate::engine_data::Value as E;
+    let run = |extra: &str, len: usize| format!("<< /0 << /0 << /0 (\u{fe}\u{ff}) /5 << /7 1.2 >> /6 << /0 0 /1 12.0 {extra} >> >> >> /1 {len} >> ");
+    // "AB\rCD\r": two paragraphs, two style runs, a kern run, a view and pen positions.
+    let prev = format!(
+        "\n\n/98 << /0 7 >> /0 << /8 << /0 [ << /0 << /2 << /2 [ 1.0 0.0 0.0 1.0 5.0 6.0 ] >> >> >> ] >> >> /1 << /0 << /0 1 >> /1 [ << /0 << /0 (\u{fe}\u{ff}\0A\0B\0\r\0C\0D\0\r) /5 << /0 [ {}{}] >> /6 << /0 [ {}{}] >> /7 << /0 [ << /0 << >> /1 6 >> ] >> >> /1 << /0 [ << /0 0 >> ] /2 [ << /99 /PC >> ] >> /21 << /1 [ 1.0 ] >> >> ] /2 << /0 7 >> >>",
+        run("", 3),
+        run("", 3),
+        run("/11 1", 2),
+        run("/11 1 /53 (red)", 4)
+    );
+    // Every character above is below U+0100: one raw byte each (the BOM `FE FF` included).
+    let prev: Vec<u8> = prev.chars().map(|c| c as u32 as u8).collect();
+    let before = crate::psd::parse_txt2(&prev).unwrap();
+    let before_object = before.path(&["1", "1"]).and_then(E::as_array).unwrap()[0].clone();
+    assert_eq!(before_object.path(&["0", "0"]).and_then(E::as_str), Some("AB\rCD\r"));
+    let lens = |o: &E, key: &str| -> Vec<i64> {
+        o.path(&["0", key, "0"]).and_then(E::as_array).unwrap().iter().map(|r| r.get("1").and_then(E::as_i64).unwrap()).collect()
+    };
+    for (text, paragraphs, styles) in
+        [("Bevex\nCD", vec![6, 3], vec![9]), ("AB\nCD\nEFG", vec![3, 3, 4], vec![10]), ("X", vec![2], vec![2]), ("AB\nCZ", vec![3, 3], vec![6])]
+    {
+        let t = runs_of(text, &[(text.len(), CharStyle::default())]);
+        let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap();
+        for key in [&["0"][..], &["98"], &["1", "0"], &["1", "2"]] {
+            assert_eq!(out.path(key), before.path(key), "{text:?}: /{} survives", key.join(" /"));
+        }
+        let object = &out.path(&["1", "1"]).and_then(E::as_array).unwrap()[0];
+        let engine = format!("{}\r", text.replace('\n', "\r"));
+        let total = engine.encode_utf16().count() as i64;
+        assert_eq!(object.path(&["0", "0"]).and_then(E::as_str), Some(engine.as_str()));
+        assert_eq!(object.get("1"), before_object.get("1"), "{text:?}: the view (its frame) is kept");
+        assert!(object.get("21").is_none(), "{text:?}: pen positions of the old text are dropped");
+        assert_eq!(lens(object, "5"), paragraphs, "{text:?}: one paragraph run per paragraph");
+        // Photoshop reads the character style from these runs: they follow the layer's own runs
+        // (one here), built on the file's first run.
+        assert_eq!(lens(object, "6"), styles, "{text:?}: style runs cover the new text");
+        assert_eq!(lens(object, "7"), vec![total], "{text:?}: other run arrays cover the new text");
+        for r in object.path(&["0", "5", "0"]).and_then(E::as_array).unwrap() {
+            assert_eq!(r.path(&["0", "0", "5", "7"]).and_then(E::as_f64), Some(1.2), "{text:?}: paragraph style survives");
+        }
+        for r in object.path(&["0", "6", "0"]).and_then(E::as_array).unwrap() {
+            assert_eq!(r.path(&["0", "0", "6", "1"]).and_then(E::as_f64), Some(f64::from(CharStyle::default().size_pt)), "{text:?}: the layer's font size");
+            assert_eq!(r.path(&["0", "0", "5", "7"]).and_then(E::as_f64), Some(1.2), "{text:?}: the file's run keeps its other keys");
+        }
+    }
+}
+
+/// #8415: a style-only edit (`type.setStyle` with no text change) reaches the file's `Txt2`.
+/// Photoshop reads the character style from the object's style runs, and an object whose text
+/// still matched kept the file's runs, so Photoshop reopened the layer in its old font with faux
+/// bold still on. A layer whose style agrees with the runs still gets the block back byte for
+/// byte (#2374); one whose font or faux bold changed is restyled like an edited object, and the
+/// glyph pen positions laid out in the old style are dropped.
+#[test]
+fn style_only_edit_restyles_the_kept_txt2_object() {
+    use crate::engine_data::Value as E;
+    // Strings in the block are UTF-16 with a BOM; every character here is below U+0100.
+    let utf16 = |s: &str| format!("(\u{fe}\u{ff}{})", s.chars().map(|c| format!("\0{c}")).collect::<String>());
+    let font = |name: &str| format!("<< /0 << /99 /CoolTypeFont /0 << /0 {} /2 1 >> >> >> ", utf16(name));
+    // One object as Photoshop writes it: paragraph runs, style runs, a view and pen positions.
+    let prev = format!(
+        "\n\n/98 << /0 14 >> /0 << /1 << /0 [ {}{}] >> >> /1 << /1 [ << /0 << /0 {} /5 << /0 [ << /0 << /0 << /0 (\u{fe}\u{ff}) /5 << /7 1.2 >> >> >> /1 3 >> ] >> /6 << /0 [ << /0 << /0 << /0 (\u{fe}\u{ff}) /6 << /0 0 /1 12.0 /2 true /3 false /11 1 >> >> >> /1 3 >> ] >> >> /1 << /0 [ << /0 0 >> ] >> /21 << /1 [ 1.25 2.5 ] >> >> ] >>",
+        font("Arial-Black"),
+        font("ArialMT"),
+        utf16("AV\r"),
+    );
+    let prev: Vec<u8> = prev.chars().map(|c| c as u32 as u8).collect();
+    let style = CharStyle { postscript_name: Some("Arial-Black".into()), size_pt: 12.0, faux_bold: true, ..Default::default() };
+    let t = styled("AV", style.clone());
+    assert_eq!(crate::psd::build_txt2(&[(0, &t)], Some(&prev)), prev, "an unedited style keeps the file's block");
+
+    let font_name = |out: &E, run: &E| {
+        let i = run.path(&["0", "0", "6", "0"]).and_then(E::as_i64).and_then(|i| usize::try_from(i).ok()).expect("a font index");
+        out.path(&["0", "1", "0"]).and_then(E::as_array).and_then(|f| f.get(i)).and_then(|f| f.path(&["0", "0", "0"])).and_then(E::as_str).map(str::to_owned)
+    };
+    for (what, edited, want_font) in [
+        ("faux bold off", CharStyle { faux_bold: false, ..style.clone() }, "Arial-Black"),
+        (
+            "font and faux bold",
+            CharStyle { postscript_name: Some("AppleSDGothicNeo-Heavy".into()), faux_bold: false, ..style.clone() },
+            "AppleSDGothicNeo-Heavy",
+        ),
+    ] {
+        let t = styled("AV", edited);
+        let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap();
+        let object = &out.path(&["1", "1"]).and_then(E::as_array).unwrap()[0];
+        assert_eq!(object.path(&["0", "0"]).and_then(E::as_str), Some("AV\r"), "{what}: the text is unchanged");
+        let runs = object.path(&["0", "6", "0"]).and_then(E::as_array).unwrap();
+        assert!(!runs.is_empty(), "{what}: the object has style runs");
+        for run in runs {
+            assert_eq!(run.path(&["0", "0", "6", "2"]).and_then(E::as_bool), Some(false), "{what}: faux bold is off in Txt2");
+            assert_eq!(font_name(&out, run).as_deref(), Some(want_font), "{what}: Txt2 names the layer's font");
+        }
+        assert!(object.get("21").is_none(), "{what}: pen positions of the old style are dropped");
+    }
+}
+
+/// A type layer the file's `Txt2` has no object for (one added before the save, #7698) gets an
+/// object shaped like the file's own, with a view naming its own frame and a frame in `/0 /8 /0`,
+/// instead of a bare stub: Photoshop and Photopea refused the file when the frames ran out.
+#[test]
+fn new_text_layer_gets_a_txt2_object_and_frame() {
+    use crate::engine_data::Value as E;
+    let run = |len: usize| format!("<< /0 << /0 << /0 (\u{fe}\u{ff}) /5 << /7 1.2 >> /6 << /0 0 /1 12.0 >> >> >> /1 {len} >> ");
+    let prev = format!(
+        "\n\n/98 << /0 7 >> /0 << /8 << /0 [ << /0 << /2 << /2 [ 1.0 0.0 0.0 1.0 5.0 6.0 ] >> >> >> ] >> >> /1 << /0 << /0 1 >> /1 [ << /0 << /0 (\u{fe}\u{ff}\0A\0B\0\r\0C\0D\0\r) /5 << /0 [ {}{}] >> /6 << /0 [ {}] >> >> /1 << /0 [ << /0 0 >> ] /1 << /0 [ << /0 << /1 1 >> /1 3 >> << /0 << /1 1 >> /1 3 >> ] >> /2 [ << /99 /PC /6 [ << /99 /F /10 0 >> ] >> ] >> /21 << /1 [ 1.0 ] >> >> ] /2 << /0 7 >> >>",
+        run(3),
+        run(3),
+        run(6)
+    );
+    // The same block after an earlier save wrote a bare stub for "v1.0" (the file in #7698).
+    let stub = "<< /0 << /0 (\u{fe}\u{ff}\0v\x001\0.\x000\0\r) /6 << /0 [ << /0 << /0 << /0 () /6 << /0 0 /11 1 >> >> >> /1 5 >> ] >> >> >> ";
+    let broken = prev.replace(" >> ] /2 << /0 7 >>", &format!(" >> {stub}] /2 << /0 7 >>"));
+    let broken: Vec<u8> = broken.chars().map(|c| c as u32 as u8).collect();
+    let prev: Vec<u8> = prev.chars().map(|c| c as u32 as u8).collect();
+    let before = crate::psd::parse_txt2(&prev).unwrap();
+    let old = runs_of("AB\nCD", &[(5, CharStyle::default())]);
+    let new = runs_of("v1.0", &[(4, CharStyle::default())]);
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &old), (1, &new)], Some(&prev))).unwrap();
+    let objects = out.path(&["1", "1"]).and_then(E::as_array).unwrap();
+    assert_eq!(objects.len(), 2);
+    let kept = &before.path(&["1", "1"]).and_then(E::as_array).unwrap()[0];
+    assert_eq!(objects[0].get("1"), kept.get("1"), "the file's object keeps its view");
+    assert_eq!(objects[0].path(&["0", "5"]), kept.path(&["0", "5"]), "the file's object keeps its paragraphs");
+    let frames = out.path(&["0", "8", "0"]).and_then(E::as_array).unwrap();
+    assert_eq!(frames.len(), 2, "one frame per object");
+    let object = &objects[1];
+    assert_eq!(object.path(&["0", "0"]).and_then(E::as_str), Some("v1.0\r"));
+    assert_eq!(object.path(&["1", "0"]), Some(&E::Array(vec![E::Dict(vec![("0".into(), E::Int(1))])])), "the view names its own frame");
+    assert!(object.get("21").is_none());
+    assert_eq!(
+        object.path(&["1", "2"]).and_then(E::as_array).and_then(|s| s[0].get("6")).and_then(E::as_array).and_then(|f| f[0].get("10")),
+        Some(&E::Int(1)),
+        "the frame strike names its own frame"
+    );
+    let lens =
+        |path: &[&str]| -> Vec<i64> { object.path(path).and_then(E::as_array).unwrap().iter().map(|r| r.get("1").and_then(E::as_i64).unwrap()).collect() };
+    assert_eq!(lens(&["0", "5", "0"]), vec![5]);
+    assert_eq!(lens(&["0", "6", "0"]), vec![5]);
+    assert_eq!(lens(&["1", "1", "0"]), vec![5], "view runs follow the new paragraphs");
+
+    // Re-saving the file with the stub repairs it: the stub is replaced like a missing object.
+    assert_eq!(crate::psd::parse_txt2(&broken).unwrap().path(&["1", "1"]).and_then(E::as_array).unwrap().len(), 2);
+    let repaired = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &old), (1, &new)], Some(&broken))).unwrap();
+    assert_eq!(repaired, out, "a stub from an earlier save is replaced");
+    // Also when the stub's layer is edited before the re-save.
+    let edited = runs_of("v2.0", &[(4, CharStyle::default())]);
+    let repaired = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &old), (1, &edited)], Some(&broken))).unwrap();
+    let object = &repaired.path(&["1", "1"]).and_then(E::as_array).unwrap()[1];
+    assert_eq!(object.path(&["0", "0"]).and_then(E::as_str), Some("v2.0\r"));
+    assert_eq!(object.path(&["1", "0"]), Some(&E::Array(vec![E::Dict(vec![("0".into(), E::Int(1))])])), "an edited stub is replaced too");
+
+    // No object to take the shape from: the fresh object as before, with the frames still padded.
+    let bare = b"\n\n/98 << /0 7 >> /0 << /8 << /0 [ << /0 1 >> ] >> >> /1 << /1 [ << >> ] >> ";
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(1, &new)], Some(bare))).unwrap();
+    assert_eq!(out.path(&["1", "1"]).and_then(E::as_array).unwrap().len(), 2);
+    assert_eq!(out.path(&["0", "8", "0"]).and_then(E::as_array).unwrap().len(), 2);
+
+    // An oversized object is never the template (it would be copied once per new layer).
+    let filler = "0 ".repeat(5000);
+    let big = prev.iter().map(|&b| b as char).collect::<String>().replace("/2 [ << /99 /PC", &format!("/9 [ {filler}] /2 [ << /99 /PC"));
+    let big: Vec<u8> = big.chars().map(|c| c as u32 as u8).collect();
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &old), (1, &new)], Some(&big))).unwrap();
+    let object = &out.path(&["1", "1"]).and_then(E::as_array).unwrap()[1];
+    assert!(object.get("1").is_none(), "no copy of an oversized template");
+    assert_eq!(out.path(&["0", "8", "0"]).and_then(E::as_array).unwrap().len(), 2);
+}
+
+/// The frame padding is bounded like the slots a layer can name: a crafted block of many empty
+/// objects and no frames must not make the save write a frame for each of them.
+#[test]
+fn txt2_frame_padding_is_bounded() {
+    use crate::engine_data::Value as E;
+    let objects = "<< >> ".repeat(70_000);
+    let prev = format!("\n\n/98 << /0 7 >> /0 << /8 << /0 [ ] >> >> /1 << /1 [ {objects}] >> ");
+    let t = runs_of("AV", &[(2, CharStyle::default())]);
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(prev.as_bytes()))).unwrap();
+    let frames = out.path(&["0", "8", "0"]).and_then(E::as_array).unwrap().len();
+    assert_eq!(frames, crate::psd::MAX_TEXT_INDEX as usize + 1);
 }
 
 /// The file's style runs are only reused when they cover the text: runs of another length (or
@@ -1369,7 +2099,7 @@ fn txt2_runs_that_dont_cover_the_text_are_regenerated() {
 fn hostile_text_index_is_ignored_not_sized() {
     use crate::engine_data::Value as E;
     let t = runs_of("AB", &[(2, CharStyle::default())]);
-    let tysh = crate::psd::build_tysh(&t, 72.0, None);
+    let tysh = crate::psd::build_tysh(&t, 72.0, None).unwrap();
     assert_eq!(crate::psd::text_index(&crate::psd::set_text_index(&tysh, 0).unwrap()), Some(0));
     assert_eq!(crate::psd::text_index(&crate::psd::set_text_index(&tysh, crate::psd::MAX_TEXT_INDEX).unwrap()), Some(crate::psd::MAX_TEXT_INDEX));
     for hostile in [crate::psd::MAX_TEXT_INDEX + 1, i32::MAX] {
@@ -1395,7 +2125,7 @@ fn psd_text_fill_is_enabled_in_runs_and_new_default_styles() {
     ];
     for shape in [TextShape::Point, TextShape::Box { x: 0.0, y: 0.0, width: 300.0, height: 200.0 }] {
         t.shape = shape;
-        let tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None)).unwrap();
+        let tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None).unwrap()).unwrap();
         let data = crate::psd::engine_data(&tysh.text).unwrap();
         let runs = data.path(&["EngineDict", "StyleRun", "RunArray"]).unwrap().as_array().unwrap();
         assert_eq!(runs.len(), 2);
@@ -1406,7 +2136,7 @@ fn psd_text_fill_is_enabled_in_runs_and_new_default_styles() {
             let sheets = data.path(&[key, "StyleSheetSet"]).unwrap().as_array().unwrap();
             assert_eq!(sheets[0].path(&["StyleSheetData", "FillFlag"]).and_then(crate::engine_data::Value::as_bool), Some(true));
         }
-        let back = crate::psd::text_layer_from_tysh(&crate::psd::write_tysh(&tysh), 72.0).unwrap();
+        let back = crate::psd::text_layer_from_tysh(&crate::psd::write_tysh(&tysh).unwrap(), 72.0).unwrap();
         assert_eq!(back.text, t.text);
         assert_eq!(back.runs.len(), t.runs.len());
         for (actual, expected) in back.runs.iter().zip(&t.runs) {
@@ -1423,7 +2153,7 @@ fn psd_text_fill_is_enabled_after_editing_a_legacy_export() {
     use crate::engine_data::Value as E;
     // A legacy PhotoCraft export has a normal style and character runs without FillFlag.
     let mut t = point("Before", 40.0);
-    let mut legacy = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None)).unwrap();
+    let mut legacy = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None).unwrap()).unwrap();
     fn remove_fill_flags(value: &mut E) {
         match value {
             E::Dict(items) => {
@@ -1440,12 +2170,12 @@ fn psd_text_fill_is_enabled_after_editing_a_legacy_export() {
     remove_fill_flags(&mut data);
     for (key, value) in &mut legacy.text.items {
         if key.as_bytes() == b"EngineData" {
-            *value = photocraft_psd::descriptor::Value::RawData(crate::engine_data::write(&data));
+            *value = craft_psd::descriptor::Value::RawData(crate::engine_data::write(&data));
         }
     }
-    t.psd_raw = Some(crate::psd::write_tysh(&legacy).into());
+    t.psd_raw = Some(crate::psd::write_tysh(&legacy).unwrap().into());
     t.text = "After".into();
-    let tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None)).unwrap();
+    let tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None).unwrap()).unwrap();
     let data = crate::psd::engine_data(&tysh.text).unwrap();
     let runs = data.path(&["EngineDict", "StyleRun", "RunArray"]).unwrap().as_array().unwrap();
     assert!(!runs.is_empty());
@@ -1469,7 +2199,7 @@ fn psd_round_trips_manual_kerning() {
     ];
     for runs in cases {
         let t = runs_of("AVAT", &runs.iter().map(|&(len, kerning, kern)| (len, CharStyle { kerning, kern, ..s.clone() })).collect::<Vec<_>>());
-        let back = crate::psd::text_layer_from_tysh(&crate::psd::build_tysh(&t, 72.0, None), 72.0).unwrap();
+        let back = crate::psd::text_layer_from_tysh(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), 72.0).unwrap();
         let per = |t: &TextLayer| t.char_runs().iter().flat_map(|r| std::iter::repeat_n((r.style.kerning, r.style.kern), r.len)).collect::<Vec<_>>();
         let mut want = per(&t);
         // The last character's mode has no EngineData slot (it reads back as Metrics unless
@@ -1497,7 +2227,7 @@ fn psd_round_trips_antialias_opentype_and_warp() {
         let mut t = styled("1/2 Swash", style.clone());
         t.antialias = aa;
         t.warp = Some(TextWarp { style: "warpFlag".into(), value: -35.0, horizontal_distortion: 10.0, vertical_distortion: 0.0, horizontal: false });
-        let bytes = crate::psd::build_tysh(&t, 72.0, None);
+        let bytes = crate::psd::build_tysh(&t, 72.0, None).unwrap();
         let back = crate::psd::text_layer_from_tysh(&bytes, 72.0).unwrap();
         assert_eq!(back.antialias, aa);
         assert_eq!(back.warp, t.warp);
@@ -1509,46 +2239,144 @@ fn psd_round_trips_antialias_opentype_and_warp() {
     }
 }
 
-/// #1469: Some older PSD writers combine a zero PointBase with an enormous local ink origin.
-/// The TySh transform cancels that origin, so importing it as a zero-based layout puts text far
-/// off-canvas. Fold the descriptor origin into the imported transform and preserve it on a TySh
-/// round trip so every editing and export path uses the same position.
+/// EngineData only maps Photoshop's `OldStyle` bool to `onum`. Other Numerals tags (`lnum` /
+/// `pnum` / `tnum`) stay in `.pcraft` until a Photoshop-authored PSD oracle exists — we do not
+/// invent EngineData keys or copy figure-style tables from GPL editors (AGENTS.md clean-room).
 #[test]
-fn legacy_tysh_point_origin_imports_and_round_trips_on_canvas() {
-    use photocraft_psd::descriptor::{Descriptor, Id, Value as D};
+fn psd_engine_data_keeps_only_oldstyle_among_numeral_tags() {
+    let style = CharStyle {
+        font_family: "Inter".into(),
+        size_pt: 20.0,
+        features: ["lnum", "onum", "pnum", "tnum"].iter().map(|t| FontFeature { tag: (*t).into(), value: 1 }).collect(),
+        ..Default::default()
+    };
+    let t = styled("0123456789", style);
+    let bytes = crate::psd::build_tysh(&t, 72.0, None).unwrap();
+    let back = crate::psd::text_layer_from_tysh(&bytes, 72.0).expect("tysh");
+    let runs = back.char_runs();
+    let mut got: Vec<&str> = runs[0].style.features.iter().map(|f| f.tag.as_str()).collect();
+    got.sort_unstable();
+    assert_eq!(got, ["onum"]);
+}
 
-    let source = styled("Name", CharStyle { font_family: "Inter".into(), size_pt: 120.0, ..Default::default() });
-    let mut tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&source, 72.0, None)).unwrap();
-    tysh.transform = Affine { m: [4.1667, 0.0, 0.0, 4.1667, -32375.0, -32887.5] };
-    let ink = [8050.0, 8160.0, 8220.0, 8300.0];
-    let rect = |class| {
+/// A legacy-signature `TySh` (#1469): zero PointBase, `bounds` (the layout box) and `boundingBox`
+/// (the ink box, as Photoshop writes it) both around `anchor` in a remote local space, and a
+/// `transform` that cancels the remote origin.
+fn legacy_tysh(source: &TextLayer, transform: Affine, anchor: [f64; 2], engine: &mut TextEngine) -> Vec<u8> {
+    use craft_psd::descriptor::{Descriptor, Id, Value as D};
+    let layout = engine.layout(source, 72.0);
+    let logical = layout.bounds().unwrap().map(f64::from);
+    let ink = crate::render::ink_bounds(&layout).unwrap();
+    let rect = |class, r: [f64; 4]| {
         D::Descriptor(
             Descriptor::new(class)
-                .with("Left", D::UnitFloat { unit: *b"#Pnt", value: ink[0] })
-                .with("Top ", D::UnitFloat { unit: *b"#Pnt", value: ink[1] })
-                .with("Rght", D::UnitFloat { unit: *b"#Pnt", value: ink[2] })
-                .with("Btom", D::UnitFloat { unit: *b"#Pnt", value: ink[3] }),
+                .with("Left", D::UnitFloat { unit: *b"#Pnt", value: anchor[0] + r[0] })
+                .with("Top ", D::UnitFloat { unit: *b"#Pnt", value: anchor[1] + r[1] })
+                .with("Rght", D::UnitFloat { unit: *b"#Pnt", value: anchor[0] + r[2] })
+                .with("Btom", D::UnitFloat { unit: *b"#Pnt", value: anchor[1] + r[3] }),
         )
     };
+    let mut tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(source, 72.0, None).unwrap()).unwrap();
+    tysh.transform = transform;
     tysh.text.items.retain(|(key, _)| !key.is("bounds") && !key.is("boundingBox"));
-    tysh.text.items.push((Id::new("bounds"), rect("bounds")));
-    tysh.text.items.push((Id::new("boundingBox"), rect("boundingBox")));
-    let data = crate::psd::write_tysh(&tysh);
+    tysh.text.items.push((Id::new("bounds"), rect("bounds", logical)));
+    tysh.text.items.push((Id::new("boundingBox"), rect("boundingBox", ink)));
+    crate::psd::write_tysh(&tysh).unwrap()
+}
 
-    let imported = crate::psd::text_layer_from_tysh(&data, 72.0).unwrap();
-    let expected = [4.1667, 0.0, 0.0, 4.1667, 1166.935, 1112.772];
-    for (got, want) in imported.transform.m.iter().zip(expected) {
-        assert!((got - want).abs() < 0.001, "{:?}", imported.transform.m);
-    }
-    let (_, rendered) = TextEngine::new().render(&imported, 72.0, PixelFormat::RGBA8);
-    let placed = rendered.surface.content_bounds();
-    assert!(!placed.is_empty(), "the normalized layer renders");
-    assert!((1000..3000).contains(&placed.x0) && (500..2000).contains(&placed.y0), "{placed:?}");
+fn assert_transform_near(got: Affine, want: Affine, tolerance: f64, what: &str) {
+    assert!(got.m.iter().zip(want.m).all(|(g, w)| (g - w).abs() < tolerance), "{what}: {:?} vs {:?}", got.m, want.m);
+}
 
-    let round_trip = crate::psd::text_layer_from_tysh(&crate::psd::build_tysh(&imported, 72.0, Some(ink.map(|v| v as f32))), 72.0).unwrap();
-    for (got, want) in round_trip.transform.m.iter().zip(expected) {
-        assert!((got - want).abs() < 0.001, "{:?}", round_trip.transform.m);
+/// #1469: Some older PSD writers combine a zero PointBase with an enormous local ink origin.
+/// The layout's own ink box is lined up with the saved ink box, so point alignment anchors stay
+/// fixed for left, centered and right text through import and a TySh round trip.
+#[test]
+fn legacy_tysh_point_origin_imports_and_round_trips_on_canvas() {
+    use craft_psd::descriptor::Value as D;
+
+    let original = Affine { m: [4.1667, 0.0, 0.0, 4.1667, -32375.0, -32887.5] };
+    // The file's layout origin (the anchor on the first baseline) in its local space.
+    let anchor = [8050.0, 8160.0];
+    let expected = original.mul(&Affine::translate(anchor[0], anchor[1]));
+    for align in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+        let mut source = styled("Name", CharStyle { font_family: "Inter".into(), size_pt: 120.0, ..Default::default() });
+        source.paragraphs = vec![ParagraphRun { len: source.text.len(), style: ParagraphStyle { align, ..Default::default() } }];
+        let mut engine = TextEngine::new();
+        let data = legacy_tysh(&source, original, anchor, &mut engine);
+
+        let mut imported = crate::psd::text_layer_from_tysh(&data, 72.0).unwrap();
+        imported.psd_raw = Some(std::sync::Arc::new(data.clone()));
+        crate::psd::refine_legacy_point_origin(&mut imported, 72.0, &mut engine, None);
+        assert_eq!(imported.paragraph_runs()[0].style.align, align);
+        assert_transform_near(imported.transform, expected, 1e-6, &format!("{align:?}: anchor"));
+
+        let (_, rendered) = engine.render(&imported, 72.0, PixelFormat::RGBA8);
+        let placed = rendered.surface.content_bounds();
+        assert!(!placed.is_empty(), "{align:?}: no rendered pixels");
+        let mut want = source.clone();
+        want.transform = expected;
+        let (_, expected_pixels) = engine.render(&want, 72.0, PixelFormat::RGBA8);
+        assert_eq!(placed, expected_pixels.surface.content_bounds(), "{align:?}: raster placement");
+
+        let native = engine.layout(&imported, 72.0).bounds();
+        let round_trip = crate::psd::text_layer_from_tysh(&crate::psd::build_tysh(&imported, 72.0, native).unwrap(), 72.0).unwrap();
+        assert_transform_near(round_trip.transform, expected, 0.01, &format!("{align:?}: round trip"));
+
+        // A valid frame may equal the old ink-corner estimate. It must still win over refinement.
+        let t = crate::psd::parse_tysh(&data).unwrap();
+        let Some(D::Descriptor(ink_box)) = t.text.get("boundingBox") else { panic!("boundingBox") };
+        let corner = |k| match ink_box.get(k) {
+            Some(D::UnitFloat { value, .. }) => *value,
+            _ => panic!("{k}"),
+        };
+        let framed = with_text_index(&data, 0);
+        let txt2 = crate::psd::parse_txt2(&txt2_with_frame("Name", Some([corner("Left"), corner("Top ")]), [1.0, 0.0, 0.0, 1.0, 0.0, 0.0])).unwrap();
+        let mut with_frame = crate::psd::text_layer_from_tysh(&framed, 72.0).unwrap();
+        with_frame.psd_raw = Some(std::sync::Arc::new(framed.clone()));
+        crate::psd::apply_txt2_frame(&mut with_frame, &framed, &txt2);
+        let authoritative = with_frame.transform;
+        crate::psd::refine_legacy_point_origin(&mut with_frame, 72.0, &mut engine, Some(&txt2));
+        assert_eq!(with_frame.transform, authoritative, "{align:?}: exact frame wins");
     }
+}
+
+/// #6094 review: `boundingBox` is the tight ink box (a Photoshop-saved Arial 120 pt "..." has
+/// `bounds` top -102.98 but `boundingBox` top -11). Text whose ink starts well below the ascent
+/// line keeps its baseline: lining the layout box up with the ink box put "..." and "_" about
+/// 116 pt too low.
+#[test]
+fn legacy_origin_lines_up_ink_with_the_ink_bounding_box() {
+    let original = Affine { m: [1.0, 0.0, 0.0, 1.0, -7900.0, -7550.0] };
+    for text in ["Name", "...", "_"] {
+        let source = styled(text, CharStyle { font_family: "Inter".into(), size_pt: 120.0, ..Default::default() });
+        let mut engine = TextEngine::new();
+        let data = legacy_tysh(&source, original, [8000.0, 8000.0], &mut engine);
+        let mut imported = crate::psd::text_layer_from_tysh(&data, 72.0).unwrap();
+        imported.psd_raw = Some(std::sync::Arc::new(data));
+        crate::psd::refine_legacy_point_origin(&mut imported, 72.0, &mut engine, None);
+        let baseline = imported.transform.apply(photocraft_geom::Point::new(0.0, 0.0));
+        assert!((baseline.x - 100.0).abs() < 1e-6 && (baseline.y - 450.0).abs() < 1e-6, "{text:?}: {baseline:?}");
+    }
+}
+
+#[test]
+fn legacy_origin_uses_the_rendering_engines_registered_face() {
+    let mut engine = TextEngine::new();
+    let mut style = CharStyle { font_family: "JetBrains Mono".into(), font_style: "Regular".into(), size_pt: 100.0, ..Default::default() };
+    // This exact-face alias exists only in this engine, like a user-registered font.
+    engine.fonts.select_named_face(&mut style);
+    assert!(style.font_family.starts_with(".PhotoCraft-face-"));
+    let source = with_para(styled("Name", style), ParagraphStyle { align: TextAlign::Right, ..Default::default() });
+    let raw = legacy_tysh(&source, Affine::translate(-8000.0, -8000.0), [8100.0, 8200.0], &mut engine);
+    let mut imported = crate::psd::text_layer_from_tysh(&raw, 72.0).unwrap();
+    // Import preparation has resolved the face before refining placement.
+    imported.runs = source.runs.clone();
+    imported.sync_summary();
+    imported.psd_raw = Some(std::sync::Arc::new(raw));
+    crate::psd::refine_legacy_point_origin(&mut imported, 72.0, &mut engine, None);
+    let placed = imported.transform.apply(photocraft_geom::Point::new(0.0, 0.0));
+    assert!((placed.x - 100.0).abs() < 1e-6 && (placed.y - 200.0).abs() < 1e-6, "{placed:?}");
 }
 
 /// Regression: a PSD whose text engine data has no `EngineDict` (or isn't a dictionary)
@@ -1776,6 +2604,23 @@ fn japanese_box_text_preserves_wrap_boundaries() {
     assert_eq!(end, text.text.len());
 }
 
+/// #5959: Korean box text broke between Hangul syllables, mid-word ("설 / 정이나"). Lines break at
+/// the spaces between words, as Photoshop sets Korean; a word longer than the box still breaks.
+#[test]
+fn korean_box_text_wraps_between_words() {
+    let mut engine = TextEngine::new();
+    let mut text = point("여기서는 각종 설정이나 캐릭터 제작을 진행합니다.", 12.0);
+    text.shape = TextShape::Box { x: 0.0, y: 0.0, width: 60.0, height: 1000.0 };
+    let layout = engine.layout(&text, 72.0);
+    assert!(layout.lines.len() > 2, "{}", layout.lines.len());
+    let words: Vec<&str> = text.text.split(' ').collect();
+    for line in &layout.lines {
+        let content = text.text.get(line.range.clone()).expect("UTF-8 line boundaries").trim();
+        assert!(content.split(' ').all(|w| words.contains(&w)), "a line holds whole words only: {content:?}");
+    }
+    assert_eq!(super::layout::hangul_runs("a 한국어 b"), vec![2..11]);
+}
+
 /// Which craft-fonts family drew the glyphs of `l` (matched by the embedded bytes).
 fn craft_family_of(l: &crate::TextLayout) -> Vec<&'static str> {
     let mut v = Vec::new();
@@ -1802,10 +2647,17 @@ fn craft_fonts_cover_japanese_without_system_fonts() {
     let l = e.layout(&point(text, 24.0), 72.0);
     assert_eq!(l.glyphs.len(), text.chars().count());
     assert!(l.glyphs.iter().all(|g| g.id != 0), "no .notdef with craft-fonts");
-    // Sans (Inter) runs fall back to the Gothic UI family.
-    assert_eq!(craft_family_of(&l), vec![crate::craft_fonts::UI_JAPANESE_FAMILY]);
-    // Serif runs fall back to a Mincho face when the build has one (not the web build).
-    if crate::CRAFT_FONTS.iter().any(|f| f.is_mincho()) {
+    // Sans (Inter) runs fall back to the first CJK craft family in the UI locale's script order:
+    // the Gothic UI family when Japanese leads that order or the build has no other CJK craft font.
+    let cjk = |f: &crate::CraftFont| f.scripts.iter().any(|s| matches!(*s, "Jpan" | "Hans" | "Hant" | "Kore"));
+    let first = e.fonts.fallback_stack().find_map(|fam| crate::CRAFT_FONTS.iter().find(|f| f.family == fam && cjk(f))).map(|f| f.family);
+    if !crate::CRAFT_FONTS.iter().any(|f| cjk(f) && !f.is_japanese()) || crate::cjk::ui_script_order()[0] == crate::cjk::CjkScript::Japanese {
+        assert_eq!(first, Some(crate::craft_fonts::UI_JAPANESE_FAMILY));
+    }
+    assert_eq!(craft_family_of(&l), first.into_iter().collect::<Vec<_>>());
+    // Serif runs fall back to a Mincho face when the build has one (not the web build) and the
+    // Japanese craft fonts come first.
+    if first == Some(crate::craft_fonts::UI_JAPANESE_FAMILY) && crate::CRAFT_FONTS.iter().any(|f| f.is_mincho()) {
         let mut t = point(text, 24.0);
         t.font_family = "Times New Roman".into();
         let l = e.layout(&t, 72.0);
@@ -1816,6 +2668,24 @@ fn craft_fonts_cover_japanese_without_system_fonts() {
     // Latin keeps Inter.
     let l = e.layout(&point("Layer 1", 24.0), 72.0);
     assert!(craft_family_of(&l).is_empty());
+}
+
+/// Chinese, Arabic, Thai and Georgian set in Inter fall back to the craft font for their script when
+/// the build has one (Noto Sans CJK SC, Noto Sans Arabic, Noto Sans Thai and Noto Sans Georgian in
+/// newer craft-fonts).
+#[test]
+fn craft_fonts_cover_their_other_scripts_without_system_fonts() {
+    let mut e = TextEngine::new();
+    for (script, text) in [("Hans", "中文图层"), ("Arab", "مرحبا"), ("Thai", "ภาษาไทย"), ("Geor", "ქართული შრე")] {
+        if !crate::CRAFT_FONTS.iter().any(|f| f.scripts.contains(&script)) {
+            eprintln!("skipping {script}: built without a craft font for it (set CRAFT_FONTS_DIR to a craft-fonts checkout)");
+            continue;
+        }
+        let l = e.layout(&point(text, 24.0), 72.0);
+        assert!(!l.glyphs.is_empty() && l.glyphs.iter().all(|g| g.id != 0), "{script}: no .notdef with craft-fonts");
+        let fams = craft_family_of(&l);
+        assert!(fams.iter().any(|fam| crate::CRAFT_FONTS.iter().any(|f| f.family == *fam && f.scripts.contains(&script))), "{script}: drawn with {fams:?}");
+    }
 }
 
 #[test]
@@ -2033,6 +2903,54 @@ fn indic_scripts_fall_back_to_installed_fonts() {
     }
 }
 
+/// Signs no text face has: ⌖ (U+2316, Miscellaneous Technical) and ⤒ (U+2912, Supplemental
+/// Arrows-B). They drew as .notdef boxes because no symbol font was a fallback candidate (#8689).
+const SYMBOLS: [char; 2] = ['\u{2316}', '\u{2912}'];
+
+#[test]
+fn symbols_fall_back_to_installed_symbol_fonts() {
+    let mut e = TextEngine::with_system_fonts();
+    for c in SYMBOLS {
+        // Layer 1: an installed symbol family, asked for by name, draws the sign. A character no
+        // installed symbol family has is skipped, as the script tests skip a missing script font.
+        let sample = c.to_string();
+        let Some(hit) = fonts::SYMBOL_FAMILIES.iter().copied().find(|f| {
+            e.fonts.has_family(f) && {
+                let direct = TextLayer { text: sample.clone(), font_family: (*f).to_string(), size_pt: 24.0, ..Default::default() };
+                let l = e.layout(&direct, 72.0);
+                !l.glyphs.is_empty() && l.glyphs.iter().all(|g| g.id != 0)
+            }
+        }) else {
+            eprintln!("skipped U+{:04X}: no installed symbol font has it", c as u32);
+            continue;
+        };
+        // Layer 2, selection: after a Latin letter in a font without the sign, it falls back
+        // instead of drawing a box, and the Latin keeps the chosen face.
+        let l = e.layout(&point(&format!("A {c}"), 24.0), 72.0);
+        assert!(l.glyphs.iter().all(|g| g.id != 0), "U+{:04X} drawn with .notdef although {hit} is installed", c as u32);
+        let latin = l.glyphs.first().map(|g| g.face);
+        assert!(l.glyphs.iter().any(|g| Some(g.face) != latin), "Latin and U+{:04X} drawn with the same face", c as u32);
+    }
+}
+
+#[test]
+fn symbol_fallback_candidates_cover_every_platform() {
+    // Logic-level half of #8689 (runs without these fonts): Windows (Segoe UI Symbol), macOS
+    // (Apple Symbols) and Linux (the Noto symbol and math fonts, under the names fontconfig gives
+    // and the "Symbols2" spelling some packages use) each have a symbol font in the candidates,
+    // after the text faces and the emoji fonts, so a symbol font only draws what they lack.
+    for order in [crate::cjk::script_order(None), crate::cjk::script_order(Some("ja"))] {
+        let fb = fonts::fallback_candidates(&order);
+        let earlier = ["Noto Sans", "Segoe UI", "DejaVu Sans", "Apple Color Emoji", "Segoe UI Emoji", "Noto Color Emoji"]
+            .map(|f| fb.iter().position(|x| *x == f).unwrap_or_else(|| panic!("{f} missing from {fb:?}")));
+        for fam in ["Segoe UI Symbol", "Apple Symbols", "Noto Sans Symbols", "Noto Sans Symbols 2", "Noto Sans Symbols2", "Noto Sans Math"] {
+            assert!(fonts::SYMBOL_FAMILIES.contains(&fam), "{fam} not a symbol family");
+            let i = fb.iter().position(|f| *f == fam).unwrap_or_else(|| panic!("{fam} missing from {fb:?}"));
+            assert!(earlier.iter().all(|t| *t < i), "{fam} ahead of a text or emoji face in {fb:?}");
+        }
+    }
+}
+
 #[test]
 fn indic_fallback_candidates_cover_every_platform() {
     // Logic-level half (runs without these fonts): every script has a Windows, macOS and Linux
@@ -2108,19 +3026,19 @@ fn txt2_frame_places_point_text_at_its_anchor() {
     let mut t = point("2", 100.0);
     t.transform = Affine::translate(-1000.0, -2000.0);
     // Photoshop's text space: anchor at (1100, 2050), ink above its baseline.
-    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, Some([1100.0, 1980.0, 1160.0, 2050.0])), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, Some([1100.0, 1980.0, 1160.0, 2050.0])).unwrap(), 0);
     let txt2 = crate::psd::parse_txt2(&txt2_with_frame("2", Some([1000.0, 2100.0]), [1.0, 0.0, 0.0, 1.0, 100.0, -50.0])).unwrap();
     let mut l = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     crate::psd::apply_txt2_frame(&mut l, &tysh, &txt2);
     let o = l.transform.apply(photocraft_geom::Point::new(0.0, 0.0));
     assert!((o.x - 100.0).abs() < 1e-3 && (o.y - 50.0).abs() < 1e-3, "anchor at {o:?}");
     // Already folded in (bounds near the origin): unchanged; another text: unchanged.
-    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, Some([0.0, -70.0, 60.0, 0.0])), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, Some([0.0, -70.0, 60.0, 0.0])).unwrap(), 0);
     let mut l = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     let before = l.transform;
     crate::psd::apply_txt2_frame(&mut l, &tysh, &txt2);
     assert_eq!(l.transform, before);
-    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, Some([1100.0, 1980.0, 1160.0, 2050.0])), 0);
+    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, Some([1100.0, 1980.0, 1160.0, 2050.0])).unwrap(), 0);
     let other = crate::psd::parse_txt2(&txt2_with_frame("3", Some([1000.0, 2100.0]), [1.0, 0.0, 0.0, 1.0, 100.0, -50.0])).unwrap();
     let mut l = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
     let before = l.transform;
@@ -2130,7 +3048,7 @@ fn txt2_frame_places_point_text_at_its_anchor() {
 
 /// `tysh` with its text-space `bounds` set to `r` (Photoshop's, where it drew the text).
 fn with_bounds(tysh: &[u8], r: [f64; 4]) -> Vec<u8> {
-    use photocraft_psd::descriptor::{Descriptor, Id, Value};
+    use craft_psd::descriptor::{Descriptor, Id, Value};
     let mut t = crate::psd::parse_tysh(tysh).unwrap();
     let mut d = Descriptor::default();
     for (k, v) in ["Left", "Top ", "Rght", "Btom"].iter().zip(r) {
@@ -2138,7 +3056,7 @@ fn with_bounds(tysh: &[u8], r: [f64; 4]) -> Vec<u8> {
     }
     t.text.items.retain(|(k, _)| !k.is("bounds"));
     t.text.items.push((Id::new("bounds"), Value::Descriptor(d)));
-    crate::psd::write_tysh(&t)
+    crate::psd::write_tysh(&t).unwrap()
 }
 
 /// #1317: a text box whose `BoxBounds` are in its `Txt2` frame's space is moved by the frame's
@@ -2149,7 +3067,7 @@ fn txt2_frame_moves_box_text_onto_its_bounds() {
     let mut t = styled("Casemiro 45", CharStyle { size_pt: 25.0, ..Default::default() });
     t.shape = TextShape::Box { x: 500.0, y: 600.0, width: 300.0, height: 90.0 };
     t.transform = Affine::translate(-700.0, -300.0);
-    let built = with_text_index(&crate::psd::build_tysh(&t, 72.0, None), 0);
+    let built = with_text_index(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), 0);
     let tysh = with_bounds(&built, [960.0, 300.0, 1260.0, 390.0]);
     let txt2 = crate::psd::parse_txt2(&txt2_with_frame("Casemiro 45", None, [1.0, 0.0, 0.0, 1.0, 460.0, -300.0])).unwrap();
     let mut l = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
@@ -2199,11 +3117,39 @@ fn shared_missing_glyph_protection_follows_the_setting() {
     assert!(read());
 }
 
+/// Test processes of other crates (run by cargo-nextest, `NEXTEST` set) skip the shared engine's
+/// system font scan like this crate's own tests do (#15377); the app keeps it.
+#[test]
+fn test_processes_under_nextest_skip_the_system_font_scan() {
+    let with = |vars: &'static [&'static str]| move |name: &str| vars.contains(&name);
+    assert!(crate::scans_system_fonts(true, with(&[])), "the app scans the installed fonts");
+    assert!(!crate::scans_system_fonts(true, with(&["NEXTEST"])), "a nextest test process doesn't");
+    assert!(!crate::scans_system_fonts(true, with(&["PHOTOCRAFT_NO_SYSTEM_FONTS"])), "the opt-out still works");
+    assert!(!crate::scans_system_fonts(false, with(&[])), "the web build and this crate's tests never scan");
+}
+
+#[test]
+fn transform_tysh_composes_only_the_transform() {
+    let mut t = point("Hello!", 26.0);
+    t.transform = Affine { m: [1.5, 0.0, 0.0, 1.5, 80.0, 340.0] };
+    let tysh = crate::psd::build_tysh(&t, 72.0, Some([0.0, -20.0, 300.0, 4.0])).unwrap();
+    let a = Affine { m: [0.0, 2.0, -2.0, 0.0, 12.5, -7.0] };
+    let turned = crate::psd::transform_tysh(&tysh, &a).unwrap();
+    // The change is applied to the record's own transform, not written over it.
+    assert_eq!(crate::psd::parse_tysh(&turned).unwrap().transform.m, a.mul(&t.transform).m);
+    // Everything but the 48 transform bytes is unchanged.
+    assert_eq!(turned.len(), tysh.len());
+    assert_eq!((&turned[..2], &turned[50..]), (&tysh[..2], &tysh[50..]));
+    assert!(crate::psd::transform_tysh(&tysh[..40], &a).is_none(), "a truncated block is refused");
+    let blown = Affine { m: [f64::MAX, 0.0, 0.0, f64::MAX, 0.0, 0.0] };
+    assert!(crate::psd::transform_tysh(&tysh, &blown).is_none(), "a transform past i32 is refused, as translate_tysh's");
+}
+
 #[test]
 fn translate_tysh_moves_only_the_translation() {
     let mut t = point("Hello!", 26.0);
     t.transform = Affine { m: [1.5, 0.0, 0.0, 1.5, 80.0, 340.0] };
-    let tysh = crate::psd::build_tysh(&t, 72.0, Some([0.0, -20.0, 300.0, 4.0]));
+    let tysh = crate::psd::build_tysh(&t, 72.0, Some([0.0, -20.0, 300.0, 4.0])).unwrap();
     let moved = crate::psd::translate_tysh(&tysh, -8.0, -279.0).unwrap();
     let back = crate::psd::parse_tysh(&moved).unwrap();
     assert_eq!(back.transform.m, [1.5, 0.0, 0.0, 1.5, 72.0, 61.0]);
@@ -2224,17 +3170,17 @@ fn tysh_trailing_bounds_are_f32() {
         std::array::from_fn(|i| f32::from_be_bytes(t[i * 4..i * 4 + 4].try_into().unwrap()))
     };
     let ink = [0.0, -34.316406, 288.90625, 15.058594];
-    let plain = crate::psd::build_tysh(&point("Type", 20.0), 72.0, Some(ink));
+    let plain = crate::psd::build_tysh(&point("Type", 20.0), 72.0, Some(ink)).unwrap();
     assert_eq!(tail(&plain), [0.0; 4]);
     let warped = TextLayer {
         warp: Some(TextWarp { style: "warpArc".into(), value: 50.0, horizontal_distortion: 0.0, vertical_distortion: 0.0, horizontal: true }),
         ..point("Type", 20.0)
     };
-    let bytes = crate::psd::build_tysh(&warped, 72.0, Some(ink));
+    let bytes = crate::psd::build_tysh(&warped, 72.0, Some(ink)).unwrap();
     assert_eq!(tail(&bytes), ink);
     let parsed = crate::psd::parse_tysh(&bytes).unwrap();
     assert_eq!(parsed.bounds, ink);
-    assert_eq!(crate::psd::write_tysh(&parsed), bytes);
+    assert_eq!(crate::psd::write_tysh(&parsed).unwrap(), bytes);
 }
 
 /// EngineData's `AntiAlias` numbers as Photoshop writes them, beside the `AntA` descriptor:
@@ -2245,13 +3191,37 @@ fn engine_data_antialias_numbers_match_photoshop() {
     use photocraft_doc::text::AntiAlias;
     for (mode, n) in [(AntiAlias::None, 0), (AntiAlias::Crisp, 1), (AntiAlias::Strong, 2), (AntiAlias::Smooth, 3), (AntiAlias::Sharp, 4)] {
         let t = TextLayer { antialias: mode, ..point("Type", 20.0) };
-        let mut tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None)).unwrap();
+        let mut tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None).unwrap()).unwrap();
         let e = crate::psd::engine_data(&tysh.text).unwrap();
         assert_eq!(e.path(&["EngineDict", "AntiAlias"]).and_then(crate::engine_data::Value::as_f64), Some(f64::from(n)), "{mode:?}");
         tysh.text.items.retain(|(k, _)| !k.is("AntA"));
-        let back = crate::psd::text_layer_from_tysh(&crate::psd::write_tysh(&tysh), 72.0).unwrap();
+        let back = crate::psd::text_layer_from_tysh(&crate::psd::write_tysh(&tysh).unwrap(), 72.0).unwrap();
         assert_eq!(back.antialias, mode, "{n}");
     }
+}
+
+/// Anti-alias modes must change edge coverage (storytold/photocraft#5902).
+#[test]
+fn antialias_modes_change_edge_fringe() {
+    use photocraft_doc::text::AntiAlias;
+
+    let fringe_mass = |mode: AntiAlias| {
+        let mut e = TextEngine::new();
+        let layer = TextLayer { antialias: mode, ..point("O", 48.0) };
+        let (_, r) = e.render(&layer, 72.0, PixelFormat::RGBA8);
+        let n = r.surface.channels();
+        r.surface.read_region(r.rect).chunks_exact(n).map(|p| f64::from(p[n - 1])).filter(|&a| a > 0.02 && a < 0.98).sum::<f64>()
+    };
+
+    let none = fringe_mass(AntiAlias::None);
+    let sharp = fringe_mass(AntiAlias::Sharp);
+    let smooth = fringe_mass(AntiAlias::Smooth);
+    let strong = fringe_mass(AntiAlias::Strong);
+
+    assert_eq!(none, 0.0, "aliased-off edges are hard");
+    assert!(strong > smooth + 1.0, "strong smooths more than smooth: {strong} vs {smooth}");
+    assert!(smooth > sharp + 0.5, "sharp thins the fringe vs smooth: {sharp} vs {smooth}");
+    assert!(sharp > 0.0);
 }
 
 /// Type on a path (#218): along a vertical line the type runs top to bottom with its glyphs
@@ -2270,7 +3240,7 @@ fn type_on_a_path_follows_the_curve() {
     assert!(flat.width() > flat.height() * 3, "{flat:?}");
 
     let mut down = straight.clone();
-    down.shape = TextShape::Path { path: Subpath::polyline(&[(0.0, 0.0), (0.0, 400.0)]), start: 0.0, flip: false };
+    down.shape = TextShape::Path { path: Subpath::polyline(&[(0.0, 0.0), (0.0, 400.0)]), start: 0.0, end: None, flip: false };
     let r = ink(&mut eng, &down);
     assert!(r.height() > r.width() * 3, "vertical path gives tall ink: {r:?}");
     assert!(r.height() >= flat.width() - 8, "arc length is preserved: {r:?} vs {flat:?}");
@@ -2302,17 +3272,17 @@ fn type_on_a_path_follows_the_curve() {
         ..Default::default()
     };
     let mut curved = straight.clone();
-    curved.shape = TextShape::Path { path: arc.clone(), start: 0.0, flip: false };
+    curved.shape = TextShape::Path { path: arc.clone(), start: 0.0, end: None, flip: false };
     let c = ink(&mut eng, &curved);
     assert!(c.height() > flat.height() * 2, "curved ink is taller: {c:?} vs {flat:?}");
 
     // A path too short for the text hides the glyphs past its end.
     let mut short = straight.clone();
-    short.shape = TextShape::Path { path: Subpath::polyline(&[(0.0, 0.0), (30.0, 0.0)]), start: 0.0, flip: false };
+    short.shape = TextShape::Path { path: Subpath::polyline(&[(0.0, 0.0), (30.0, 0.0)]), start: 0.0, end: None, flip: false };
     assert!(ink(&mut eng, &short).width() < flat.width() / 2);
     // A degenerate path falls back to straight point text instead of failing.
     let mut dot = straight.clone();
-    dot.shape = TextShape::Path { path: Subpath::polyline(&[(5.0, 5.0), (5.0, 5.0)]), start: 0.0, flip: false };
+    dot.shape = TextShape::Path { path: Subpath::polyline(&[(5.0, 5.0), (5.0, 5.0)]), start: 0.0, end: None, flip: false };
     assert_eq!(ink(&mut eng, &dot), flat);
 }
 
@@ -2331,4 +3301,1130 @@ fn hyphenless_postscript_names_split_trailing_styles() {
         let r = fonts::guess_from_postscript(ps);
         assert_eq!((r.family.as_str(), r.weight, r.italic), (family, weight, italic), "{ps}");
     }
+}
+
+/// Thickening moves each outline point along its bisector; this guards that curves stay as smooth
+/// as the regular glyph's at a large size (the bend of a bold "O"'s edge between rows matches the
+/// regular one's). See also `faux_bold_keeps_square_corners_square`.
+#[test]
+fn faux_bold_curves_stay_smooth_at_large_sizes() {
+    let mut e = TextEngine::new();
+    // The largest bend of the left edge between consecutive rows, in pixels (second difference
+    // of its sub-pixel position), over the middle of the glyph's height.
+    let bumpiness = |e: &mut TextEngine, bold: bool| -> f64 {
+        let style = CharStyle { size_pt: 600.0, faux_bold: bold, ..Default::default() };
+        let (_, r) = e.render(&TextLayer { transform: Affine::translate(60.0, 640.0), ..styled("O", style) }, 72.0, PixelFormat::RGBA8);
+        let alpha = |x: i32, y: i32| alpha_sum(&r.surface, photocraft_geom::Rect::new(x, y, x + 1, y + 1));
+        let h = r.rect.height() as i32;
+        let mut edges = Vec::new();
+        for y in (r.rect.y0 + h * 15 / 100)..(r.rect.y0 + h * 85 / 100) {
+            if let Some(x) = (r.rect.x0..r.rect.x1).find(|&x| alpha(x, y) > 0.01) {
+                edges.push(f64::from(x) + 1.0 - alpha(x, y));
+            }
+        }
+        edges.windows(3).map(|w| (w[2] - 2.0 * w[1] + w[0]).abs()).fold(0.0, f64::max)
+    };
+    let plain = bumpiness(&mut e, false);
+    let bold = bumpiness(&mut e, true);
+    eprintln!("bumpiness plain {plain} bold {bold}");
+    assert!(bold < plain + 0.5, "faux bold's edge is notched: bends {bold} px vs {plain} px regular");
+}
+
+/// The notches showed most at corners and stroke ends: eight stamped copies leave a stepped bite
+/// out of a square corner. Thickened outlines keep corners square, as a bold "l" shows.
+#[test]
+fn faux_bold_keeps_square_corners_square() {
+    let mut e = TextEngine::new();
+    for bold in [false, true] {
+        let style = CharStyle { size_pt: 600.0, faux_bold: bold, ..Default::default() };
+        let (_, r) = e.render(&TextLayer { transform: Affine::translate(60.0, 640.0), ..styled("l", style) }, 72.0, PixelFormat::RGBA8);
+        let alpha = |x: i32, y: i32| alpha_sum(&r.surface, photocraft_geom::Rect::new(x, y, x + 1, y + 1));
+        // The ink's own top-left and top-right corners (the raster rect pads the ink by a pixel).
+        let top = (r.rect.y0..r.rect.y1).find(|&y| (r.rect.x0..r.rect.x1).any(|x| alpha(x, y) > 0.5)).unwrap();
+        let left = (r.rect.x0..r.rect.x1).find(|&x| (r.rect.y0..r.rect.y1).any(|y| alpha(x, y) > 0.5)).unwrap();
+        let right = (r.rect.x0..r.rect.x1).rev().find(|&x| (r.rect.y0..r.rect.y1).any(|y| alpha(x, y) > 0.5)).unwrap();
+        for (x, corner) in [(left + 1, "top-left"), (right - 1, "top-right")] {
+            let a = alpha(x, top + 1);
+            assert!(a > 0.9, "bold {bold}: the {corner} corner is cut away (alpha {a})");
+        }
+    }
+}
+
+#[test]
+fn text_rebuild_preserves_imported_font_metadata() {
+    use crate::engine_data::Value as E;
+    let layer = point("Original", 24.0);
+    let mut template = crate::psd::build_engine_data(&layer, None, 72.0);
+    for key in ["ResourceDict", "DocumentResources"] {
+        let fonts = template.get_mut(key).unwrap().get_mut("FontSet").unwrap();
+        let E::Array(fonts) = fonts else { panic!("font array") };
+        for font in fonts.iter_mut() {
+            font.set("Script", E::Int(4));
+            font.set("FontType", E::Int(2));
+            font.set("Synthetic", E::Int(3));
+            font.set("PrivateFontFlag", E::Int(17));
+        }
+    }
+    let expected = template.path(&["ResourceDict", "FontSet"]).unwrap().clone();
+    let mut edited = layer;
+    edited.text = "Edited".into();
+    let rebuilt = crate::psd::build_engine_data(&edited, Some(template), 72.0);
+    for key in ["ResourceDict", "DocumentResources"] {
+        assert_eq!(rebuilt.path(&[key, "FontSet"]), Some(&expected), "existing font metadata must survive a text edit");
+    }
+}
+
+#[test]
+fn font_metadata_survives_tysh_and_named_style_rewrites() {
+    use crate::engine_data::Value as E;
+    let source = point("Original", 24.0);
+    let mut tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&source, 72.0, None).unwrap()).unwrap();
+    let mut data = crate::psd::engine_data(&tysh.text).unwrap();
+    for (key, marker) in [("ResourceDict", 17), ("DocumentResources", 29)] {
+        let E::Array(fonts) = data.get_mut(key).unwrap().get_mut("FontSet").unwrap() else { panic!("font array") };
+        for font in fonts {
+            font.set("PrivateFontFlag", E::Int(marker));
+            font.set("Script", E::Int(4));
+        }
+    }
+    for (key, value) in &mut tysh.text.items {
+        if key.as_bytes() == b"EngineData" {
+            *value = craft_psd::descriptor::Value::RawData(crate::engine_data::write(&data));
+        }
+    }
+    let raw = crate::psd::write_tysh(&tysh).unwrap();
+    let mut imported = crate::psd::text_layer_from_tysh(&raw, 72.0).unwrap();
+    // The IO importer retains the raw block separately from the parsed text model.
+    imported.psd_raw = Some(raw.into());
+    imported.text = "Edited".into();
+    let rebuilt = crate::psd::build_tysh(&imported, 72.0, None).unwrap();
+    let styled = crate::psd_styles::write_style_sheets(&rebuilt, &imported, &photocraft_doc::TextStyles::default(), 72.0).unwrap();
+    for bytes in [&rebuilt, &styled] {
+        let parsed = crate::psd::parse_tysh(bytes).unwrap();
+        let actual = crate::psd::engine_data(&parsed.text).unwrap();
+        for key in ["ResourceDict", "DocumentResources"] {
+            assert_eq!(actual.path(&[key, "FontSet"]), data.path(&[key, "FontSet"]));
+        }
+        assert_eq!(crate::psd::text_layer_from_tysh(bytes, 72.0).unwrap().text, "Edited");
+    }
+}
+
+#[test]
+fn font_metadata_append_reorder_and_duplicate_indices() {
+    use crate::engine_data::Value as E;
+    let record = |name: &str, marker| E::Dict(vec![("Name".into(), E::String(name.into())), ("PrivateFontFlag".into(), E::Int(marker))]);
+    let entries = vec![record("A", 1), record("A", 2), record("B", 3)];
+    let original = E::Array(entries.clone());
+    let names = ["A", "A", "B", "New"].map(str::to_string);
+    let result = crate::psd::font_set(&names, Some(&original));
+    let fonts = result.as_array().unwrap();
+    assert_eq!(&fonts[..3], entries.as_slice());
+    assert_eq!(fonts[3], crate::psd::font_entry("New"));
+    let reordered = crate::psd::font_set(&["B".into(), "A".into()], Some(&original));
+    assert_eq!(reordered, E::Array(vec![entries[2].clone(), entries[1].clone()]));
+    // A non-positional duplicate uses the first matching record, not the last map insertion.
+    let fallback = crate::psd::font_set(&["New".into(), "B".into(), "A".into()], Some(&original));
+    assert_eq!(fallback, E::Array(vec![crate::psd::font_entry("New"), entries[2].clone(), entries[0].clone()]));
+    let empty = record("", 9);
+    assert_eq!(crate::psd::font_set(&["".into()], Some(&E::Array(vec![E::Int(0), empty.clone()]))), E::Array(vec![empty]));
+    for malformed in [None, Some(&E::Int(0))] {
+        assert_eq!(crate::psd::font_set(&["New".into()], malformed), E::Array(vec![crate::psd::font_entry("New")]));
+    }
+}
+
+#[test]
+fn font_metadata_large_nameless_lists_rebuild_after_edit() {
+    use crate::engine_data::Value as E;
+    let mut layer = point("Original", 24.0);
+    let mut template = crate::psd::build_engine_data(&layer, None, 72.0);
+    for key in ["ResourceDict", "DocumentResources"] {
+        template.get_mut(key).unwrap().set("FontSet", E::Array(vec![E::Int(0); 10_000]));
+    }
+    layer.text = "Edited".into();
+    let rebuilt = crate::psd::build_engine_data(&layer, Some(template), 72.0);
+    for key in ["ResourceDict", "DocumentResources"] {
+        let fonts = rebuilt.path(&[key, "FontSet"]).unwrap().as_array().unwrap();
+        assert!(fonts.len() >= 10_000);
+        assert!(fonts[..10_000].iter().all(|font| *font == crate::psd::font_entry("")));
+    }
+}
+
+#[test]
+fn font_metadata_reordered_duplicates_keep_distinct_dictionary_records() {
+    use crate::engine_data::Value as E;
+    let record = |name: &str, marker| E::Dict(vec![("Name".into(), E::String(name.into())), ("PrivateFontFlag".into(), E::Int(marker))]);
+    let mut layer = point("Original", 24.0);
+    let mut template = crate::psd::build_engine_data(&layer, None, 72.0);
+    let resource = vec![record("A", 1), record("A", 2), record("B", 3)];
+    let document = vec![record("B", 30), record("A", 10), record("A", 20)];
+    template.get_mut("ResourceDict").unwrap().set("FontSet", E::Array(resource.clone()));
+    template.get_mut("DocumentResources").unwrap().set("FontSet", E::Array(document.clone()));
+    layer.text = "Edited".into();
+    let rebuilt = crate::psd::build_engine_data(&layer, Some(template), 72.0);
+    assert_eq!(&rebuilt.path(&["ResourceDict", "FontSet"]).unwrap().as_array().unwrap()[..3], resource.as_slice());
+    let fonts = rebuilt.path(&["DocumentResources", "FontSet"]).unwrap().as_array().unwrap();
+    assert_eq!(&fonts[..3], &[document[1].clone(), document[2].clone(), document[0].clone()], "reordered duplicates must keep distinct metadata");
+    let repeated = crate::psd::font_set(&["A", "A", "A", "A"].map(str::to_string), Some(&E::Array(resource.clone())));
+    assert_eq!(repeated, E::Array(vec![resource[0].clone(), resource[1].clone(), resource[0].clone(), resource[0].clone()]));
+}
+
+/// Same-runner release probe: compare the original and repaired source, not a wall-clock CI limit.
+#[test]
+#[ignore = "release performance measurement for large imported FontSets"]
+fn font_metadata_large_lists_timing() {
+    use crate::engine_data::Value as E;
+    for reordered in [false, true] {
+        let mut layer = point("Original", 24.0);
+        let mut template = crate::psd::build_engine_data(&layer, None, 72.0);
+        let n = 100_000;
+        for key in ["ResourceDict", "DocumentResources"] {
+            let entries = if reordered {
+                (0..n).map(|i| crate::psd::font_entry(&format!("Font{}", if key == "DocumentResources" { n - 1 - i } else { i }))).collect()
+            } else {
+                vec![E::Int(0); n]
+            };
+            template.get_mut(key).unwrap().set("FontSet", E::Array(entries));
+        }
+        layer.text = "Edited".into();
+        let mut times = Vec::new();
+        for _ in 0..3 {
+            let input = template.clone();
+            let start = std::time::Instant::now();
+            let result = crate::psd::build_engine_data(&layer, Some(input), 72.0);
+            std::hint::black_box(&result);
+            times.push(start.elapsed().as_secs_f64());
+        }
+        times.sort_by(f64::total_cmp);
+        println!("FONT_LOOKUP reordered={reordered} n={n} median_seconds={}", times[1]);
+    }
+}
+
+/// A word wider than its paragraph box wraps at the box edge instead of running past it (#6694);
+/// a normal break opportunity still wins, and a box that fits the word lays out exactly as before.
+#[test]
+fn a_word_wider_than_the_paragraph_box_breaks_at_the_box_edge() {
+    let mut e = TextEngine::new();
+    let word = "BLOQUEADO?!";
+    let alone = e.layout(&point(word, 12.0), 72.0);
+    assert_eq!(alone.lines.len(), 1, "{:?}", alone.lines);
+    let word_width = width(&alone);
+    let narrow = 30.0;
+    assert!(word_width > narrow * 2.0, "{word_width}");
+
+    let mut t = point(word, 12.0);
+    t.shape = TextShape::Box { x: 0.0, y: 0.0, width: narrow, height: 200.0 };
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 2, "{:?}", l.lines);
+    for line in &l.lines {
+        assert!(line.x1 <= narrow + 0.5, "{line:?}");
+    }
+    let joined: String = l.lines.iter().map(|l| &word[l.range.clone()]).collect();
+    assert_eq!(joined, word);
+
+    t.shape = TextShape::Box { x: 0.0, y: 0.0, width: word_width + 20.0, height: 200.0 };
+    let fits = e.layout(&t, 72.0);
+    assert_eq!(fits.lines.len(), 1, "{:?}", fits.lines);
+    assert!((width(&fits) - word_width).abs() < 0.01, "{} vs {word_width}", width(&fits));
+
+    let mut spaced = point("ab cd", 12.0);
+    spaced.shape = TextShape::Box { x: 0.0, y: 0.0, width: narrow, height: 200.0 };
+    let l = e.layout(&spaced, 72.0);
+    assert_eq!(l.lines.len(), 2, "{:?}", l.lines);
+    assert_eq!(l.lines[1].range.start, 3, "{:?}", l.lines);
+}
+
+/// [`TextLayout::overflows`] reads dropped lines off the layout: text that fits covers its end
+/// through trailing empty paragraphs; a taller text's lines stop short of the text's end; an
+/// empty uncovered tail of pure trailing breaks that fit is not an overflow.
+#[test]
+fn overflows_says_whether_a_box_holds_its_text() {
+    let mut e = TextEngine::new();
+    let tall_box = TextShape::Box { x: 0.0, y: 0.0, width: 220.0, height: 900.0 };
+    // Everything fits, trailing breaks included: the trailing empty paragraphs cover the
+    // text's end.
+    for text in ["a", "a\n", "a\n\n", "", "Lorem ipsum dolor sit amet"] {
+        let l = e.layout(&TextLayer { shape: tall_box.clone(), ..point(text, 24.0) }, 72.0);
+        assert!(!l.overflows(text), "{text:?}: {} lines", l.lines.len());
+    }
+    // The box holds one line of 24 pt type — additional lines are dropped, and the last line
+    // stops short of the text.
+    let short_box = TextShape::Box { x: 0.0, y: 0.0, width: 220.0, height: 34.0 };
+    let text = "ab\ncd\nef";
+    let l = e.layout(&TextLayer { shape: short_box.clone(), ..point(text, 24.0) }, 72.0);
+    assert!(l.overflows(text), "{:?}", l.lines.last().map(|ln| ln.range.clone()));
+    // A trailing break whose empty paragraph doesn't fit is an overflow as well.
+    let l = e.layout(&TextLayer { shape: short_box.clone(), ..point("ab\n\n", 24.0) }, 72.0);
+    assert!(l.overflows("ab\n\n"), "{:?}", l.lines.last().map(|ln| ln.range.clone()));
+    // A box holding one full line plus exactly one more empty paragraph is not.
+    let exact = point("ab\n", 24.0);
+    let l = e.layout(&TextLayer { shape: tall_box.clone(), ..exact }, 72.0);
+    assert!(!l.overflows("ab\n"), "{:?}", l.lines.last().map(|ln| ln.range.clone()));
+    // Empty text never overflows: even a box too short for its paragraph (no lines laid out)
+    // has nothing to lose, so no overflow mark.
+    let l = e.layout(&TextLayer { shape: short_box.clone(), ..point("", 24.0) }, 72.0);
+    assert!(!l.overflows(""), "{} lines", l.lines.len());
+    let _ = &mut e;
+}
+
+/// Closed polygon in text space.
+fn area_poly(pts: &[(f64, f64)]) -> photocraft_doc::vector::Path {
+    photocraft_doc::vector::Path::new(vec![photocraft_doc::vector::Subpath::polygon(pts)])
+}
+
+/// An ellipse from four kappa curves inside `[x, y, w, h]`.
+fn area_ellipse(x: f64, y: f64, w: f64, h: f64) -> photocraft_doc::vector::Path {
+    use photocraft_doc::vector::{Knot, Subpath};
+    use photocraft_geom::Point;
+    let (rx, ry, cx, cy) = (w / 2.0, h / 2.0, x + w / 2.0, y + h / 2.0);
+    let (kx, ky) = (0.552_284_75 * rx, 0.552_284_75 * ry);
+    let p = Point::new;
+    let knots = vec![
+        Knot::smooth(p(cx, y), p(cx - kx, y), p(cx + kx, y)),
+        Knot::smooth(p(x + w, cy), p(x + w, cy - ky), p(x + w, cy + ky)),
+        Knot::smooth(p(cx, y + h), p(cx + kx, y + h), p(cx - kx, y + h)),
+        Knot::smooth(p(x, cy), p(x, cy + ky), p(x, cy - ky)),
+    ];
+    photocraft_doc::vector::Path::new(vec![Subpath { closed: true, knots, op: Default::default() }])
+}
+
+const BUBBLE_TEXT: &str = "Well, that went better than expected. Now where did the cat hide the keys this time?";
+
+/// Every laid-out line sits inside a span of the shape across its band.
+fn assert_lines_inside(l: &crate::TextLayout, path: &photocraft_doc::vector::Path) {
+    let a = crate::area::AreaShape::new(path, false).unwrap();
+    for line in &l.lines {
+        let spans = a.spans(line.baseline - line.ascent, line.baseline + line.descent, 0.0);
+        assert!(spans.iter().any(|&(s0, s1)| line.x0 >= s0 - 0.5 && line.x1 <= s1 + 0.5), "{line:?} not inside {spans:?}");
+    }
+}
+
+#[test]
+fn area_text_stays_inside_an_ellipse() {
+    let mut e = TextEngine::new();
+    let mut t = point(BUBBLE_TEXT, 18.0);
+    let path = area_ellipse(0.0, 0.0, 260.0, 160.0);
+    t.shape = TextShape::Area { path: path.clone() };
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 4, "{}", l.lines.len());
+    assert_lines_inside(&l, &path);
+    // The top of an ellipse is too narrow for a line at its very edge: the first line starts lower.
+    assert!(l.lines[0].baseline - l.lines[0].ascent > 1.0, "{:?}", l.lines[0]);
+    // Lines go down the shape in text order.
+    for w in l.lines.windows(2) {
+        assert!(w[1].baseline >= w[0].baseline && w[1].range.start >= w[0].range.end, "{w:?}");
+    }
+    // Middle lines are wider than the first (the ellipse is widest in the middle).
+    let width = |i: usize| l.lines[i].x1 - l.lines[i].x0;
+    assert!(width(l.lines.len() / 2) > width(0), "{l:?}");
+}
+
+#[test]
+fn area_overflow_is_hidden() {
+    let mut e = TextEngine::new();
+    let mut t = point(&BUBBLE_TEXT.repeat(10), 14.0);
+    let path = area_ellipse(0.0, 0.0, 200.0, 80.0);
+    t.shape = TextShape::Area { path: path.clone() };
+    let l = e.layout(&t, 72.0);
+    assert!(!l.lines.is_empty());
+    assert!(l.lines.last().unwrap().range.end < t.text.len(), "the rest is hidden");
+    assert_lines_inside(&l, &path);
+}
+
+/// A long word that reaches the narrow bottom of a full bubble is hidden with the rest, not
+/// drawn past the outline: the wide middle rows would hold it, so the shape just ran out.
+#[test]
+fn area_overflow_at_the_narrow_bottom_is_hidden() {
+    let mut e = TextEngine::new();
+    let words = "Unfortunately the misunderstanding between representatives continued indefinitely. ";
+    for (w, h, size) in [(260.0, 160.0, 12.0), (180.0, 140.0, 14.0), (150.0, 220.0, 12.0)] {
+        let mut t = point(&words.repeat(8), size);
+        let path = area_ellipse(0.0, 0.0, w, h);
+        t.shape = TextShape::Area { path: path.clone() };
+        let l = e.layout(&t, 72.0);
+        assert!(!l.lines.is_empty());
+        assert!(l.lines.last().unwrap().range.end < t.text.len(), "the rest is hidden");
+        assert_lines_inside(&l, &path);
+    }
+}
+
+/// The same in a later paragraph: its own rows start below the wide top of the shape, but the
+/// shape would still hold the word there, so it is hidden rather than drawn past the outline.
+#[test]
+fn area_overflow_in_a_later_paragraph_is_hidden() {
+    let mut e = TextEngine::new();
+    // A funnel: 300 px wide at the top, a point at the bottom.
+    let path = area_poly(&[(0.0, 0.0), (300.0, 0.0), (150.0, 300.0)]);
+    for n in (10..120).step_by(5) {
+        let text = format!("{}\nmisunderstanding and more", "cat ".repeat(n));
+        let mut t = point(&text, 12.0);
+        t.shape = TextShape::Area { path: path.clone() };
+        let l = e.layout(&t, 72.0);
+        assert_lines_inside(&l, &path);
+    }
+}
+
+#[test]
+fn area_lines_center_in_their_span() {
+    let mut e = TextEngine::new();
+    let mut t = point(BUBBLE_TEXT, 12.0);
+    t.paragraphs = vec![ParagraphRun { len: t.text.len(), style: ParagraphStyle { align: TextAlign::Center, ..Default::default() } }];
+    // A diamond: every row's span is centred on x = 100.
+    t.shape = TextShape::Area { path: area_poly(&[(100.0, 0.0), (200.0, 100.0), (100.0, 200.0), (0.0, 100.0)]) };
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 3);
+    for line in &l.lines {
+        assert!(((line.x0 + line.x1) / 2.0 - 100.0).abs() < 1.5, "{line:?}");
+    }
+}
+
+/// Horizontal scale applies after shaping, so area lines break at the span width divided by it:
+/// widened text stays inside the shape and centred lines stay centred (#5565).
+#[test]
+fn horizontally_scaled_area_text_stays_inside_its_spans() {
+    let mut e = TextEngine::new();
+    let style = CharStyle { font_family: "Inter".into(), size_pt: 12.0, horizontal_scale: 1.5, ..Default::default() };
+    let mut t = styled(BUBBLE_TEXT, style);
+    let path = area_ellipse(0.0, 0.0, 240.0, 200.0);
+    t.shape = TextShape::Area { path: path.clone() };
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 3, "{:?}", l.lines);
+    assert_lines_inside(&l, &path);
+    t.paragraphs = vec![ParagraphRun { len: t.text.len(), style: ParagraphStyle { align: TextAlign::Center, ..Default::default() } }];
+    t.shape = TextShape::Area { path: area_poly(&[(100.0, 0.0), (200.0, 100.0), (100.0, 200.0), (0.0, 100.0)]) };
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 2, "{:?}", l.lines);
+    for line in &l.lines {
+        assert!(((line.x0 + line.x1) / 2.0 - 100.0).abs() < 1.5, "{line:?}");
+    }
+}
+
+#[test]
+fn area_rows_split_around_a_hole() {
+    use photocraft_doc::vector::{PathOp, Subpath};
+    let mut e = TextEngine::new();
+    let mut t = point(&BUBBLE_TEXT.repeat(6), 12.0);
+    let path = photocraft_doc::vector::Path::new(vec![
+        Subpath::polygon(&[(0.0, 0.0), (300.0, 0.0), (300.0, 300.0), (0.0, 300.0)]),
+        Subpath::polygon(&[(120.0, 100.0), (180.0, 100.0), (180.0, 200.0), (120.0, 200.0)]).with_op(PathOp::Subtract),
+    ]);
+    t.shape = TextShape::Area { path: path.clone() };
+    let l = e.layout(&t, 72.0);
+    assert_lines_inside(&l, &path);
+    // Some baseline carries two lines: one left of the hole, one right of it, left first.
+    let w = l.lines.windows(2).find(|w| (w[0].baseline - w[1].baseline).abs() < 1e-3).expect("a row split around the hole");
+    let (left, right) = (&w[0], &w[1]);
+    assert!(left.x1 <= 120.5 && right.x0 >= 179.5, "{left:?} {right:?}");
+}
+
+#[test]
+fn vertical_area_text_stays_inside() {
+    use photocraft_doc::text::Orientation;
+    let mut e = TextEngine::new();
+    let mut t = point(BUBBLE_TEXT, 12.0);
+    t.orientation = Orientation::Vertical;
+    t.shape = TextShape::Area { path: area_poly(&[(0.0, 0.0), (120.0, 0.0), (120.0, 200.0), (0.0, 200.0)]) };
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 2, "several columns");
+    for g in &l.glyphs {
+        assert!(g.x > -1.0 && g.x < 121.0 && g.y > -1.0 && g.y < 201.0, "{g:?}");
+    }
+}
+
+#[test]
+fn area_without_room_lays_out_nothing_and_a_bad_path_lays_out_as_point_text() {
+    let mut e = TextEngine::new();
+    let mut t = point("Hello", 40.0);
+    // 10 px tall: no 40 pt line fits.
+    t.shape = TextShape::Area { path: area_poly(&[(0.0, 0.0), (300.0, 0.0), (300.0, 10.0), (0.0, 10.0)]) };
+    assert!(e.layout(&t, 72.0).lines.is_empty());
+    // An open path encloses nothing (only reachable from a hostile file): point text, no panic.
+    t.shape = TextShape::Area { path: photocraft_doc::vector::Path::new(vec![photocraft_doc::vector::Subpath::polyline(&[(0.0, 0.0), (9.0, 9.0)])]) };
+    let point_layout = e.layout(&point("Hello", 40.0), 72.0);
+    assert_eq!(e.layout(&t, 72.0).lines.len(), point_layout.lines.len());
+}
+
+#[test]
+fn area_word_wider_than_every_span_overflows_instead_of_hiding_the_text() {
+    use photocraft_doc::vector::Subpath;
+    let mut e = TextEngine::new();
+    // Two 40 px columns 120 px apart: their bounding box is 200 px wide, but no span is wider
+    // than 40 px, so no row can ever hold the long word.
+    let mut t = point("Wonderfulness is a long word", 12.0);
+    let path = photocraft_doc::vector::Path::new(vec![
+        Subpath::polygon(&[(0.0, 0.0), (40.0, 0.0), (40.0, 200.0), (0.0, 200.0)]),
+        Subpath::polygon(&[(160.0, 0.0), (200.0, 0.0), (200.0, 200.0), (160.0, 200.0)]),
+    ]);
+    t.shape = TextShape::Area { path };
+    let l = e.layout(&t, 72.0);
+    let first = l.lines.first().expect("the text is shown");
+    // The word overflows its 40 px span on the first row (box text would break it, #6694).
+    assert!(first.x1 - first.x0 > 40.0 && first.x1 - first.x0 < 200.0, "{first:?}");
+    assert!(first.x0 >= -0.5, "{first:?}");
+    // Nothing is hidden.
+    assert_eq!(l.lines.last().map(|line| line.range.end), Some(t.text.len()), "{:?}", l.lines);
+}
+
+#[test]
+fn single_size_area_paragraph_breaks_in_one_pass() {
+    let mut e = TextEngine::new();
+    let mut t = point(BUBBLE_TEXT, 12.0);
+    t.shape = TextShape::Area { path: area_poly(&[(0.0, 0.0), (300.0, 0.0), (300.0, 300.0), (0.0, 300.0)]) };
+    crate::layout::AREA_PASSES.with(|c| c.set(0));
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 2);
+    // Rows are planned with the paragraph's real metrics: no re-plan and no skipped spans.
+    assert_eq!(crate::layout::AREA_PASSES.with(|c| c.get()), 1);
+}
+
+#[test]
+fn area_word_skips_a_narrow_span_for_a_wider_one_on_the_same_row() {
+    let mut e = TextEngine::new();
+    let mut t = point("Wonderful things happen in speech bubbles every single day.", 12.0);
+    // A U: a 24 px left arm and a wide right arm above y = 150, joined below it.
+    let path = area_poly(&[(0.0, 0.0), (24.0, 0.0), (24.0, 150.0), (80.0, 150.0), (80.0, 0.0), (300.0, 0.0), (300.0, 200.0), (0.0, 200.0)]);
+    t.shape = TextShape::Area { path: path.clone() };
+    let l = e.layout(&t, 72.0);
+    assert_lines_inside(&l, &path);
+    let first = l.lines.first().expect("the text is shown");
+    // "Wonderful" is wider than the left arm: it starts the text in the right arm, on the first
+    // row, and nothing is put in the left arm's span on that row.
+    assert_eq!(first.range.start, 0);
+    assert!(first.x0 >= 79.5, "{first:?}");
+    assert!(first.baseline < 30.0, "first row: {first:?}");
+    assert_eq!(l.lines.iter().filter(|line| (line.baseline - first.baseline).abs() < 1e-3).count(), 1, "{:?}", l.lines);
+    assert_eq!(l.lines.last().map(|line| line.range.end), Some(t.text.len()), "nothing hidden");
+}
+
+#[test]
+fn area_stacks_paragraphs_with_leading_and_space_before() {
+    let mut e = TextEngine::new();
+    let text = "First paragraph of the bubble text.\nSecond paragraph goes right after it.";
+    let mut t = point(text, 12.0);
+    let style = ParagraphStyle { space_before_pt: 6.0, ..Default::default() };
+    let leading = style.auto_leading * 12.0;
+    t.paragraphs = vec![ParagraphRun { len: text.len(), style }];
+    let path = area_poly(&[(0.0, 0.0), (120.0, 0.0), (120.0, 300.0), (0.0, 300.0)]);
+    t.shape = TextShape::Area { path: path.clone() };
+    let l = e.layout(&t, 72.0);
+    assert_lines_inside(&l, &path);
+    let (p0, p1): (Vec<_>, Vec<_>) = l.lines.iter().partition(|line| line.paragraph == 0);
+    assert!(p0.len() >= 2 && p1.len() >= 2, "both paragraphs wrap: {:?}", l.lines);
+    assert!(p1.iter().all(|line| line.paragraph == 1));
+    // The second paragraph starts right after the break, one leading plus space before lower.
+    let second = text.find('\n').unwrap() + 1;
+    assert_eq!(p1[0].range.start, second);
+    let gap = p1[0].baseline - p0.last().unwrap().baseline;
+    assert!((gap - (leading + 6.0)).abs() < 1.0, "gap {gap}, want {}", leading + 6.0);
+    // Lines within a paragraph are one leading apart.
+    for w in p0.windows(2) {
+        assert!((w[1].baseline - w[0].baseline - leading).abs() < 1.0, "{w:?}");
+    }
+    assert_eq!(l.lines.last().map(|line| line.range.end), Some(text.len()));
+}
+
+#[test]
+fn area_justify_fills_each_span_but_the_last_line() {
+    let mut e = TextEngine::new();
+    let mut t = point(&BUBBLE_TEXT.repeat(2), 12.0);
+    t.paragraphs = vec![ParagraphRun { len: t.text.len(), style: ParagraphStyle { align: TextAlign::JustifyLeft, ..Default::default() } }];
+    let path = area_ellipse(0.0, 0.0, 260.0, 160.0);
+    t.shape = TextShape::Area { path: path.clone() };
+    let l = e.layout(&t, 72.0);
+    assert!(l.lines.len() >= 4, "{}", l.lines.len());
+    assert_lines_inside(&l, &path);
+    let a = crate::area::AreaShape::new(&path, false).unwrap();
+    let span_of = |line: &crate::LineInfo| {
+        a.spans(line.baseline - line.ascent, line.baseline + line.descent, 0.0)
+            .into_iter()
+            .find(|&(s0, s1)| line.x0 >= s0 - 0.5 && line.x1 <= s1 + 0.5)
+            .unwrap()
+    };
+    let (last, rest) = l.lines.split_last().unwrap();
+    for line in rest {
+        // Justified: the glyphs run from one edge of the line's span to the other.
+        let (s0, s1) = span_of(line);
+        let ink = l.glyphs.iter().filter(|g| (g.y - line.baseline).abs() < 1e-3).map(|g| g.x).fold(f32::MIN, f32::max);
+        assert!((line.x0 - s0).abs() < 1.0, "{line:?} in {s0}..{s1}");
+        assert!(ink > s1 - 12.0, "last glyph at {ink}, span ends {s1}: {line:?}");
+    }
+    // The last line is set flush left, not stretched.
+    let (s0, s1) = span_of(last);
+    assert!((last.x0 - s0).abs() < 1.0 && last.x1 < s1 - 12.0, "{last:?} in {s0}..{s1}");
+}
+
+/// #8602: each colour is rasterised only over its own glyphs instead of the whole text, and the
+/// pixels match a full-size pass per colour (plain, faux bold, underlined, rotated and warped
+/// text; RGB and CMYK), up to float rounding in the coverage sums.
+#[test]
+fn per_colour_passes_match_full_size_passes() {
+    use photocraft_doc::text::TextWarp;
+    let mut e = TextEngine::new();
+    let text = "Many coloured runs of text, one colour a letter, across two lines\nof a point text layer";
+    let colours = [Color::rgb(0.9, 0.1, 0.1), Color::rgb(0.1, 0.7, 0.2), Color::rgb(0.1, 0.2, 0.9), Color::rgb(0.6, 0.6, 0.1)];
+    let runs = |bold: bool| {
+        text.char_indices()
+            .map(|(i, ch)| {
+                let colour = colours[i % colours.len()];
+                let style = CharStyle { size_pt: 28.0, color: colour, faux_bold: bold && i % 3 == 0, underline: i % 5 == 0, ..Default::default() };
+                TextRun { len: ch.len_utf8(), style }
+            })
+            .collect::<Vec<_>>()
+    };
+    let cases = [
+        TextLayer { text: text.into(), runs: runs(false), transform: Affine::translate(10.0, 40.0), ..Default::default() },
+        TextLayer { text: text.into(), runs: runs(true), transform: Affine::rotate(0.3).then(&Affine::translate(30.0, 90.0)), ..Default::default() },
+        TextLayer {
+            text: text.into(),
+            runs: runs(true),
+            transform: Affine::translate(10.0, 60.0),
+            warp: Some(TextWarp { style: "warpArc".into(), value: 40.0, horizontal_distortion: 0.0, vertical_distortion: 0.0, horizontal: true }),
+            ..Default::default()
+        },
+    ];
+    for (k, t) in cases.iter().enumerate() {
+        let l = e.layout(t, 72.0);
+        let warp = crate::render::layout_deform(&l, t);
+        for format in [PixelFormat::RGBA8, PixelFormat::CMYKA8] {
+            let fast = crate::render::rasterize_passes(&l, &t.transform, format, t.antialias, warp.as_ref(), true);
+            let full = crate::render::rasterize_passes(&l, &t.transform, format, t.antialias, warp.as_ref(), false);
+            assert_eq!(fast.rect, full.rect, "case {k}");
+            let (a, b) = (fast.surface.read_region(fast.rect), full.surface.read_region(full.rect));
+            assert!(!a.is_empty());
+            assert_eq!(a.len(), b.len(), "case {k} {format:?}");
+            // Compare what shows: alpha and each colour weighted by alpha.
+            let ch = format.channels();
+            let mut worst = 0.0f32;
+            for (a, b) in a.chunks_exact(ch).zip(b.chunks_exact(ch)) {
+                let alpha_a = a[ch - 1];
+                let alpha_b = b[ch - 1];
+                for (color_a, color_b) in a[..ch - 1].iter().zip(&b[..ch - 1]) {
+                    worst = worst.max((color_a * alpha_a - color_b * alpha_b).abs());
+                }
+                worst = worst.max((alpha_a - alpha_b).abs());
+            }
+            // Colour channels are 8-bit samples, so one step is 1/255. Coverage is accumulated in
+            // f32 from a buffer whose origin differs between the two paths, and a pixel sitting on
+            // a rounding tie then lands a step further out (measured 1.65/255 on the warped
+            // faux-bold case), so allow two steps.
+            assert!(worst <= 2.0 / 255.0, "case {k} {format:?}: largest difference {worst}");
+        }
+    }
+}
+
+/// A legacy (Photoshop-era) `Txt2` block shaped like a real one (psd-tools' `text.psd`): the
+/// fonts in `DocumentResources /FontSet /Resources`, and each object's `Model /StyleRun` runs
+/// holding their style under `RunData /StyleSheet /Features` (named keys) beside `Length`.
+fn styled_era_txt2(text: &str, font: &str, size: f64, auto_kern: i64) -> Vec<u8> {
+    use crate::engine_data::Value as E;
+    let font_entry = |name: &str| {
+        E::Dict(vec![(
+            "Resource".into(),
+            E::Dict(vec![
+                ("StreamTag".into(), E::Name("CoolTypeFont".into())),
+                ("Identifier".into(), E::Dict(vec![("Name".into(), E::String(name.into())), ("Type".into(), E::Int(1))])),
+            ]),
+        )])
+    };
+    let features = E::Dict(vec![
+        ("Font".into(), E::Int(0)),
+        ("FontSize".into(), E::Real(size)),
+        ("FauxBold".into(), E::Bool(false)),
+        ("FauxItalic".into(), E::Bool(false)),
+        ("AutoLeading".into(), E::Bool(true)),
+        ("Leading".into(), E::Real(0.01)),
+        ("HorizontalScale".into(), E::Real(1.0)),
+        ("VerticalScale".into(), E::Real(1.0)),
+        ("Tracking".into(), E::Int(0)),
+        ("AutoKern".into(), E::Int(auto_kern)),
+        ("BaselineShift".into(), E::Real(0.0)),
+        ("FontCaps".into(), E::Int(0)),
+        ("FontBaseline".into(), E::Int(0)),
+        ("UnderlinePosition".into(), E::Int(0)),
+        ("StrikethroughPosition".into(), E::Int(0)),
+        ("Ligatures".into(), E::Bool(true)),
+        ("DiscretionaryLigatures".into(), E::Bool(false)),
+        ("ContextualLigatures".into(), E::Bool(true)),
+        ("StylisticSets".into(), E::Int(0)),
+        (
+            "FillColor".into(),
+            E::Dict(vec![
+                ("StreamTag".into(), E::Name("SimplePaint".into())),
+                (
+                    "Color".into(),
+                    E::Dict(vec![("Type".into(), E::Int(1)), ("Values".into(), E::Array(vec![E::Real(1.0), E::Real(0.0), E::Real(0.0), E::Real(0.0)]))]),
+                ),
+            ]),
+        ),
+    ]);
+    let total = format!("{text}\r").encode_utf16().count() as i64;
+    let run = |len: i64, data: E| E::Dict(vec![("RunData".into(), data), ("Length".into(), E::Int(len))]);
+    let placeholder = || E::Dict(vec![("0".into(), E::String(String::new()))]);
+    let style_data = E::Dict(vec![(
+        "StyleSheet".into(),
+        E::Dict(vec![("Name".into(), E::String(String::new())), ("Parent".into(), E::Int(0)), ("Features".into(), features)]),
+    )]);
+    let entry = E::Dict(vec![
+        (
+            "Model".into(),
+            E::Dict(vec![
+                ("Text".into(), E::String(format!("{text}\r"))),
+                ("ParagraphRun".into(), E::Dict(vec![("RunArray".into(), E::Array(vec![run(total, placeholder())]))])),
+                ("StyleRun".into(), E::Dict(vec![("RunArray".into(), E::Array(vec![run(total, style_data)]))])),
+                ("KernRun".into(), E::Dict(vec![("RunArray".into(), E::Array(vec![run(total, placeholder())]))])),
+            ]),
+        ),
+        ("View".into(), E::Dict(vec![("0".into(), E::Array(vec![E::Dict(vec![("0".into(), E::Int(0))])]))])),
+    ]);
+    crate::engine_data::write_bare(&[
+        ("DocumentResources".into(), E::Dict(vec![("FontSet".into(), E::Dict(vec![("Resources".into(), E::Array(vec![font_entry(font)]))]))])),
+        ("DocumentObjects".into(), E::Dict(vec![("TextObjects".into(), E::Array(vec![entry]))])),
+    ])
+}
+
+/// The length and `Features` of each style run of the first legacy object.
+fn era_runs(block: &crate::engine_data::Value) -> Vec<(i64, crate::engine_data::Value)> {
+    use crate::engine_data::Value as E;
+    block
+        .path(&["DocumentObjects", "TextObjects"])
+        .and_then(E::as_array)
+        .and_then(<[E]>::first)
+        .and_then(|e| e.path(&["Model", "StyleRun", "RunArray"]))
+        .and_then(E::as_array)
+        .map(|rs| {
+            rs.iter()
+                .map(|r| (r.get("Length").and_then(E::as_i64).unwrap_or(-1), r.path(&["RunData", "StyleSheet", "Features"]).cloned().unwrap_or(E::Int(0))))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Review of #8888 (CodeRabbit, psd.rs): a style-only edit (no text change) restyles the older
+/// Photoshop's copy too, which Photoshop re-renders from. Its font list gains the new font, the
+/// run keeps every key Photoshop wrote, and the lengths still cover the text.
+#[test]
+fn a_style_only_edit_restyles_the_photoshop_era_objects() {
+    use crate::engine_data::Value as E;
+    let prev = styled_era_txt2("Line 1", "ArialMT", 13.0, 1);
+    let style = CharStyle {
+        postscript_name: Some("Courier".into()),
+        size_pt: 20.0,
+        faux_bold: true,
+        color: Color::rgb(0.0, 0.5, 1.0),
+        tracking: 25.0,
+        ..Default::default()
+    };
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &styled("Line 1", style))], Some(&prev))).unwrap();
+    let runs = era_runs(&out);
+    assert_eq!(runs.len(), 1);
+    let (length, f) = &runs[0];
+    assert_eq!(*length, 7, "the run covers the text and its trailing return");
+    assert_eq!(f.get("FontSize").and_then(E::as_f64), Some(20.0));
+    assert_eq!(f.get("FauxBold").and_then(E::as_bool), Some(true));
+    assert_eq!(f.get("Tracking").and_then(E::as_i64), Some(25));
+    assert_eq!(f.get("Leading").and_then(E::as_f64), Some(0.01), "an automatic leading keeps Photoshop's own value");
+    assert_eq!(f.path(&["FillColor", "Color", "Type"]).and_then(E::as_i64), Some(1));
+    assert_eq!(f.path(&["FillColor", "Color", "Values"]).and_then(E::as_array).map(<[E]>::len), Some(4));
+    assert_eq!(f.path(&["FillColor", "StreamTag"]).and_then(E::as_str), Some("SimplePaint"), "a key the file held is kept");
+    // The font went into the block's list and the run names it.
+    let fonts = out.path(&["DocumentResources", "FontSet", "Resources"]).and_then(E::as_array).expect("the font list");
+    let index = f.get("Font").and_then(E::as_i64).and_then(|i| usize::try_from(i).ok()).expect("the font index");
+    let name = |i: usize| fonts.get(i).and_then(|r| r.path(&["Resource", "Identifier", "Name"])).and_then(E::as_str);
+    assert_eq!(name(index), Some("Courier"));
+    assert_eq!(name(0), Some("ArialMT"), "the file's font stays first");
+    // The text did not change.
+    let text =
+        out.path(&["DocumentObjects", "TextObjects"]).and_then(E::as_array).and_then(<[E]>::first).and_then(|e| e.path(&["Model", "Text"])).and_then(E::as_str);
+    assert_eq!(text, Some("Line 1\r"));
+}
+
+/// A layer whose style already agrees with the file's run leaves the legacy objects as they are.
+#[test]
+fn an_unedited_style_leaves_the_photoshop_era_objects_alone() {
+    let prev = styled_era_txt2("Line 1", "ArialMT", 13.0, 1);
+    let same = CharStyle { postscript_name: Some("ArialMT".into()), size_pt: 13.0, ..Default::default() };
+    let out = crate::psd::build_txt2(&[(0, &styled("Line 1", same))], Some(&prev));
+    assert_eq!(era_runs(&crate::psd::parse_txt2(&prev).unwrap()), era_runs(&crate::psd::parse_txt2(&out).unwrap()));
+}
+
+/// Both object lists, as CodeRabbit asked: the numbered object and the older copy are restyled by
+/// the same style-only edit.
+#[test]
+fn a_style_only_edit_restyles_both_object_lists() {
+    use crate::engine_data::Value as E;
+    let mut prev = photoshop_txt2(&[(4, 1)]);
+    prev.extend_from_slice(&styled_era_txt2("AVA", "ArialMT", 13.0, 1));
+    let style = CharStyle { postscript_name: Some("ArialMT".into()), size_pt: 31.0, faux_italic: true, ..Default::default() };
+    let out = crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &styled("AVA", style))], Some(&prev))).unwrap();
+    let legacy = era_runs(&out);
+    let first = legacy.first().map(|(l, f)| (*l, f.get("FontSize").and_then(E::as_f64), f.get("FauxItalic").and_then(E::as_bool)));
+    assert_eq!(first, Some((4, Some(31.0), Some(true))));
+    let numbered = out
+        .path(&["1", "1"])
+        .and_then(E::as_array)
+        .and_then(<[E]>::first)
+        .and_then(|o| o.path(&["0", "6", "0"]))
+        .and_then(E::as_array)
+        .and_then(<[E]>::first)
+        .and_then(|r| r.path(&["0", "0", "6"]));
+    assert_eq!(numbered.and_then(|s| s.get("1")).and_then(E::as_f64), Some(31.0), "the numbered object is restyled too");
+}
+
+/// Two character runs give two style runs in the legacy copy, with the lengths of the runs.
+#[test]
+fn a_two_run_layer_gives_the_photoshop_era_copy_two_style_runs() {
+    use crate::engine_data::Value as E;
+    let prev = styled_era_txt2("Hello", "ArialMT", 13.0, 1);
+    let small = CharStyle { postscript_name: Some("ArialMT".into()), size_pt: 10.0, ..Default::default() };
+    let big = CharStyle { postscript_name: Some("ArialMT".into()), size_pt: 40.0, ..Default::default() };
+    let t = runs_of("Hello", &[(2, small), (3, big)]);
+    let runs = era_runs(&crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap());
+    let seen: Vec<(i64, Option<f64>)> = runs.iter().map(|(l, f)| (*l, f.get("FontSize").and_then(E::as_f64))).collect();
+    assert_eq!(seen, vec![(2, Some(10.0)), (4, Some(40.0))], "the last run takes the trailing return");
+}
+
+/// Review of #8888: every key the legacy restyle writes is written per run, so a multi-run edit
+/// does not copy the first run's baseline shift, case, underline or strikethrough to the others.
+#[test]
+fn each_photoshop_era_style_run_gets_its_own_values() {
+    use crate::engine_data::Value as E;
+    use photocraft_doc::text::{Caps, FontBaseline};
+    let prev = styled_era_txt2("Hello", "ArialMT", 13.0, 1);
+    let base = CharStyle { postscript_name: Some("ArialMT".into()), size_pt: 13.0, ..Default::default() };
+    let decorated = CharStyle { baseline_shift_pt: 3.0, caps: Caps::SmallCaps, baseline: FontBaseline::Superscript, underline: true, ..base.clone() };
+    let struck = CharStyle { strikethrough: true, caps: Caps::AllCaps, ligatures: false, discretionary_ligatures: true, ..base.clone() };
+    let t = runs_of("Hello", &[(2, decorated), (2, base.clone()), (1, struck)]);
+    let runs = era_runs(&crate::psd::parse_txt2(&crate::psd::build_txt2(&[(0, &t)], Some(&prev))).unwrap());
+    let key = |i: usize, k: &str| runs.get(i).and_then(|(_, f)| f.get(k)).cloned();
+    assert_eq!(runs.iter().map(|r| r.0).collect::<Vec<_>>(), vec![2, 2, 2]);
+    assert_eq!(key(0, "BaselineShift").and_then(|v| v.as_f64()), Some(3.0));
+    assert_eq!(key(1, "BaselineShift").and_then(|v| v.as_f64()), Some(0.0), "the second run is not the first");
+    assert_eq!([0, 1, 2].map(|i| key(i, "FontCaps").and_then(|v| v.as_i64())), [Some(1), Some(0), Some(2)]);
+    assert_eq!([0, 1, 2].map(|i| key(i, "FontBaseline").and_then(|v| v.as_i64())), [Some(1), Some(0), Some(0)]);
+    assert_eq!([0, 1, 2].map(|i| key(i, "UnderlinePosition").and_then(|v| v.as_i64()).map(|v| v != 0)), [Some(true), Some(false), Some(false)]);
+    assert_eq!([0, 1, 2].map(|i| key(i, "StrikethroughPosition").and_then(|v| v.as_i64()).map(|v| v != 0)), [Some(false), Some(false), Some(true)]);
+    assert_eq!([0, 1, 2].map(|i| key(i, "Ligatures").and_then(|v| v.as_bool())), [Some(true), Some(true), Some(false)]);
+    assert_eq!([0, 1, 2].map(|i| key(i, "DiscretionaryLigatures").and_then(|v| v.as_bool())), [Some(false), Some(false), Some(true)]);
+    let _ = E::Int(0);
+}
+
+/// Each of those keys alone is enough to restyle the legacy copy (an edit of only that key), and
+/// a layer that agrees on all of them leaves the block's bytes alone.
+#[test]
+fn every_legacy_style_key_is_compared() {
+    use photocraft_doc::text::{Caps, FontBaseline, Kerning};
+    let prev = styled_era_txt2("Hello", "ArialMT", 13.0, 1);
+    let base = CharStyle { postscript_name: Some("ArialMT".into()), size_pt: 13.0, ..Default::default() };
+    let unedited = crate::psd::build_txt2(&[(0, &styled("Hello", base.clone()))], Some(&prev));
+    assert!(
+        era_runs(&crate::psd::parse_txt2(&unedited).unwrap()) == era_runs(&crate::psd::parse_txt2(&prev).unwrap()),
+        "an agreeing layer leaves the legacy copy as it is"
+    );
+    let edits = [
+        CharStyle { baseline_shift_pt: 2.0, ..base.clone() },
+        CharStyle { caps: Caps::AllCaps, ..base.clone() },
+        CharStyle { baseline: FontBaseline::Subscript, ..base.clone() },
+        CharStyle { underline: true, ..base.clone() },
+        CharStyle { strikethrough: true, ..base.clone() },
+        CharStyle { ligatures: false, ..base.clone() },
+        CharStyle { discretionary_ligatures: true, ..base.clone() },
+        CharStyle { kerning: Kerning::Optical, ..base.clone() },
+    ];
+    for (i, edit) in edits.into_iter().enumerate() {
+        let out = crate::psd::build_txt2(&[(0, &styled("Hello", edit))], Some(&prev));
+        assert!(era_runs(&crate::psd::parse_txt2(&out).unwrap()) != era_runs(&crate::psd::parse_txt2(&prev).unwrap()), "edit {i} restyles the legacy copy");
+    }
+}
+
+/// Review of #8888: the legacy `AutoKern` mode is read on import, as `/11` is for the numbered
+/// objects, so the layer a legacy file opens as agrees with its legacy copy.
+#[test]
+fn legacy_auto_kern_is_read_on_import() {
+    use photocraft_doc::text::Kerning;
+    let t = styled("AVA", CharStyle::default());
+    let tysh = with_text_index(&crate::psd::build_tysh(&t, 72.0, None).unwrap(), 0);
+    for (mode, want) in [(0, Kerning::Off), (1, Kerning::Metrics), (2, Kerning::Optical)] {
+        let txt2 = crate::psd::parse_txt2(&styled_era_txt2("AVA", "ArialMT", 13.0, mode)).unwrap();
+        let mut back = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
+        crate::psd::apply_txt2(&mut back, &tysh, &txt2);
+        assert!(
+            back.char_runs().iter().all(|r| r.style.kerning == want),
+            "AutoKern {mode}: {:?}",
+            back.char_runs().iter().map(|r| r.style.kerning).collect::<Vec<_>>()
+        );
+    }
+    // Other text, or another object, changes nothing.
+    let txt2 = crate::psd::parse_txt2(&styled_era_txt2("AVX", "ArialMT", 13.0, 2)).unwrap();
+    let mut back = crate::psd::text_layer_from_tysh(&tysh, 72.0).unwrap();
+    crate::psd::apply_txt2(&mut back, &tysh, &txt2);
+    assert!(back.char_runs().iter().all(|r| r.style.kerning == Kerning::Metrics));
+}
+
+/// Review of the batch (FredApps, with #9104): a style-only save rewrites `Txt2`, and the raw
+/// (non-BOM) strings Photoshop wrote in it, `/2 (0100)` and `/3 (01110)` under `/98`, must come
+/// back as the same bytes: re-encoded as `FE FF` UTF-16 they make Photoshop refuse the file.
+#[test]
+fn a_style_only_save_keeps_the_raw_strings_of_the_file() {
+    let mut prev = photoshop_txt2(&[(4, 1)]);
+    let version = b"/98 << /0 14 >>";
+    let at = prev.windows(version.len()).position(|w| w == version).expect("the version key");
+    prev.splice(at..at + version.len(), b"/98 << /0 14 /2 (0100) /3 (01110) >>".iter().copied());
+    // A size the file's runs do not have: the block is rewritten.
+    let style = CharStyle { size_pt: 31.0, faux_bold: false, ..Default::default() };
+    let out = crate::psd::build_txt2(&[(0, &styled("AVA", style))], Some(&prev));
+    assert_ne!(out, prev, "the style edit rewrites the block");
+    let has = |needle: &[u8]| out.windows(needle.len()).any(|w| w == needle);
+    assert!(has(b"(0100)") && has(b"(01110)"), "the raw strings come back as the same bytes: {:?}", String::from_utf8_lossy(&out));
+    assert!(!has(b"(\xfe\xff\x000\x001\x000\x000)"), "and not as UTF-16");
+}
+
+/// The same for the older Photoshop's objects: restyling the legacy copy leaves a raw string
+/// elsewhere in the block as the file wrote it.
+#[test]
+fn restyling_the_photoshop_era_objects_keeps_the_raw_strings_of_the_file() {
+    use crate::engine_data::Value as E;
+    let era = crate::psd::parse_txt2(&styled_era_txt2("Line 1", "ArialMT", 13.0, 1)).unwrap();
+    let E::Dict(mut items) = era else { panic!("a dictionary") };
+    items.push(("98".into(), E::Dict(vec![("0".into(), E::Int(14)), ("2".into(), E::RawString("0100".into()))])));
+    let prev = crate::engine_data::write_bare(&items);
+    let style = CharStyle { postscript_name: Some("ArialMT".into()), size_pt: 24.0, ..Default::default() };
+    let out = crate::psd::build_txt2(&[(0, &styled("Line 1", style))], Some(&prev));
+    assert!(out.windows(6).any(|w| w == b"(0100)"), "{:?}", String::from_utf8_lossy(&out));
+    let runs = era_runs(&crate::psd::parse_txt2(&out).unwrap());
+    assert_eq!(runs.first().and_then(|(_, f)| f.get("FontSize")).and_then(E::as_f64), Some(24.0), "and the legacy copy was restyled");
+}
+
+#[test]
+fn glyph_outlines_preserves_style_indices() {
+    let mut e = TextEngine::new();
+    let t = TextLayer {
+        text: "AB".into(),
+        transform: Affine::translate(10.0, 30.0),
+        runs: vec![
+            photocraft_doc::text::TextRun { len: 1, style: CharStyle { color: Color::rgb(1.0, 0.0, 0.0), ..Default::default() } },
+            photocraft_doc::text::TextRun { len: 1, style: CharStyle { color: Color::rgb(0.0, 1.0, 0.0), ..Default::default() } },
+        ],
+        ..Default::default()
+    };
+    let layout = e.layout(&t, 72.0);
+    let glyphs = crate::render::glyph_outlines(&layout, &t.transform, None);
+    assert!(glyphs.len() >= 2);
+    assert_eq!(glyphs[0].style, 0);
+    assert_eq!(glyphs[1].style, 1);
+}
+
+/// Colour passes are grouped in one walk of the glyphs: with a colour per letter, every placed
+/// glyph lands in exactly one pass and each pass holds only its own glyphs.
+#[test]
+fn colour_passes_hold_each_glyph_once() {
+    let mut e = TextEngine::new();
+    let text = "abcdeghjkm".repeat(200);
+    let runs = text
+        .char_indices()
+        .map(|(i, ch)| TextRun { len: ch.len_utf8(), style: CharStyle { size_pt: 12.0, color: Color::rgb(i as f32 / 2000.0, 0.5, 0.5), ..Default::default() } })
+        .collect();
+    let t = TextLayer { text, runs, ..Default::default() };
+    let l = e.layout(&t, 72.0);
+    let passes = crate::render::visible_color_passes(&l, None);
+    assert!(passes.len() > 1000, "{} passes", passes.len());
+    let mut seen: Vec<usize> = passes.iter().flat_map(|(_, _, p)| p.glyphs.iter().copied()).collect();
+    seen.sort_unstable();
+    assert_eq!(seen, (0..l.glyphs.len()).collect::<Vec<_>>());
+    for (c, _, p) in &passes {
+        assert!(p.glyphs.iter().all(|&i| l.styles[l.glyphs[i].style as usize].color == *c));
+    }
+}
+
+/// Verifies paragraph alignment offsets text along explicit path spans according to measured line advance and alignment factor.
+#[test]
+fn path_range_alignment_uses_measured_advance() {
+    use photocraft_doc::vector::Subpath;
+    let mut e = TextEngine::new();
+    for closed in [false, true] {
+        for flip in [false, true] {
+            for span in [0.0_f32, 10.0, 180.0] {
+                for (align, factor) in [(TextAlign::Left, 0.0), (TextAlign::Center, 0.5), (TextAlign::Right, 1.0)] {
+                    let path = if closed {
+                        Subpath::polygon(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)])
+                    } else {
+                        Subpath::polyline(&[(0.0, 0.0), (500.0, 0.0)])
+                    };
+                    let start = if closed { 390.0 } else { 20.0 };
+                    let mut t = styled("Alignment   ", CharStyle { font_family: "Inter".into(), size_pt: 20.0, horizontal_scale: 1.5, ..Default::default() });
+                    t.shape = TextShape::Path { path, start, end: Some(start + span), flip };
+                    let t = with_para(t, ParagraphStyle { align, ..Default::default() });
+                    let l = e.layout(&t, 72.0);
+                    let line = &l.lines[0];
+                    let advance = line.x1 - line.x0;
+                    assert!((line.x0 - (span - advance) * factor).abs() < 0.01, "{line:?}");
+                }
+            }
+        }
+    }
+}
+
+/// Proves `path_overflows` reports true if and only if any drawable glyph outline is hidden outside the path range.
+#[test]
+fn path_overflow_matches_visible_glyph_clipping() {
+    use photocraft_doc::vector::Subpath;
+    let mut engine = TextEngine::new();
+    for flip in [false, true] {
+        let mut text = point("Overflow", 20.0);
+        text.shape = TextShape::Path { path: Subpath::polyline(&[(0.0, 0.0), (500.0, 0.0)]), start: 0.0, end: Some(500.0), flip };
+        let layout = engine.layout(&text, 72.0);
+        assert!(!crate::render::path_overflows(&layout, &text.shape));
+        if let TextShape::Path { end, .. } = &mut text.shape {
+            *end = Some(1.0);
+        }
+        let layout = engine.layout(&text, 72.0);
+        assert!(crate::render::path_overflows(&layout, &text.shape));
+        text.text.clear();
+        let layout = engine.layout(&text, 72.0);
+        assert!(!crate::render::path_overflows(&layout, &text.shape));
+    }
+}
+
+/// Ensures path decoration rasterization bounds clamp within explicit range endpoints across open and closed curves.
+#[test]
+fn path_decoration_draw_bounds_respect_explicit_ranges() {
+    use crate::layout::DecorationRect;
+    use photocraft_doc::vector::Subpath;
+    use photocraft_geom::Affine;
+
+    let layout = |x0, x1| crate::TextLayout {
+        decorations: vec![
+            DecorationRect { x0, x1, y0: 2.0, y1: 3.0, style: 0, round: false },
+            DecorationRect { x0, x1, y0: -4.0, y1: -3.0, style: 0, round: false },
+        ],
+        ..Default::default()
+    };
+    for flip in [false, true] {
+        for closed in [false, true] {
+            let path = if closed {
+                Subpath::polygon(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)])
+            } else {
+                Subpath::polyline(&[(0.0, 0.0), (100.0, 0.0)])
+            };
+            let start = if closed { 390.0 } else { 20.0 };
+            let shape = |end| TextShape::Path { path: path.clone(), start, end, flip };
+            let bounds = |l: &crate::TextLayout, end| {
+                let warp = crate::warp::Warp::on_path(&shape(end)).unwrap();
+                crate::render::ink_rect_warped(l, &Affine::IDENTITY, Some(&warp))
+            };
+            let clipped = bounds(&layout(-10.0, 40.0), Some(start + 20.0));
+            assert_eq!(clipped, bounds(&layout(0.0, 20.0), Some(start + 20.0)));
+            assert_ne!(clipped, bounds(&layout(0.0, 40.0), None));
+            assert_eq!(bounds(&layout(-10.0, 40.0), Some(start)), photocraft_geom::Rect::EMPTY);
+            assert_eq!(bounds(&layout(0.0, 40.0), None), bounds(&layout(0.0, 40.0), Some(start + 40.0)));
+        }
+    }
+}
+
+/// Verifies vertical path text aligns along the curve and advances progressively for left, center, and right alignments.
+#[test]
+fn vertical_path_range_alignment_renders_and_shifts_properly() {
+    use photocraft_doc::text::{Orientation, ParagraphStyle, TextAlign};
+    use photocraft_doc::vector::Subpath;
+    use photocraft_geom::Affine;
+
+    let mut engine = TextEngine::new();
+    let path = Subpath::polyline(&[(0.0, 0.0), (0.0, 500.0)]);
+    let span = 300.0_f32;
+    let start = 50.0_f32;
+
+    let mut rects = Vec::new();
+    for align in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+        let mut text = point("TEST", 20.0);
+        text.orientation = Orientation::Vertical;
+        text.shape = TextShape::Path { path: path.clone(), start, end: Some(start + span), flip: false };
+        text = with_para(text, ParagraphStyle { align, ..Default::default() });
+        let layout = engine.layout(&text, 72.0);
+        let warp = crate::render::layout_deform(&layout, &text);
+        assert!(warp.is_some(), "warp should be constructed");
+        let rect = crate::render::ink_rect_warped(&layout, &Affine::IDENTITY, warp.as_ref());
+        assert!(!rect.is_empty(), "vertical text must render for alignment {align:?}");
+        rects.push((align, rect));
+    }
+
+    let left_rect = rects[0].1;
+    let center_rect = rects[1].1;
+    let right_rect = rects[2].1;
+    assert!(left_rect.y0 < center_rect.y0, "center text should be further along the path than left");
+    assert!(center_rect.y0 < right_rect.y0, "right text should be further along the path than center");
+}
+
+/// Verifies flipping vertical path text places glyphs beginning from the opposite curve endpoint.
+#[test]
+fn vertical_path_flip_reverses_placement() {
+    use photocraft_doc::text::Orientation;
+    use photocraft_doc::vector::Subpath;
+    use photocraft_geom::Affine;
+
+    let mut engine = TextEngine::new();
+    let path = Subpath::polyline(&[(0.0, 0.0), (0.0, 500.0)]);
+
+    let mut text_normal = point("FLIP", 20.0);
+    text_normal.orientation = Orientation::Vertical;
+    text_normal.shape = TextShape::Path { path: path.clone(), start: 50.0, end: Some(350.0), flip: false };
+    let l_normal = engine.layout(&text_normal, 72.0);
+    let warp_normal = crate::render::layout_deform(&l_normal, &text_normal);
+    let rect_normal = crate::render::ink_rect_warped(&l_normal, &Affine::IDENTITY, warp_normal.as_ref());
+    assert!(!rect_normal.is_empty());
+
+    let mut text_flipped = point("FLIP", 20.0);
+    text_flipped.orientation = Orientation::Vertical;
+    text_flipped.shape = TextShape::Path { path: path.clone(), start: 50.0, end: Some(350.0), flip: true };
+    let l_flipped = engine.layout(&text_flipped, 72.0);
+    let warp_flipped = crate::render::layout_deform(&l_flipped, &text_flipped);
+    let rect_flipped = crate::render::ink_rect_warped(&l_flipped, &Affine::IDENTITY, warp_flipped.as_ref());
+    assert!(!rect_flipped.is_empty());
+
+    assert!(rect_flipped.y0 > rect_normal.y0, "flipped text must start from opposite path end");
+}
+
+/// Proves vertical path text renders across closed seams and projects hit coordinates onto valid character indices.
+#[test]
+fn vertical_path_seam_and_caret_projection() {
+    use photocraft_doc::text::Orientation;
+    use photocraft_doc::vector::Subpath;
+    use photocraft_geom::Affine;
+
+    let mut engine = TextEngine::new();
+    let path = Subpath::polygon(&[(0.0, 0.0), (100.0, 0.0), (100.0, 100.0), (0.0, 100.0)]);
+    let start = 390.0_f32;
+    let mut text = point("SEAM", 12.0);
+    text.orientation = Orientation::Vertical;
+    text.shape = TextShape::Path { path: path.clone(), start, end: Some(start + 80.0), flip: false };
+    let layout = engine.layout(&text, 72.0);
+    let warp = crate::render::layout_deform(&layout, &text).unwrap();
+    let rect = crate::render::ink_rect_warped(&layout, &Affine::IDENTITY, Some(&warp));
+    assert!(!rect.is_empty(), "vertical text across seam must render");
+
+    let text_end = layout.line_bounds().map_or(0.0, |b| f64::from(b[2]));
+    let px = 10.0;
+    let py = 0.0;
+    let projected_x = warp.path_text_x_near_text(px, py, text_end).unwrap();
+    assert!(projected_x.is_finite());
+    let (tx, ty) = layout.to_text(projected_x as f32, -1.0);
+    let (char_idx, _) = crate::hit_char(&layout, &text.text, tx, ty);
+    assert!(char_idx <= text.text.len());
+}
+
+/// Verifies vertical path text decorations are properly deformed and clamped to the explicit placement interval.
+#[test]
+fn vertical_path_decoration_clipping_and_warp() {
+    use crate::layout::DecorationRect;
+    use photocraft_doc::vector::Subpath;
+    use photocraft_geom::Affine;
+
+    let path = Subpath::polyline(&[(0.0, 0.0), (0.0, 200.0)]);
+    let shape = TextShape::Path { path, start: 20.0, end: Some(60.0), flip: false };
+    let warp = crate::warp::Warp::on_path_oriented(&shape, 0.0, true).unwrap();
+    let layout = crate::TextLayout {
+        vertical: true,
+        decorations: vec![DecorationRect { x0: -5.0, x1: -3.0, y0: -10.0, y1: 50.0, style: 0, round: false }],
+        ..Default::default()
+    };
+    let rect = crate::render::ink_rect_warped(&layout, &Affine::IDENTITY, Some(&warp));
+    assert!(!rect.is_empty(), "clipped vertical decoration must draw");
+    assert!(rect.y0 >= 19 && rect.y1 <= 61, "decoration bounds should be within clipped range: {rect:?}");
 }

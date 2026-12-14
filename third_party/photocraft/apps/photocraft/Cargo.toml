@@ -4,11 +4,11 @@ version.workspace = true
 edition.workspace = true
 license.workspace = true
 default-run = "photocraft"
-description = "Photocraft: an open-source, native image editor"
+description = "PhotoCraft: an open-source, native image editor"
 build = "build.rs"
 
 [features]
-# Open HEIC/HEIF photos (the optional photocraft-heif crate). Not default so distributors choose
+# Open HEIC/HEIF photos (the optional craft-heif crate). Not default so distributors choose
 # it; official builds (CI, packaging/, release) build with `--features heif`.
 heif = ["photocraft-codecs/heif"]
 
@@ -27,19 +27,40 @@ photocraft-io = { workspace = true }
 photocraft-format = { workspace = true }
 photocraft-automation = { workspace = true }
 photocraft-ui-egui = { workspace = true }
-# Pen tablet pressure/tilt on macOS and X11 (the workspace's one isolated unsafe helper crate).
-photocraft-tablet = { workspace = true }
-eframe = { workspace = true, features = ["wgpu", "accesskit", "wayland", "x11", "persistence"] }
+# Pen tablet input on macOS, Windows (Ink and WinTab), X11 and Wayland.
+craft-tablet = { workspace = true }
+# The framework facade: `craft::host` (Wake, window services), `craft::menu` (the macOS menu bar)
+# and `craft::automation` (the control server, the agent link and the launcher's agents switch);
+# `craft::platform::trash` for RAW Develop's Done (raws marked for deletion).
+craft = { workspace = true, features = ["ui", "menu", "automation-agents", "control-agents", "platform-trash"] }
+craft-nightly = { workspace = true }
+eframe = { workspace = true, features = ["wgpu", "accesskit", "wayland", "x11", "persistence", "clipboard"] }
 egui = { workspace = true }
+serde = { workspace = true }
 serde_json = { workspace = true }
 log = { workspace = true }
+blake3 = { version = "1.8", default-features = false, features = ["pure"] }
+chrono = { workspace = true }
+clap = { workspace = true }
+thiserror = { workspace = true }
 
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
+tempfile = "=3.27.0"
+craft-xml = { workspace = true }
+craft-update = { workspace = true }
 rfd = { workspace = true }
-arboard = { version = "3.6", features = ["wayland-data-control"] }
+arboard = { version = "3.7", features = ["wayland-data-control"] }
 open = "5"
 # Reads the saved window layout (eframe persistence) to drop values that would abort startup.
 ron = "0.12"
+# Background release checks; HTTPS with Rust TLS, no async runtime.
+
+[target.'cfg(windows)'.dependencies]
+# The process allocator on Windows (main.rs): the system heap's alloc and free were about 14 % of the UI
+# thread in a frame (#15493). MIT.
+mimalloc = { version = "0.1", default-features = false }
+# The displays and the ICC profile Windows uses for each (monitor_profile.rs), without a script host.
+craft-win32 = { workspace = true }
 
 [target.'cfg(target_os = "macos")'.dependencies]
 # Safe CoreGraphics bindings, compatible with the existing macOS 11 deployment target.
@@ -50,21 +71,31 @@ core-graphics2 = { version = "=0.6.1", default-features = false, features = ["di
 # safe API. Pinned exactly: review the diff before bumping.
 fmv-macos-events = "=0.1.0"
 # Safe AppKit calls only: turn off AppKit's title bar dragging (mac_window.rs) and find where the
-# pointer is when files are dropped (cursor.rs; winit 0.30 drops carry no position). Already in
-# Cargo.lock (winit, photocraft-tablet); pinned exactly to the same versions.
-objc2 = "=0.6.4"
+# pointer is when files are dropped (cursor.rs; winit 0.30 drops carry no position), and play the
+# system alert sound for Beep When Done (services.rs, NSBeep). Already in
+# Cargo.lock (winit, craft-tablet); pinned exactly to the same versions.
+objc2 = "=0.6.5"
 objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSArray", "NSEnumerator", "NSGeometry"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSApplicationScripting", "NSEvent", "NSResponder", "NSView", "NSWindow"] }
-# The macOS menu bar (mac_menu.rs): a standalone native menu crate (from the tauri-apps org, but
-# not Tauri: no webview, no JS), AppKit menus behind a safe API (no GTK with default features off). Pinned exactly: review the diff before bumping.
-muda = { version = "=0.21.1", default-features = false }
-# Quit with `terminate:` from the main queue, outside winit's event handler (mac_window.rs).
-# Already in Cargo.lock (winit, objc2-app-kit); pinned exactly to the same version.
-dispatch2 = { version = "=0.3.1", default-features = false, features = ["std"] }
+objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSApplicationScripting", "NSEvent", "NSGraphics", "NSResponder", "NSView", "NSWindow"] }
+
+[target.'cfg(unix)'.dependencies]
+rustix = { version = "=1.1.6", features = ["fs"] }
+# Reads CFBundleExecutable from a chosen macOS application bundle's Info.plist (XML or binary) for
+# external vector editing. Already in Cargo.lock (craft-update); built on every Unix so Linux CI
+# compiles and tests the bundle checks. The event-stream reader (behind plist's "unstable"
+# feature) lets us cap nesting: building a `Value`, or serde's ignored fields, recurses per level.
+# Pinned exactly because that API may change in a minor release: review the diff before bumping.
+plist = { version = "=1.10.3", features = ["enable_unstable_features_that_may_break_with_minor_version_bumps"] }
 
 # Drop position on X11 (`cursor.rs`): pure-Rust X client, already in Cargo.lock; pinned exactly.
 [target.'cfg(target_os = "linux")'.dependencies]
-photocraft-cms = { workspace = true }
+craft-cms = { workspace = true }
+# craft-tablet's Wayland reader (craft-wayland) uses libwayland-client; `dlopen` loads it at run time, so the app
+# still starts (and builds) without it, as it did with PhotoCraft's own tablet crate. winit's own `wayland-dlopen`
+# feature is off in the app's build. The version winit 0.30 already uses (Cargo.lock), pinned exactly.
+wayland-backend = { version = "=0.3.17", default-features = false, features = ["client_system", "dlopen"] }
+# The print portal's PDF: a private (0600) temporary file, removed when the dialog is done.
+tempfile = "3"
 x11rb = { version = "=0.13.2", default-features = false, features = ["image", "randr", "xkb"] }
 # Clipboard images in types other than PNG on Wayland (`services.rs`, #2546): arboard asks for
 # image/png only. Already in Cargo.lock (arboard's wayland-data-control); pinned exactly.
@@ -72,32 +103,38 @@ wl-clipboard-rs = { version = "=0.9.4", default-features = false }
 # Wayland desktop color selection through the existing XDG portal transport.
 zbus = "=5.19.0"
 # Caption button glyphs from the desktop's icon theme (`caption_style.rs`): SVG paths only, no
-# text or images. Already in Cargo.lock (photocraft-io); pinned exactly.
-resvg = { version = "=0.45.1", default-features = false }
+# text or images. Already in Cargo.lock (photocraft-io).
+craft-svg = { workspace = true }
 # Already used by the portal stack; bounded waits let cancelling close the OS request.
 futures-lite = "=2.6.1"
 async-io = "=2.6.0"
-# Open the window through Xwayland for a pen on Wayland (`tablet.rs`, #639): eframe doesn't
+# SIGTERM, SIGINT and SIGHUP while the GPU startup marker is held (gpu_startup.rs, #12401): a
+# safe signal stream. Already in Cargo.lock (async-process, under zbus); pinned exactly.
+async-signal = "=0.2.14"
+# Open the window through Xwayland by preference (Linux display server = X11): eframe doesn't
 # re-export winit's `EventLoopBuilderExtX11`. Already in Cargo.lock (eframe); pinned exactly.
-winit = { version = "=0.30.13", default-features = false, features = ["x11"] }
+winit = { version = "=0.30.13", default-features = false, features = ["wayland-csd-adwaita-notitle", "x11"] }
+
+# FreeBSD runs the same Wayland and X11 stack, so the System Title Bar preference should get winit's
+# font-free Adwaita controls there as well: without them winit draws sctk's plain fallback frame on
+# compositors without server-side decorations (GNOME). Already in Cargo.lock (eframe); pinned exactly.
+[target.'cfg(target_os = "freebsd")'.dependencies]
+winit = { version = "=0.30.13", default-features = false, features = ["wayland-csd-adwaita-notitle"] }
 
 # Safe Win32 wrappers on Windows: the pointer position for file drops (`cursor.rs`,
-# GetCursorPos) and the window frame for the custom title bar (`window_frame.rs`, window styles),
-# no dependencies of its own. Pinned exactly: review the diff before bumping.
+# GetCursorPos), the custom title bar (`window_frame.rs`, window styles), and the GPU vendor
+# preflight (`gpu_startup.rs`, DXGI). No dependencies of its own; review the diff before bumping.
 [target.'cfg(target_os = "windows")'.dependencies]
 # Safe Windows screen-capture bindings; Linux uses the pure-Rust X11 client/portal.
 xcap = "=0.9.8"
-winsafe = { version = "=0.0.29", default-features = false, features = ["user"] }
+winsafe = { version = "=0.0.29", default-features = false, features = ["user", "shell", "dxgi"] }
 
-# tests/mac_menu_appkit.rs: reads AppKit's menu bar back and sends it real key events.
-[target.'cfg(target_os = "macos")'.dev-dependencies]
-objc2-foundation = { version = "=0.3.2", default-features = false, features = ["std", "NSString"] }
-objc2-app-kit = { version = "=0.3.2", default-features = false, features = ["std", "NSApplication", "NSEvent", "NSGraphicsContext", "NSMenu", "NSMenuItem", "NSResponder"] }
-
-[[test]]
-name = "mac_menu_appkit"
-harness = false
 
 [build-dependencies]
 # Icon + VERSIONINFO for photocraft.exe; build.rs only uses it when targeting Windows.
 winresource = "0.1"
+
+[dev-dependencies]
+# Opt-in native save-back acceptance transports embedded sources through engine JSON.
+base64 = "=0.22.1"
+egui_kittest = { workspace = true, features = ["wgpu", "snapshot", "eframe"] }

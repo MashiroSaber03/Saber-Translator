@@ -1,0 +1,3379 @@
+# 한국어 (ko) interface catalog for PhotoCraft.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+
+	% of all commits	전체 커밋 대비 %
+	(coming soon)	(곧 제공 예정)
+	(No neutral color exists for {mode} mode.)	({mode} 모드에는 중립 색상이 없습니다.)
+	(print to the printer)	(프린터로 인쇄)
+	+ Add variable	+ 변수 추가
+	0 turns this threshold off; SVG groups nested deeper than 100 levels are always rasterized.	0이면 이 한계값을 끕니다. 100단계보다 깊이 중첩된 SVG 그룹은 항상 래스터화됩니다.
+	100%	100%
+	101 by 101 Average	101 × 101 평균
+	105%	105%
+	11 by 11 Average	11 × 11 평균
+	110%	110%
+	115%	115%
+	12 Columns	12열
+	120%	120%
+	125%	125%
+	150%	150%
+	16 Bits/Channel	16비트/채널
+	175%	175%
+	180°	180°
+	2-up Horizontal	가로 2분할
+	2-up Vertical	세로 2분할
+	200%	200%
+	250%	250%
+	3 by 3 Average	3 × 3 평균
+	3 x 3	3 × 3
+	3-up Horizontal	가로 3분할
+	3-up Stacked	혼합 3분할
+	3-up Vertical	세로 3분할
+	30 frames @ 30 fps	30프레임 @ 30fps
+	300%	300%
+	31 by 31 Average	31 × 31 평균
+	32 bit (float)	32비트(부동 소수점)
+	32 Bits/Channel	32비트/채널
+	32-bit Preview Options	32비트 미리 보기 옵션
+	32-bit Preview Options…	32비트 미리 보기 옵션…
+	3D	3D
+	3D LUT File	3D LUT 파일
+	4 x 4	4 × 4
+	4-up	4분할
+	5 by 5 Average	5 × 5 평균
+	5 Columns, 3 Rows	5열, 3행
+	5 x 5	5 × 5
+	50% Gray	50% 회색
+	50% Threshold	50% 한계값
+	51 by 51 Average	51 × 51 평균
+	6-up	6분할
+	75%	75%
+	8 Bits/Channel	8비트/채널
+	8 Columns	8열
+	80%	80%
+	85%	85%
+	90%	90%
+	90° Clockwise	시계 방향으로 90°
+	90° Counter Clockwise	시계 반대 방향으로 90°
+	95%	95%
+	@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{binAdded} / −{binDeleted} binary assets, {first} – {last}	@{login}: PR {prs}개, 커밋 {commits}개, 줄 +{added} / −{deleted} (Δ {delta}), 바이너리 +{binAdded} / −{binDeleted}, {first} – {last}
+	A brush preset with this name already exists	이 이름의 브러시 사전 설정이 이미 있습니다
+	A frame supports affine transforms; select its image for perspective transforms	프레임은 아핀 변환을 지원합니다. 원근 변환을 하려면 프레임의 이미지를 선택하세요
+	A frame supports affine transforms; select its image to warp it	프레임은 아핀 변환을 지원합니다. 뒤틀려면 프레임의 이미지를 선택하세요
+	A picked document is no longer a grayscale document of the same size.	선택한 문서 중 하나가 더 이상 같은 크기의 회색 음영 문서가 아닙니다.
+	A picked document is no longer open.	선택한 문서 중 하나가 더 이상 열려 있지 않습니다.
+	A save to {name} is still running; try again when it finishes	{name}에 저장하는 작업이 아직 진행 중입니다. 완료된 후 다시 시도하세요
+	A:	각도:
+	About PhotoCraft	PhotoCraft 정보
+	About {app}	{app} 정보
+	Accelerated	가속
+	Accept and Go to Conflict	적용 후 충돌 항목으로 이동
+	Action	액션
+	Action playback failed: {error}	액션 재생 실패: {error}
+	Action playback stopped	액션 재생이 중지되었습니다
+	Adaptive Wide Angle	응용 광각
+	Adaptive Wide Angle isn't open	응용 광각이 열려 있지 않습니다
+	Adaptive Wide Angle…	응용 광각…
+	Add a layer style	레이어 스타일 추가
+	Add a mask  (from the selection; {key} inverts)	마스크 추가  (선택 영역에서 만들기; {key} 키로 반전)
+	Add an adjustment	조정 추가
+	Add Anchor Point Tool	기준점 추가 도구
+	Add beauty precomp from the AOVs	AOV에서 뷰티 프리컴포지션 추가
+	Add disk	디스크 추가
+	Add Layer Above to Selection	위 레이어를 선택에 추가
+	Add Layer Below to Selection	아래 레이어를 선택에 추가
+	Add Layer Mask	레이어 마스크 추가
+	Add Mask to Selection	선택 영역에 마스크 추가
+	Add New Artboard	새 아트보드 추가
+	Add Noise	노이즈 추가
+	Add Noise…	노이즈 추가…
+	Add Open Files	열린 파일 추가
+	Add pair	쌍 추가
+	Add Shortcut	단축키 추가
+	Add space after paragraph	단락 뒤 간격 추가
+	Add space before paragraph	단락 앞 간격 추가
+	Add Stop	색상 정지점 추가
+	Add to Favorites	즐겨찾기에 추가
+	Add to Sample	샘플에 추가
+	Add to selection  ({key})	선택 영역에 추가  ({key})
+	Add to Swatches	색상 견본에 추가
+	Add Vector Mask	벡터 마스크 추가
+	Add vector mask	벡터 마스크 추가
+	Add “copy” to Copied Layers and Groups	복사한 레이어 및 그룹에 “복사” 추가
+	Added swatch {name}	{name} 견본을 추가했습니다.
+	Additional plugins folder	추가 플러그인 폴더
+	Adds the current gradient to the Gradients panel	현재 그레이디언트를 그레이디언트 패널에 추가합니다
+	Adjust for Zoom	확대/축소에 맞게 조정
+	Adjust Interval For Loops	루프 간격 조정
+	Adjustment	조정
+	Adjustment layers have nothing to transform	조정 레이어에는 변형할 내용이 없습니다
+	Adjustment Preview	조정 미리 보기
+	Adjustment Properties	조정 속성
+	Adjustment visible	조정 표시
+	Adobe	Adobe
+	Adobe rgb	Adobe RGB
+	Adobe RGB (1998)	Adobe RGB (1998)
+	Adobe RGB (1998) compatible	Adobe RGB (1998) 호환
+	Advanced Blending	고급 혼합
+	Adwaita	Adwaita
+	Adwaita (Dark)	Adwaita(어둡게)
+	Adwaita (Light)	Adwaita(밝게)
+	Adwaita dark	Adwaita 어둡게
+	Adwaita Dark Theme	Adwaita 어두운 테마
+	Adwaita Light Theme	Adwaita 밝은 테마
+	Again	다시 적용
+	AHD (adaptive homogeneity)	AHD (적응형 균질성)
+	AI Integrations	AI 연동
+	AI Integrations…	AI 연동…
+smartSvg	AI/PDF/EPS contents will be edited as SVG. Saving replaces the embedded source; format-specific features may change.	AI/PDF/EPS 내용을 SVG로 편집합니다. 저장하면 포함된 원본이 교체되며 형식별 기능이 변경될 수 있습니다.
+	Airbrush: keeps depositing paint while the pointer rests.	에어브러시: 포인터가 멈춰 있어도 계속 색을 칠합니다.
+	Align	정렬
+	Align and Distribute	정렬 및 분포
+	Align and distribute	정렬 및 분포
+	Align bottom edges	아래쪽 가장자리 정렬
+	Align horizontal centers	가로 중앙 정렬
+	Align left edges	왼쪽 가장자리 정렬
+	Align right edges	오른쪽 가장자리 정렬
+	Align top edges	위쪽 가장자리 정렬
+	Align vertical centers	세로 중심 정렬
+	Align with layer	레이어에 맞추기
+	Align {what}	{what} 정렬
+	Aligned	정렬됨
+	All Classes	모든 분류
+	All Layers No Adjustments	모든 레이어(조정 제외)
+	All shortcuts reset to PhotoCraft defaults.	모든 단축키를 PhotoCraft 기본값으로 초기화했습니다.
+	All User Slices	모든 사용자 분할 영역
+	Allow agent control	에이전트 제어 허용
+	Allow Continue	계속 허용
+	Allow Non-Linear History	비선형 작업 내역 허용
+	Allow scripts to connect	스크립트 연결 허용
+	Alt-click a plane to set the clone source	Alt 키를 누른 채 평면을 클릭하여 복제 소스를 설정하십시오
+	Alt-click to define a source point to clone from	Alt 키를 누른 채 클릭하여 복제 원본 지점 지정
+	Alt-click went to the desktop, which moves windows with Alt-drag. Set its window-move key to Super, or latch Alt in Window › Modifier Keys.	Alt 클릭이 데스크톱으로 전달되었습니다. 데스크톱이 Alt 드래그로 창을 이동합니다. 창 이동 키를 Super로 바꾸거나 창 › 보조 키에서 Alt를 고정하세요.
+	Altitude	고도
+	Always create smart objects when placing	가져올 때 항상 스마트 오브젝트 만들기
+	Always Show Overlay	오버레이 항상 표시
+	Always use pressure for opacity	불투명도에 항상 필압 사용
+	Always use pressure for size	크기에 항상 필압 사용
+	Ambience	주변광
+	Ambient	주변광
+cameraRaw	Amount	양
+	Amplitude Max	최대 진폭
+	Amplitude Min	최소 진폭
+	Analysis	분석
+	Anamorphic 2:1 (2)	아나모픽 2:1 (2)
+	Anchor:	기준점:
+	Android 1080p	Android 1080p
+	Angle Gradient	각도 그레이디언트
+	Angle Jitter	각도 지터
+	Angled Strokes	각진 획
+	Animated zoom	확대/축소 애니메이션
+	Animation Options	애니메이션 옵션
+	Anisotropic	비등방성
+	Answer the unsaved-changes prompt first	먼저 저장하지 않은 변경 사항 알림에 응답하세요
+	Anti-Alias	앤티 앨리어스
+	Anti-alias	앤티 앨리어스
+	Anti-aliased	앤티 앨리어스
+	Anti-aliasing method	앤티 앨리어스 방식
+shape	Appearance	화면 모양
+	Appearance (Layer Style)	모양새(레이어 스타일)
+	Appearance Mode	화면 모드
+	Appearance Settings…	화면 설정…
+	Apple Watch 45mm	Apple Watch 45mm
+	Applies at next launch.	다음 실행 시 적용됩니다.
+	Applies immediately when saved. Memory is not reserved in advance.	저장하면 바로 적용됩니다. 메모리를 미리 예약하지 않습니다.
+	Apply At Canvas Bounds	캔버스 경계에 효과 적용
+	Apply auto tone	자동 톤 적용
+	Apply Data Set…	데이터 세트 적용…
+	Apply Image	이미지 적용
+	Apply Image…	이미지 적용…
+	Apply Layer Comp	레이어 구성 적용
+	Apply Layer Mask	레이어 마스크 적용
+	Apply mask to layer before removing?	제거하기 전에 마스크를 레이어에 적용하시겠습니까?
+	Apply next selected layer comp	선택한 다음 레이어 구성 요소 적용
+	Apply Per Tip	끝당 적용
+	Apply previous selected layer comp	선택한 이전 레이어 구성 요소 적용
+	Apply the pen's tilt and rotation to the tip shape	펜의 기울기와 회전을 브러시 끝 모양에 적용
+	Apply the removal ({key})	제거 적용 ({key})
+	Apply Vanishing Point ({key})	소실점 적용 ({key})
+	Apply {option}: {state}	{option} 적용: {state}
+	Aqua	청록
+cameraRaw	Aqua	청록
+	Arbitrary	임의 각도
+	Arbitrary…	임의 각도…
+	Arc Lower	아래쪽 호
+	Arc Upper	위쪽 호
+	Arch	아치
+	Around Center	중심 주위
+	Arrange	순서
+	Arrangement	배열
+	Art & Illustration	아트 및 일러스트레이션
+	Art History Brush	아트 히스토리 브러시
+	Art History Brush Tool	아트 히스토리 브러시 도구
+	Artboard Background Color	아트보드 배경색
+	Artboard from Group	그룹으로 아트보드 만들기
+	Artboard from Group…	그룹으로 아트보드 만들기…
+	Artboard from Layers	레이어로 아트보드 만들기
+	Artboard from Layers…	레이어로 아트보드 만들기…
+	Artboard Guides	아트보드 안내선
+	Artboard Tool	아트보드 도구
+	Artboards to Files	아트보드를 파일로
+	Artboards to Files…	아트보드를 파일로…
+	Artboards to PDF	아트보드를 PDF로
+	Artboards to PDF…	아트보드를 PDF로…
+	Artboard…	아트보드…
+	Artist	아티스트
+	Ask	묻기
+	Ask before saving layered tiff	레이어가 있는 TIFF 저장 전에 묻기
+	Aspect Ratio	종횡비
+	Assign Profile	프로파일 지정
+	Assign working space	작업 색상 공간 지정
+	At	위치
+	Attempt to Automatically Align Source Images	소스 이미지 자동 정렬 시도
+	Author	Author
+	auto	자동
+	Auto Add/Delete	자동 추가/삭제
+	Auto Adjust Opacity	자동으로 불투명도 조정
+	Auto Center Preview	미리 보기 자동 가운데 맞춤
+	Auto collapse icon panels	아이콘 패널 자동 접기
+	Auto Contrast	자동 대비
+	Auto Erase	자동 지우기
+	Auto Hide	자동 숨기기
+	Auto Hide Notifications	알림 자동 숨기기
+	Auto Scale	자동 비율
+	Auto show hidden panels	숨겨진 패널 자동 표시
+	Auto show home screen	홈 화면 자동 표시
+	Auto Show Overlay	오버레이 자동 표시
+	Auto Tone	자동 톤
+	Auto-Align Layers	레이어 자동 정렬
+	Auto-Align Layers…	레이어 자동 정렬…
+	Auto-Blend Layers	레이어 자동 혼합
+	Auto-Blend Layers…	레이어 자동 혼합…
+	Auto-nest Layers	레이어 자동 중첩
+	Auto-Select:	자동 선택:
+	Auto-size Canvas	캔버스 크기 자동 조정
+	Automatic (recommended)	자동(권장)
+	Automatic paragraph direction	자동 단락 방향
+	Automatic uses GPU acceleration when available and falls back to CPU rendering on errors.	자동 모드는 가능한 경우 GPU 가속을 사용하고 오류가 발생하면 CPU 렌더링으로 전환합니다.
+	Automatically Check for Updates	자동으로 업데이트 확인
+	Automatically Create First Snapshot	첫 번째 스냅샷 자동 만들기
+	Automatically Create New Snapshot When Saving	저장할 때 새 스냅샷 자동 만들기
+	Automatically level near-horizontal line segments	수평에 가까운 선분 자동 수평 조정
+	Automatically straighten and level	자동으로 곧게 펴고 수평 맞추기
+	Automatically straighten near-vertical line segments	수직에 가까운 선분 자동 수직 조정
+	Autosave	자동 저장
+	Autosave failed: {error}	자동 저장 실패: {error}
+	Autosave minutes	자동 저장 간격(분)
+	Back	뒤로
+	Backend: {backend} ({type})	백엔드: {backend}({type})
+	Background (Default)	배경(기본값)
+	Background (default)	배경(기본값)
+	Background (default):	배경 (기본값):
+	Background Color	배경색
+	Background Eraser	배경 지우개
+	Background Eraser Tool	배경 지우개 도구
+	Background From Layer	레이어에서 배경 만들기
+	Background from Layer	레이어에서 배경 만들기
+	Background Level	배경 레벨
+cameraRaw	Balance	균형
+	Bamboo	대나무
+	Bas Relief	저부조
+	Base Tree Type	기본 나무 유형
+	Baseline ("Standard")	기본("표준")
+	Baseline Optimized	기본 최적화
+	Baseline shift	기준선 이동
+	Basic Latin	기본 라틴 문자
+	Beep when done	완료 시 알림음
+	Before	적용 전
+	Before (Y)	이전 (Y)
+	Begin recording	기록 시작
+	Behind	뒤
+	Bend	구부리기
+	Bend:	구부림:
+	Berries	열매
+	Best	최적
+	Bevel	베벨
+	Bevel & Emboss	경사와 엠보스
+	Bevel & Emboss…	경사와 엠보스…
+	Bicubic (smooth gradients)	쌍입방(부드러운 그레이디언트)
+	Bicubic Automatic	쌍입방 자동
+	Bicubic automatic	자동 쌍입방
+	Bicubic Sharper	쌍입방 더 선명하게
+	Bicubic sharper	쌍입방 더 선명하게
+	Bicubic Sharper (reduction)	쌍입방 더 선명하게(축소)
+	Bicubic Smoother	쌍입방 더 부드럽게
+	Bicubic smoother	쌍입방 더 부드럽게
+	Bicubic Smoother (enlargement)	쌍입방 더 부드럽게(확대)
+	Bilinear	쌍선형
+	Binary assets added	추가된 바이너리
+	Binary assets removed	삭제된 바이너리
+	Bit depth	비트 심도
+	Bitmap…	비트맵…
+fontWeight	Black	아주 굵게
+	Black & White…	흑백…
+	Black Clip	검정 클리핑
+	Black Matte	검정 배경
+	Black Point Compensation	검은점 보정
+	Black, White	검정, 흰색
+	Blackletter	블랙레터
+	Blacks	검정 계열
+cameraRaw	Blacks	검정 계열
+	Blade Curvature	조리개 날 곡률
+	BLANK DOCUMENT PRESETS ({n})	빈 문서 사전 설정 ({n})
+	Blast	돌풍
+	Bleach Bypass	표백 생략
+	Blend	혼합
+	Blend Clipped Layers as Group	클리핑된 레이어를 그룹으로 혼합
+	Blend If	조건부 혼합
+	Blend If:	혼합 조건:
+	Blend Interior Effects as Group	내부 효과를 그룹으로 혼합
+	Blending	혼합
+cameraRaw	Blending	혼합
+	Blending Options	혼합 옵션
+	Blending Options ({filter})	혼합 옵션 ({filter})
+	Blending Options…	혼합 옵션…
+	Bloat	볼록하게
+cameraRaw	Blue	파랑
+	blue	파랑
+	Blue Primary	파랑 원색
+	Blue Yellow	파랑/노랑
+	Blue, Red, Yellow	파랑, 빨강, 노랑
+	Blues	파랑 계열
+	Blur	흐림 효과
+	Blur Gallery	흐림 효과 갤러리
+	Blur More	더 흐리게
+	Blur Tool	흐림 효과 도구
+fontWeight	Bold	굵게
+	Border…	테두리…
+	Both Axes	양쪽 축
+	Bottom Edges	아래쪽 가장자리
+	Bottom:	아래:
+	Box Blur	상자 흐림 효과
+	Box Blur…	상자 흐림 효과…
+	Branches Color	가지 색상
+	Branches Height	가지 높이
+	Branches Thickness	가지 두께
+	Breeze	Breeze
+	Breeze Dark	Breeze 어둡게
+	Breeze dark	Breeze 어두움
+	Breeze Dark Theme	Breeze 어두운 테마
+	Breeze Light	Breeze 밝게
+	Breeze light	Breeze 밝게
+	Breeze Light Theme	Breeze 밝은 테마
+	Brightness Cube	밝기 큐브
+	Brightness Jitter	명도 지터
+	Brightness/Contrast	밝기/대비
+	Brightness/Contrast…	밝기/대비…
+	Bring the selected pin forward	선택한 핀 앞으로 가져오기
+	Bristle Detail	강모 세부 묘사
+	Browser storage is unavailable; brushes are session-only. Keep this tab open to retain them.	브라우저 저장소를 사용할 수 없어 브러시는 이 세션에서만 유지됩니다. 유지하려면 이 탭을 열어 두세요.
+	Brush	브러시
+	Brush Detail	브러시 세부 묘사
+	Brush Name	브러시 이름
+	Brush name	브러시 이름
+	Brush picker	브러시 선택기
+	Brush Pose	브러시 자세
+	Brush preset changes are not saved: {error}	브러시 사전 설정 변경 내용이 저장되지 않았습니다: {error}
+	Brush Preset Options	브러시 사전 설정 옵션
+	Brush Preset picker	브러시 사전 설정 선택기
+	Brush Preview	브러시 미리 보기
+	Brush preview color	브러시 미리 보기 색상
+	Brush Projection	브러시 투영
+	Brush Reconstruct Options	브러시 재구성 옵션
+	Brush Settings	브러시 설정
+	Brush Settings…  (F5): every option of this brush	브러시 설정…  (F5): 이 브러시의 모든 옵션
+	Brush Stroke	브러시 획
+	Brush Tip	브러시 끝
+	Brush Tip Shape	브러시 끝 모양
+	Brush Tool	브러시 도구
+	Brush Tool Options	브러시 도구 옵션
+	Brush Type	브러시 유형
+	brushes	브러시
+	Build-up	누적
+	Bulge	볼록하게
+	Bundle Arrow-Key Nudges	방향키 이동을 하나로 묶기
+	Burn	번
+	Burn Tool	번 도구
+	Butt / Flat	평평한 끝
+	Button Mode	단추 모드
+	Button Mode On	단추 모드 켜짐
+	Cache Level:	캐시 레벨:
+	Cache levels	캐시 레벨
+	Cache tile size	캐시 타일 크기
+	Calculations	연산
+	Calculations…	연산…
+	Calibration	보정
+	Camera Data	카메라 데이터
+	Cancel (Esc)	취소 (Esc)
+	Cancel any current edits (Esc)	현재 편집 취소 (Esc)
+	Cancel current crop operation  (Esc)	현재 자르기 작업 취소  (Esc)
+	Cancel opening	열기 취소
+	Cancel transform	변형 취소
+	Cancel transform (Esc)	변형 취소 (Esc)
+	Cancel warp (Esc)	뒤틀기 취소 (Esc)
+	Canceled opening {name}	{name} 열기를 취소했습니다
+	Canceled {label}	{label} 작업을 취소했습니다
+	Candle Light	촛불
+	Canvas border	캔버스 테두리
+	Canvas color	캔버스 색상
+	Canvas custom color	캔버스 사용자 정의 색상
+	Canvas extension color:	캔버스 확장 색상:
+	Canvas Guides	캔버스 안내선
+	Canvas Size	캔버스 크기
+	Canvas Size…	캔버스 크기…
+	Caps	끝 모양
+	Capture	캡처
+	Capture Brush Size in Preset	사전 설정에 브러시 크기 캡처
+	Capture the visibility, position and style of every layer with + below, then switch between versions.	아래 + 버튼으로 모든 레이어의 표시 여부, 위치 및 스타일을 저장한 다음 버전 간에 전환하세요.
+	Catch-up on Stroke End	획 끝에서 따라잡기
+	Category	카테고리
+	Center Columns	열 가운데 정렬
+	Center Crop Marks	중앙 자르기 표시
+	Center text	텍스트 가운데 정렬
+	Center the gradient (offset 0, 0)	그레이디언트를 중앙에 배치(오프셋 0, 0)
+	Chalk & Charcoal	분필과 목탄
+	Chalk Area	분필 영역
+	Change Panel Group	패널 그룹 변경
+	Change Screen Mode  (F)	화면 모드 변경  (F)
+	Change To:	변경할 내용:
+	Changes undone.	변경 사항을 취소했습니다.
+	Channel Color	채널 색상
+	Channel Mixer	채널 혼합
+	Channel Mixer…	채널 혼합…
+	Channel Options…	채널 옵션…
+	Channel1	채널 1
+	Channel2	채널 2
+	Channel3	채널 3
+	Channel4	채널 4
+	Channel:	채널:
+	Channels:	채널:
+	Character Panel	문자 패널
+	Character Styles Panel	문자 스타일 패널
+	Charcoal	목탄
+	Charcoal Area	목탄 영역
+	Charcoal Thickness	목탄 두께
+	Check All Layers	모든 레이어 검사
+	Check for Updates…	업데이트 확인…
+	Check Spelling	맞춤법 검사
+	Chisel Hard	단단하게 조각
+	Chisel Soft	부드럽게 조각
+	Choke	조이기
+	Choose a format that keeps it, such as Photoshop (PSD), or save a copy.	Photoshop(PSD)처럼 모든 내용을 유지하는 형식을 선택하거나 사본을 저장하세요.
+	Choose a gradient file (.grd).	그레이디언트 파일 (.grd)을 선택하세요.
+	Choose a new shortcut for this command, or leave it without one.	이 명령의 새 단축키를 선택하거나 단축키 없이 두세요.
+	Choose Stack Mode:	스택 모드 선택:
+	Chrome	크롬
+	Circularity	원형도
+cameraRaw	Clarity	명료도
+	Classic Theme	클래식 테마
+	Clean Brush	브러시 세척
+	Clean the brush after each stroke	획마다 브러시 세척
+	Cleanliness	청결도
+	Clear Amount	투명 양
+	Clear aspect ratio values	종횡비 값 지우기
+	Clear Brush Controls	브러시 제어 지우기
+	Clear Brush Strokes	브러시 획 지우기
+	Clear Canvas Guides	캔버스 안내선 지우기
+	Clear Existing Guides	기존 안내선 지우기
+	Clear History	작업 내역 지우기
+	Clear Layer Style	레이어 스타일 지우기
+	Clear Override	재정의 지우기
+	Clear Recent File List	최근 파일 목록 지우기
+	Clear Samples	샘플 지우기
+	Clear Selected Artboard Guides	선택한 아트보드 안내선 지우기
+	Clear Selected Guides	선택한 안내선 지우기
+	Clear Selection	선택 영역 지우기
+	Clear Slices	분할 영역 지우기
+	Clear Smart Filters	스마트 필터 지우기
+	Click a red pupil to neutralize it	빨간 동공을 클릭하여 보정합니다
+	Click a segment to add an anchor point · {alt}-click an anchor to delete it	세그먼트를 클릭하여 기준점 추가 · {alt}-클릭: 기준점 삭제
+	Click an anchor point to delete it · {alt}-click a segment to add one	기준점을 클릭하여 삭제 · {alt}-클릭: 세그먼트에 기준점 추가
+	Click sets foreground · right-click sets background	클릭하여 전경색 설정 · 오른쪽 클릭하여 배경색 설정
+	Click the first point or press {key} to close · Esc cancels	첫 점을 클릭하거나 {key} 키를 눌러 닫기 · Esc 키로 취소
+	Click the first point or press {key} to close · {del} removes a point · Esc cancels	첫 점을 클릭하거나 {key}를 눌러 닫기 · {del}로 점 제거 · Esc로 취소
+	Click the image to add a pin; drag a pin to move it, or its ring to change its blur. Delete removes the selected pin.	이미지를 클릭하여 핀을 추가합니다. 핀을 드래그하여 이동하고, 링을 드래그하여 흐림 정도를 바꿉니다. Delete 키로 선택한 핀을 삭제합니다.
+	Click to add a point · drag off or {key}-click or Delete to remove	클릭하여 점 추가 · 바깥으로 드래그하거나 {key} 키를 누른 채 클릭하거나 Delete 키로 제거
+	Click to add a point, right-click to remove	클릭하여 점 추가, 마우스 오른쪽 클릭으로 제거
+	Click to add text	클릭하여 텍스트 추가
+	Click to apply, {key}-click to clear overrides, double-click for Style Options	클릭하여 적용, {key} 키를 누른 채 클릭하여 재정의 지우기, 두 번 클릭하여 스타일 옵션 열기
+	Click to edit the gradient	클릭하여 그레이디언트 편집
+	Click to fill similar colors	클릭하여 유사한 색상 채우기
+	Click to pick · Esc to cancel	클릭하여 선택 · Esc로 취소
+	Click to place · Alt-click or drag off-canvas to remove	클릭하여 배치 · Alt-클릭 또는 캔버스 밖으로 드래그하여 제거
+	Click to restore the current color	클릭하여 현재 색상 복원
+	Click to sample the foreground color  ·  {key}-click for background	클릭하여 전경색 샘플링 · {key} 키를 누른 채 클릭하여 배경색 샘플링
+	Click to zoom in  ·  {key}-click to zoom out  ·  drag right/left to zoom in/out	클릭하여 확대 · {key} 키를 누른 채 클릭하여 축소 · 오른쪽/왼쪽으로 드래그하여 확대/축소
+	Click with the Note tool to add a note.	메모 도구로 클릭하여 메모를 추가하세요.
+	Click, then move along an edge · click to fasten a point · {alt}-click for a straight segment · double-click to close	클릭한 다음 가장자리를 따라 이동 · 클릭하여 고정점 추가 · {alt}-클릭으로 직선 구간 · 두 번 클릭하여 닫기
+	Click: corner · Drag: smooth · Click first point: close · {key} finish · Esc cancel	클릭: 모서리 · 드래그: 곡선 · 첫 점 클릭: 닫기 · {key}: 완료 · Esc: 취소
+	Click: corner · Drag: smooth · {alt}-drag: break handle · Click or drag first point: close · {key} finish · Esc cancel	클릭: 모서리 · 드래그: 곡선 · {alt}+드래그: 핸들 분리 · 첫 점 클릭 또는 드래그: 닫기 · {key}: 완료 · Esc: 취소
+	Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath	클릭: 기준점 선택 · 드래그: 기준점, 핸들 또는 세그먼트 이동 · {shift}-클릭: 추가 · {alt}-클릭: 하위 패스 전체
+	Click: smooth point · Double-click: corner · Drag a point: move · Click first point: close · {key} finish	클릭: 매끄러운 점 · 더블 클릭: 모서리 · 점 드래그: 이동 · 첫 점 클릭: 닫기 · {key}: 완료
+	Clip Thumbnails to Document Bounds	썸네일을 문서 경계로 자르기
+	Clip Thumbnails to Layer Bounds	썸네일을 레이어 경계로 자르기
+	Clip thumbnails to layer bounds	썸네일을 레이어 경계로 자르기
+	Clip to layer below	아래 레이어에 클리핑
+	Clipped	클리핑됨
+	Clipping Path	클리핑 패스
+	Clipping Path…	클리핑 패스…
+	Clone Source	복제 원본
+	Clone source set at {x}, {y}	복제 소스를 {x}, {y}에 설정했습니다.
+	Clone source {n} ({key}-click with Clone Stamp to set)	복제 원본 {n} (복제 도장으로 {key} 키를 누른 채 클릭하여 설정)
+	Clone Stamp	복제 도장
+	Clone Stamp Tool	복제 도장 도구
+	Close Others	다른 문서 닫기
+	Close Style Options	스타일 옵션 닫기
+	Close Tab Group	탭 그룹 닫기
+	Close Window	창 닫기
+	Clouds	구름 효과 1
+	Clumped	덩어리
+	CMYK Sliders	CMYK 슬라이더
+	CMYK Spectrum	CMYK 스펙트럼
+	Coarse Dots	거친 점
+	Coated CMYK	코팅지 CMYK
+	Collapse	접기
+	Collapse All Groups	모든 그룹 접기
+	Collapse group  ({key}-click: all groups)	그룹 접기  ({key} 키를 누른 채 클릭: 모든 그룹)
+	Collapse Panel Group	패널 그룹 접기
+	Color	색상
+cameraRaw	Color	색상
+	Color & Swatches	색상 및 색상 견본
+	Color Adaptation	색상 적응
+	Color Aware	색상 인식
+	Color Balance…	색상 균형…
+	Color Blindness - Deuteranopia-type	색각 이상 - 녹색맹
+	Color Blindness - Protanopia-type	색각 이상 - 적색맹
+	Color Burn (Paint.NET)	색상 번 (Paint.NET)
+	Color Decontaminate	색상 오염 제거
+	Color Decontaminate…	색상 오염 제거…
+	Color Detail	색상 세부 정보
+cameraRaw	Color Detail	색상 세부 정보
+	Color Dodge (Paint.NET)	색상 닷지 (Paint.NET)
+	Color Dynamics	색상 움직임
+	Color Grading	색상 등급
+cameraRaw	Color Grading	색상 등급
+	Color Halftone	색상 하프톤
+	Color Halftone…	색상 하프톤…
+	Color Indicates Masked Areas	색상으로 마스크 영역 표시
+	Color Indicates Selected Areas	색상으로 선택 영역 표시
+	Color Indicates:	색상 표시 내용:
+	Color Lookup	색상 조회
+	Color Lookup Tables	색상 조회 테이블
+	Color Lookup Tables…	색상 조회 테이블…
+	Color Lookup…	색상 조회…
+	Color management: {error}	색상 관리: {error}
+	Color Mixer	색상 혼합
+cameraRaw	Color Mixer	색상 혼합기
+	Color Overlay	색상 오버레이
+	Color Overlay…	색상 오버레이…
+	Color Picker	색상 선택기
+	Color picker	색상 피커
+	Color Picker (Background Color)	색상 선택기(배경색)
+	Color Picker (Crop Shield Color)	색상 선택기 (자르기 방패 색상)
+	Color Picker (Custom Canvas Color)	색상 선택기(사용자 지정 캔버스 색상)
+	Color Picker (Fill Color)	색상 선택기 (채우기 색상)
+	Color Picker (Foreground Color)	색상 선택기(전경색)
+	Color Picker (Layer Style Color)	색상 피커 (레이어 스타일 색상)
+	Color Picker (Solid Color)	색상 피커 (단색)
+	Color Picker (Stroke Color)	색상 선택기 (획 색상)
+	Color Picker (Text Color)	색상 선택기 (텍스트 색상)
+	Color Picker ({name})	색상 선택기 ({name})
+	Color Priority	색상 우선
+	Color Profile	색상 프로필
+	Color Range	색상 범위
+	Color Range preview	색상 범위 미리 보기
+	Color Range…	색상 범위…
+	Color Replacement	색상 대체
+	Color Replacement Tool	색상 대체 도구
+	Color Sampler Tool	색상 샘플러 도구
+	Color space	색상 공간
+	Color Table	색상표
+	Color Table…	색상표…
+	Color to Alpha…	색상을 알파로…
+	Color Wheel	색상환
+	Color:	색상:
+	Colored Pencil	색연필
+	Combine Shapes	모양 결합
+	Comic Book	만화책
+	command or shortcut	명령 또는 단축키
+	Commit any current edits ({key})	현재 편집 적용 ({key})
+	Commit current crop operation  ({key})	현재 자르기 작업 적용  ({key})
+	Commit Perspective Warp ({key})	원근 뒤틀기 적용 ({key})
+	Commit Puppet Warp ({key})	퍼펫 뒤틀기 적용 ({key})
+	Commit transform	변형 적용
+	Commit transform ({key})	변형 적용 ({key})
+	Commit warp ({key})	뒤틀기 적용 ({key})
+	Compare	Compare
+	Concise	간결하게
+	Conditional Mode Change	조건부 모드 변경
+	Conditional Mode Change…	조건부 모드 변경…
+	Cone (Inverted)	원뿔(반전)
+	Cone - Inverted	원뿔 - 반전
+	Confirm or cancel the open action step dialog first	먼저 열려 있는 액션 단계 대화 상자를 확인하거나 취소하세요
+	Conform	형태 유지
+	Consolidate All to Here	모두 여기로 통합
+	Consolidate All to Tabs	모두 탭으로 통합
+	Constant	상수
+	Constrain proportions	비율 유지
+	Constraints	제약 조건
+	Constraints ({n})	제약 조건 ({n})
+	Contact Sheet II	밀착 인화 II
+	Contact Sheet II…	밀착 인화 II…
+	Content-Aware	내용 인식
+	Content-Aware Fill	내용 인식 채우기
+	Content-aware fill	내용 기반 채우기
+	Content-Aware Fill needs a selection on a pixel layer	내용 인식 채우기를 사용하려면 픽셀 레이어에 선택 영역이 필요합니다
+	Content-Aware Fill…	내용 인식 채우기…
+	Content-Aware Move	내용 인식 이동
+	Content-Aware Move Tool	내용 인식 이동 도구
+	Content-Aware Scale	내용 인식 비율
+	Contents:	내용:
+	Contextual Alternates	문맥 대체 글리프
+	Contextual Task Bar	상황별 작업 표시줄
+	Contiguous	인접
+	Contour	윤곽선
+	Contour Editor	윤곽선 편집기
+	Contract	축소
+	Contract…	축소…
+cameraRaw	Contrast	대비
+	Contrasty	강한 대비
+	Contributors: {contributors} · Commits: {commits}	기여자: {contributors} · 커밋: {commits}
+	Control port	제어 포트
+	Control:	제어:
+	Conté Crayon	콩테 크레용
+	Convert for Smart Filters	스마트 필터용으로 변환
+	Convert Point Tool	기준점 변환 도구
+	Convert to Alpha Channel	알파 채널로 변환
+	Convert to Embedded	포함된 오브젝트로 변환
+	Convert to Frame…	프레임으로 변환…
+	Convert to Layers	레이어로 변환
+	Convert to Linked	연결된 오브젝트로 변환
+	Convert to Linked…	연결된 오브젝트로 변환…
+	Convert to Paragraph Text	단락 텍스트로 변환
+	Convert to Point Text	포인트 텍스트로 변환
+	Convert to Profile	프로파일로 변환
+	Convert to Profile…	프로파일로 변환…
+	Convert to Smart Object	스마트 오브젝트로 변환
+	Convert to srgb	sRGB로 변환
+	Convert to the working space ({profile})	작업 색상 공간으로 변환({profile})
+	Cool	차가운 색조
+	Cooling L B B	차가운 필터(LBB)
+	Cooling80	차가운 필터(80)
+	Cooling82	차가운 필터(82)
+	Copper	구리
+	Copy Color as HTML	색상을 HTML로 복사
+	Copy Color's Hex Code	색상의 16진수 코드 복사
+	Copy Complete Stroke	전체 획 복사
+	Copy Fill	칠 복사
+	Copy Layer Style	레이어 스타일 복사
+	Copy Merged	병합하여 복사
+	Copy Texture to Other Tools	다른 도구로 텍스처 복사
+	Copyright and Contact Info	저작권 및 연락처 정보
+	Copyright Info URL	저작권 정보 URL
+	Copyright Notice	저작권 고지
+	Corner	모퉁이
+	Corner Crop Marks	모서리 자르기 표시
+	Corner radius	모서리 반경
+	Corners	모서리
+	Correct C A	색수차 교정
+	Correct Distortion	왜곡 교정
+	Correct Vignette	비네팅 교정
+	Could not complete the Free Transform command because the layer is locked.	레이어가 잠겨 있어 자유 변형 명령을 완료할 수 없습니다.
+	Could not open	열 수 없음
+	Could not rename the action: {error}	액션 이름을 바꿀 수 없습니다: {error}
+	Could not transform because the layer is locked.	레이어가 잠겨 있어 변형할 수 없습니다.
+	Could not transform: the layer is empty	변형할 수 없습니다: 레이어가 비어 있습니다
+	Could not use Perspective Warp: the layer is empty	원근 뒤틀기를 사용할 수 없습니다: 레이어가 비어 있습니다
+	Could not use Puppet Warp: no opaque pixels	퍼펫 뒤틀기를 사용할 수 없습니다: 불투명 픽셀이 없습니다
+	Could not use Puppet Warp: the layer is empty	퍼펫 뒤틀기를 사용할 수 없습니다: 레이어가 비어 있습니다
+	Could not use the move tool because the layer is locked.	레이어가 잠겨 있어 이동 도구를 사용할 수 없습니다.
+	Could not write {name}: {error}	{name}을(를) 쓸 수 없음: {error}
+	Couldn't open {name}: {error}	{name}을(를) 열 수 없습니다: {error}
+	Couldn't place {name}: {error}	{name}을(를) 가져올 수 없습니다: {error}
+	Couldn't save preferences: {error}. Retrying…	환경 설정을 저장할 수 없습니다: {error}. 다시 시도하는 중…
+	Count	개수
+	Count Jitter	개수 지터
+	Count Tool	계수 도구
+	Count: {n}	개수: {n}
+	Cove - Deep	후미 - 깊게
+	Cove - Shallow	후미 - 얕게
+	CPU (no GPU acceleration)	CPU(GPU 가속 없음)
+	CPU / Compatibility	CPU / 호환성
+	Craquelure	균열
+	Create a new count group	새 계수 그룹 만들기
+	Create a new custom frame	새 사용자 정의 프레임 만들기
+	Create a new document or open an existing file.	새 문서를 만들거나 기존 파일을 여세요.
+	Create a new elliptical frame	새 타원형 프레임 만들기
+	Create a new group	새 그룹 만들기
+	Create a new layer	새 레이어 만들기
+	Create a new polygonal frame	새 다각형 프레임 만들기
+	Create a new rectangular frame	새 사각형 프레임 만들기
+	Create a new triangular frame	새 삼각형 프레임 만들기
+	Create a single history state	단일 작업 내역 상태 만들기
+	Create By	생성 방법
+	Create Droplet	드롭릿 만들기
+	Create Droplet…	드롭릿 만들기…
+	Create Ellipse	타원 만들기
+	Create Layer	레이어 만들기
+	Create new action	새 액션 만들기
+	Create new brush from the current settings	현재 설정으로 새 브러시 만들기
+	Create new brush from these settings	이 설정으로 새 브러시 만들기
+	Create new brush preset from the current settings	현재 설정으로 새 브러시 사전 설정 만들기
+	Create new channel	새 채널 만들기
+	Create new document from current state	현재 상태로 새 문서 만들기
+	Create new fill or adjustment layer	새 칠 또는 조정 레이어 만들기
+	Create new gradient	새 그레이디언트 만들기
+	Create new group	새 그룹 만들기
+	Create new layer comp	새 레이어 구성 요소 만들기
+	Create new path	새 패스 만들기
+	Create new pattern from the selection	선택 영역으로 새 패턴 만들기
+	Create new shape from the current path	현재 패스로 새 모양 만들기
+	Create new snapshot	새 스냅샷 만들기
+	Create new style (from the selected type)	새 스타일 만들기(선택한 문자에서)
+	Create new style from the selected layer	선택한 레이어로 새 스타일 만들기
+	Create new swatch	새 색상 견본 만들기
+	Create new tool preset	새 도구 사전 설정 만들기
+	Create Plane	평면 만들기
+	Create Polygon	다각형 만들기
+	Create Rectangle	사각형 만들기
+	Create Smart Object after Loading Layers	레이어를 불러온 후 스마트 오브젝트 만들기
+	Create Texture	텍스처 만들기
+	Create Triangle	삼각형 만들기
+	Create Vector Mask	벡터 마스크 만들기
+	Create Video Timeline	비디오 타임라인 만들기
+	Create Warped Text	뒤틀린 텍스트 만들기
+	Create warped text	뒤틀린 텍스트 만들기
+	Create Work Path	작업 패스 만들기
+	Crisp	뚜렷하게
+	Crop and Straighten Photos	사진 자르기 및 수평 맞추기
+	Crop Factor	크롭 계수
+	Crop Shield color	자르기 방패 색상
+	Crop Tool	자르기 도구
+	Cross Process	크로스 프로세스
+	Crosshatch	그물눈
+	Crosswise	십자 방향
+	Currency	통화 기호
+	current	현재
+	Current & Below	현재 및 이하
+	Current & Below No Adjustments	현재 및 이하(조정 제외)
+	Current Brush Load	현재 브러시 물감
+	Current Colors	현재 색상
+	Current Layer	현재 레이어
+	Current Layer:	현재 레이어:
+	Current Path	현재 패스
+	Current Size	현재 크기
+	Current Tool	현재 도구
+	Current Tool Only	현재 도구만
+	Cursors	커서
+	Cursors…	커서…
+	Curvature Pen Tool	곡률 펜 도구
+cameraRaw	Curve	곡선
+	Curve Darks	곡선 어두운 색조
+	Curve Fit:	곡선 맞춤:
+	Curve Highlights	곡선 밝은 영역
+	Curve Lights	곡선 밝은 색조
+	Curve Shadows	곡선 어두운 영역
+	Curve Splits	곡선 분할점
+	Custom	사용자 정의
+	Custom background color	사용자 정의 배경색
+	Custom Branch Color	사용자 정의 가지 색상
+	Custom dark	사용자 정의 어두운 색
+	Custom light	사용자 정의 밝은 색
+	Custom Pattern	사용자 정의 패턴
+	Custom Pattern:	사용자 정의 패턴:
+	Custom Pixel Aspect Ratio	사용자 정의 픽셀 종횡비
+	Custom Pixel Aspect Ratio…	사용자 정의 픽셀 종횡비…
+	Custom Shape Tool	사용자 정의 모양 도구
+	Custom Shapes	사용자 정의 모양
+	Custom…	사용자 정의…
+	Cutout	오려내기
+	Cyan	사이안
+	Cyan  ·  Red	사이안 · 빨강
+	Cyans	사이안 계열
+	Cycle Orientation	방향 순환
+	Cycle Overlay	오버레이 순환
+	Cycle Screen Mode	화면 모드 순환
+	Cyrillic	키릴 문자
+	D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+	D1/DV NTSC Widescreen (1.21)	D1/DV NTSC 와이드스크린 (1.21)
+	D1/DV PAL (1.09)	D1/DV PAL (1.09)
+	D1/DV PAL Widescreen (1.46)	D1/DV PAL 와이드스크린 (1.46)
+	Dab	찍기
+	Daisies	데이지
+	Damaged Photoshop document	손상된 Photoshop 문서
+	Dark Gray	진한 회색
+	Dark Intensity	어두운 강도
+	Dark Rough	어둡고 거칠게
+	Dark Strokes	어두운 획
+	Darken Amount	어둡게 하기 정도
+	Darken Interface	인터페이스 어둡게
+	Darken Only	어둡게만
+	Darker Color	어두운 색상
+	Darkness	어두움
+	Darks	어두운 계열
+cameraRaw	Darks	어두운 영역
+	Dash	선
+	Dash / gap lengths × stroke width	선 / 간격 길이 × 획 폭
+	Dash offset	파선 오프셋
+	Dashed line	파선
+	Dashed lines	파선
+	Data Set: {name}  ({index}/{total})	데이터 세트: {name}  ({index}/{total})
+	Data Sets as Files	데이터 세트를 파일로
+	Data Sets as Files…	데이터 세트를 파일로…
+	Data Sets…	데이터 세트…
+cameraData	Date Taken	촬영 날짜
+	Day For Night	주간을 야간으로
+	DDS Options	DDS 옵션
+	De-Interlace	인터레이스 제거
+	De-Interlace…	인터레이스 제거…
+	Decontaminate	오염 제거
+	Decontaminate Colors	색상 정화
+	Decorative	장식
+	Decrease Brush Hardness	브러시 경도 줄이기
+	Decrease Brush Size	브러시 크기 줄이기
+	Decrease Type Size	문자 크기 줄이기
+	Decrease Type Size by 10	문자 크기 10 줄이기
+	Deep	깊게
+	Deep Blue	진한 파랑
+	Deep Emerald	진한 에메랄드
+	Deep Red	진한 빨강
+	Deep Yellow	진한 노랑
+	Default Features	기본 기능
+	Default Foreground and Background Colors	기본 전경색 및 배경색
+	Default Foreground and Background Colors (D)	기본 색상 (D)
+	Default Leaves	기본 잎
+	Default PhotoCraft Size	PhotoCraft 기본 크기
+	Default printer	기본 프린터
+	Default restored.	기본값을 복원했습니다.
+	Define	정의
+	Define at least one variable first.	먼저 변수를 하나 이상 정의하세요.
+	Define Brush Preset	브러시 사전 설정 정의
+	Define Brush Preset…	브러시 사전 설정 정의…
+	Define Custom Shape	사용자 정의 모양 정의
+	Define Custom Shape…	사용자 정의 모양 정의…
+	Define Pattern	패턴 정의
+	Define Pattern…	패턴 정의…
+	Define…	정의…
+	Definition	정밀도
+	Defringe	가장자리 색상 제거
+	Defringe…	가장자리 색상 제거…
+	Dehaze	안개 제거
+cameraRaw	Dehaze	안개 제거
+	Delete All Empty Layers	빈 레이어 모두 삭제
+	Delete Anchor Point Tool	기준점 삭제 도구
+	Delete and Fill Selection	선택 영역 삭제 및 채우기
+	Delete brush	브러시 삭제
+	Delete Channel	채널 삭제
+	Delete Contour	윤곽선 삭제
+	Delete count group	계수 그룹 삭제
+	Delete Crop Preset…	자르기 사전 설정 삭제…
+	Delete Cropped Pixels	잘린 픽셀 삭제
+	Delete current channel	현재 채널 삭제
+	Delete current state	현재 상태 삭제
+	Delete effect	효과 삭제
+	Delete effect layer	효과 레이어 삭제
+	Delete Filter Mask	필터 마스크 삭제
+	Delete Frame	프레임 삭제
+	Delete layer	레이어 삭제
+	Delete layer comp	레이어 구성 요소 삭제
+	Delete Layer Mask	레이어 마스크 삭제
+	Delete layer ‘{name}’?	레이어 ‘{name}’을(를) 삭제하시겠습니까?
+	Delete layer?	레이어를 삭제하시겠습니까?
+	Delete Layers	레이어 삭제
+	Delete note	메모 삭제
+	Delete Path	패스 삭제
+	Delete path	패스 삭제
+	Delete selected measurements	선택한 측정값 삭제
+	Delete Shortcut	단축키 삭제
+	Delete Snapshot	스냅샷 삭제
+	Delete style	스타일 삭제
+	Delete the vector mask?	벡터 마스크를 삭제하시겠습니까?
+	Delete this set	이 세트 삭제
+	Delete Timeline	타임라인 삭제
+	Delete Tool Preset	도구 사전 설정 삭제
+	Delete tool preset	도구 사전 설정 삭제
+	Delete Vector Mask	벡터 마스크 삭제
+	Delete vector mask	벡터 마스크 삭제
+	Delete Workspace…	작업 영역 삭제…
+	Delete {count} layers? {names}	레이어 {count}개를 삭제하시겠습니까? {names}
+	Demosaic	디모자이크
+	Density	밀도
+	Density:	밀도:
+	Depth Jitter	깊이 지터
+	Depth Map	깊이 맵
+	Depth Mode	깊이 모드
+	Deselect Layers	레이어 선택 해제
+	Despeckle	반점 제거
+	Destination	대상
+	Detail	세부 정보
+cameraRaw	Detail	세부 정보
+	Detailed	자세하게
+	Detect Faces	얼굴 감지
+	Determines if pixel data outside the crop box is retained or deleted	자르기 프레임 밖의 픽셀을 유지할지 삭제할지 결정
+	Developing {name}	{name} 현상 중
+	Diagonal (Descending)	대각선(내림)
+	Diameter:	직경:
+	Diamond	다이아몬드
+	Diamond Gradient	다이아몬드 그레이디언트
+	Difference Clouds	구름 효과 2
+	Diffuse	확산
+	Diffuse Glow	광선 확산
+	Diffuse…	확산…
+	Diffusion Dither	확산 디더
+	Dimensions:	치수:
+	DirectX 12	DirectX 12
+	Disable Filter Mask	필터 마스크 비활성화
+	Disable Layer Mask	레이어 마스크 비활성화
+	Disable Smart Filters	스마트 필터 비활성화
+	Disable Symmetry Path	대칭 패스 비활성화
+	Discard Layers and Save a Copy	레이어를 삭제하고 사본 저장
+	Discard the embedded profile (don't color manage)	포함된 프로파일 버리기(색상 관리 안 함)
+	Discontiguous	비인접
+	Disks	디스크
+	Displace	변위
+	Displace…	변위…
+	Display	Display
+	Display P3	Display P3
+	Display p3	Display P3
+	Display profile not used	디스플레이 프로파일 사용 안 함
+	Display profiles: {reason}	디스플레이 프로파일: {reason}
+	Display Text	표시 텍스트
+	Displays pop-up help for the fill methods	채우기 방법에 대한 팝업 도움말 표시
+	Dissolve	디졸브
+	Dissolve is approximated: it blends without Photoshop's dither.	디졸브는 근사치입니다. Photoshop의 디더링 없이 혼합됩니다.
+	Distribute Heights	높이 분포
+	Distribute horizontally	가로로 분포
+	Distribute vertically	세로로 분포
+	Distribute Widths	너비 분포
+	Distribution	분포
+	Dither	디더링
+	Divide…	나누기…
+	Do not append "copy" to filename when saving a copy	사본 저장 시 파일 이름에 "copy"를 붙이지 않음
+	Do you want to save the changes you made to “{name}” before closing?	닫기 전에 “{name}”의 변경 사항을 저장하시겠습니까?
+	Do you want to save the changes you made to “{name}” before quitting?	종료하기 전에 “{name}”의 변경 사항을 저장하시겠습니까?
+	Doc: {flat}/{layered}	문서: {flat}/{layered}
+	Doc: {w} × {h} px	문서: {w} × {h} px
+	Document Bounds	문서 경계
+	Document Dimensions	문서 치수
+	Document Profile	문서 프로파일
+	Document Sizes	문서 크기
+	Dodge	닷지
+	Dodge Tool	닷지 도구
+	Domed	돔
+	Domed (Inverted)	돔(반전)
+	Don't also tick Mirror Image in Print Settings…: the two flips cancel out.	인쇄 설정에서도 이미지 반전을 켜지 마세요. 두 번 반전하면 원래대로 돌아갑니다.
+	Don't Import	가져오지 않음
+	Don't show again	다시 표시 안 함
+	Double click layer mask launches select and mask	레이어 마스크를 두 번 클릭하면 선택 및 마스크 열기
+	Double Line	이중 선
+	Drag a box or click four corners · drag the corners onto the edges of a skewed shape · {commit} commits · Esc cancels	상자를 드래그하거나 네 모서리를 클릭 · 모서리를 기울어진 모양의 가장자리로 드래그 · {commit} 적용 · Esc 취소
+	Drag a crop box · drag inside to move · edges resize ({ratio} ratio, {centre} center) · Space moves while drawing · arrows nudge · X swaps orientation · {commit} commits · Esc cancels	드래그하여 자르기 상자 만들기 · 안쪽을 드래그하여 이동 · 가장자리로 크기 조절({ratio} 비율, {centre} 중심) · 그리는 중 Space로 이동 · 화살표로 미세 이동 · X로 방향 전환 · {commit} 적용 · Esc 취소
+	Drag a rectangle around the object	오브젝트를 둘러싸는 사각형을 드래그하세요
+	Drag around the center to rotate the view  ·  Shift constrains to 15°	중심 주위를 드래그해 보기 회전  ·  Shift로 15° 단위 제한
+	Drag on the image to add a constraint; Shift for horizontal/vertical; right-click a constraint to change or delete it.	이미지 위에서 드래그하여 제약 조건 추가; Shift 키로 수평/수직 유지; 제약 조건을 오른쪽 클릭하여 변경 또는 삭제.
+	Drag on the image to add a constraint; Shift for horizontal/vertical; right-click to delete.	이미지 위에서 드래그하여 제약 조건 추가; Shift 키로 수평/수직 유지; 오른쪽 클릭하여 삭제.
+	Drag or click polygon points · hold Alt during lasso for straight segments · {add} add · {sub} before drawing subtracts	드래그하거나 다각형 점 클릭 · 올가미 중 Alt를 누르면 직선 구간 · {add} 추가 · 그리기 전 {sub} 빼기
+	Drag the arrow to set the angle, the dots to set the roundness	화살표를 드래그하여 각도를, 점을 드래그하여 원형률을 설정하세요
+	Drag the handles on the outline to resize and turn it, the square to round its corners, and the dots inside to set where the blur starts.	윤곽선의 핸들을 드래그하여 크기를 바꾸고 회전하고, 사각형으로 모서리를 둥글게 하며, 안쪽 점으로 흐림이 시작되는 위치를 설정합니다.
+	Drag the handles on the outline to resize and turn it; the ring sets the blur angle.	윤곽선의 핸들을 드래그하여 크기를 바꾸고 회전합니다. 링으로 흐림 각도를 설정합니다.
+	Drag the pin to move the band, or its ring to change its blur. Drag the solid lines to widen the sharp band, the dashed lines to set the transition, and the dots to turn it.	핀을 드래그하여 띠를 이동하고 링을 드래그하여 흐림 정도를 바꿉니다. 실선으로 선명한 띠를 넓히고, 점선으로 전환 범위를, 점으로 회전을 조정합니다.
+	Drag to draw a gradient	드래그하여 그레이디언트 그리기
+	Drag to draw the curve · {key}-click draws a straight line	드래그하여 곡선 그리기 · {key}-클릭으로 직선 그리기
+	Drag to move the active layer	드래그하여 활성 레이어 이동
+	Drag to move the active shape's path or the Work Path	드래그하여 활성 모양의 패스 또는 작업 패스 이동
+	Drag to move the selected path	드래그하여 선택한 패스 이동
+	Drag to pan  ·  hold Space with any tool	드래그하여 화면 이동 · 모든 도구에서 Space 키를 누른 채 사용
+	Drag to pan · Scroll to zoom · Double-click to fit	드래그하여 이동 · 스크롤하여 확대/축소 · 두 번 클릭하여 맞추기
+	Drag: draw freehand · {alt}-click: straight segment · Release on the start point: close	드래그: 자유롭게 그리기 · {alt}-클릭: 직선 세그먼트 · 시작점에서 놓기: 닫기
+	Draw to modify the curve	그려서 곡선 수정
+	Draw with the Pen tool (P) or make a work path from a selection.	펜 도구(P)로 그리거나 선택 영역에서 작업 패스를 만드세요.
+	Driver: {driver}	드라이버: {driver}
+	Drop an image or PSD anywhere to open it.	이미지나 PSD를 아무 곳에나 놓아 여세요.
+	Drop shadow	그림자 효과
+	Drop Shadow…	그림자 효과…
+	Dry Brush	드라이 브러시
+	Dual Axis	이중 축
+	Dual Brush	이중 브러시
+	Duotone	이중톤
+	Duotone…	이중톤…
+	Duplicate Channel	채널 복제
+	Duplicate Frame	프레임 복제
+	Duplicate Layer Comp	레이어 구성 복제
+	Duplicate Layers	레이어 복제
+	Duplicate Layers…	레이어 복제…
+	Duplicate Layer…	레이어 복제…
+	Duplicate Path	패스 복제
+	Duplicate style	스타일 복제
+	Dust & Scratches	더스트와 스크래치
+	Dust & Scratches…	더스트와 스크래치…
+	DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
+	Dynamic color sliders	동적 색상 슬라이더
+	East asian	동아시아
+	East Asian Features	동아시아 기능
+	Edge Detection	가장자리 감지
+	Edge Extension	가장자리 확장
+	Edge Fidelity	가장자리 정확도
+	Edge Width	가장자리 폭
+	Edit Brush…	브러시 편집…
+	Edit in Quick Mask Mode	빠른 마스크 모드에서 편집
+	Edit in Quick Mask Mode  (Q)	빠른 마스크 모드에서 편집  (Q)
+	Edit in Standard Mode  (Q)	표준 모드에서 편집  (Q)
+	Edit Pins	핀 편집
+	Edit Plane	평면 편집
+	Edit points to modify the curve	점을 편집하여 곡선 수정
+	Edit Selected Guides	선택한 안내선 편집
+	Edit Toolbar	도구 모음 편집
+	Edit Toolbar…	도구 모음 편집…
+	Edit Type	문자 편집
+	Edit › Keyboard Shortcuts › Reset All to Defaults undoes an import.	편집 › 키보드 단축키 › 모두 기본값으로 초기화를 누르면 가져오기를 되돌릴 수 있습니다.
+	Edit › Paste	편집 › 붙여넣기
+@id	edit.clear	지우기
+@id	edit.purge.undo	실행 취소 기록
+@id	edit.transform.scale	크기 조절
+	Edits	편집
+	Edits that change the whole document, such as a layer's blend mode, opacity or visibility, redraw all of it.	레이어의 혼합 모드, 불투명도, 표시 여부처럼 문서 전체를 바꾸는 편집은 문서 전체를 다시 그립니다.
+	Effect cache mb	효과 캐시(MB)
+cameraRaw	Effects	효과
+	Efficiency	효율
+	Efficiency: 100%	효율: 100%
+	Elliptical Marquee Tool	원형 선택 윤곽 도구
+	Embed All Linked	모든 연결된 항목 포함
+	Embed Color Profile	색상 프로파일 포함
+	Embed Linked	연결된 항목 포함
+	Embedded Profile Mismatch	포함된 프로파일 불일치
+	Emboss…	엠보스…
+	Emulsion Down	감광면 아래로
+	Enable airbrush-style build-up effects	에어브러시처럼 색이 쌓이는 효과 활성화
+	Enable Crop Shield	자르기 방패 사용
+	Enable flick panning	튕겨서 화면 이동 활성화
+	Enable floating document window docking	별도 문서 창 도킹 활성화
+	Enable Generator	생성기 활성화
+	Enable Layer Mask	레이어 마스크 활성화
+	Enable narrow options bar	좁은 옵션 막대 활성화
+	Enable Vector Mask	벡터 마스크 활성화
+	Enable {name}	{name} 사용
+	Enabled	활성화됨
+	End X	끝 X
+	End Y	끝 Y
+	Enhance Edge	가장자리 향상
+	Enhanced Controls	고급 컨트롤
+	Enhanced Controls…	고급 컨트롤…
+	Enter a name for the brush preset	브러시 사전 설정의 이름을 입력하십시오
+	Enter a name for the crop preset	자르기 사전 설정의 이름을 입력하십시오
+	Entire Document	전체 문서
+	Entire Font	전체 글꼴
+	Entropy	엔트로피
+	Equalize	균일화
+	Equalize Entire Image Based On Selected Area	선택 영역을 기준으로 전체 이미지 균일화
+	Equalize Selected Area Only	선택 영역만 균일화
+	Erase with Brush or Pencil (hold)	브러시 또는 연필로 지우기(누르고 유지)
+	Esc to cancel	Esc 키로 취소
+	Essentials	필수
+	Exclude Overlapping Shapes	겹치는 모양 제외
+	Excluded Area	제외 영역
+	EXIF	EXIF
+	Exit	종료
+	Exit Quick Mask	빠른 마스크 종료
+	Expand	펼치기
+	Expand Detection Area	감지 영역 확장
+	Expand group  ({key}-click: all groups)	그룹 펼치기  ({key} 키를 누른 채 클릭: 모든 그룹)
+	Expand layer group on click	클릭하면 레이어 그룹 펼치기
+	Expand New Effects	새 효과 펼치기
+	Expand Panel Group	패널 그룹 펼치기
+	Expand…	확대…
+	Expansion:	확장:
+	Export As: {name}	다른 형식으로 내보내기: {name}
+	Export As…	다른 형식으로 내보내기…
+	Export clipboard	클립보드 내보내기
+	Export Contents	내용 내보내기
+	Export Contents…	내용 내보내기…
+	Export Preferences	내보내기 환경 설정
+	Export Preferences…	내보내기 환경 설정…
+	Export Presets	사전 설정 내보내기
+	Export selected measurements (CSV)	선택한 측정값 내보내기(CSV)
+	Export Selected Styles…	선택한 스타일 내보내기…
+	Export Styles…	스타일 내보내기…
+	Export Swatches for Exchange…	교환용 색상 견본 내보내기…
+	Export Swatches…	색상 견본 내보내기…
+	Export/Import Presets	사전 설정 내보내기/가져오기
+	Export/Import Presets…	사전 설정 내보내기/가져오기…
+	Exported contents to {path}	내용을 {path}(으)로 내보냈습니다.
+	Exported presets to {path}	사전 설정을 {path}(으)로 내보냈습니다.
+@plural	Exported {n} style to {file}|Exported {n} styles to {file}	스타일 {n}개를 {file}(으)로 내보냈습니다
+@plural	Exported {n} swatch to {file}|Exported {n} swatches to {file}	색상 견본 {n}개를 {file}(으)로 내보냈습니다
+	Exported {path}	{path}을(를) 내보냈습니다.
+	Exported {path} ({size})	{path}을(를) 내보냈습니다({size}).
+cameraData	Exposure	노출 시간
+cameraRaw	Exposure	노출
+	Exposure and Gamma	노출 및 감마
+	Exposure:	노출:
+	Exposure…	노출…
+	EXR	EXR
+	Extend	확장
+	Extra Large	아주 크게
+	Extra large	아주 크게
+	ExtraBold	아주 굵게
+fontWeight	ExtraBold	더 굵게
+	ExtraLight	아주 가늘게
+fontWeight	ExtraLight	더 가늘게
+	Extras	추가 표시
+	Extrude	돌출
+	Extrude…	돌출…
+	Eyedroppers:	스포이드:
+	F	F
+	F cycles the views; hold X to see the image	F로 보기 전환, X를 누르고 있으면 이미지 표시
+cameraData	F-Stop	조리개 값
+	Facet	단면화
+	Factor:	계수:
+	Fade	점차 약하게
+	Fade steps	약화 단계
+	Fade…	효과 약화…
+	fallback	대체
+	Fallback: {reason}	대체 사용 사유: {reason}
+	Faux Bold	가상 굵게
+	Faux Italic	가상 기울임꼴
+	Favorite fonts	즐겨찾는 글꼴
+cameraRaw	Feather	페더
+	Feather…	페더…
+	Fewer Points	점 적게
+	Fiber Length	섬유 길이
+	Fibers	섬유
+	Fibers…	섬유…
+	Field Blur	필드 흐림 효과
+	Field Blur…	필드 흐림 효과…
+	File Handling…	파일 처리…
+	File Info	파일 정보
+	File Naming	파일 이름 지정
+	File path	파일 경로
+	File Settings	파일 설정
+@id	file.close	닫기
+	Filename	파일 이름
+	Fill	채우기
+layers	Fill	칠
+	Fill color	채우기 색상
+	Fill Content	칠 내용
+	Fill Layer	칠 레이어
+	Fill new type layers with placeholder	새 문자 레이어에 예시 텍스트 채우기
+	Fill Opacity	칠 불투명도
+	Fill options	채우기 옵션
+	Fill Path	패스 칠
+	Fill path with foreground color	전경색으로 패스 채우기
+	Fill Path…	패스 칠…
+	Fill Screen	화면 채우기
+	Fill Settings	채우기 설정
+	Fill the expanded area with your background color or transparent pixels	확장된 영역을 배경색 또는 투명 픽셀로 채우기
+	Fill with Background Color	배경색으로 칠
+	Fill with Background Color, Preserve Transparency	배경색으로 칠, 투명도 유지
+	Fill with Foreground Color	전경색으로 칠
+	Fill with Foreground Color, Preserve Transparency	전경색으로 칠, 투명도 유지
+	Fill with {mode}-neutral color (50% gray)	{mode} 중립 색상으로 채우기(50% 회색)
+	Fill with {mode}-neutral color (black)	{mode} 중립 색상으로 채우기(검정)
+	Fill with {mode}-neutral color (white)	{mode} 중립 색상으로 채우기(흰색)
+	Fill:	채우기:
+layers	Fill:	칠:
+	Fill…	채우기…
+	Film & Video	필름 및 비디오
+	Film Grain	필름 그레인
+	Filter for adjustment layers	조정 레이어 필터링
+	Filter for pixel layers	픽셀 레이어 필터링
+	Filter for shape layers	모양 레이어 필터링
+	Filter for smart objects	스마트 오브젝트 필터링
+	Filter for type layers	문자 레이어 필터링
+	Filter Gallery	필터 갤러리
+	Filter Gallery…	필터 갤러리…
+	Filter Options	필터 옵션
+@id	filter.sharpen.sharpen	선명하게
+	Filter:	필터:
+	Find and Replace Text	텍스트 찾기 및 바꾸기
+	Find and Replace Text…	텍스트 찾기 및 바꾸기…
+	Find Edges	가장자리 찾기
+	Find Layers	레이어 찾기
+	Fine	미세하게
+	Fine Dots	미세한 점
+	Finger Painting	손가락 페인팅
+	First	처음
+	First Brush	첫 번째 브러시
+	First commit	첫 커밋
+	Fish	물고기
+	Fisheye	어안
+	Fit	맞추기
+	Fit Artboard on Screen	아트보드를 화면에 맞추기
+	Fit Content to Frame	내용을 프레임에 맞추기
+	Fit Frame to Content	프레임을 내용에 맞추기
+	Fit Image	이미지 맞추기
+	Fit Image…	이미지 맞추기…
+	Fit in View	보기에 맞추기
+	Fit Layer(s) on Screen	레이어를 화면에 맞추기
+	Fit on Screen	화면에 맞추기
+	Fit Screen	화면에 맞추기
+	Fix the red plane first: its corners must form a convex quad	먼저 빨간색 평면을 수정하십시오: 모서리가 볼록 사각형을 이루어야 합니다
+	Fixed Ratio	고정 비율
+	Fixed Size	고정 크기
+	Flag	깃발
+	Flame	불꽃
+	Flame Bottom Alignment	불꽃 아래쪽 정렬
+	Flame Lines	불꽃 선
+	Flame Shape	불꽃 모양
+	Flame Style	불꽃 스타일
+	Flame Type	불꽃 유형
+	Flame…	불꽃…
+	Flat	평면
+	Flat Shading	평면 음영
+	Flatten All Layer Effects	모든 레이어 효과 병합
+	Flatten All Masks	모든 마스크 병합
+	Flatten Image	이미지 병합
+	Flip Canvas Horizontal	캔버스 가로로 뒤집기
+	Flip Canvas Vertical	캔버스 세로로 뒤집기
+	Flip X	X축 뒤집기
+	Flip X Jitter	X축 뒤집기 지터
+	Flip Y	Y축 뒤집기
+	Flip Y Jitter	Y축 뒤집기 지터
+	Float All in Windows	모두 별도 창으로 띄우기
+	Float in Window	별도 창으로 띄우기
+	Float Panel	패널 띄우기
+	Floating point	부동 소수점
+	Flow	흐름
+	Flow Jitter	흐름 지터
+	Flower Color	꽃 색상
+	Focal Distance	초점 거리
+	Focal Length	초점 거리
+cameraData	Focal Length	초점 거리
+cameraData	Focal Length (35 mm)	초점 거리(35mm 환산)
+	Focus Area	초점 영역
+	Focus Area…	초점 영역…
+	Follows only edges this close to the pointer ([ and ] change it)	포인터에서 이 거리 안의 가장자리만 따라감([ 및 ]로 변경)
+	Font preview	글꼴 미리 보기
+	Font Preview Size	글꼴 미리 보기 크기
+	Font preview:	글꼴 미리 보기:
+	Font size presets	글꼴 크기 사전 설정
+	Foreground	전경
+	Foreground Color	전경색
+	Foreground Level	전경 레벨
+	Foreground to Background	전경색에서 배경색으로
+	Foreground/Background Jitter	전경/배경 지터
+	Format	형식
+	Format Options	포맷 옵션
+	Forward Warp	앞으로 뒤틀기
+	Fragment	분열
+	Frame coordinates must be finite and within 600000 pixels	프레임 좌표는 유한한 값이며 600000픽셀 이내여야 합니다
+	Frame from Layers	레이어로 프레임 만들기
+	Frame from Layers…	레이어로 프레임 만들기…
+	Frame Tool	프레임 도구
+	Frame {current} / {total}	프레임 {current} / {total}
+	Free Transform a Copy	사본 자유 변형
+	Free Transform is still being applied; try again when it has finished.	자유 변형을 아직 적용하는 중입니다. 완료된 후 다시 시도하세요.
+	Free Transform Path	패스 자유 변형
+	Freeform Pen Tool	자유 형태 펜 도구
+	Freeze Lasso	고정 올가미
+	Freeze Lasso: drag to freeze an area, Alt-drag to thaw it (L)	고정 올가미: 드래그하여 영역을 고정하고 Alt 키를 누른 채 드래그하여 해제합니다(L)
+	Freeze Mask	고정 마스크
+	Frequency	빈도
+	Frequency:	빈도:
+	Fresco	프레스코
+	From Center	중앙에서
+	From Left	왼쪽에서
+	From Right	오른쪽에서
+	From Transparency	투명도에서 만들기
+	From:	원본:
+	Front Image	전면 이미지
+	Frosted	반투명 유리
+	Fuchsia	자홍색
+	Full Document	전체 문서
+	Full Screen	Full Screen
+	Full Screen Mode With Menu Bar	메뉴 막대가 있는 전체 화면 모드
+	Full size tip	전체 크기 브러시 끝
+	Full Spherical	전체 구면
+	Full-resolution preview unavailable	전체 해상도 미리보기를 사용할 수 없습니다
+	Fuzziness	허용량
+	Fuzziness:	허용 범위:
+	Gamma:	감마:
+	Gamut Warning	색상 범위 경고
+	Gamut warning color	색상 범위 경고 색상
+	Gamut warning opacity	색상 범위 경고 불투명도
+	Gap	간격
+	Gaussian	가우시안
+	Gaussian Blur	가우시안 흐림 효과
+	Gaussian Blur…	가우시안 흐림 효과…
+	General Blending	일반 혼합
+	Generate Mipmaps	밉맵 생성
+	Generator enabled	생성기 활성화
+	Generators	생성기 수
+	Generic	일반
+	Gif	GIF
+cameraRaw	Global	전체
+	Global Light	전체 조명
+	Global Light…	전체 조명…
+	Global Refinements	전역 다듬기
+	Gloss	광택
+	Gloss Contour	광택 윤곽선
+	Glossy	광택
+	Glow Amount	광선 양
+	Glow Color	광선 색상
+	Glowing Edges	가장자리 광선
+	Glyphs Panel	글리프 패널
+	Golden Ratio	황금 비율
+	Golden Spiral	황금 나선
+	GPU	GPU
+	GPU acceleration could not continue. Your documents are unchanged.	GPU 가속을 계속할 수 없습니다. 문서는 변경되지 않았습니다.
+	GPU acceleration resumed.	GPU 가속을 다시 사용합니다.
+	GPU adapter	GPU 어댑터
+	GPU Backend	GPU 백엔드
+	GPU backend	GPU 백엔드
+	GPU backend preference: {backend}	선호 GPU 백엔드: {backend}
+	GPU device was lost; using the CPU renderer.	GPU 장치 연결이 끊어져 CPU 렌더러를 사용합니다.
+	GPU error; using the CPU renderer.	GPU 오류로 CPU 렌더러를 사용합니다.
+	GPU Memory (MB, 0 = Automatic)	GPU 메모리(MB, 0 = 자동)
+	GPU memory budget: {budget}	GPU 메모리 예산: {budget}
+	GPU Memory Full	GPU 메모리 부족
+	GPU retry scheduled	GPU 재시도가 예약되었습니다.
+	Grab bag	나열
+	Grade Balance	색상 등급 균형
+	Grade Blending	색상 등급 혼합
+	Grade Global	전역 색상 등급
+	Grade Highlights	밝은 영역 색상 등급
+	Grade Midtones	중간 영역 색상 등급
+	Grade Shadows	어두운 영역 색상 등급
+	Gradient Editor	그레이디언트 편집기
+	Gradient Map	그레이디언트 맵
+	Gradient Map…	그레이디언트 맵…
+	Gradient Options	그레이디언트 옵션
+	Gradient Overlay	그레이디언트 오버레이
+	Gradient Overlay…	그레이디언트 오버레이…
+	Gradient picker	그레이디언트 선택기
+	Gradient Preset Options	그레이디언트 사전 설정 옵션
+	Gradient stops	그레이디언트 스톱
+	Gradient-corrected interpolation: sharp and fast, with some color fringing on fine detail.	기울기 보정 보간: 선명하고 빠르지만 미세한 디테일에 약간의 색 번짐이 있음.
+	gradients	그레이디언트
+	Gradient…	그레이디언트…
+	Grain	입자
+	Grain Amount	입자 양
+	Grain Roughness	입자 거칠기
+	Grain Size	입자 크기
+	Grain Type	입자 유형
+	Graphic and Web	그래픽 및 웹
+	Graphic Pen	그래픽 펜
+	Graphics adapter	그래픽 어댑터
+	Graphics adapter: {adapter}	그래픽 어댑터: {adapter}
+	Graphics memory: {size}	그래픽 메모리: {size}
+	gray	회색
+	Gray Value (Maximum)	회색 값(최대)
+	Gray Value (Mean)	회색 값(평균)
+	Gray Value (Median)	회색 값(중앙값)
+	Gray Value (Minimum)	회색 값(최소)
+	Grayscale	회색 음영
+	Grayscale Ramp	회색 음영 램프
+	Grayscale Slider	회색 음영 슬라이더
+	Greek	그리스 문자
+cameraRaw	Green	초록
+	green	초록
+	Green Primary	녹색 원색
+	Greens	초록 계열
+	Grid color	격자 색상
+	Grid colors	격자 색상
+	Grid size	격자 크기
+	Grid style	격자 스타일
+	Grid unit	격자 단위
+	Grid view	격자 보기
+	Grid:	격자:
+	Group from Layers	레이어로 그룹 만들기
+	Group from Layers…	레이어로 그룹 만들기…
+	Group Layer	그룹 레이어
+	Group Layers	레이어 그룹화
+	Group name	그룹 이름
+	Group with	다음과 그룹화
+	Group · {n} layer	그룹 · 레이어 {n}개
+@plural	Group · {n} layer|Group · {n} layers	그룹 · 레이어 {n}개
+	Group…	그룹…
+	Grout Width	줄눈 폭
+	Grow	선택 영역 확장
+	Guide color	안내선 색상
+	Guide style	안내선 스타일
+	Guides, Grid & Slices	안내선, 격자 및 분할 영역
+	Guides, Grid & Slices…	안내선, 격자 및 분할 영역…
+	Gutter	단 사이 간격
+	H	높이
+	Half Round	반원
+	Halftone Screen	하프톤 스크린
+	Hand Tool (hold)	손 도구(누르고 유지)
+	Handwritten	손글씨
+	Hard	단단하게
+	Hardness	경도
+	Hardness:	경도:
+	HDR Toning	HDR 색조 조정
+	HDR Toning…	HDR 색조 조정…
+	HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+	Healing Brush	복구 브러시
+	Healing Brush Tool	복구 브러시 도구
+	Hearts	하트
+	Heptagon	칠각형
+	Hidden Layers	숨겨진 레이어
+	Hide All Effects	모든 효과 숨기기
+	Hide Auto Slices	자동 분할 영역 숨기기
+	Hide bar	막대 숨기기
+	Hide Font Classes	글꼴 분류 숨기기
+	Hide Layers	레이어 숨기기
+	Hide Others	다른 앱 숨기기
+	Hide Properties	속성 숨기기
+	Hide Selection	선택 영역 숨기기
+	Hide Styles	스타일 숨기기
+	Hide the layer's effects  ({key}-click: all layers)	레이어 효과 숨기기  ({key} 키를 누른 채 클릭: 모든 레이어)
+	Hide the layer's effects and Smart Filters  ({key}-click: all layers)	레이어 효과 및 스마트 필터 숨기기  ({key}+클릭: 모든 레이어)
+	Hide {app}	{app} 숨기기
+	High Pass…	하이 패스…
+	High Quality Preview	고품질 미리 보기
+	Higher values follow only edges that contrast sharply with their surroundings	값이 높을수록 주변과 대비가 강한 가장자리만 따라감
+	Highlight	밝은 영역
+	Highlight Amount	밝은 영역 양
+	Highlight Area	밝은 영역
+	Highlight Clipping Warning (O)	밝은 영역 클리핑 경고 (O)
+	Highlight Color	하이라이트 색상
+	Highlight Compression	밝은 영역 압축
+	Highlight Mode	하이라이트 모드
+	Highlight Opacity	하이라이트 불투명도
+	Highlight Priority	밝은 영역 우선
+	Highlight Radius	밝은 영역 반경
+	Highlight Strength	밝은 영역 강도
+	Highlight Tone	밝은 영역 색조
+cameraRaw	Highlights	밝은 영역
+	Highlights from:	밝은 영역 시작:
+	Hirakawa–Parks: the cleanest edges and the least color fringing, the slowest.	Hirakawa–Parks: 가장 깨끗한 가장자리와 가장 적은 색 번짐, 가장 느림.
+	Histories	작업 내역
+	History Brush	작업 내역 브러시
+	History Brush Tool	작업 내역 브러시 도구
+	History Log	작업 내역 로그
+	History Log…	작업 내역 로그…
+	History Options…	작업 내역 옵션…
+	History states	작업 내역 상태 수
+	Hold Alt while drawing for straight segments	그리는 중 Alt를 누르면 직선 구간
+	Horizontal Centers	가로 중앙
+	Horizontal Only	가로만
+	Horizontal type	수평 문자
+	Horizontal Type Mask Tool	수평 문자 마스크 도구
+	Horizontal Type Tool	수평 문자 도구
+	Hotspot	핫스폿
+	How expanded crop area gets filled	확장된 자르기 영역을 채우는 방법
+	How often fastening points are placed by themselves	고정점이 자동으로 놓이는 빈도
+	How the camera's color filter mosaic is filled in. It is applied when the file opens; the preview shows the method it was opened with.	카메라 컬러 필터 모자이크를 채우는 방법입니다. 파일을 열 때 적용되며, 미리 보기는 파일을 연 방식으로 표시됩니다.
+	Hsb	HSB
+	HSB Sliders	HSB 슬라이더
+	HSB/HSL	HSB/HSL
+	Hsl	HSL
+	Hsl Hue	HSL 색조
+	Hsl Lum	HSL 광도
+	Hsl Sat	HSL 채도
+cameraRaw	Hue	색조
+	Hue Cube	색조 큐브
+	Hue Jitter	색조 지터
+	Hue/Saturation	색조/채도
+	Huge	매우 크게
+	Hyphenate	하이픈 넣기
+	ICO is limited to 256 × 256 pixels	ICO는 256 × 256픽셀로 제한됩니다
+	If you continue, saving over the original may permanently discard unreadable data. Save a copy to keep the original.	계속하면 원본에 덮어써서 저장할 때 읽을 수 없는 데이터가 영구적으로 삭제될 수 있습니다. 원본을 유지하려면 사본을 저장하십시오.
+	Ignore exif profile tag	EXIF 프로파일 태그 무시
+	Image Assets	이미지 에셋
+	Image Balance	이미지 균형
+	Image compositor: {processor}	이미지 합성 처리기: {processor}
+	Image Compression	이미지 압축
+	image file path	이미지 파일 경로
+	Image interpolation	이미지 보간
+	Image Options	이미지 옵션
+	Image previews	이미지 미리 보기
+	Image Processor	이미지 프로세서
+	Image Processor…	이미지 프로세서…
+	Image Rotation	이미지 회전
+	Image Size:	이미지 크기:
+	Image Size…	이미지 크기…
+	Import .GRD	.GRD 가져오기
+	Import Brush from Image…	이미지에서 브러시 가져오기…
+	Import Brushes	브러시 가져오기
+	Import brushes (.abr)	브러시 가져오기(.abr)
+	Import Brushes…	브러시 가져오기…
+	Import Brushes… (.abr or image)	브러시 가져오기… (.abr 또는 이미지)
+	Import Image…	이미지 가져오기…
+	Import keyboard shortcuts?	키보드 단축키를 가져오시겠습니까?
+	Import Presets	사전 설정 가져오기
+	Import Shortcuts…	단축키 가져오기…
+	Import Styles…	스타일 가져오기…
+	Import Swatches…	색상 견본 가져오기…
+	Imported	가져옴
+@plural	Imported {n} brush from {file}|Imported {n} brushes from {file}	{file}에서 브러시 {n}개를 가져왔습니다.
+@plural	Imported {n} brush from {group}|Imported {n} brushes from {group}	{group}에서 브러시 {n}개를 가져왔습니다
+@plural	Imported {n} gradient from {file}|Imported {n} gradients from {file}	{file}에서 그레이디언트 {n}개를 가져왔습니다.
+@plural	Imported {n} pattern from {file}|Imported {n} patterns from {file}	{file}에서 패턴 {n}개를 가져왔습니다.
+	Imported {n} shortcuts from {file}. Click OK to keep them.	{file}에서 단축키 {n}개를 가져왔습니다. 유지하려면 확인을 클릭하세요.
+@plural	Imported {n} style from {file}|Imported {n} styles from {file}	{file}에서 스타일 {n}개를 가져왔습니다
+@plural	Imported {n} swatch from {file}|Imported {n} swatches from {file}	{file}에서 색상 견본 {n}개를 가져왔습니다
+	Importing {what} from {file}…	{file}에서 {what} 가져오는 중…
+	Impressionist	인상파
+	In Black	입력 검정
+	In Front	앞
+	In White	입력 흰색
+	Include All Subfolders	모든 하위 폴더 포함
+	Include Color	색상 포함
+	Include in playback	재생에 포함
+	Include Tool Settings	도구 설정 포함
+	Including layers will increase file size.	레이어를 포함하면 파일 크기가 커집니다.
+	Increase Brush Hardness	브러시 경도 늘리기
+	Increase Brush Size	브러시 크기 늘리기
+	Increase Type Size	문자 크기 늘리기
+	Increase Type Size by 10	문자 크기 10 늘리기
+	Indent First	첫 줄 들여쓰기
+	Indent first line	첫 줄 들여쓰기
+	Indent Left	왼쪽 들여쓰기
+	Indent left margin	왼쪽 여백 들여쓰기
+	Indent Right	오른쪽 들여쓰기
+	Indent right margin	오른쪽 여백 들여쓰기
+	Indexed	인덱스
+	Indexed Color	인덱스 색상
+	Indexed Color…	인덱스 색상…
+	Indicates	표시 대상
+	Indigo	남색
+	Infinite	무한
+	Inflate	팽창
+	Initial Direction	초기 방향
+	Ink Characteristics	잉크 특성
+	Ink Outlines	잉크 윤곽선
+	Inner Bevel	내부 경사
+	Inner Glow	내부 광선
+	Inner Shadow	내부 그림자
+	Inner Shadow…	내부 그림자…
+	Input Mode	입력 모드
+	Insert Blank Frame	빈 프레임 삽입
+	Insert Stop…	정지 삽입…
+	Installed RAM: {ram} MB; this limit: {percent}%	설치된 RAM: {ram} MB; 이 한도: {percent}%
+	Integer	정수
+	Integrated Density	통합 밀도
+	Integrations	연동
+	Integrations…	연동…
+	Interface…	인터페이스…
+	Internet Standard RGB	인터넷 표준 RGB
+	Internet Standard RGB (sRGB)	인터넷 표준 RGB (sRGB)
+	Interpolation:	보간:
+	Interpret Footage	영상 해석
+	Interpret Footage…	영상 해석…
+	Intersect Mask with Selection	마스크와 선택 영역 교차
+	Intersect Shape Areas	모양 영역 교차
+	Intersect with selection  ({key})	선택 영역과 교차  ({key})
+	Interval	간격
+	Invalid delete command	잘못된 삭제 명령입니다
+	Invalid frame transform	잘못된 프레임 변환
+	Invalid guide layout	잘못된 안내선 레이아웃
+	Invalid nested file drop	잘못된 중첩 파일 드롭
+	Invalid numeric entry. An integer between {min}% and {max}% is required. Previous value was inserted.	잘못된 숫자 입력입니다. {min}%에서 {max}% 사이의 정수가 필요합니다. 이전 값이 입력되었습니다.
+	Invalid panel layout; restored the default dock	패널 배치가 잘못되어 기본 도킹 배치로 복원했습니다.
+	Invalid {mode} profile	유효하지 않은 {mode} 프로파일
+	Inverse	반전
+colorRange	Invert	반전
+	Invert All	모두 반전
+	Invert has no settings.	반전에는 설정이 없습니다.
+	Invert…	반전…
+	Iris Blur	조리개 흐림 효과
+	Iris Blur…	조리개 흐림 효과…
+	ISO Speed	ISO 감도
+cameraData	ISO Speed	ISO 감도
+	Isolate Layers	레이어 격리
+fontWeight	Italic	기울임
+	Its layers need {needed} of GPU memory; the budget leaves them {budget}.	레이어에 GPU 메모리 {needed}가 필요하지만 예산은 {budget}만 남겨 둡니다.
+	Ivy	담쟁이덩굴
+	Jag	들쭉날쭉함
+	Join us on Discord	Discord 참여
+	JPEG Options	JPEG 옵션
+	Jpeg quality	JPEG 품질
+	Jpg	JPG
+	Justification	양쪽 정렬
+	Justify	Justify
+	Justify all	모든 줄 양쪽 정렬
+	Justify last centered	마지막 줄 가운데 정렬
+	Justify last left	마지막 줄 왼쪽 정렬
+	Justify last right	마지막 줄 오른쪽 정렬
+	Keep Relative Position During Layer Reordering	레이어 순서 변경 시 상대 위치 유지
+	Keep this tab open to retain your brushes.	브러시를 유지하려면 이 탭을 열어 두세요.
+	Keep Using CPU	CPU 계속 사용
+	Kept {name}: written by another application	{name}을(를) 유지함: 다른 응용 프로그램이 작성한 파일
+	Kernel	커널
+	Kerning: Metrics, Optical or a value in 1/1000 em (Alt+←/→ at the caret)	커닝: 메트릭, 광학 또는 1/1000 em 단위 값(커서 위치에서 Alt+←/→)
+	Keyboard Shortcuts and Menus	키보드 단축키 및 메뉴
+	Keyboard shortcuts imported	키보드 단축키를 가져왔습니다
+	Keywords	Keywords
+	Knockout	녹아웃
+	Kurtosis	첨도
+	Lab Color	Lab 색상
+	Lab Sliders	Lab 슬라이더
+	Label Size	레이블 크기
+	Lanczos (sharp)	Lanczos(선명하게)
+	Landscape	가로 방향
+	Landscape, 10 x 8	가로, 10 x 8
+	Landscape, 6 x 4	가로, 6 x 4
+	Landscape, 7 x 5	가로, 7 x 5
+	Large document: redrawing on the CPU	큰 문서: CPU에서 다시 그리는 중
+	Large tabs	큰 탭
+	Large Thumbnails	큰 썸네일
+	Lasso around an area, then drag the selection	올가미로 영역을 둘러싼 다음 선택 영역을 드래그하세요
+	Last Brush	마지막 브러시
+	Last commit	마지막 커밋
+	Last Document State	마지막 문서 상태
+	Last Filter	마지막 필터
+	Latin 1	라틴 문자 1
+	Latin Extended-A	라틴 문자 확장-A
+	Latin Extended-B	라틴 문자 확장-B
+	Layer Bounds	레이어 경계
+	Layer Comp	레이어 구성
+	Layer Comps	레이어 구성 요소
+	Layer Comps to Files	레이어 구성 요소를 파일로
+	Layer Comps to Files…	레이어 구성 요소를 파일로…
+	Layer Content Options	레이어 내용 옵션
+	Layer Content Options…	레이어 내용 옵션…
+	Layer Count	레이어 수
+	Layer deleted, but confirmation preference could not be saved: {error}	레이어가 삭제되었지만 확인 설정을 저장할 수 없습니다: {error}
+	Layer Edges	레이어 가장자리
+	Layer From Background	배경에서 레이어 만들기
+	Layer from Background	배경에서 레이어 만들기
+	Layer From Background…	배경에서 레이어 만들기…
+	Layer from Background…	배경에서 레이어 만들기…
+	Layer Knocks Out Drop Shadow	레이어가 그림자 효과 가리기
+	Layer Mask	레이어 마스크
+	layer mask	레이어 마스크
+	Layer Mask Display Options…	레이어 마스크 표시 옵션…
+	Layer Mask Hides Effects	레이어 마스크로 효과 숨기기
+	Layer Properties	레이어 속성
+	Layer Style	레이어 스타일
+	Layer Via Copy	복사하여 레이어 만들기
+	Layer Via Cut	잘라내어 레이어 만들기
+@id	layer.layerMask.apply	레이어 마스크 적용
+	Layers Panel Options	레이어 패널 옵션
+	Layers to Files	레이어를 파일로
+	Layers to Files…	레이어를 파일로…
+	Layer…	레이어…
+	Leading (set to the font size × auto-leading when Auto)	행간(자동일 때 글꼴 크기 × 자동 행간으로 설정)
+	Leading presets	행간 사전 설정
+	Leaf Color	잎 색상
+	Learn	학습
+	Leave as is (don't color manage)	그대로 두기(색상 관리 안 함)
+	Leave empty for automatic size	자동 크기를 사용하려면 비워 두세요
+	Leaves Amount	잎의 양
+	Leaves Color	잎 색상
+	Leaves Size	잎 크기
+	Left align text	텍스트 왼쪽 정렬
+	Left Edges	왼쪽 가장자리
+	Left-to-right paragraph direction	왼쪽에서 오른쪽 단락 방향
+	Legacy	레거시 사용
+	Legacy compositing	기존 방식 합성
+	Legacy Macintosh RGB	기존 Macintosh RGB
+	Legacy Macintosh RGB (Gamma 1.8)	기존 Macintosh RGB (Gamma 1.8)
+	Lens	렌즈
+cameraData	Lens	렌즈
+	Lens Blur	렌즈 흐림 효과
+	Lens Blur…	렌즈 흐림 효과…
+	Lens Correction	렌즈 교정
+	Lens Correction…	렌즈 교정…
+	Lens Flare…	렌즈 플레어…
+	Level Based	레벨 기준
+	Light	가늘게
+cameraRaw	Light	밝게
+fontWeight	Light	가늘게
+	Light Dark Balance	명암 균형
+	Light Direction	빛 방향
+	Light Gray	연한 회색
+	Light Intensity	밝은 강도
+	Light Red	연한 빨강
+	Light Rough	밝고 거칠게
+	Light X	조명 X
+	Light Y	조명 Y
+	Light Z	조명 Z
+	Lighten Grout	줄눈 밝게
+	Lighten Interface	인터페이스 밝게
+	Lighten Only	밝게만
+	Lighting Effects…	조명 효과…
+	Lights	밝은 계열
+cameraRaw	Lights	밝은 중간 영역
+	Limits each open document's pixels plus History. Oldest undo states are discarded when the limit is exceeded.	열린 각 문서의 픽셀과 기록을 제한합니다. 한도를 넘으면 가장 오래된 실행 취소 상태가 버려집니다.
+	Limits:	제한:
+	Line	선
+	Line Tool	선 도구
+	Linear Dodge (Add)	선형 닷지(추가)
+	Linear Height	선형 높이
+	Lines/Centimeter	선/센티미터
+	Lines/Inch	선/인치
+	Link	연결
+	Link Layer Mask	레이어 마스크 연결
+	Link Layers	레이어 연결
+	Link layers	레이어 연결
+	Link radii	반경 연결
+	Link the mask to the layer	레이어에 마스크 연결
+	Link Vector Mask	벡터 마스크 연결
+	Link width and height	너비와 높이 연결
+	Link with Layer	레이어와 연결
+	Linux display server	Linux 디스플레이 서버
+	Liquify	픽셀 유동화
+	Liquify is not open	픽셀 유동화가 열려 있지 않습니다
+	Liquify…	픽셀 유동화…
+	List view	목록 보기
+	Load	불러오기
+	Load 3D LUT	3D LUT 불러오기
+	Load 3D LUT…	3D LUT 불러오기…
+	Load a keyboard shortcut set saved as .kys	.kys로 저장된 키보드 단축키 세트 불러오기
+	Load Actions…	액션 불러오기…
+	Load Brush	브러시 채우기
+	Load channel as selection	채널을 선택 영역으로 불러오기
+	Load Contours…	윤곽선 불러오기…
+	Load Default Type Styles	기본 문자 스타일 불러오기
+	Load Files into Stack	파일을 스택으로 불러오기
+	Load Files into Stack…	파일을 스택으로 불러오기…
+	Load path as a selection	패스를 선택 영역으로 불러오기
+	Load Selection	선택 영역 불러오기
+	Load Selection…	선택 영역 불러오기…
+	Load settings from a Camera Raw .xmp file	Camera Raw .xmp 파일에서 설정 불러오기
+	Load Settings…	설정 불러오기…
+	Load the brush after each stroke	획마다 브러시 채우기
+	Loaded contours from {file}	{file}에서 윤곽선을 불러왔습니다
+	Loaded RAW Develop settings from {file}	{file}에서 RAW 현상 설정을 불러왔습니다
+	Loaded RAW Develop settings from {file} ({n} not supported)	{file}에서 RAW 현상 설정을 불러왔습니다 (미지원 {n}개)
+@plural	Loaded {n} action from {file}|Loaded {n} actions from {file}	{file}에서 액션 {n}개를 불러왔습니다
+	Loading fonts…	글꼴 불러오는 중…
+	Load…	불러오기…
+	Localized Color Clusters	지역화된 색상 군집
+	Lock all	모두 잠금
+	Lock image pixels	이미지 픽셀 잠금
+	Lock layer	레이어 잠금
+	Lock Layers	레이어 잠금
+	Lock Layers…	레이어 잠금…
+	Lock position	위치 잠금
+	Lock Slices	분할 영역 잠금
+	Lock Transparent Pixels	투명 픽셀 잠금
+	Lock transparent pixels	투명 픽셀 잠금
+	Lock Workspace	작업 영역 잠금
+	Lock:	잠금:
+	Lock: keep these settings when picking another preset	잠금: 다른 사전 설정 선택 시 이 설정 유지
+	Locked	Locked
+	Logical Length:	논리적 길이:
+	Logical Units:	논리적 단위:
+	Loop	반복
+	Loose Curl	루즈 컬
+	Loose Long	루즈 롱
+	Loose Medium	루즈 미디엄
+	Lorem Ipsum	Lorem Ipsum
+	Lossless	무손실
+	Low resolution previews	저해상도 미리 보기
+	Low-Latency Drawing (vsync off, applies at next launch)	저지연 그리기(수직 동기화 끔, 다음 실행 시 적용)
+	Lower	아래쪽
+	Lowercase extension	소문자 확장자
+	Lum	광도
+cameraRaw	Luminance	휘도
+	Luminance Detail	휘도 세부 정보
+cameraRaw	Luminance Detail	휘도 세부 정보
+	Lut	색상 검색표
+	LUT folder	LUT 폴더
+	LZW	LZW
+cameraRaw	Magenta	자홍
+layerLabel	Magenta	자홍
+	Magenta  ·  Green	마젠타 · 초록
+	Magentas	마젠타 계열
+	Magic Eraser Tool	자동 지우개 도구
+	Magic Wand Tool	자동 선택 도구
+	Magnetic Lasso	자석 올가미
+	Magnetic Lasso Tool	자석 올가미 도구
+	Maintain aspect ratio	종횡비 유지
+	Make	제조사
+cameraData	Make	제조사
+	Make Default	기본값으로 만들기
+	Make Landscape	가로 방향으로
+	Make Layer Visibility Changes Undoable	레이어 표시 여부 변경을 실행 취소할 수 있게 하기
+	Make Portrait	세로 방향으로
+	Make Ramp Web Safe	램프를 웹 안전 색상으로 만들기
+	Make Selection	선택 영역 만들기
+	Make Selection from Path	패스에서 선택 영역 만들기
+	Make Selection…	선택 영역 만들기…
+	Make Shape	모양 만들기
+	Make Symmetry Path	대칭 패스 만들기
+	Make Work Path	작업 패스 만들기
+	Make work path from selection	선택 영역에서 작업 패스 만들기
+	Make Work Path…	작업 패스 만들기…
+	Malvar–He–Cutler	Malvar–He–Cutler
+	Manage submitted jobs in the system print queue	제출된 작업은 시스템 인쇄 대기열에서 관리하세요
+	manual	수동
+	Map Document	변위 맵 문서
+	Map Layer	변위 맵 레이어
+	Map Path	변위 맵 경로
+	Marching Ants	점선 윤곽
+	Margin	여백
+	Marker Size	마커 크기
+	Marquee	선택 윤곽
+	Mask All	모두 마스크
+	Mask All Objects	모든 오브젝트 마스크 만들기
+	Mask Incomplete Blocks	불완전한 블록 마스크
+	Mask None	마스크 없음
+	Mask Options	마스크 옵션
+	Mask Options…	마스크 옵션…
+	Masked Areas	마스크 영역
+	Masking	마스킹
+cameraRaw	Masking	마스킹
+	Master	전체
+	Match All	모두 일치
+	Match Canvas	캔버스와 일치
+	Match Color	색상 일치
+	Match Color…	색상 일치…
+	Match Location	위치 일치
+	Match Rotation	회전 일치
+	Match Zoom	확대/축소 비율 일치
+	Math Symbols	수학 기호
+	Matting	테두리 정리
+	Max Offset	최대 오프셋
+	Max Radius	최대 반경
+	Maximize psd compatibility	PSD 호환성 최대화
+	Maximum	최대값
+	Maximum…	최대값…
+	Mean	평균
+	Mean:	평균:
+	Measurement Log	측정 로그
+	Measurement Scale	측정 비율
+	Measurement Scale Marker	측정 비율 마커
+	Median	중간값
+	Median:	중간값:
+	Median…	중간값…
+	Medium	중간
+fontWeight	Medium	중간
+	Medium Blue	중간 파랑
+	Medium gray	중간 회색
+	Medium Strokes	중간 획
+	Medium Thumbnails	중간 썸네일
+	Memory Usage	메모리 사용량
+	Memory usage mb	메모리 사용량(MB)
+	Memory usage percent	메모리 사용 비율(%)
+	Menus	메뉴
+	Menus…	메뉴…
+	Merge Channels…	채널 병합…
+	Merge Down	아래 레이어와 병합
+	Merge Group	그룹 병합
+	Merge Shape Components	모양 구성 요소 병합
+	Merge Spot Channel	별색 채널 병합
+	Merge to HDR Pro	HDR Pro로 병합
+	Merge to HDR Pro…	HDR Pro로 병합…
+	Merge Visible	보이는 레이어 병합
+	Merged Layers	병합된 레이어
+	Mesh Size	메시 크기
+	Message	메시지
+	Metal	Metal
+	Metallic	금속성
+	Metrics	메트릭
+	Middle Eastern & South Asian Composer	중동 및 남아시아 조판
+	Middle Eastern Features	중동 기능
+cameraRaw	Midpoint	중간 지점
+	Midtone	중간 영역
+	Midtones	중간 영역
+cameraRaw	Midtones	중간톤
+	Midtones from:	중간 영역 시작:
+	Midtones to:	중간 영역 끝:
+	Migrate Presets	사전 설정 이전
+	Minimum	최소값
+	Minimum Depth	최소 깊이
+	Minimum Diameter	최소 직경
+	Minimum Roundness	최소 원형률
+	Minimum…	최소값…
+	Missing delete command	삭제 명령이 없습니다
+	Missing glyph protection	누락된 글리프 보호
+	Miter	마이터
+	Miter limit	마이터 한도
+	Mix	혼합
+	Mix Jitter	혼합 지터
+	Mixer Brush	혼합 브러시
+	Mixer Brush Tool	혼합 브러시 도구
+cameraData	Model	모델
+	Modern	현대적
+	modified	수정됨
+	Modifier Keys	보조 키
+	Monitor profile in use on {display}: {profile}	{display}에서 사용 중인 모니터 프로파일: {profile}
+	Monitor profile in use: {profile}	사용 중인 모니터 프로파일: {profile}
+	Monitor profile on {display} (main window): {profile}	{display}의 모니터 프로파일(주 창): {profile}
+	Monitor profile on {display}: {profile}	{display}의 모니터 프로파일: {profile}
+	Monitor profile: {profile}	모니터 프로파일: {profile}
+	Mono Contrast	단색 대비
+	Monochromatic	단색
+	Monospace	고정폭
+	More documents	추가 문서
+	More options	추가 옵션
+	More panels	추가 패널
+	More Points	점 많게
+	Mosaic…	모자이크…
+	Motion Blur	동작 흐림 효과
+	Motion Blur…	동작 흐림 효과…
+	Move bar	막대 이동
+	Move effect down	효과 아래로 이동
+	Move effect layer down	효과 레이어 아래로 이동
+	Move effect layer up	효과 레이어 위로 이동
+	Move effect up	효과 위로 이동
+	Move Group Down	그룹 아래로 이동
+	Move Group Up	그룹 위로 이동
+	Move Layer	레이어 이동
+	Move to	이동 위치
+	Move to New Window	새 창으로 이동
+	Move Tool	이동 도구
+	Move Toolbar to the Left	도구 모음을 왼쪽으로 이동
+	Move Toolbar to the Right	도구 모음을 오른쪽으로 이동
+	Movie Prime	영화용 단렌즈
+	Multichannel	다중 채널
+	Multiple Flames Along Path	패스를 따른 여러 불꽃
+	Multiple Flames One Direction	한 방향으로 여러 불꽃
+	Multiple Flames Path Directions	패스 방향으로 여러 불꽃
+	Multiple Flames Various Length	다양한 길이의 여러 불꽃
+	My Brushes	내 브러시
+	name	이름
+	Name (A–Z)	이름 (A–Z)
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or copy the image in your file manager and paste it with {paste}.	Wayland에서는 아직 파일 드래그 앤 드롭을 지원하지 않습니다. 파일 › 열기를 사용하거나, 파일 관리자에서 이미지를 복사한 뒤 {paste}(으)로 붙여넣으세요.
+	Native file drag-and-drop is unavailable	파일 드래그 앤 드롭을 사용할 수 없습니다
+	Nearest Neighbor	최근접 이웃
+	Nearest neighbor	최근접 이웃
+	Nearest Neighbor (hard edges)	최근접 이웃(뚜렷한 가장자리)
+	Negation	부정
+	Neon Glow	네온 광선
+	Netscape Gray	Netscape 회색
+	Neutralize	중화
+	Neutrals	중립색
+	Never Show Overlay	오버레이 표시 안 함
+	new	새 항목
+	New Action…	새 액션…
+	New Adjustment Layer	새 조정 레이어
+	New Artboard…	새 아트보드…
+	New Blank Video Layer	새 빈 비디오 레이어
+	New Brush Preset	새 브러시 사전 설정
+	New Brush Preset…	새 브러시 사전 설정…
+	New Channel	새 채널
+	New Channel…	새 채널…
+	New Crop Preset…	새 자르기 사전 설정…
+	New Document With Mask	새 문서(마스크 포함)
+	New Document…	새 문서…
+	New document…	새 문서…
+	New effect layer	새 효과 레이어
+	New file	새 파일
+	New Fill Layer	새 칠 레이어
+	New Frame	새 프레임
+	New from Clipboard	클립보드에서 새로 만들기
+	New Group from Layers…	레이어에서 새 그룹…
+	New Group…	새 그룹…
+	New Guide Layout	새 안내선 레이아웃
+	New Guide Layout…	새 안내선 레이아웃…
+	New Guides From Shape	모양에서 새 안내선 만들기
+	New Guide…	새 안내선…
+	New Layer Based Slice	레이어 기반 분할 영역 만들기
+	New Layer Comp	새 레이어 구성
+	New Layer With Mask	새 레이어(마스크 포함)
+	New selection	새 선택 영역
+	New Set…	새 세트…
+	New Shape Layer	새 모양 레이어
+	New Size	새 크기
+	New Smart Object via Copy	복사하여 새 스마트 오브젝트 만들기
+	New Snapshot	새 스냅샷
+	New Snapshot…	새 스냅샷…
+	New Spot Channel…	새 별색 채널…
+	New Swatch Group…	새 색상 견본 그룹…
+	New Swatch…	새 색상 견본…
+	New Type Layer	새 문자 레이어
+	New Video Layer from File	파일에서 새 비디오 레이어
+	New Video Layer from File…	파일에서 새 비디오 레이어…
+	New Window for Document	문서의 새 창
+	Next Appearance Mode	다음 화면 모드
+	Next Brush	다음 브러시
+	Next Document	다음 문서
+	Next frame	다음 프레임
+	Next note	다음 메모
+	Next Theme	다음 테마
+	No author	작성자 없음
+	No brush presets	브러시 사전 설정 없음
+	No character style	문자 스타일 없음
+layerLabel	No Color	색상 없음
+	No Color Management	색상 관리 안 함
+	No contributor data was built into this copy.	이 사본에는 기여자 데이터가 포함되어 있지 않습니다.
+	No custom shape "{name}": pick one in the options bar or Window › Shapes	사용자 지정 도형 "{name}"이(가) 없습니다. 옵션 막대 또는 창 › 도형에서 선택하세요.
+	No favorite fonts yet: click the star beside a font to add it.	아직 즐겨찾는 글꼴이 없습니다. 글꼴 옆의 별을 클릭하여 추가하세요.
+	No fonts match these filters.	이 필터와 일치하는 글꼴이 없습니다.
+	No matching settings	일치하는 설정 없음
+	No model credits were built into this copy.	이 사본에는 모델 크레딧이 포함되어 있지 않습니다.
+	No object found there — drag a rectangle around it	그곳에서 개체를 찾지 못했습니다 — 주위에 사각형을 드래그하세요
+	No path to make a selection from: draw one with the Pen tool or select one in the Paths panel.	선택 영역으로 만들 패스가 없습니다: 펜 도구로 그리거나 패스 패널에서 선택하세요.
+	No patterns	패턴 없음
+	No pin selected	선택한 핀 없음
+	No presets for the current tool.	현재 도구의 사전 설정이 없습니다.
+	No presets of this type.	이 유형의 사전 설정이 없습니다.
+	No properties	속성 없음
+	No recent files	최근 파일 없음
+	No saved presets yet.	저장된 사전 설정이 없습니다.
+	No settings saved: these raws can't keep a sidecar here	저장된 항목 없음: 이 Raw 파일은 여기에 사이드카 파일을 둘 수 없습니다
+	No similar fonts: the current font doesn't say what it looks like.	비슷한 글꼴 없음: 현재 글꼴에 모양 정보가 없습니다.
+	No Spelling Suggestions	맞춤법 제안 없음
+	No subject found — try a rectangle around the object	피사체를 찾을 수 없습니다 — 개체 주위에 사각형을 그려 보세요
+	No subject found — try Object Selection or the Lasso	피사체를 찾을 수 없습니다 — 오브젝트 선택 또는 올가미를 사용해 보세요
+	No Thumbnails	썸네일 없음
+	No tool presets.	도구 사전 설정이 없습니다.
+	Noise Color	색상 노이즈
+	Noise Color Detail	색상 노이즈 세부 묘사
+	Noise Luminance	광도 노이즈
+	Noise Luminance Detail	광도 노이즈 세부 묘사
+	Noise Reduction	노이즈 감소
+	none	없음
+	Normal tip	표준 브러시 끝
+	Not a web color: click for the nearest web color	웹 색상이 아님: 클릭하면 가장 가까운 웹 색상으로 바뀝니다
+	Not enough grayscale documents for this mode.	이 모드에 필요한 회색 음영 문서가 부족합니다.
+	Not in Dictionary:	사전에 없는 단어:
+	Not rendered: this adjustment ({key}) is kept as imported.	렌더링되지 않음: 이 조정({key})은 가져온 상태 그대로 유지됩니다.
+	Note Paper	메모지
+	Note Tool	메모 도구
+	Notes	메모
+	Notes…	메모…
+	Nothing to paste: PhotoCraft can't read the system clipboard here	붙여넣을 내용 없음: 여기서는 PhotoCraft가 시스템 클립보드를 읽을 수 없습니다
+	Nothing to paste: the clipboard holds no image	붙여넣을 이미지가 클립보드에 없습니다.
+	Nothing to save: these raws are at their default settings	저장할 항목 없음: 이 Raw 파일은 기본 설정입니다
+	Notification Duration (seconds)	알림 지속 시간(초)
+	Now drag the selection onto another area	이제 선택 영역을 다른 영역으로 드래그하세요
+	Nudge Bundle Pause (ms)	이동 묶음 대기 시간(ms)
+	Number Of Levels	레벨 수
+	Numbers	숫자
+	Object Aware	개체 인식
+	Object Aware needs a segmentation model, which isn't available yet	개체 인식에는 분할 모델이 필요하지만 아직 사용할 수 없습니다
+	Object Finder	개체 찾기
+	Object Selection found nothing there — try a tighter rectangle	오브젝트 선택으로 해당 위치에서 아무것도 찾지 못했습니다 — 더 좁은 사각형을 사용해 보세요
+	Object Selection Tool	오브젝트 선택 도구
+	Ocean Ripple	바다 물결
+	Off	끔
+	off	꺼짐
+	Off: the speed of the pointer sets the spacing	끔: 포인터 속도에 따라 간격 설정
+	Offset…	오프셋…
+	Oil Paint	유화
+	Oil Paint…	유화…
+	Oldstyle	올드스타일
+	on	켜짐
+	On Black	검정 배경
+	On Layers	레이어 위
+	On White	흰색 배경
+	On your computer	내 컴퓨터에서
+	One Flame Along Path	패스를 따른 단일 불꽃
+	Onion Skin	어니언 스킨
+	Opacity Jitter	불투명도 지터
+	Opacity must be between 0% and 100%.	불투명도는 0%에서 100% 사이여야 합니다.
+	Opacity Threshold	불투명도 한계값
+	Open a document to define variables.	변수를 정의하려면 문서를 여세요.
+	Open a document to select a color range.	색상 범위를 선택하려면 문서를 여세요.
+	Open a document to use the timeline.	타임라인을 사용하려면 문서를 여세요.
+	Open As	형식을 지정하여 열기
+	Open as smart object	스마트 오브젝트로 열기
+	Open As…	형식을 지정하여 열기…
+	Open color-less EXR as ACEScg	색 공간 정보 없는 EXR을 ACEScg로 열기
+	Open documents as tabs	문서를 탭으로 열기
+	Open Document…	열기…
+	Open EXR Parts…	EXR 파트 열기…
+	Open paths use centered strokes	열린 패스는 가운데 획을 사용합니다
+	Open Recent	최근 파일 열기
+	Open Recent is unavailable on the web	웹에서는 최근 파일 열기를 사용할 수 없습니다.
+	open source	오픈 소스
+	Open the release page to choose an installer for your system.	릴리스 페이지에서 시스템에 맞는 설치 프로그램을 선택하세요.
+	Opened {name}	{name} 열림
+	Opened {url}	{url}을(를) 열었습니다.
+	OpenGL	OpenGL
+	Opening	여는 중
+	Opening {name}	{name} 여는 중
+	Opening {name}…	{name} 여는 중…
+	Opening…	여는 중…
+	OpenType font	OpenType 글꼴
+	Optical	광학
+	Optimized	최적화
+	Option-click to define a source point to clone from	Option 키를 누른 채 클릭하여 복제 원본 지점 지정
+	Or set Preferences › Performance › Linux display server to X11: PhotoCraft then always starts under XWayland.	또는 환경 설정 › 성능 › Linux 디스플레이 서버를 X11로 설정하면 PhotoCraft가 항상 XWayland에서 시작됩니다.
+cameraRaw	Orange	주황
+	orange	주황
+document	Orientation	방향
+	Original Ratio	원본 비율
+	Ornaments	장식 문자
+	Other…	기타…
+	Out Black	출력 검정
+	Out From Center	중심에서 바깥쪽으로
+	Out Of Gamut	색상 범위 밖
+	Out of gamut for printing: click for the nearest printable color	인쇄 색역 밖: 클릭하면 가장 가까운 인쇄 가능한 색상으로 바뀝니다
+	Out White	출력 흰색
+	Outer Bevel	외부 경사
+	Outer Glow	외부 광선
+	Output Channel:	출력 채널:
+	Output Levels:	출력 레벨:
+	Output Settings	출력 설정
+	Output To	출력 위치
+	Overlay Color	오버레이 색상
+	Overlay Edge	가장자리 오버레이
+	Overlay Opacity	오버레이 불투명도
+	Overlay: Rule of Thirds	오버레이: 삼등분 법칙
+	Overprint	중복 인쇄
+	Override Pressure	필압 재정의
+	Override Rotation	회전 재정의
+	Override Tilt	기울기 재정의
+	Override Tilt X	X축 기울기 재정의
+	Override Tilt Y	Y축 기울기 재정의
+	Overscroll	캔버스 밖으로 스크롤
+	Package	패키지 만들기
+	Package…	패키지 만들기…
+	Paint Bucket Tool	페인트 통 도구
+	Paint Daubs	페인트 바르기
+	Paint over hair or fur on the image; Alt paints the other mode	이미지의 머리카락이나 털 위를 칠합니다. Alt는 다른 모드로 칠합니다
+	Paint Overlay	오버레이 칠하기
+	Paints from the document's opening state	문서를 열었을 때의 상태로 칠하기
+	Paints from the History panel's source state	작업 내역 패널의 소스 상태에서 칠합니다
+	Palette Knife	팔레트 나이프
+	Panel locations are saved in the workspace. Keyboard shortcuts, menus and toolbar are optional.	패널 위치는 작업 영역에 저장됩니다. 키보드 단축키, 메뉴 및 도구 모음은 선택 사항입니다.
+	Paper Brightness	종이 밝기
+	Paper Height	용지 높이
+	Paper Width	용지 너비
+	Paragraph Panel	단락 패널
+	Paragraph Styles Panel	단락 스타일 패널
+	Parallel	평행
+	Pass Through	통과
+	Paste Complete Stroke	전체 획 붙여넣기
+	Paste Fill	칠 붙여넣기
+	Paste in Place	같은 위치에 붙여넣기
+	Paste Into	선택 영역 안에 붙여넣기
+	Paste Layer Style	레이어 스타일 붙여넣기
+	Paste Lorem Ipsum	Lorem Ipsum 붙여넣기
+	Paste Outside	선택 영역 밖에 붙여넣기
+	Pasting from other apps is unavailable	다른 앱에서 붙여넣기를 사용할 수 없습니다
+	Patch	패치
+	Patch Tool	패치 도구
+	Patch:	패치:
+	Path Blur	패스 흐림 효과
+	Path Blur…	패스 흐림 효과…
+	Path operations	패스 작업
+	Path Selection Tool	패스 선택 도구
+	Paths to Illustrator	패스를 Illustrator로
+	Paths to Illustrator…	패스를 Illustrator로…
+	Pattern Dither	패턴 디더
+	Pattern Fill…	패턴 칠…
+	Pattern Overlay	패턴 오버레이
+	Pattern Overlay…	패턴 오버레이…
+	Pattern Preview	패턴 미리 보기
+	Pattern Size	패턴 크기
+	Pattern Stamp	패턴 스탬프
+	Pattern Stamp Tool	패턴 스탬프 도구
+	Patterns	패턴
+	Pattern…	패턴…
+	Pause For	일시 정지
+	Pause For:	일시 정지:
+	Pen Pressure	펜 압력
+	Pen Tilt	펜 기울기
+	Pencil Width	연필 폭
+	Per-document RAM limit (MB)	문서당 RAM 한도(MB)
+	Perceptual	지각적
+	Performance…	성능…
+	Perspective Crop	원근 자르기
+	Perspective Crop Tool	원근 자르기 도구
+	Perspective Warp	원근 뒤틀기
+	Perspective Warp is not active	원근 뒤틀기가 활성화되어 있지 않습니다
+	Perspective Warp: draw planes along the image's perspective, then switch to Warp	원근 뒤틀기: 이미지의 원근에 따라 평면을 그린 다음 뒤틀기로 전환하세요
+	Photo Filter	포토 필터
+	Photo Filter…	포토 필터…
+	Photocopy	복사
+	PhotoCraft	PhotoCraft
+	PhotoCraft can't reach the system clipboard in this session. On Wayland, a Flatpak sandbox hides the protocol that images from other apps are read through.	이 세션에서는 PhotoCraft가 시스템 클립보드에 접근할 수 없습니다. Wayland에서는 Flatpak 샌드박스가 다른 앱의 이미지를 읽는 데 쓰이는 프로토콜을 숨깁니다.
+	PhotoCraft Defaults	PhotoCraft 기본값
+	PhotoCraft found your keyboard shortcut set {set} from another image editor on this computer: {n} of its shortcuts differ from PhotoCraft's. Import it?	PhotoCraft가 이 컴퓨터에서 다른 이미지 편집기의 키보드 단축키 세트 {set}을(를) 찾았습니다. 단축키 {n}개가 PhotoCraft와 다릅니다. 가져오시겠습니까?
+	PhotoCraft is using the CPU image compositor. The window may still use your graphics adapter.	PhotoCraft가 CPU로 이미지를 합성하고 있습니다. 창 표시에는 그래픽 어댑터를 계속 사용할 수 있습니다.
+	PhotoCraft keeps retrying; until a save succeeds, preference changes are lost when it closes.	PhotoCraft가 계속 다시 시도합니다. 저장에 성공하기 전까지는 종료 시 환경 설정 변경 사항이 사라집니다.
+	PhotoCraft Manages Colors	PhotoCraft에서 색상 관리
+	PhotoCraft on GitHub	GitHub의 PhotoCraft
+	PhotoCraft Website	PhotoCraft 웹사이트
+	PhotoCraft website	PhotoCraft 웹사이트
+	PhotoCraft — an open-source, native image editor written in Rust.	PhotoCraft — Rust로 작성된 오픈 소스 네이티브 이미지 편집기.
+	PhotoCraft — Screen Color Picker	PhotoCraft — 화면 색상 선택기
+	Photography	사진
+	Photomerge	Photomerge
+	Photomerge…	Photomerge…
+	Pick a different document for each channel.	채널마다 다른 문서를 선택하십시오.
+	Pick a screen pixel or press Esc to cancel	화면 픽셀을 선택하거나 Esc를 눌러 취소
+	Pick Color From Image	이미지에서 색상 선택
+	Pick screen color	화면 색상 선택
+	Picture Frame	사진 프레임
+	Picture Frame…	사진 프레임…
+	Pillow Emboss	쿠션 엠보스
+	Pin bar position	막대 위치 고정
+	Pin Depth:	핀 깊이:
+	Pinch	오므리기
+	Pinch…	오므리기…
+	Pins	핀
+	Pixel	픽셀
+	Pixel Art	픽셀 아트
+	Pixel Art Preview	픽셀 아트 미리 보기
+	Pixel Aspect Ratio	픽셀 종횡비
+	Pixel Aspect Ratio Correction	픽셀 종횡비 보정
+	Pixel Grid	픽셀 격자
+	Pixel Layer	픽셀 레이어
+	Pixel Length:	픽셀 길이:
+	Pixel Replacement	픽셀 대체
+	Pixels/Centimeter	픽셀/센티미터
+	Pixels/Inch	픽셀/인치
+	Pixels:	픽셀:
+	Place Embedded	포함하여 가져오기
+	Place Embedded…	포함하여 가져오기…
+	Place Linked	연결하여 가져오기
+	Place Linked…	연결하여 가져오기…
+	Place Scale Marker	비율 마커 배치
+	Place Scale Marker…	비율 마커 배치…
+	Plane	평면
+	Planes	평면
+	Plaster	석고
+	Plastic Wrap	플라스틱 포장
+	Platform: {os} {arch}	플랫폼: {os} {arch}
+	Play selection	선택 항목 재생
+	Playback Options	재생 옵션
+	Playback Options…	재생 옵션…
+@plural	Played {n} step|Played {n} steps	단계 {n}개를 재생했습니다
+	Plug-ins…	플러그인…
+	Plugins	플러그인
+	Plugins…	플러그인…
+	Png	PNG
+	Point Curve	포인트 곡선
+	Point Curve Blue	파랑 포인트 곡선
+	Point Curve Green	초록 포인트 곡선
+	Point Curve Red	빨강 포인트 곡선
+	Point Sample	포인트 샘플
+	Point size	포인트 크기
+	Pointed	뾰족하게
+	Polar Coordinates	극좌표
+	Polar Coordinates…	극좌표…
+	Polar To Rectangular	극좌표를 직교좌표로
+	Polygonal Lasso Tool	다각형 올가미 도구
+	Pond Ripples	연못 잔물결
+	Portrait	세로 방향
+	Portrait, 4 x 6	세로, 4 x 6
+	Portrait, 5 x 7	세로, 5 x 7
+	Position and Size	위치 및 크기
+	Posterize…	포스터화…
+	PostScript (72 points/inch)	PostScript(72포인트/인치)
+	Precise	정밀하게
+	Preferences can't be saved	환경 설정을 저장할 수 없습니다.
+	Preferences saved	환경 설정을 저장했습니다.
+	Preferences were reset: {error}	환경 설정을 초기화했습니다: {error}
+	Presentation	프레젠테이션
+	Preserve Details	세부 정보 유지
+	Preserve details	세부 정보 유지
+	Preserve Transparency	투명도 유지
+	PRESET DETAILS	사전 설정 세부 정보
+	Preset Manager…	사전 설정 관리자…
+	Preset Name	사전 설정 이름
+	Preset Type	사전 설정 유형
+	Press keys	키를 누르세요
+	Pressure	압력
+	Pressure curve	필압 곡선
+	Pressure for Opacity	불투명도에 필압 사용
+	Pressure for Size	크기에 필압 사용
+	Prevent Auto-Nesting	자동 중첩 방지
+	Prevent auto-nesting in and out of Artboards and Frames	아트보드 및 프레임 안팎으로 자동 중첩 방지
+	Preview on canvas when reordering layers	레이어 순서 변경 시 캔버스에서 미리보기
+	Preview size	Preview size
+	Previous Brush	이전 브러시
+	Previous Document	이전 문서
+	Previous frame	이전 프레임
+	Previous note	이전 메모
+	previous reading kept; the last re-read failed: {reason}	이전 값을 유지합니다. 마지막으로 다시 읽기에 실패했습니다: {reason}
+	Prime105	105mm 단렌즈
+	Prime35	35mm 단렌즈
+	Print One Copy	한 부 인쇄
+	Print preview image	Print preview image
+	Print resolution	인쇄 해상도
+	Print Resolution:	인쇄 해상도:
+	Print Settings…	인쇄 설정…
+	Print Size	인쇄 크기
+	Printed to {path}	{path}(으)로 인쇄했습니다.
+	Printer Manages Colors	프린터에서 색상 관리
+	Printer Setup	프린터 설정
+	Printing Marks	인쇄 표시
+	Pro	프로
+	Pro (Dark)	프로(어둡게)
+	Pro (Light Gray)	프로(밝은 회색)
+	Pro (Light)	프로(밝게)
+	Pro (Medium Gray)	프로(중간 회색)
+	Pro Light	프로 밝게
+	Pro light	프로 밝게
+	Pro Light Gray	프로 밝은 회색
+	Pro light gray	프로 밝은 회색
+	Pro Light Gray Theme	프로 밝은 회색 테마
+	Pro Light Theme	프로 밝은 테마
+	Pro Medium	Pro Medium
+	Pro medium	프로 중간 회색
+	Pro Medium Gray	프로 중간 회색
+	Pro Medium Gray Theme	프로 중간 회색 테마
+	Pro photo	ProPhoto
+	Pro Theme	프로 테마
+	Profile	프로파일
+	Progressive	점진적
+	Promote	사용자 분할 영역으로 승격
+	Proof Colors	교정 색상
+	Proof Setup…	교정 설정…
+	ProPhoto RGB	ProPhoto RGB
+	Protect Detail	세부 정보 보호
+	Protect Foreground Color	전경색 보호
+	Protect skin tones	피부톤 보호
+	Protect Texture	텍스처 보호
+	Protect Tones	색조 보호
+	Protect:	보호:
+	Proximity Match	근접 일치
+	PSD	PSD
+	Pucker	오목하게
+	Pulled String Mode	당겨진 끈 모드
+	Pupil Size	동공 크기
+	Puppet Warp	퍼펫 뒤틀기
+	Puppet Warp is not active	퍼펫 뒤틀기가 활성화되어 있지 않습니다
+	Purge	메모리 비우기
+	Purity	순도
+cameraRaw	Purple	보라
+	Push Left	왼쪽으로 밀기
+	Put this command's shortcuts back as they were	이 명령의 단축키를 원래대로 되돌리기
+	Pyramids	피라미드
+	Quick Actions	빠른 작업
+	Quick Export as PNG	PNG로 빠르게 내보내기
+	Quick export format	빠른 내보내기 형식
+	Quick export location	빠른 내보내기 위치
+	Quick Mask	빠른 마스크
+	Quick Selection	빠른 선택
+	Quick Selection found nothing there	빠른 선택으로 해당 위치에서 아무것도 찾지 못했습니다
+	Quick Selection Tool	빠른 선택 도구
+	Quit	종료
+	Quit {app}	{app} 종료
+	Radial Blur	방사형 흐림 효과
+	Radial Blur…	방사형 흐림 효과…
+	Radius	반경
+cameraRaw	Radius	반경
+	Radius X	X 반경
+	Radius Y	Y 반경
+	Radius:	반경:
+	Ran script {name}	{name} 스크립트를 실행했습니다.
+	Random	임의
+	Randomize Length	길이 임의화
+	Randomize Shapes	모양 임의화
+	Rasterize Fill Content	칠 내용 래스터화
+	Rasterize Layer	레이어 래스터화
+	Rasterize Layer Style	레이어 스타일 래스터화
+	Rasterize Layers	레이어 래스터화
+	Rasterize Shape	모양 래스터화
+	Rasterize Smart Object	스마트 오브젝트 래스터화
+	Rasterize svg groups deeper than	이 깊이보다 깊은 SVG 그룹 래스터화
+	Rasterize Type	문자 래스터화
+	Rasterize Type Layer	문자 레이어 래스터화
+	Rate	속도
+	RAW Defaults	RAW 기본값
+	Raw Defaults	RAW 기본값
+	RAW Defaults…	RAW 기본값…
+	Raw Defaults…	RAW 기본값…
+	RAW Develop	RAW 현상
+	RAW Develop ({name})	RAW 현상 ({name})
+	RAW Develop Filter	RAW 현상 필터
+	RAW Develop Filter ({layer})	RAW 현상 필터 ({layer})
+	RAW Develop Filter…	RAW 현상 필터…
+	RAW Develop isn't open	RAW 현상가 열려 있지 않습니다
+	Reading	읽는 중
+	Reading…	읽는 중…
+	Real-Time Refinement	실시간 다듬기
+	Recent file count	최근 파일 수
+	Recent files	최근 파일
+	Recent fonts	최근 글꼴
+	Recently Used	최근 사용
+	Recently Used Colors	최근 사용한 색상
+	Reconstruct	재구성
+	Reconstruct All	모두 복원
+	Record Measurements	측정값 기록
+	Record ● a sequence of edits, then play ▶ it on any document.	연속된 편집을 ● 기록한 다음 원하는 문서에서 ▶ 재생하세요.
+	Recover on launch	시작 시 복구
+	Recovered {name}	{name}을(를) 복구했습니다.
+	Recovery	복구
+	Rectangle	사각형
+	Rectangular Marquee Tool	사각형 선택 윤곽 도구
+	Rectangular Selection	사각형 선택
+	Rectangular To Polar	직교좌표를 극좌표로
+cameraRaw	Red	빨강
+layerLabel	Red	빨강
+	red	빨강
+	Red Cyan	빨강/사이안
+	Red Eye	적목 현상
+	Red Eye Tool	적목 현상 도구
+	Red Primary	빨강 원색
+	Redefine style by current selection	현재 선택으로 스타일 재정의
+	Redrawing	다시 그리는 중
+	Reds	빨강 계열
+	Reduce Color Noise	색상 노이즈 감소
+	Reduce Noise…	노이즈 감소…
+	Reference point location	기준점 위치
+	Refine Edge	가장자리 다듬기
+	Refine Edge Brush (R)	가장자리 다듬기 브러시 (R)
+	Refine Edge Brush Tool	가장자리 다듬기 브러시 도구
+	Refine Hair	머리카락 다듬기
+	Refine Hair needs hair detection, which isn't available yet	머리카락 다듬기에는 머리카락 감지가 필요하지만 아직 사용할 수 없습니다
+	Refine Mode	다듬기 모드
+	Refine Strokes	다듬기 획
+	Reflect	반사
+	Reflected Gradient	반사 그레이디언트
+	Registration Marks	맞춤 표시
+fontWeight	Regular	보통
+	Release Clipping Mask	클리핑 마스크 해제
+	Relief	양각
+	Relight…	다시 조명…
+	Relink to File	파일에 다시 연결
+	Relink to File…	파일에 다시 연결…
+	Reload Frame	프레임 다시 불러오기
+	Remember Settings	설정 기억
+	Remember this choice for future images	이후 이미지에도 이 선택 기억
+	Remember to turn off the printer's own color management in Print Settings…	인쇄 설정에서 프린터 자체의 색상 관리를 끄세요…
+	Remember workspace changes	작업 영역 변경 사항 기억
+	Remove after each stroke	획마다 제거
+	Remove All Pins	모든 핀 제거
+	Remove Black Matte	검정 매트 제거
+	Remove from Favorites	즐겨찾기에서 제거
+	Remove from Recent	최근 항목에서 제거
+	Remove Jpeg Artifact	JPEG 가공물 제거
+	Remove pair	쌍 제거
+	Remove Planes	평면 제거
+	Remove stop	색상 정지점 제거
+	Remove Tool	제거 도구
+	Remove variable	변수 제거
+	Remove Warp Split	뒤틀기 분할 제거
+	Remove White Matte	흰색 매트 제거
+	Remove {name} from Recent	최근 항목에서 {name} 제거
+	Rename Brush	브러시 이름 바꾸기
+	Rename Brush…	브러시 이름 바꾸기…
+	Rename Channel…	채널 이름 바꾸기…
+	Rename Group	그룹 이름 바꾸기
+	Rename Layer	레이어 이름 바꾸기
+	Rename Layer Comp	레이어 구성 이름 바꾸기
+	Rename Layer…	레이어 이름 바꾸기…
+	Rename Path…	패스 이름 바꾸기…
+	Rename Tool Preset	도구 사전 설정 이름 바꾸기
+	Rename Tool Preset…	도구 사전 설정 이름 바꾸기…
+	Render	렌더
+	Render Video	비디오 렌더링
+	Render Video…	비디오 렌더링…
+	Rendering Mode	렌더링 모드
+	Rendering mode	렌더링 모드
+	Reorder Layer	레이어 순서 변경
+	Replace	대치
+	Replace All Missing Fonts	누락된 모든 글꼴 대체
+	Replace Color	색상 대체
+	Replace Color…	색상 대체…
+	Replace Contents	내용 대체
+	Replace Contents…	내용 대체…
+	Replace Contours…	윤곽선 바꾸기…
+	Replace Footage	영상 대체
+	Replace Footage…	영상 대체…
+	Replace Image…	이미지 바꾸기…
+	Replace it with this document, or cancel and use File › Save As to keep both.	이 문서로 대치하거나, 취소하고 파일 › 다른 이름으로 저장을 사용해 둘 다 보관하세요.
+	Replace Swatches…	색상 견본 바꾸기…
+	Report an Issue	문제 신고
+	Resample	리샘플링
+	Reset Alignment	정렬 초기화
+	Reset All Locked Settings	모든 잠긴 설정 재설정
+	Reset All to Defaults	모두 기본값으로 초기화
+	Reset All Tools	모든 도구 초기화
+	Reset all tools to their default settings?	모든 도구를 기본 설정으로 초기화하시겠습니까?
+	Reset bar position	막대 위치 재설정
+	Reset GPU Backend	GPU 백엔드 초기화
+	Reset Preferences	환경 설정 초기화
+	Reset Section	섹션 초기화
+	Reset Swatches	색상 견본 재설정
+	Reset the brush to the defaults	브러시를 기본값으로 초기화
+	Reset the crop box, image rotation, and aspect ratio settings	자르기 프레임, 이미지 회전 및 종횡비 재설정
+	Reset to Default	기본값으로 되돌리기
+	Reset to defaults	기본값으로 초기화
+	Reset Tool	도구 초기화
+	Reset Transform	변형 초기화
+	Reset View	보기 재설정
+	Reset Workspace	작업 영역 초기화
+	Resize image during place	가져올 때 이미지 크기 조절
+	Resize Windows to Fit	창 크기 맞추기
+	Resolution: {dpi} pixels/inch	해상도: {dpi}픽셀/인치
+	Resolve Missing Fonts	누락된 글꼴 해결
+	Resolve Missing Fonts…	누락된 글꼴 해결…
+	Response curve	응답 곡선
+	Restore	이전 크기로 복원
+	Restore All	모두 복원
+	Restore All Frames	모든 프레임 복원
+	Restore Defaults	기본값 복원
+	Restore Frame	프레임 복원
+	Restore Original Edge	원래 가장자리 복원
+	Restore original size	원래 크기 복원
+	Restrictive (Web)	제한됨(웹)
+	Reticulation	그물화
+	Retry GPU	GPU 다시 사용
+	Retry GPU requires a restart. Save your work first.	GPU를 다시 사용하려면 다시 시작해야 합니다. 먼저 작업을 저장하세요.
+	Retry GPU tries the graphics processor again now.	GPU 다시 사용을 누르면 바로 그래픽 프로세서를 다시 시도합니다.
+	Retry saving presets	사전 설정 저장 다시 시도
+	Reveal All	모두 나타내기
+	Reveal in Explorer	파일 탐색기에서 보기
+	Reveal Selection	선택 영역 표시
+	Reverse	순서 뒤집기
+	Revert “{name}” to the last saved version? Your changes will be lost.	“{name}”을(를) 마지막으로 저장한 버전으로 되돌릴까요? 변경 사항이 사라집니다.
+	Rgb	RGB
+	RGB Sliders	RGB 슬라이더
+	RGB Spectrum	RGB 스펙트럼
+	Ridges	융기 수
+	Right align text	텍스트 오른쪽 정렬
+	Right click with painting tools	페인팅 도구에서 오른쪽 클릭
+	Right Edges	오른쪽 가장자리
+	Right-to-left paragraph direction	오른쪽에서 왼쪽 단락 방향
+	Rigid	고정
+	Ring	고리
+	Ring - Double	링 - 이중
+	Ripple	잔물결
+	Ripple Magnitude	잔물결 진폭
+	Ripple Size	잔물결 크기
+	Ripple…	잔물결…
+	Rise	상승
+	Rolling Slope - Descending	구르는 경사 - 내림차순
+	Rope	밧줄
+	Roses	장미
+	Rotate 180°	180° 회전
+	Rotate 90° Clockwise	시계 방향으로 90° 회전
+	Rotate 90° Counter Clockwise	시계 반대 방향으로 90° 회전
+	Rotate View	보기 회전
+	Rotate View Left	보기를 왼쪽으로 회전
+	Rotate View Right	보기를 오른쪽으로 회전
+	Rotate View Tool	보기 회전 도구
+	Rotate view with trackpad	트랙패드로 보기 회전
+	Rotation Adaptation	회전 적응
+	Rough Pastels	거친 파스텔
+	Roughness	거칠기
+cameraRaw	Roughness	거칠기
+	Round	원형
+	Rounded Steps	둥근 계단
+	Roundness	원형률
+cameraRaw	Roundness	원형률
+	Roundness Jitter	원형률 지터
+	Row Order	행 순서
+	Rule of Thirds	삼등분 법칙
+	Ruler Tool	눈금자 도구
+	Same folder	같은 폴더
+	Sample a pixel anywhere on the screen	화면의 아무 픽셀에서 색상 추출
+	Sample All Layers	모든 레이어 샘플링
+	Sample content from part of the image and use it to fill a small area	이미지의 일부에서 내용을 샘플링하여 작은 영역 채우기
+	Sample Size:	샘플 크기:
+	Sample:	샘플:
+	Sample: foreground color	샘플: 전경색
+	Sampled Colors	샘플링한 색상
+	Sampling Area	샘플링 영역
+	Sampling Area Options	샘플링 영역 옵션
+	Sampling Area Overlay	샘플링 영역 오버레이
+	Sampling Brush Tool	샘플링 브러시 도구
+	Sampling: Background Swatch	샘플링: 배경색 견본
+	Sampling: Continuous	샘플링: 연속
+	Sampling: Once	샘플링: 한 번
+	Sans Serif	산세리프
+	Sat	채도
+	Satin	새틴
+	Satin…	새틴…
+	Saturate	채도 증가
+cameraRaw	Saturation	채도
+	Saturation Jitter	채도 지터
+	Save a list of these shortcuts as a web page	이 단축키 목록을 웹 페이지로 저장
+	Save Actions…	액션 저장…
+	Save As Preset	사전 설정으로 저장
+	Save canceled	저장이 취소되었습니다
+	Save Contours…	윤곽선 저장…
+	Save Default Type Styles	기본 문자 스타일 저장
+	Save failed: {error}	저장 실패: {error}
+	Save for Web (Legacy)	웹용으로 저장(기존 방식)
+	Save for Web (Legacy)…	웹용으로 저장(기존 방식)…
+	Save Full-Size Composite in .pcraft Files	.pcraft 파일에 전체 크기 합성 이미지 저장
+	Save HTML and Images	HTML 및 이미지 저장
+	Save Image Pyramid	이미지 피라미드 저장
+	Save in background	백그라운드에서 저장
+	Save Path	패스 저장
+	Save Pixel Aspect Ratio	픽셀 종횡비 저장
+	Save selection as channel	선택 영역을 채널로 저장
+	Save Settings…	설정 저장…
+	Save Set…	세트 저장…
+	Save the changes to this set	이 세트에 변경 사항 저장
+	Save the settings to each raw's sidecar without opening it	각 Raw의 사이드카 파일에 설정을 저장하고 열지 않습니다
+	Save these settings as a Camera Raw .xmp file	이 설정을 Camera Raw .xmp 파일로 저장
+	Save these shortcuts as a .kys file	이 단축키를 .kys 파일로 저장
+	Save these shortcuts as a new set	이 단축키를 새 세트로 저장
+	Save Transparency	투명도 저장
+	Save your work and restart PhotoCraft to retry GPU acceleration. CPU rendering remains active for this session.	작업을 저장하고 PhotoCraft를 다시 시작하면 GPU 가속을 다시 시도합니다. 현재 세션에서는 CPU 렌더링을 계속 사용합니다.
+	Saved a copy as {path}	사본을 {path}(으)로 저장했습니다.
+	Saved contours to {file}	윤곽선을 {file}에 저장했습니다
+@plural	Saved for Web: {n} file|Saved for Web: {n} files	웹용으로 저장됨: 파일 {n}개
+	Saved RAW Develop settings to {file}	RAW 현상 설정을 {file}에 저장했습니다
+	Saved {name}	{name} 저장됨
+@plural	Saved {n} action to {file}|Saved {n} actions to {file}	{file}에 액션 {n}개를 저장했습니다
+@plural	Saved {n} color to {file}|Saved {n} colors to {file}	{file}에 색상 {n}개 저장
+	Saved {path}; image assets: {n} in {dir}	{path} 저장 완료 · 이미지 에셋: {dir}에 {n}개
+	Saving brush presets… Keep this tab open until saving finishes.	브러시 사전 설정 저장 중… 저장이 끝날 때까지 이 탭을 열어 두세요.
+	Saving {name}	{name} 저장 중
+	Saving {percent}	저장 중 {percent}
+	Sawtooth 1	톱니 1
+	Scale Effects	효과 크기 조절
+	Scale Effects…	효과 크기 조절…
+	Scale Factor	비율 계수
+	Scale or rotate the moved area, then press {key}	이동한 영역의 크기를 조절하거나 회전한 다음 {key} 키를 누르세요
+	Scale to Fit Media	용지에 맞게 크기 조절
+	Scale Units	비율 단위
+	Scale:	비율:
+	Scaling	비율
+	Scallops	조개 모양
+	Scatter	분산
+	Scattering	분산
+	Scope	범위
+	Scratch disks	스크래치 디스크
+	Scratch Size Limit (MB, 0 = No Limit)	임시 디스크 크기 제한(MB, 0 = 제한 없음)
+	Scratch Sizes	스크래치 크기
+	Scratch: {size}	스크래치: {size}
+	Screen resolution	화면 해상도
+	Script	스크립트
+	Script Events Manager	스크립트 이벤트 관리자
+	Script Events Manager…	스크립트 이벤트 관리자…
+	Scroll All Windows	모든 창 스크롤
+	Scroll menu down	메뉴 아래로 스크롤
+	Scroll menu up	메뉴 위로 스크롤
+	Scroll to zoom	스크롤하여 확대/축소
+	Scrubby slider acceleration	드래그 슬라이더 가속
+	Scrubby Zoom	스크러비 확대/축소
+	Seafoam	바다 거품색
+	Search Brushes	브러시 검색
+	Search commands	명령 검색
+	Search commands, tools and panels	명령, 도구 및 패널 검색
+	Search commands, tools and panels…	명령, 도구 및 패널 검색…
+	Search fonts	글꼴 검색
+	Search menus	메뉴 검색
+	Search settings…	설정 검색…
+	Search…	검색…
+	seconds	초
+	Seed	난수 시드
+	Select a preset aspect ratio or crop size	사전 설정 종횡비 또는 자르기 크기 선택
+	Select a type layer or click into text to insert glyphs	글리프를 삽입하려면 문자 레이어를 선택하거나 텍스트 안을 클릭하세요
+	Select a type layer to edit its character and paragraph settings.	문자 및 단락 설정을 편집하려면 문자 레이어를 선택하세요.
+	Select All Layers	모든 레이어 선택
+	Select an action first	먼저 액션을 선택하세요
+	Select and Mask	선택 및 마스크
+	Select and Mask was closed: another layer was selected	선택 및 마스크가 닫혔습니다: 다른 레이어가 선택되었습니다
+	Select and Mask was closed: its document is no longer the active one	선택 및 마스크가 닫혔습니다: 해당 문서가 더 이상 활성 문서가 아닙니다
+	Select and Mask…	선택 및 마스크…
+	Select Bottom Layer	맨 아래 레이어 선택
+	Select Custom Color…	사용자 지정 색상 선택…
+	Select Data Points	데이터 포인트 선택
+	Select Data Points…	데이터 포인트 선택…
+	Select Inverse	선택 영역 반전
+	Select Layer	레이어 선택
+	Select Layer Above	위 레이어 선택
+	Select Layer Below	아래 레이어 선택
+	Select Layer Under Cursor	커서 아래 레이어 선택
+	Select Linked Layers	연결된 레이어 선택
+	Select Subject	피사체 선택
+	Select text to apply a character style	문자 스타일을 적용하려면 텍스트를 선택하세요
+	Select the crop presets to delete	삭제할 자르기 사전 설정을 선택하십시오
+	Select the crop presets to delete:	삭제할 자르기 사전 설정을 선택하십시오:
+	Select Top Layer	맨 위 레이어 선택
+@id	select.all	모두 선택
+	Selected	선택됨
+	Selected Areas	선택 영역
+	Selected Artboards	선택한 아트보드
+	Selected at launch: {backend}	시작 시 선택된 백엔드: {backend}
+	Selection Edges	선택 영역 가장자리
+	Selection Preview:	선택 영역 미리 보기:
+	Selections	선택 영역
+	Selective Color	선택 색상
+	Selective Color…	선택 색상…
+	SemiBold	약간 굵게
+fontWeight	SemiBold	반굵게
+	Send the selected pin backward	선택한 핀 뒤로 보내기
+	Sent to the printer ({spooler})	프린터로 전송했습니다({spooler}).
+	Sepia	세피아
+	Serif	세리프
+	Sessions only	세션만
+	Set additional Crop options	추가 자르기 옵션 설정
+	Set additional smoothing options	추가 매끄럽게 옵션 설정
+	Set background color	배경색 설정
+	Set Black Point	검은점 설정
+	Set Colors	색상 설정
+	Set deleted.	세트를 삭제했습니다.
+	Set foreground color	전경색 설정
+	Set GPU Memory in Preferences › Performance to what your graphics card can hold, at most 3/8 of its memory. Automatic follows Memory Usage, within a quarter of this computer's memory and 3/8 of the card's, and doesn't count the document against a card whose memory is known. The status bar shows GPU Memory Full while they don't fit.	환경 설정 › 성능에서 GPU 메모리를 그래픽 카드가 감당할 수 있는 양으로 설정하세요(최대 카드 메모리의 3/8). 자동은 메모리 사용량을 따르며, 이 컴퓨터 메모리의 4분의 1과 카드 메모리의 3/8 이내이고, 메모리를 알 수 있는 카드에서는 문서를 차감하지 않습니다. 맞지 않는 동안 상태 표시줄에 GPU 메모리 부족이 표시됩니다.
+	Set horizontal skew	가로 기울이기 설정
+	set in Print Settings…	인쇄 설정에서 지정…
+	Set Measurement Scale	측정 비율 설정
+	Set Measurement Scale…	측정 비율 설정…
+	set name	세트 이름
+	Set Neutral Gray Point	중성 회색점 설정
+	Set painting symmetry options	페인팅 대칭 옵션 설정
+	Set saved.	세트를 저장했습니다.
+	Set shape fill type	모양 채우기 유형 설정
+	Set shape stroke type	모양 획 유형 설정
+	Set the aspect ratio for the crop box	자르기 프레임의 종횡비 설정
+	Set the overlay options for the Crop Tool	자르기 오버레이 옵션 설정
+	Set the overlay options for the Crop tool	자르기 도구의 오버레이 옵션 설정
+	Set the text color	텍스트 색상 설정
+	Set the tone sliders from the image	이미지에서 톤 슬라이더 설정
+	Set vertical skew	세로 기울이기 설정
+	Set White Point	흰점 설정
+	Sets the source for the history brush	작업 내역 브러시의 소스를 설정합니다
+	Settings from {name}	{name}의 설정
+	Settings from {name}; {count} not supported: {names}	{name}의 설정; {count}개 미지원: {names}
+	Shadow	어두운 영역
+	Shadow Amount	어두운 영역 양
+	Shadow Clipping Warning (U)	어두운 영역 클리핑 경고 (U)
+	Shadow Color	그림자 색상
+	Shadow Intensity	어두운 영역 강도
+	Shadow Mode	그림자 모드
+	Shadow Opacity	그림자 불투명도
+	Shadow Radius	어두운 영역 반경
+	Shadow Tint	그림자 색조
+	Shadow Tone	어두운 영역 색조
+cameraRaw	Shadows	어두운 영역
+	Shadows up to:	어두운 영역 끝:
+	Shadows/Highlights	어두운 영역/밝은 영역
+	Shadows/Highlights…	어두운 영역/밝은 영역…
+	Shallow	얕게
+	Shape Blur	모양 흐림 효과
+	Shape Blur…	모양 흐림 효과…
+	Shape Dynamics	모양 변화
+	Shape Layer	모양 레이어
+	Shapes can't use patterns yet	모양에는 아직 패턴을 사용할 수 없습니다
+	Sharp	선명하게
+	Sharpen	선명 효과
+	Sharpen Amount	선명 효과 양
+	Sharpen Detail	선명 효과 세부 묘사
+	Sharpen Details	세부 묘사 선명하게
+	Sharpen Edges	가장자리 선명하게
+	Sharpen for	선명 효과 대상
+	Sharpen Masking	선명 효과 마스크
+	Sharpen More	더 선명하게
+	Sharpen Radius	선명 효과 반경
+	Sharpen Tool	선명 효과 도구
+	Sharpening	선명 효과
+	Shear	전단
+	Shear…	전단…
+	Shell Lower	아래쪽 조개껍데기
+	Shell Upper	위쪽 조개껍데기
+	Shift Edge	가장자리 이동
+	Shine	광택
+	shortcut	단축키
+	Shortcut removed.	단축키를 제거했습니다.
+	Show All Fonts	모든 글꼴 표시
+	Show All Menu Items	모든 메뉴 항목 표시
+	Show Altered Video	수정된 비디오 표시
+	Show Backdrop	배경 표시
+	Show bounding box when dragging layer	레이어를 드래그할 때 테두리 상자 표시
+	Show canvas dots	캔버스 점 표시
+	Show channels in color	채널을 색상으로 표시
+	Show Cropped Area	잘린 영역 표시
+	Show crosshair in brush tip	브러시 끝에 십자선 표시
+	Show dialog during playback	재생 중 대화 상자 표시
+	Show Edge	가장자리 표시
+	Show extension panels	확장 패널 표시
+	Show Extras Options	추가 표시 옵션
+	Show Extras Options…	추가 표시 옵션…
+	Show Favorite Fonts	즐겨찾는 글꼴 표시
+	Show file name in title	제목에 파일 이름 표시
+	Show Font Classes	글꼴 분류 표시
+	Show font names in english	글꼴 이름을 영어로 표시
+	Show highlight on rollover	롤오버 시 강조 표시
+	Show home recent files	홈 화면에 최근 파일 표시
+	Show hover bounds from Layers	레이어 패널에서 마우스를 올릴 때 경계 표시
+	Show in Explorer	파일 탐색기에서 보기
+	Show Lab Color Readouts	Lab 색상 값 표시
+	Show layer bounds on hover	마우스를 올리면 레이어 경계 표시
+	Show layer mask badges	레이어 마스크 배지 표시
+	Show Layers	레이어 표시
+	Show menu colors	메뉴 색상 표시
+	Show New Snapshot Dialog by Default	기본적으로 새 스냅샷 대화 상자 표시
+	Show only crosshair while painting	칠하는 동안 십자선만 표시
+	Show or hide the Notes panel	메모 패널 표시 또는 숨기기
+	Show Original	원본 표시
+	Show Overlay	오버레이 표시
+	Show Red at 3 o'clock	빨강을 3시 방향에 표시
+	Show Sampling Area	샘플링 영역 표시
+	Show Sampling Ring	샘플링 링 표시
+	Show Selected Region	선택한 영역 표시
+	Show Similar Fonts	비슷한 글꼴 표시
+	Show Skin Tone Indicator	피부색 표시기 표시
+	Show slice numbers	분할 영역 번호 표시
+	Show Styles	스타일 표시
+	Show the layer mask as an overlay	레이어 마스크를 오버레이로 표시
+	Show the layer's effects  ({key}-click: all layers)	레이어 효과 표시  ({key} 키를 누른 채 클릭: 모든 레이어)
+	Show the layer's effects and Smart Filters  ({key}-click: all layers)	레이어 효과 및 스마트 필터 표시  ({key}+클릭: 모든 레이어)
+	Show tooltips	도구 설명 표시
+	Show Transform Controls	변형 컨트롤 표시
+	Show transformation values	변형 값 표시
+	Show Variable Fonts	가변 글꼴 표시
+	Show Vectorscope	벡터스코프 표시
+	Show/Hide All Panels	모든 패널 표시/숨기기
+	Show/Hide Panels	패널 표시/숨기기
+	Shrinkwrap Canvas on Save	저장 시 캔버스를 내용에 맞게 축소
+	Sides	변의 수
+	Sides:	변의 수:
+	Similar	유사한 항목
+	Simple	단순
+	Simulate Pressure	압력 시뮬레이션
+	Sine	사인파
+	Single Column Marquee Tool	단일 열 선택 윤곽 도구
+	Single Row Marquee Tool	단일 행 선택 윤곽 도구
+cameraRaw	Size	크기
+	Size Jitter	크기 지터
+	Skewness	왜도
+	Skip transform when placing	가져올 때 변형 건너뛰기
+	Sky	하늘
+	Slab Serif	슬래브 세리프
+	Slant	기울기
+	Slice color	분할 영역 색상
+	Slice Options	분할 영역 옵션
+	Slice Options…	분할 영역 옵션…
+	Slice Select Tool	분할 영역 선택 도구
+	Slice Tool	분할 영역 도구
+	Slices are locked (View › Lock Slices)	분할 영역이 잠겨 있습니다(보기 › 분할 영역 잠금)
+	Slices From Guides	안내선에서 분할 영역 만들기
+	Small Thumbnails	작은 썸네일
+	Smart Blur	고급 흐림 효과
+	Smart Blur…	고급 흐림 효과…
+	Smart Filter	스마트 필터
+	Smart Filters	스마트 필터
+	Smart guide color	고급 안내선 색상
+	Smart Guides	고급 안내선
+	Smart Object	스마트 오브젝트
+	Smart Object Layer	스마트 오브젝트 레이어
+	Smart Objects	스마트 오브젝트
+	Smart Radius	고급 반경
+	Smart Sharpen	고급 선명 효과
+	Smart Sharpen…	고급 선명 효과…
+	Smooth	부드럽게
+curves	Smooth	매끄럽게
+	Smooth the curve values	곡선 값을 매끄럽게 하기
+	Smoothing	매끄럽게
+	Smoothness	매끄러움
+	Smooth…	매끄럽게…
+	Smudge	손가락
+	Smudge Stick	문지르기 막대
+	Smudge Tool	손가락 도구
+	Snap	스냅
+	Snap To	스냅 대상
+	Snap to Origin	원점에 스냅
+	Snap vector tools and transforms to pixel grid	벡터 도구 및 변형을 픽셀 격자에 맞추기
+	Snapshot 1	스냅샷 1
+	Snowflakes	눈송이
+	Soft dark	소프트 다크
+	Soft Dark Theme	소프트 다크 테마
+	Soft light	소프트 라이트
+	Soft Light Theme	소프트 라이트 테마
+	Soften	부드럽게 하기
+	Software	소프트웨어
+	Software adapter	소프트웨어 어댑터
+	Solarize	과대 노출
+	Solarized	Solarized
+	Solarized Dark	Solarized 어둡게
+	Solarized dark	Solarized 어두움
+	Solarized Dark Theme	Solarized 어두운 테마
+	Solid	실선
+	Solid Color	단색
+	Solid Color…	단색…
+	Solid Front Faces	앞면 단색
+	Solidity:	견고도:
+	Some brush presets could not be loaded	일부 브러시 사전 설정을 불러오지 못했습니다
+	Some layers, pixels or masks could not be read. Do you want to continue opening it?	일부 레이어, 픽셀 또는 마스크를 읽을 수 없습니다. 계속 여시겠습니까?
+	Some settings could not be saved; the raws stay open	일부 설정을 저장할 수 없습니다. Raw 파일은 열린 상태로 유지됩니다
+	Sort By Name	이름순 정렬
+	Source	원본
+	Source Files	소스 파일
+	Source Layer	소스 레이어
+	Source: not set ({key}-click with Clone Stamp)	원본: 설정되지 않음(복제 도장으로 {key} 키를 누른 채 클릭)
+	Source: set	원본: 설정됨
+	Source: {name}	원본: {name}
+	Space	스페이스
+	Space After	단락 뒤 간격
+	Space Before	단락 앞 간격
+	Sparkle	반짝임
+	Spatter	튀기기
+	Specify Channels:	채널 지정:
+	Spell check complete.	맞춤법 검사를 완료했습니다.
+	Spherize…	구형화…
+	Spin	회전
+	Spin Blur	회전 흐림 효과
+	Spin Blur…	회전 흐림 효과…
+	Split Channels	채널 분할
+	Split Warp Crosswise	뒤틀기 십자로 분할
+	Split Warp Horizontally	뒤틀기 가로로 분할
+	Split Warp Vertically	뒤틀기 세로로 분할
+	Split:	분할:
+	Sponge	스폰지
+	Sponge Tool	스폰지 도구
+	Spot	스폿
+	Spot Healing Brush	스팟 복구 브러시
+	Spot Healing Brush Tool	스팟 복구 브러시 도구
+	Sprayed Strokes	스프레이 획
+	Spread	확산
+	Sprinkles	흩뿌리기
+	Square, 12 x 12	정사각형, 12 x 12
+	Square, 5 x 5	정사각형, 5 x 5
+	Squareness	직각 유지
+	Squeeze	압축
+	Srgb	sRGB
+	sRGB IEC61966-2.1	sRGB IEC61966-2.1
+	Stack Mode	스택 모드
+	Stagger	엇갈림
+	Stamp Down	아래 레이어에 병합 사본 만들기
+	Stamp Visible	보이는 레이어의 병합 사본 만들기
+	Standard Deviation	표준 편차
+	Standard Screen Mode	표준 화면 모드
+	Star ratio	별 비율
+	Star Ratio:	별 비율:
+	Stars	별
+	Start Recording	기록 시작
+	Start X	시작 X
+	Start Y	시작 Y
+	Starting serial	시작 일련번호
+	Statistics…	통계…
+	Std Dev:	표준 편차:
+	Step Backward	한 단계 뒤로
+	Step by Step	단계별
+	Step Forward	한 단계 앞으로
+	Step {step} ({id}) failed: {error}	{step}단계({id}) 실패: {error}
+	Step {step} is waiting for its dialog	{step}단계가 대화 상자를 기다리고 있습니다
+	Stop	정지
+	Stop Color	정지점 색상
+	Stop playing/recording	재생/기록 중지
+	Stop Recording	기록 중지
+	Stops	색상 정지점
+	Straighten	수평 맞추기
+	Straighten Layer	레이어 수평 맞추기
+	Straighten the image by drawing a line on it	이미지에 선을 그려 수평 맞추기
+	Strength:	강도:
+	Stroke	획
+	Stroke Catch-up	획 따라잡기
+	Stroke color	획 색상
+	Stroke Detail	획 세부 묘사
+	Stroke Direction	획 방향
+	Stroke Length	획 길이
+	Stroke Options	획 옵션
+	Stroke Path	패스에 획 적용
+	Stroke path with brush	브러시로 패스 획 그리기
+	Stroke Path…	패스 획…
+	Stroke Pressure	획 압력
+	Stroke Size	획 크기
+	Stroke Width	획 폭
+	Stroke:	획:
+	Strokes	획
+	Strokes to remove: {n} (Enter applies, Esc cancels)	제거할 획: {n} (Enter 적용, Esc 취소)
+	Stroke…	획…
+	Strong	강하게
+	Structure:	구조:
+	Studio (Dark)	스튜디오(어둡게)
+	Studio (Light)	스튜디오(밝게)
+	Studio Light	Studio Light
+	Studio light	스튜디오 밝게
+	Studio Light Theme	스튜디오 밝은 테마
+	Studio Theme	스튜디오 테마
+	Style Options	스타일 옵션
+	Style Options…	스타일 옵션…
+	Style {name} saved	{name} 스타일을 저장했습니다
+	Style: Normal	스타일: 표준
+	Stylistic Alternates	스타일 대체 글리프
+	Stylization	스타일화
+	Stylized dabs from a history state	작업 내역 상태에서 양식화된 찍기
+	Stylus Wheel	스타일러스 휠
+	Subdivisions	하위 분할
+	Subject	피사체
+	Subtract from Sample	샘플에서 빼기
+	Subtract from selection  ({key})	선택 영역에서 빼기  ({key})
+	Subtract Front Shape	앞쪽 모양 빼기
+	Subtract Mask from Selection	선택 영역에서 마스크 빼기
+	Subtract Shapes at Overlap	겹치는 모양 제외
+	Suggestions:	제안:
+	Summarize…	요약…
+	Summation	합계
+	Surface Blur	표면 흐림 효과
+	Surface Blur…	표면 흐림 효과…
+	Swaps height and width	높이와 너비 바꾸기
+	Swash	스와시
+	Swatches	색상 견본
+	Switch between free transform and warp modes	자유 변형과 뒤틀기 모드 간 전환
+	Switch Foreground and Background Colors	전경색과 배경색 전환
+	Switch Foreground and Background Colors (X)	색상 교환 (X)
+	Switch theme	테마 전환
+	Switched to CPU rendering	CPU 렌더링으로 전환했습니다
+	Symbols	기호
+	Symmetry Off	대칭 끔
+	System Info	시스템 정보
+	System Info…	시스템 정보…
+	System title bar	시스템 제목 표시줄
+	Take the shortcut from the other command and select it	다른 명령에서 단축키를 빼고 그 명령 선택
+	Taper	끝 가늘게
+	Targa Options	Targa 옵션
+	Target Channel 3	채널 3 지정
+	Target Channel 4	채널 4 지정
+	Target Channel 5	채널 5 지정
+	Target Channel 6	채널 6 지정
+	Target Channel 7	채널 7 지정
+	Target Channel 8	채널 8 지정
+	Target Channel 9	채널 9 지정
+	Target Composite Channel	합성 채널 지정
+	Target Path	대상 패스
+	Target X	대상 X
+	Target Y	대상 Y
+	Teal Orange	청록과 주황
+	Technique	기법
+cameraRaw	Temperature	색온도
+	Temporary	임시
+	Tetrahedral	사면체
+	Text engine	텍스트 엔진
+	Text file	텍스트 파일
+	Text Position:	텍스트 위치:
+	Text Replacement	텍스트 대체
+cameraRaw	Texture	텍스처
+	Texture Coverage	텍스처 적용 범위
+	Texture Each Tip	브러시 끝마다 텍스처 적용
+	Texturizer	텍스처화
+	Thaw Mask	마스크 고정 해제
+	The active layer has no pixels here — turn on Sample All Layers or select a layer with pixels	활성 레이어의 이 위치에는 픽셀이 없습니다 — 모든 레이어 샘플링을 켜거나 픽셀이 있는 레이어를 선택하세요
+	The canvas is shown as sRGB. Choose a monitor profile in Edit › Color Settings.	캔버스를 sRGB로 표시합니다. 편집 › 색상 설정에서 모니터 프로파일을 선택하세요.
+	The canvas on {display} is shown as sRGB. Choose a monitor profile in Edit › Color Settings.	{display}의 캔버스를 sRGB로 표시합니다. 편집 › 색상 설정에서 모니터 프로파일을 선택하세요.
+	The current gradient (pick one in Window › Gradients)	현재 그레이디언트(창 › 그레이디언트에서 선택)
+	The document is closed	문서가 닫혔습니다
+	The document or selected layers changed. Please request deletion again.	문서 또는 선택한 레이어가 변경되었습니다. 삭제를 다시 요청하세요.
+	The document or Smart Filter changed. Reopen its dialog.	문서 또는 스마트 필터가 변경되었습니다. 대화 상자를 다시 여세요.
+	The document “{name}” does not have an embedded {mode} profile.	문서 “{name}”에 포함된 {mode} 프로파일이 없습니다.
+	The document “{name}” has an embedded color profile that does not match the current {mode} working space.	문서 “{name}”에 포함된 색상 프로파일이 현재 {mode} 작업 색상 공간과 일치하지 않습니다.
+	The document “{name}” may be damaged.	문서 “{name}”이(가) 손상되었을 수 있습니다.
+	The fastest and the softest, with color fringing on fine detail.	가장 빠르고 가장 부드러우며, 미세한 디테일에 색 번짐이 있음.
+	The fill for this layer must be rasterized before proceeding. It will no longer be editable as a fill. Rasterize the fill?	계속하려면 이 칠 레이어를 래스터화해야 합니다. 이후에는 칠 내용을 편집할 수 없습니다. 레이어를 래스터화할까요?
+	The frame is locked	프레임이 잠겨 있습니다
+	The frame is unavailable	프레임을 사용할 수 없습니다
+	The GPU compositor is still being prepared	The GPU compositor is still being prepared
+	The GPU compositor wasn't used: {reason}	GPU 합성기를 사용하지 않았습니다: {reason}
+	The gradient the Gradient tool paints with	그레이디언트 도구가 칠하는 그레이디언트입니다
+	The History Brush source was deleted: set a new source in the History panel	작업 내역 브러시 소스가 삭제되었습니다: 작업 내역 패널에서 새 소스를 설정하세요
+	The keyboard shortcut set was not imported: {error}	키보드 단축키 세트를 가져오지 못했습니다: {error}
+	The layer or its mask changed. Drag the mask onto the Trash again.	레이어 또는 마스크가 변경되었습니다. 마스크를 휴지통으로 다시 드래그하세요.
+	The layers need {needed} of GPU memory and may hold {budget}, so edits that redraw the whole document do it on the CPU. Click to set GPU Memory.	레이어에 GPU 메모리 {needed}가 필요하지만 {budget}만 사용할 수 있어 문서 전체를 다시 그리는 편집은 CPU에서 처리됩니다. 클릭하여 GPU 메모리를 설정합니다.
+	The name in the save dialog was “{name}”.	저장 대화상자에 입력한 이름: “{name}”
+	The path was discarded	패스가 삭제되었습니다
+	The path was kept as the Work Path	패스가 작업 패스로 유지되었습니다
+	The transform couldn't be applied.	변형을 적용할 수 없습니다.
+	There are too many sets: delete one first.	세트가 너무 많습니다. 먼저 하나를 삭제하세요.
+	There is no color table to save.	저장할 색상표가 없습니다.
+	There is no crop size or ratio to save	저장할 자르기 크기나 비율이 없습니다
+	These settings aren't available in PhotoCraft yet.	이 설정은 아직 PhotoCraft에서 사용할 수 없습니다.
+	Thin	매우 가늘게
+fontWeight	Thin	아주 가늘게
+	This adjustment ({key}) is kept as imported and can't be edited yet.	이 조정({key})은 가져온 상태로 유지되며 아직 편집할 수 없습니다.
+	This document's layers need {needed} but may hold {budget}: whole-document redraws use the CPU	이 문서의 레이어에 {needed}가 필요하지만 {budget}만 사용할 수 있습니다: 문서 전체 다시 그리기는 CPU를 사용합니다
+	This document's layers: {needed} of {budget} for layers	이 문서의 레이어: 레이어용 {budget} 중 {needed}
+	This layer must be rasterized before proceeding.	계속하려면 이 레이어를 래스터화해야 합니다.
+	This Layer:	현재 레이어:
+	This redraw took {seconds} s on the CPU.	이번 다시 그리기는 CPU에서 {seconds}초 걸렸습니다.
+	This session: {reason}	현재 세션: {reason}
+	This shape layer must be rasterized before proceeding. It will no longer be editable as a shape. Rasterize the shape?	계속하려면 이 도형 레이어를 래스터화해야 합니다. 이후에는 도형으로 편집할 수 없습니다. 도형을 래스터화할까요?
+	This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	계속하려면 이 고급 개체를 래스터화해야 합니다. 이후에는 내용을 편집할 수 없습니다. 고급 개체를 래스터화할까요?
+	This type layer must be rasterized before proceeding. Its text will no longer be editable. Rasterize the type?	계속하려면 이 문자 레이어를 래스터화해야 합니다. 이후에는 텍스트를 편집할 수 없습니다. 문자를 래스터화할까요?
+	Threshold Level	한계값 레벨
+	Threshold…	한계값…
+	Thumbnail Contents	축소판 내용
+	Thumbnail Size	축소판 크기
+	Thumbnail size (smallest: list)	썸네일 크기(최소: 목록)
+	TIFF Options	TIFF 옵션
+	Tight Curl	타이트 컬
+	Tight Long	타이트 롱
+	Tight Medium	타이트 미디엄
+	Tight Short	타이트 숏
+	Tile All Horizontally	모두 가로로 배열
+	Tile All Vertically	모두 세로로 배열
+	Tiles	타일
+	Tiles…	타일…
+	Tilt Scale	기울기 비율
+	Tilt X	X축 기울기
+	Tilt Y	Y축 기울기
+	Tilt-Shift	기울기-이동
+	Tilt-Shift…	기울기-이동…
+	Tint	색조 보정
+cameraRaw	Tint	색조 보정
+	Tiny	아주 작게
+	Tiny Lens	소형 렌즈
+	Titling Alternates	제목용 대체 글리프
+	To	대상
+	To Center	중심 방향
+	To drop files, start PhotoCraft under XWayland: `{command}`	파일을 끌어다 놓으려면 XWayland에서 PhotoCraft를 실행하세요: `{command}`
+	To paste from other apps, start PhotoCraft under XWayland: `{command}`	다른 앱에서 붙여넣으려면 XWayland에서 PhotoCraft를 실행하세요: `{command}`
+	Toggle count group visibility	계수 그룹 표시 여부 전환
+	Toggle Last State	이전 상태 전환
+	Toggle Layer Mask Overlay	레이어 마스크 오버레이 전환
+	Toggle reference point	기준점 표시/숨기기
+	Toggle text orientation	텍스트 방향 전환
+	Toggle the Brush Settings panel	브러시 설정 패널 표시 전환
+	Toggle the Brush Settings panel  (F5)	브러시 설정 패널 전환  (F5)
+	Toggle visibility	표시 여부 전환
+	Tone Histogram	명도 히스토그램
+	Tone:	색조:
+	Too many clone strokes: apply Vanishing Point first	복제 획이 너무 많습니다. 먼저 소실점을 적용하십시오
+	Tool Presets	도구 사전 설정
+	Toolbar	도구 모음
+	Toolbar…	도구 모음…
+	Tools…	도구…
+	Top Edges	위쪽 가장자리
+	Top:	위:
+	Torn Edges	찢어진 가장자리
+	Touch gestures	터치 제스처
+	Trace Contour	윤곽선 추적
+	Trace Contour…	윤곽선 추적…
+	Tracking (1/1000 em)	자간(1/1000 em)
+	Tracking presets	자간 사전 설정
+	Traditional (72.27 points/inch)	전통 방식(72.27포인트/인치)
+	Transfer	전달
+	Transform Again on a Copy	사본에 변형 다시 적용
+	Transform On Drop	놓을 때 변형
+	Transform Selection	선택 영역 변형
+	Transform Symmetry	대칭 변형
+	Transition	전환
+	Transparency & Gamut	투명도 및 색상 범위
+	Transparency & Gamut…	투명도 및 색상 범위…
+	Transparency Shapes Layer	투명도로 레이어 모양 결정
+	Transparency Threshold	투명도 한계값
+	Transparent (default)	투명(기본값)
+	Trap	트랩
+	Tree	나무
+	Tree…	나무…
+	Triangle Tool	삼각형 도구
+	Trilinear	삼선형
+	Trim	가장자리 다듬기
+	Trim…	가장자리 다듬기…
+	TrueType font	TrueType 글꼴
+	Turbulent	소용돌이
+	Turn the prompt back on with Ask On Mismatch in Edit › Color Settings.	편집 › 색상 설정의 Ask On Mismatch로 이 확인을 다시 켤 수 있습니다.
+	Twirl Clockwise	시계 방향 돌리기
+	Twirl Counterclockwise	반시계 방향 돌리기
+	Twirl…	돌리기…
+	Type	문자
+	Type Layer	문자 레이어
+	Type Options	문자 옵션
+	Type Styles	문자 스타일
+	Type units	문자 단위
+	Type…	문자…
+	UI font size	UI 글꼴 크기
+	UI scale	UI 배율
+	Unaltered	변경 없음
+	Unavailable in this color mode	이 색상 모드에서는 사용할 수 없음
+	Undefined Areas	정의되지 않은 영역
+	Underlying Layer:	아래 레이어:
+	Underpainting	밑칠
+	Underwater	수중
+	Undo Changes	변경 사항 취소
+	Ungroup	Ungroup
+	Ungroup Layers	레이어 그룹 해제
+	Unite Shapes	모양 합치기
+	Unite Shapes at Overlap	모양 영역 교차
+	Units & Rulers	단위 및 눈금자
+	Units & Rulers…	단위 및 눈금자…
+	Unknown	알 수 없음
+	unknown	알 수 없음
+	unknown type	알 수 없는 유형
+	Unlink	연결 해제
+	Unlink Layer Mask	레이어 마스크 연결 해제
+	Unlink the mask from the layer	레이어에서 마스크 연결 해제
+	Unlock: picking a preset replaces these settings	잠금 해제: 사전 설정 선택 시 이 설정 대체
+	Unnamed {mode} profile	이름 없는 {mode} 프로파일
+	Unsharp Mask	언샵 마스크
+	Unsharp Mask…	언샵 마스크…
+	Untagged {mode}	프로파일 없는 {mode}
+	Untitled-1	제목 없음-1
+	Up	위로
+	Update All Modified Content	수정된 모든 내용 업데이트
+	Update All Text Layers	모든 텍스트 레이어 업데이트
+	Update Layer Comp	레이어 구성 업데이트
+	Update layer comp (visibility, position and appearance)	레이어 구성 요소 업데이트(표시 여부, 위치 및 모양새)
+	Update Modified Content	수정된 내용 업데이트
+	Update the current brush with these settings	이 설정으로 현재 브러시 업데이트
+@plural	Updated {n} linked smart object changed on disk|Updated {n} linked smart objects changed on disk	디스크에서 변경된 연결된 스마트 오브젝트 {n}개를 업데이트했습니다
+	Upper	위쪽
+	Use	사용
+	Use additional plugins folder	추가 플러그인 폴더 사용
+	Use Classic Mode	클래식 모드 사용
+	Use Custom Color	사용자 정의 색상 사용
+	Use Default Masks on Fill Layers	칠 레이어에 기본 마스크 사용
+	Use esc to commit	Esc 키로 적용
+	Use File › Open, or paste a copied image with {paste}.	파일 › 열기를 사용하거나, 복사한 이미지를 {paste}(으)로 붙여넣으세요.
+	Use finite lengths and a positive pattern total	유한한 길이와 양수 패턴 합계를 사용하세요
+	Use Global Light	전체 조명 사용
+	Use gpu	GPU 사용
+	Use Legacy	기존 방식 사용
+	Use legacy free transform	기존 자유 변형 사용
+	Use Measurement Scale	측정 비율 사용
+	Use Previous Layer to Create Clipping Mask	이전 레이어를 사용하여 클리핑 마스크 만들기
+	Use Selection In Source	소스 선택 영역 사용
+	Use Selection In Target	대상 선택 영역 사용
+	Use shift key for tool switch	Shift 키로 도구 전환
+	Use tablet pressure	태블릿 필압 사용
+	Use tablet pressure to change pen width	태블릿 압력을 사용하여 펜 폭 변경
+	Use the embedded profile ({profile})	포함된 프로파일 사용({profile})
+	Use:	사용:
+	Uses the foreground and background colors.	전경색과 배경색을 사용합니다.
+	Vanishing Point	소실점
+	Vanishing Point is not active	소실점이 활성화되어 있지 않습니다
+	Vanishing Point: click four corners to create a plane	소실점: 네 모서리를 클릭하여 평면을 만드십시오
+	Vanishing Point…	소실점…
+	Variable Data Sets	변수 데이터 세트
+	Variable Data Sets…	변수 데이터 세트…
+	Variable font	가변 글꼴
+	Variables bind a layer's visibility, text or pixels to a named data slot.	변수는 레이어의 표시 여부, 텍스트 또는 픽셀을 이름이 지정된 데이터 슬롯에 연결합니다.
+	Variance	분산
+	Vary round brush hardness on hud	HUD에서 원형 브러시 경도 조절
+	Vector Mask	벡터 마스크
+	vector mask	벡터 마스크
+	Vector Mask from Current Path	현재 패스로 벡터 마스크 만들기
+	Vector Mask Hides Effects	벡터 마스크로 효과 숨기기
+	Vertical Centers	세로 중앙
+	Vertical Only	세로만
+	Vertical scale	세로 비율
+	Vertical type	세로 문자
+	Vertical Type Mask Tool	세로 문자 마스크 도구
+cameraRaw	Vibrance	활기
+	Vibrance…	활기…
+	Video Cache	비디오 캐시
+	Video Frames to Layers	비디오 프레임을 레이어로
+	Video Frames to Layers…	비디오 프레임을 레이어로…
+	Video Layers	비디오 레이어
+	View Mode	보기 모드
+	View Options	보기 옵션
+	Vignette Amount	비네팅 양
+	Vignette Feather	비네팅 페더
+	Vignette Highlights	비네팅 밝은 영역
+	Vignette Midpoint	비네팅 중간점
+	Vignette Roundness	비네팅 원형률
+	Vignette Style	비네팅 스타일
+	Vignetting	비네팅
+	Vine Color	덩굴 색상
+	Vine With Flowers	꽃이 있는 덩굴
+	Vine With Leaves	잎이 있는 덩굴
+	Violent	격렬하게
+	violet	보라
+	Violet, Orange	보라, 주황
+	Visibility	표시 여부
+	Visible	표시
+	Vulkan	Vulkan
+	W	폭
+	W x H x Resolution	폭 x 높이 x 해상도
+	W:	너비:
+	Wait for the current job to finish.	현재 작업이 완료될 때까지 기다리세요.
+	Warm	따뜻한 색조
+	Warming Filter (85)	따뜻한 필터(85)
+	Warming L B A	따뜻한 필터(LBA)
+	Warming81	따뜻한 필터(81)
+	Warming85	따뜻한 필터(85)
+	Warmth	따뜻함
+	Warp	뒤틀기
+	Warp Text	텍스트 뒤틀기
+	Warp Text…	텍스트 뒤틀기…
+	Warp:	뒤틀기:
+	Water Paper	젖은 종이
+	Watercolor	수채화
+	Wave	파동
+	Wavelength Max	최대 파장
+	Wavelength Min	최소 파장
+	Waves	물결
+	Wave…	파동…
+	Web Color Sliders	웹 색상 슬라이더
+	Web Large	웹 대형
+	Web Minimum	웹 최소
+	Web Most Common	웹 일반
+	Web Snap	웹 색상에 맞추기
+	Webp	WebP
+	WebP (lossless)	WebP(무손실)
+	Website	웹사이트
+	Weight:	두께:
+	Wet	젖음
+	Wet Edges	젖은 가장자리
+	Wetness Jitter	젖음 지터
+	White Balance: As Shot	화이트 밸런스: 촬영 시 설정
+	White Clip	흰색 클리핑
+	White Matte	흰색 배경
+	Whites	흰색 계열
+cameraRaw	Whites	흰색 계열
+	WIA Support	WIA 지원
+	WIA Support…	WIA 지원…
+	Wide Blurry	넓고 흐리게
+	Wide Sharp	넓고 선명하게
+	Wind	바람
+	Window renderer: {renderer}	창 렌더러: {renderer}
+	Windows LCD	Windows LCD
+	Wind…	바람…
+	With GPU Memory set to Automatic, this also limits the GPU layer budget. That budget is capped at one quarter of installed RAM and, when known, three eighths of the graphics card's memory, with a 512 MB minimum. Raising this limit beyond those caps does not increase the GPU budget.	GPU 메모리가 자동이면 GPU 레이어 예산도 제한합니다. 상한은 설치 RAM의 1/4, 알려진 경우 그래픽 메모리의 3/8, 최소 512MB입니다. 이보다 올려도 GPU 예산은 늘지 않습니다.
+	Work Path	작업 패스
+	Working	작업 중
+	Working Black Plate	작업용 검정 판
+	Working CMY Plate	작업용 CMY 판
+	Working CMY Plates	작업용 CMY 판
+	Working CMYK	작업용 CMYK
+	Working Cyan Plate	작업용 사이안 판
+	Working Magenta Plate	작업용 마젠타 판
+	Working Yellow Plate	작업용 노랑 판
+	Working: {working}	작업 색상 공간: {working}
+	Working…	작업 중…
+	Workspace…	작업 영역…
+	World ready	다국어 지원
+	Wrap	감싸기
+	Write xmp sidecars	XMP 사이드카 파일 쓰기
+	X11	X11
+	XOR	XOR
+cameraRaw	Yellow	노랑
+	yellow	노랑
+	Yellow  ·  Blue	노랑 · 파랑
+	Yellows	노랑 계열
+	Your keyboard shortcut set {set} is in use here: {n} shortcuts differ from the defaults. Edit › Keyboard Shortcuts shows them; Reset All to Defaults undoes this.	키보드 단축키 세트 {set}을(를) 여기서 사용합니다. 단축키 {n}개가 기본값과 다릅니다. 편집 › 키보드 단축키에서 확인할 수 있고, 모두 기본값으로 초기화로 되돌릴 수 있습니다.
+	ZigZag	지그재그
+	Zigzag	지그재그
+	ZigZag…	지그재그…
+	ZIP	ZIP
+navigator	Zoom	확대/축소
+	Zoom clicked point to center	클릭한 지점을 중앙으로 확대
+	Zoom In (hold, drag to scrub)	확대(누르고 유지, 드래그로 조절)
+	Zoom Out (hold)	축소(누르고 유지)
+	Zoom resizes windows	확대/축소 시 창 크기 조절
+	Zoom Tool	돋보기 도구
+	Zoom with scroll wheel	스크롤 휠로 확대/축소
+	Zoom with trackpad pinch	트랙패드 핀치로 확대/축소
+	{added}, {removed} subtracted	{added}, {removed} 제외
+	{file} is not a style library (.asl)	{file}은(는) 스타일 라이브러리(.asl)가 아닙니다
+	{index} of {total}	{total}개 중 {index}번째
+	{key} to subtract	{key} 키로 빼기
+	{key}-click to set the source	{key} 키를 누른 채 클릭하여 원본 설정
+	{label} is not available: {reason}	{label}을(를) 사용할 수 없습니다: {reason}
+	{label} is writing the file and can no longer be canceled	{label}: 파일을 쓰는 중이므로 더 이상 취소할 수 없습니다
+	{message} (notes: {n}; {warning})	{message}(참고: {n}개; {warning})
+	{message} ({note})	{message} ({note})
+	{mode} Color · {bits} bit	{mode} 색상 · {bits}비트
+	{name} (Photoshop)	{name} (Photoshop)
+	{name} can't keep everything in this document	{name}에는 이 문서의 모든 내용을 저장할 수 없습니다
+	{name} options	{name} 옵션
+	{name} Properties	{name} 속성
+	{name} was changed by another app after it was opened or saved here.	{name}이(가) 여기서 열거나 저장한 뒤 다른 앱에서 변경되었습니다.
+@plural	{n} action file loaded|{n} action files loaded	액션 파일 {n}개를 불러왔습니다
+@plural	{n} action|{n} actions	액션 {n}개
+	{n} commands are not in PhotoCraft.	명령 {n}개는 PhotoCraft에 없습니다.
+@plural	{n} file could not be loaded: {errors}|{n} files could not be loaded: {errors}	파일 {n}개를 불러오지 못했습니다: {errors}
+@plural	{n} layer recorded by this comp was deleted. Update the comp, or clear the warning.|{n} layers recorded by this comp were deleted. Update the comp, or clear the warning.	이 레이어 구성 요소에 기록된 레이어 {n}개가 삭제되었습니다. 레이어 구성 요소를 업데이트하거나 경고를 지우세요.
+@plural	{n} layer|{n} layers	레이어 {n}개
+	{n} of {max} sample points	{max}개 중 {n}개의 샘플 지점
+@plural	{n} plane|{n} planes	평면 {n}개
+@plural	{n} preset|{n} presets	사전 설정 {n}개
+@plural	{n} sample point removed|{n} sample points removed	샘플 지점 {n}개를 제거했습니다
+@plural	{n} sample|{n} samples	샘플 {n}개
+@plural	{n} slice|{n} slices	분할 영역 {n}개
+@plural	{n} step has no PhotoCraft equivalent yet|{n} steps have no PhotoCraft equivalent yet	{n}개 단계에는 아직 PhotoCraft에 해당하는 기능이 없습니다
+@plural	{n} step with no Photoshop equivalent left out|{n} steps with no Photoshop equivalent left out	Photoshop에 해당하는 기능이 없는 {n}개 단계를 제외했습니다
+	{path}: the path is not valid Unicode; rename the file and open it again.	{path}: 경로가 올바른 유니코드가 아닙니다. 파일 이름을 바꾼 뒤 다시 여세요.
+	{path}: the path is not valid Unicode; save under another name.	{path}: 경로가 올바른 유니코드가 아닙니다. 다른 이름으로 저장하세요.
+	{set} (modified)	{set}(수정됨)
+	{set} from {file} replaced the one from {earlier}	{file}의 세트 {set}이(가) {earlier}의 세트를 대체했습니다
+	{shortcut} assigned.	{shortcut}을(를) 할당했습니다.
+	{shortcut} is already in use by {commands} and will be removed from it when you click OK.	{shortcut}은(는) 이미 {commands}에서 사용 중입니다. 확인을 누르면 기존 할당이 해제됩니다.
+	{shortcut} is reserved by the system and can't be assigned.	{shortcut}은(는) 시스템에서 예약되어 할당할 수 없습니다.
+	{size} (was {old})	{size} (이전 {old})
+	{verb} {mask} {layer}	{layer} {mask} {verb}
+@plural	{warning} (+{n} more brush preset warning)|{warning} (+{n} more brush preset warnings)	{warning} (브러시 사전 설정 경고 {n}개 더 있음)
+@plural	{what} with {n} warning|{what} with {n} warnings	{what}: 경고 {n}개
+	{w} px x {h} px ({ppi} ppi)	{w} px x {h} px ({ppi} ppi)
+	{w} {unit} x {h} {unit} ({ppi} ppi)	{w} {unit} x {h} {unit} ({ppi} ppi)
+	“{name}” already exists. Replace it?	“{name}”이(가) 이미 있습니다. 대치하시겠습니까?
+	…and {n} more	…외 {n}개
+	↑↓ navigate   {key} run   esc close	↑↓ 이동   {key} 실행   esc 닫기

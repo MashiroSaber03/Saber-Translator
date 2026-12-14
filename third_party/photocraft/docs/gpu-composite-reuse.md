@@ -15,10 +15,39 @@ placed inside a group, clipping unit or adjustment program.
 
 Blend If runs on the GPU (#4395) within this rule: like channel restrictions, it reads only the
 backdrop from before its own unit (retained across the unit, released at its end), so nothing
-else is live at the boundary. Advanced Blending (on main since b0680fd) returns `Unsupported`
-from the GPU planner and uses the CPU path: it must keep falling back to the CPU, or keep the
-checkpoint boundary rule — a later GPU implementation of advanced blending preserves the
-boundary invariant either way.
+else is live at the boundary. Advanced Blending knockout (shallow and deep, also of clipped
+layers), Blend Clipped Layers as Group off, Transparency Shapes Layer off, Layer / Vector Mask
+Hides Effects and Blend Interior Effects as Group run on the GPU within the same rule (the last
+three change only how one layer's own passes blend, shape, mask and apply Fill to its effects:
+Blend Interior Effects as Group builds the layer at full fill and scales its alpha by Fill after
+the interior effects, before the inner shadow; Hides Effects plans the layer's content and effects
+without the hiding masks, with the effect maps built from that layer, and mixes the result back
+towards the backdrop retained across that one layer by those masks, so neither adds a live slot
+across a unit): a shallow
+knockout's floor (the starting backdrop of a non-root stack) lives only inside that stack, the
+floor of individually clipped layers (the backdrop beneath the base) lives only inside that
+clipping group's planning, and a deep knockout builds its target (a cleared slot with the
+Background composited onto it, even when occlusion left the Background out of the plan) fresh at
+each use, so only the root stack's accumulated backdrop is live between units. Transparency
+Shapes Layer off uses the CPU for a layer with effects or a special-eight blend mode drawn atop
+its clipping base (Blend Clipped Layers as Group on). Color Burn, Color Dodge, Vivid Light and
+Hard Mix with Transparency Shapes Layer off also use the CPU in a 16/32-bit document, or without
+effects on an adapter with half-float accumulation. Their Fill formula divides by a quantity
+that reaches 0 at full Fill, where the loss of alpha precision matters.
+
+In a 32-bit float document, Blend Clipped Layers as Group off uses the CPU when the base takes
+more than one pass (a group or an uncached pattern fill), uses an uncached gradient fill, or has a
+16-bit, vector or feathered mask. Multi-pass coverage and those masks can round through half
+floats. The interpolated gradient ramp can make an opaque stop appear partly transparent. A
+32-bit raster or cached fill base has its coverage read from a full-precision copy of its pixels
+(16 bytes a pixel on the GPU). The coverage pass rounds fractional mask density like the CPU
+before classifying full coverage.
+
+In a 32-bit float document, Layer / Vector Mask Hides Effects with an unfeathered vector mask uses
+the CPU. The CPU takes that mask's coverage in full precision, while the GPU reads it from a 16-bit
+surface, so a coverage within 1/131070 of full or of none would be classified differently and keep
+or clamp HDR values the CPU does not. A feathered vector mask (both sides read the same surface), a
+pixel mask (uploaded at full precision) and 8/16-bit documents stay on the GPU.
 
 ## Invalidation
 

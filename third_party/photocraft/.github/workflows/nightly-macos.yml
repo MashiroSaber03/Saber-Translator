@@ -1,0 +1,91 @@
+name: Nightly macOS build
+
+# Builds the unsigned Apple-silicon PhotoCraft Nightly (packaging/macos/nightly.sh) on a hosted macOS
+# runner and checks the archive as the Launcher unpacks it, ending with the bundle's version query
+# (packaging/macos/nightly-verify.sh --expect unsigned). No secrets and no environment: the real Nightly
+# is signed and notarized by the shared release-ref signer (craft-common-actions), which calls
+# packaging/macos/nightly-sign.sh.
+on:
+  # macOS runners are shared with release builds: pull requests run this only with the `full-ci`
+  # label (as ci.yml's Windows legs), never by changed paths. `labeled` so adding it starts a run.
+  pull_request:
+    types: [opened, synchronize, reopened, labeled]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+# A newer push to a labelled PR cancels its older run. Any event that will not build (no `full-ci`
+# label, or another label added) gets a group of its own, so it never cancels a real build.
+concurrency:
+  group: nightly-macos-${{ github.event_name == 'pull_request' && contains(github.event.pull_request.labels.*.name, 'full-ci') && (github.event.action != 'labeled' || github.event.label.name == 'full-ci') && github.ref || github.run_id }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  build:
+    name: Nightly .app (aarch64, unsigned)
+    if: >-
+      github.event_name == 'workflow_dispatch' ||
+      (contains(github.event.pull_request.labels.*.name, 'full-ci') &&
+       (github.event.action != 'labeled' || github.event.label.name == 'full-ci'))
+    runs-on: macos-15
+    timeout-minutes: 90
+    env:
+      CARGO_TERM_COLOR: always
+      CARGO_INCREMENTAL: 0
+      RUST_BACKTRACE: 1
+    steps:
+      - name: Harden runner
+        uses: step-security/harden-runner@1d88384fd173af6ecb012dfd0264a306b711241a # v2.22.4
+        with:
+          egress-policy: audit
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # The release's pin (release.yml craft-fonts-ref), so the bundle's notices match a shipped build.
+      - name: Check out craft-fonts
+        uses: storytold/craft-common-actions/actions/checkout-craft-fonts@main
+        with:
+          ref: cc9269cd8d8258785dac603fba3122e5d2556795
+      - uses: storytold/craft-common-actions/actions/checkout-craft-i18n@main
+      - id: rust
+        uses: storytold/craft-common-actions/actions/rust-channel@main
+        with:
+          targets: aarch64-apple-darwin
+      - uses: step-security/dtolnay-rust-toolchain@8dd607977d06adf4ed49b190381e74c17a9dd25f # v1.0.0
+        with:
+          toolchain: ${{ steps.rust.outputs.toolchain }}
+          targets: ${{ steps.rust.outputs.targets }}
+          components: ${{ steps.rust.outputs.components }}
+      # A version of the prepared Nightly form for this commit; the real one comes from the feed's
+      # identity job. Only nightly.sh's input checks read it.
+      - name: Prepare a Nightly identity for this commit
+        run: |
+          set -euo pipefail
+          base="$(python3 -c 'import tomllib; print(tomllib.load(open("Cargo.toml", "rb"))["workspace"]["package"]["version"].split("-")[0])')"
+          sha="$(git rev-parse HEAD)"
+          date="$(date -u +%Y-%m-%d)"
+          {
+            echo "PHOTOCRAFT_BUILD_SHA=$sha"
+            echo "PHOTOCRAFT_BUILD_DATE=$date"
+            echo "PHOTOCRAFT_VERSION=$base-nightly.${date//-/}.$GITHUB_RUN_NUMBER.$GITHUB_RUN_ATTEMPT.g${sha:0:12}"
+          } >>"$GITHUB_ENV"
+      - name: Build the unsigned Nightly bundle
+        env:
+          PHOTOCRAFT_BUILD_CHANNEL: nightly-v1
+          CARGO_TARGET_DIR: ${{ runner.temp }}/nightly-targets
+          DIST: ${{ runner.temp }}/nightly-dist
+          CRAFT_FONTS_DIR: ${{ github.workspace }}/craft-fonts
+          CRAFT_FONTS_REQUIRED: "1"
+        run: bash packaging/macos/nightly.sh --arch aarch64
+      - name: Check the archive and the bundle's version
+        run: bash packaging/macos/nightly-verify.sh --expect unsigned --input "$RUNNER_TEMP/nightly-dist/photocraft-$PHOTOCRAFT_VERSION-macos-aarch64-nightly.zip"
+      # Keeps the verified unsigned zip briefly for keyless signer tests and hand testing. Unsigned only.
+      - name: Keep the unsigned archive
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: photocraft-nightly-macos-aarch64-unsigned
+          path: ${{ runner.temp }}/nightly-dist/photocraft-${{ env.PHOTOCRAFT_VERSION }}-macos-aarch64-nightly.zip
+          if-no-files-found: error
+          retention-days: 7
+          compression-level: 0

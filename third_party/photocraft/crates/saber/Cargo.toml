@@ -16,6 +16,6 @@ photocraft-io = { workspace = true }
 photocraft-format = { workspace = true }
 photocraft-codecs = { workspace = true }
 serde_json = { workspace = true }
-skrifa = "0.44"
+skrifa = "0.47"
 blake3 = { version = "1.8", default-features = false, features = ["pure"] }
 base64 = "0.22"

@@ -1,193 +1,342 @@
-//! #3373: Field Blur's pins are placed, dragged and tuned on the image under the dialog, the
-//! preview follows them, and OK applies them.
+//! Blur Gallery glue: the bounds a dialog opens with, and the engine's pin payload per kind.
 
-use egui::{Modifiers, PointerButton, Pos2, pos2, vec2};
+use craft::behavior::kurbo::Vec2;
+use craft::imaging::ui::{BlurKind, BlurPin, BlurPins, IrisShape, TiltBand};
+use craft::ui::patterns::form_dialogs::{DialogFields, FieldValue, HostedParamDialog};
+use egui::{Event, Modifiers, PointerButton, vec2};
 use egui_kittest::Harness;
+use egui_kittest::kittest::Queryable;
 use serde_json::json;
 
-use crate::PhotocraftApp;
-use crate::blur_pins::{COMMAND, Pin, pins, selected};
-use crate::canvas::ViewXform;
+use photocraft_engine::smart_cmds::{PIN_SPACE, PIN_SPACE_OBJECT};
 
-/// A 400×300 document at 400 %, so it fills the window round the dialog, with Field Blur open.
-fn harness(selection: bool) -> Harness<'static, PhotocraftApp> {
+use crate::PhotocraftApp;
+use crate::blur_pins::{
+    COMMAND, IRIS, SPIN, TILT, document_bounds, initial, kind_of, object_space, pins_of, seed_saved_space, write_pins, write_selected_geometry,
+};
+
+fn app_with(selection: bool) -> Box<PhotocraftApp> {
     let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
     app.run("file.new", json!({"width": 400, "height": 300})).unwrap();
     if selection {
         app.run("select.rect", json!({"x": 100, "y": 50, "width": 200, "height": 100})).unwrap();
     }
-    app.sync_views();
-    app.ui.extras.rulers = false;
-    let mut h = Harness::builder().with_size(vec2(1200.0, 800.0)).build_ui_state(
-        |ui, app: &mut PhotocraftApp| {
-            let ctx = ui.ctx().clone();
-            if !ctx.fonts(|f| f.families().contains(&egui::FontFamily::Name("medium".into()))) {
-                return;
-            }
-            crate::shortcuts::handle(app, &ctx);
-            egui::CentralPanel::default().show(ui, |ui| crate::canvas::document_area(app, ui));
-            crate::dialogs::show(app, &ctx);
-        },
-        app,
-    );
-    PhotocraftApp::setup_context(&h.ctx, crate::theme::ThemeKind::ALL[0]);
+    app
+}
+
+#[test]
+fn blur_gallery_overlay_draws_and_drags_on_the_canvas() {
+    let snapshots = std::env::var_os("PHOTOCRAFT_BLUR_PINS_SNAPSHOTS");
+    let builder = Harness::builder().with_size(vec2(1500.0, 950.0)).with_pixels_per_point(1.25);
+    let builder = if snapshots.is_some() { builder.wgpu() } else { builder };
+    let mut h = builder.build_eframe(|cc| {
+        PhotocraftApp::setup_context(&cc.egui_ctx, Default::default());
+        let mut app = PhotocraftApp::with_context(cc.egui_ctx.clone(), photocraft_engine::Session::new(), crate::Services::default());
+        app.run("file.new", json!({"width": 400, "height": 300})).unwrap();
+        app.run("layer.new.layer", json!({})).unwrap();
+        app.run("edit.fill", json!({"color": "#20547f"})).unwrap();
+        app.background_jobs = false;
+        app
+    });
     h.run_steps(4);
-    let v = &mut h.state_mut().ui.views[0];
-    (v.zoom, v.center, v.fit_pending) = (4.0, [200.0, 150.0], false);
-    crate::filter_dialog::open(h.state_mut(), COMMAND).unwrap();
-    h.run_steps(4);
-    h
-}
-
-fn fields(h: &Harness<'static, PhotocraftApp>) -> serde_json::Map<String, serde_json::Value> {
-    h.state().ui.dialogs.last().unwrap().fields.clone()
-}
-
-fn xf(h: &Harness<'static, PhotocraftApp>) -> ViewXform {
-    let app = h.state();
-    let v = &app.ui.views[0];
-    ViewXform {
-        rect: crate::rulers::content_rect(app, app.last_canvas_rect),
-        zoom: v.zoom,
-        center: v.center,
-        flip: false,
-        rotation: v.rotation,
-        aspect: app.ui.view.display_aspect(),
-    }
-}
-
-fn button(h: &mut Harness<'static, PhotocraftApp>, p: Pos2, down: bool) {
-    h.event(egui::Event::PointerButton { pos: p, button: PointerButton::Primary, pressed: down, modifiers: Modifiers::NONE });
-    h.run_steps(1);
-}
-
-fn move_to(h: &mut Harness<'static, PhotocraftApp>, p: Pos2) {
-    h.event(egui::Event::PointerMoved(p));
-    h.run_steps(1);
-}
-
-fn drag(h: &mut Harness<'static, PhotocraftApp>, path: &[Pos2]) {
-    move_to(h, path[0]);
-    button(h, path[0], true);
-    for p in &path[1..] {
-        move_to(h, *p);
-    }
-    button(h, *path.last().unwrap(), false);
+    // Keep the handles clear of the dialog, which opens in the middle of the window.
+    let pan = h.state().last_canvas_rect.width() * 0.23;
+    let view = &mut h.state_mut().ui.views[0];
+    view.zoom = 1.0;
+    view.center = [200.0 + pan, 150.0];
+    view.clear_pending();
     h.run_steps(2);
+    let ctx = h.ctx.clone();
+
+    for command in [SPIN, IRIS, TILT, COMMAND] {
+        crate::menus::invoke(h.state_mut(), &ctx, command, json!({})).unwrap();
+        h.run_steps(5);
+        let id = h.state().framework.dialogs.stack().top().expect("the filter dialog is open");
+        let kind = kind_of(command).unwrap();
+        let bounds = [0.0, 0.0, 400.0, 300.0];
+        let fields = |app: &PhotocraftApp| app.framework.dialogs.get_by_id::<HostedParamDialog>(id).unwrap().fields().clone();
+        let before = pins_of(&fields(h.state()), kind, bounds);
+        let pin = before.pins.first().expect("the dialog seeds its first pin");
+        let centre = before.to_document(pin);
+        let view = crate::canvas::testing::view(h.state()).expect("the primary canvas is visible");
+        let screen_centre = view.to_screen(centre);
+
+        if let Some(dir) = &snapshots {
+            let path = std::path::Path::new(dir).join(format!("{command}.png"));
+            h.render().unwrap().save(path).unwrap();
+        }
+        let (from, to) = if let Some(iris) = pin.iris {
+            let left = view.to_screen(centre - Vec2::new(iris.radius_x * before.short_side(), 0.0));
+            (left, left - vec2(24.0, 0.0))
+        } else if let Some(band) = pin.tilt {
+            let edge = view.to_screen(centre + Vec2::new(-45.0, band.focus * before.short_side()));
+            (edge, edge + vec2(0.0, 16.0))
+        } else {
+            (screen_centre, screen_centre - vec2(24.0, 0.0))
+        };
+        assert!(h.query_by_label_contains("Pin 1, Blur").is_some(), "{command}: the pin is exposed to assistive technology");
+
+        h.hover_at(from);
+        h.run_steps(2);
+        h.drag_at(from);
+        h.run_steps(2);
+        h.hover_at(from.lerp(to, 0.5));
+        h.run_steps(1);
+        h.hover_at(to);
+        h.run_steps(1);
+        h.event(Event::PointerButton { pos: to, button: PointerButton::Primary, pressed: false, modifiers: Modifiers::NONE });
+        h.run_steps(2);
+
+        let changed = fields(h.state());
+        let after = pins_of(&changed, kind, bounds);
+        let moved = &after.pins[0];
+        if let Some(iris) = pin.iris {
+            let radius = moved.iris.unwrap().radius_x;
+            assert!(radius > iris.radius_x, "{command}: dragging the left handle grows the radius");
+            assert_eq!(after.to_document(moved), centre, "{command}: resizing keeps the pin centred");
+            assert_eq!(changed.number("radiusX"), Some(radius), "{command}: Radius X shows the new radius");
+        } else if let Some(band) = pin.tilt {
+            assert!(changed.number("focus").unwrap() > band.focus, "dragging the focus line widens the band");
+        } else {
+            assert!(after.to_document(moved).x < centre.x, "{command}: dragging moves the centre pin");
+            assert_eq!(changed.number("centerX"), Some(moved.x), "{command}: Center X shows the new position");
+        }
+        if command == SPIN
+            && let Some(dir) = &snapshots
+        {
+            h.render().unwrap().save(std::path::Path::new(dir).join("spin-blur-resized.png")).unwrap();
+        }
+
+        h.state_mut().framework.dialogs.cancel_by_id(&ctx, id);
+        h.run_steps(3);
+        assert!(h.query_by_label_contains("Pin 1, Blur").is_none(), "{command}: closing the dialog removes its pin");
+    }
 }
 
-/// Where pin `p` is on screen.
-fn on_screen(h: &Harness<'static, PhotocraftApp>, p: Pin, bounds: [f64; 4]) -> Pos2 {
-    let (x, y) = (bounds[0] + p.x * (bounds[2] - bounds[0]), bounds[1] + p.y * (bounds[3] - bounds[1]));
-    xf(h).to_screen(x as f32, y as f32)
+/// The Geometry fields describe the selected pin, which the panel's row and the canvas overlay both write after a
+/// change: selecting another pin shows its place and shape, not the pin edited last.
+#[test]
+fn selecting_another_pin_shows_its_geometry() {
+    let bounds = [0.0, 0.0, 400.0, 300.0];
+    let mut first = BlurPin::new(0.2, 0.3, 10.0);
+    first.iris = Some(IrisShape::new(0.1, 0.05, 10.0, 20.0, 0.3));
+    let mut second = BlurPin::new(0.7, 0.6, 25.0);
+    second.iris = Some(IrisShape::new(0.3, 0.2, 45.0, 60.0, 0.8));
+    let mut pins = BlurPins::new(BlurKind::Iris, bounds, first);
+    pins.pins.push(second);
+    let mut fields = DialogFields::new();
+    for selected in [0, 1] {
+        pins.selected = Some(selected);
+        write_selected_geometry(&pins, |k, v| fields.set(k, v));
+        let (pin, shape) = (pins.pins[selected], pins.pins[selected].iris.unwrap());
+        let want = [
+            ("centerX", pin.x),
+            ("centerY", pin.y),
+            ("radiusX", shape.radius_x),
+            ("radiusY", shape.radius_y),
+            ("angle", shape.angle),
+            ("roundness", shape.roundness),
+            ("feather", shape.feather),
+        ];
+        for (key, value) in want {
+            assert_eq!(fields.number(key), Some(value), "pin {selected}: {key} describes the selected pin");
+        }
+    }
 }
 
 #[test]
 fn it_opens_with_one_selected_pin_in_the_middle_of_the_bounds() {
-    let h = harness(false);
-    let f = fields(&h);
-    assert_eq!(pins(&f), vec![Pin { x: 0.5, y: 0.5, blur: 15.0 }]);
-    assert_eq!(selected(&f), Some(0));
-    assert_eq!(f["__bounds"], json!([0, 0, 400, 300]));
-    assert!(!f.contains_key("centerX") && !f.contains_key("centerY"), "the pins replace the single centre");
-    // With a selection the pins are fractions of its bounds, as the engine reads them.
-    let h = harness(true);
-    assert_eq!(fields(&h)["__bounds"], json!([100, 50, 300, 150]));
+    for (selection, want) in [(false, [0.0, 0.0, 400.0, 300.0]), (true, [100.0, 50.0, 300.0, 150.0])] {
+        let mut app = app_with(selection);
+        crate::filter_dialog::open(&mut app, COMMAND).unwrap();
+        assert!(app.framework.dialogs.get::<HostedParamDialog>().is_some(), "the dialog is hosted");
+        let (kind, bounds, start) = initial(&mut app, COMMAND).unwrap();
+        assert_eq!((kind, bounds), (BlurKind::Field, want));
+        let pins = BlurPins::new(kind, bounds, start);
+        assert_eq!((pins.pins.len(), pins.selected, pins.bounds), (1, Some(0), want));
+    }
+    assert!(initial(&mut app_with(false), "filter.gaussianBlur").is_none());
 }
 
+/// The pins of each kind, written as the engine's command keys and read back.
 #[test]
-fn pins_are_added_moved_tuned_and_removed_on_the_image() {
-    let mut h = harness(false);
-    let r = h.state().last_canvas_rect;
-    // A click on the free image (left of the dialog) adds a pin there, selected.
-    let a = pos2(r.left() + 80.0, r.bottom() - 80.0);
-    move_to(&mut h, a);
-    button(&mut h, a, true);
-    button(&mut h, a, false);
-    h.run_steps(2);
-    let f = fields(&h);
-    let list = pins(&f);
-    assert_eq!(list.len(), 2, "{list:?}");
-    assert_eq!(selected(&f), Some(1));
-    let at = xf(&h).to_doc(a);
-    assert!((list[1].x - at[0] / 400.0).abs() < 1e-3 && (list[1].y - at[1] / 300.0).abs() < 1e-3, "{:?} vs {at:?}", list[1]);
-    assert_eq!(list[1].blur, 15.0, "a new pin takes the selected pin's blur");
-    // Dragging the pin moves it by the pointer's movement (4 screen points per pixel at 400 %).
-    let b = a + vec2(40.0, -20.0);
-    drag(&mut h, &[a, a + vec2(20.0, -10.0), b]);
-    let moved = pins(&fields(&h))[1];
-    assert!((moved.x - (list[1].x + 10.0 / 400.0)).abs() < 1e-3 && (moved.y - (list[1].y - 5.0 / 300.0)).abs() < 1e-3, "{moved:?}");
-    assert!(fields(&h).get("__drag").is_none(), "the drag ends on release");
-    // A quarter turn clockwise on its ring adds a quarter of the 0–500 px range.
-    let c = on_screen(&h, moved, [0.0, 0.0, 400.0, 300.0]);
-    let ring: Vec<Pos2> = (0..=6).map(|k| c + vec2(24.0 * (k as f32 * 0.2618).cos(), 24.0 * (k as f32 * 0.2618).sin())).collect();
-    drag(&mut h, &ring);
-    let tuned = pins(&fields(&h))[1];
-    assert!((tuned.blur - 140.0).abs() < 2.0, "15 + 125 px: {}", tuned.blur);
-    assert!((tuned.x - moved.x).abs() < 1e-9, "the ring doesn't move the pin");
-    assert_eq!(fields(&h)["blur"], json!(tuned.blur), "the dialog's Blur follows the selected pin");
-    // The preview runs the filter with the pins (computed by the canvas's GPU path in the app;
-    // asked for directly here, as the headless harness has no GPU).
-    assert!(crate::canvas::ensure_filter_preview(h.state_mut(), 0, &egui::Context::default()).is_some());
-    let preview = h.state().filter_preview.as_ref().expect("a live preview");
-    assert_eq!(preview.key.params["pins"].as_array().map(Vec::len), Some(2));
-    // Delete removes the selected pin; OK applies the rest in one step.
-    h.key_press(egui::Key::Delete);
-    h.run_steps(2);
-    assert_eq!(pins(&fields(&h)).len(), 1);
-    assert_eq!(selected(&fields(&h)), Some(0));
-    let id = h.state().ui.dialogs.last().unwrap().id;
-    let steps = h.state().session.active().unwrap().history.past_len();
-    crate::dialogs::confirm(h.state_mut(), id).unwrap();
-    let (cmd, p) = h.state().session.journal.last().cloned().unwrap();
-    assert_eq!(cmd, COMMAND);
-    assert_eq!(p["pins"], json!([{"x": 0.5, "y": 0.5, "blur": 15.0}]), "{p}");
-    assert_eq!(h.state().session.active().unwrap().history.past_len(), steps + 1);
+fn each_kind_writes_the_engines_pin_payload() {
+    let bounds = [0.0, 0.0, 400.0, 300.0];
+    let mut iris = BlurPin::new(0.5, 0.5, 20.0);
+    iris.iris = Some(IrisShape::new(0.2, 0.1, 30.0, 40.0, 0.5));
+    // Spin has neither roundness nor feather, so its pin carries the Spin defaults for both.
+    let spin_shape = IrisShape::spin();
+    let mut spin = BlurPin::new(0.5, 0.5, 20.0);
+    spin.iris = Some(IrisShape::new(0.2, 0.1, 30.0, spin_shape.roundness, spin_shape.feather));
+    let mut tilt = BlurPin::new(0.4, 0.6, 20.0);
+    tilt.tilt = Some(TiltBand::new(20.0, 0.2, 0.3));
+    let table = [
+        (COMMAND, BlurPin::new(0.5, 0.5, 20.0), vec!["blur", "x", "y"]),
+        (IRIS, iris, vec!["angle", "blur", "feather", "radiusX", "radiusY", "roundness", "x", "y"]),
+        (SPIN, spin, vec!["angle", "blurAngle", "radiusX", "radiusY", "x", "y"]),
+    ];
+    for (command, start, keys) in table {
+        let kind = kind_of(command).unwrap();
+        let pins = BlurPins::new(kind, bounds, start);
+        let mut fields = DialogFields::new();
+        write_pins(&pins, |k, v| fields.set(k, v));
+        let Some(FieldValue::Json(list)) = fields.get("pins") else { panic!("{command}: pins are Json") };
+        let mut got: Vec<&str> = list[0].as_object().unwrap().keys().map(String::as_str).collect();
+        got.sort_unstable();
+        assert_eq!(got, keys, "{command}");
+        for top in ["centerX", "radiusX"] {
+            assert!(!fields.contains(top), "{command}: no top-level {top}");
+        }
+        assert_eq!(pins_of(&fields, kind, bounds), pins, "{command}: round trip");
+    }
+    let pins = BlurPins::new(BlurKind::TiltShift, bounds, tilt);
+    let mut fields = DialogFields::new();
+    write_pins(&pins, |k, v| fields.set(k, v));
+    for key in ["centerX", "centerY", "angle", "focus", "transition", "blur"] {
+        assert!(fields.number(key).is_some(), "Tilt-Shift {key}");
+    }
+    assert!(!fields.contains("pins"));
+    assert_eq!(pins_of(&fields, BlurKind::TiltShift, bounds), pins);
+    // The untagged read of an array of objects is a list of Json: the same pins.
+    let mut fields = DialogFields::new();
+    fields.set("pins", FieldValue::List(vec![FieldValue::Json(json!({"x": 0.1, "y": 0.2, "blur": 7.0}))]));
+    assert_eq!(pins_of(&fields, BlurKind::Field, bounds).pins, vec![BlurPin::new(0.1, 0.2, 7.0)]);
 }
 
-/// A click outside the bounds (beside a selection) adds no pin; pins are capped.
-#[test]
-fn pins_stay_inside_the_bounds_and_are_capped() {
-    let mut h = harness(true);
-    let r = h.state().last_canvas_rect;
-    let outside = pos2(r.left() + 30.0, r.top() + 30.0);
-    assert!(xf(&h).to_doc(outside)[0] < 100.0, "left of the selection");
-    move_to(&mut h, outside);
-    button(&mut h, outside, true);
-    button(&mut h, outside, false);
-    h.run_steps(2);
-    assert_eq!(pins(&fields(&h)).len(), 1);
-    let many: Vec<_> = (0..200).map(|i| json!({"x": f64::from(i) / 200.0, "y": 0.5, "blur": 1e9})).collect();
-    h.state_mut().ui.dialogs.last_mut().unwrap().fields.insert("pins".into(), json!(many));
-    let list = pins(&fields(&h));
-    assert_eq!(list.len(), crate::blur_pins::MAX_PINS);
-    assert!(list.iter().all(|p| p.blur == 500.0));
+/// A smart object over the (100,50)-(300,150) block of a 400x300 document, left as the active layer.
+fn make_object(app: &mut PhotocraftApp) {
+    app.run("layer.new.layer", json!({})).unwrap();
+    app.run("select.rect", json!({"x": 100, "y": 50, "width": 200, "height": 100})).unwrap();
+    app.run("edit.fill", json!({"contents": "black"})).unwrap();
+    app.run("select.deselect", json!({})).unwrap();
+    app.run("layer.smartObjects.convertToSmartObject", json!({})).unwrap();
 }
 
+/// #13558: a Blur Gallery filter on a Smart Object places its pins on the object, so the dialog's
+/// bounds are the object's, not the canvas's. The same bounds serve reopening a smart filter.
 #[test]
-fn proxy_previews_scale_the_pins_blur() {
-    let mut p = json!({"pins": [{"x": 0.2, "y": 0.3, "blur": 40.0}, {"x": 0.9, "y": 0.9, "blur": 0.0}]});
-    crate::blur_pins::scale_for_proxy(&mut p, 4);
-    assert_eq!(p, json!({"pins": [{"x": 0.2, "y": 0.3, "blur": 10.0}, {"x": 0.9, "y": 0.9, "blur": 0.0}]}));
-    crate::blur_pins::scale_for_proxy(&mut p, 1);
-    assert_eq!(p["pins"][0]["blur"], json!(10.0));
+fn a_smart_object_dialog_takes_the_object_bounds() {
+    let mut app = app_with(false);
+    make_object(&mut app);
+    let (_, bounds, _) = initial(&mut app, COMMAND).unwrap();
+    assert_eq!(bounds, [100.0, 50.0, 300.0, 150.0]);
+    // A plain pixel layer keeps the canvas.
+    let mut plain = app_with(false);
+    assert_eq!(initial(&mut plain, COMMAND).unwrap().1, [0.0, 0.0, 400.0, 300.0]);
 }
 
-/// Alt+Cancel → Reset (#3871) starts the workspace again from one pin in the middle, as when it
-/// opened, instead of leaving it with no pins; the bounds captured on opening stay.
+/// A smart filter saved before the pins followed the object (#13558) has its pins as fractions of the canvas, as the
+/// engine renders it: reopening it puts the pins over the canvas; one recorded with `pinSpace` `object` over the object.
 #[test]
-fn alt_reset_starts_again_from_one_pin() {
-    let mut app = PhotocraftApp::new(photocraft_engine::Session::new(), crate::Services::default());
-    app.run("file.new", json!({"width": 400, "height": 300})).unwrap();
-    let id = crate::filter_dialog::open(&mut app, COMMAND).unwrap();
-    let mut fields = app.ui.dialog_mut(id).unwrap().fields.clone();
-    let bounds = fields["__bounds"].clone();
-    fields.insert("pins".into(), json!([{"x": 0.1, "y": 0.2, "blur": 40.0}, {"x": 0.8, "y": 0.7, "blur": 90.0}]));
-    fields.insert("__selected".into(), json!(1));
-    assert!(crate::dialog_alt_reset::supported(&fields));
-    crate::dialog_alt_reset::apply(&mut app, &egui::Context::default(), &mut fields);
-    assert_eq!(pins(&fields), [Pin { x: 0.5, y: 0.5, blur: 15.0 }]);
-    assert_eq!(selected(&fields), Some(0));
-    assert_eq!(fields["__bounds"], bounds);
-    assert!(!fields.contains_key("centerX") && !fields.contains_key("centerY"), "{fields:?}");
+fn a_saved_filter_opens_over_the_space_its_pins_were_saved_in() {
+    let mut app = app_with(false);
+    make_object(&mut app);
+    let recorded = |v: serde_json::Value| v.as_object().cloned().unwrap();
+    let mut legacy = DialogFields::new();
+    seed_saved_space(&mut legacy, COMMAND, &recorded(json!({"pins": [{"x": 0.5, "y": 0.5, "blur": 10.0}]})));
+    assert!(!object_space(&legacy), "no recorded space is the canvas");
+    assert_eq!(document_bounds(&mut app, object_space(&legacy)), Some([0.0, 0.0, 400.0, 300.0]));
+    let mut saved = DialogFields::new();
+    seed_saved_space(&mut saved, COMMAND, &recorded(json!({PIN_SPACE: PIN_SPACE_OBJECT, "pins": []})));
+    assert!(object_space(&saved));
+    assert_eq!(document_bounds(&mut app, object_space(&saved)), Some([100.0, 50.0, 300.0, 150.0]));
+    // A new dialog has no space yet and is for the object.
+    assert!(object_space(&DialogFields::new()));
+}
+
+/// The object's bounds are not kept past an edit: moving the object moves the bounds the dialog opens with.
+#[test]
+fn the_object_bounds_follow_the_object_after_an_edit() {
+    let mut app = app_with(false);
+    make_object(&mut app);
+    assert_eq!(initial(&mut app, COMMAND).unwrap().1, [100.0, 50.0, 300.0, 150.0]);
+    let layer = app.session.active().unwrap().active_layer.unwrap().0;
+    app.run("edit.transform", json!({"layer": layer, "matrix": [1, 0, 0, 1, 10, 5], "interpolation": "nearest"})).unwrap();
+    assert_eq!(initial(&mut app, COMMAND).unwrap().1, [110.0, 55.0, 310.0, 155.0]);
+}
+
+/// Changes the smart object of the active layer, as an earlier version left its filter or its source.
+fn edit_smart<T>(app: &mut PhotocraftApp, change: impl FnOnce(&mut photocraft_doc::SmartObject) -> T) -> T {
+    app.session
+        .edit("test setup", |doc, active| match &mut doc.layer_mut(active.unwrap()).unwrap().content {
+            photocraft_doc::LayerContent::Smart(sm) => Ok(change(sm)),
+            _ => panic!("a smart object"),
+        })
+        .unwrap()
+}
+
+/// Editing a Blur Gallery filter saved before pins followed the object keeps it canvas-relative, Path Blur included
+/// (its generic dialog must not stamp the object space on it): the dialog opens with `pinSpace` canvas and no row for it.
+#[test]
+fn editing_an_old_blur_gallery_filter_keeps_it_canvas_relative() {
+    const PATH: &str = "filter.blurGallery.pathBlur";
+    for command in [PATH, COMMAND] {
+        let mut app = app_with(false);
+        make_object(&mut app);
+        app.run(command, json!({})).unwrap();
+        edit_smart(&mut app, |sm| sm.smart_filters[0].params.as_object_mut().unwrap().remove(PIN_SPACE));
+        let recorded = edit_smart(&mut app, |sm| sm.smart_filters[0].params.as_object().cloned().unwrap());
+        let layer = app.session.active().unwrap().active_layer.unwrap();
+        let target = crate::smart_filter_dialog::target(&app, layer, 0).unwrap();
+        crate::filter_dialog::open_smart_edit(&mut app, command, &recorded, target).unwrap();
+        let dialog = app.framework.dialogs.get::<HostedParamDialog>().expect("the dialog is hosted");
+        assert!(!object_space(dialog.fields()), "{command}: an old record is canvas-relative");
+        assert!(dialog.fields().get(PIN_SPACE).is_some_and(|v| matches!(v, FieldValue::Text(t) if t == "canvas")), "{command}");
+    }
+}
+
+/// The bounds are not remembered when they could not be worked out: a linked source that is not there yet says nothing
+/// about the next pass, in which the file may be (no edit, so the document's revision is the same).
+#[test]
+fn bounds_that_could_not_be_worked_out_are_asked_again() {
+    let mut app = app_with(false);
+    make_object(&mut app);
+    let source = photocraft_doc::Document::with_background(
+        "source",
+        photocraft_geom::Size::new(40, 20),
+        photocraft_doc::ColorMode::Rgb,
+        photocraft_doc::SampleType::U8,
+        photocraft_color::Color::rgb(1.0, 0.0, 0.0),
+    );
+    let path = std::env::temp_dir().join(format!("pcraft-pins-{}-{}.pcraft", std::process::id(), source.id.0));
+    let _ = std::fs::remove_file(&path);
+    edit_smart(&mut app, |sm| sm.source = photocraft_doc::SmartSource::Linked { path: path.to_string_lossy().into_owned() });
+    assert_eq!(initial(&mut app, COMMAND).unwrap().1, [0.0, 0.0, 400.0, 300.0], "no file yet: the canvas");
+    std::fs::write(&path, photocraft_engine::smart_cmds::encode_source(&source).unwrap()).unwrap();
+    let found = initial(&mut app, COMMAND).unwrap().1;
+    let _ = std::fs::remove_file(&path);
+    assert_ne!(found, [0.0, 0.0, 400.0, 300.0], "the file is there now, with no edit in between: the object");
+}
+
+/// Content that is there but has no bounds (a fully transparent source) is an answer too: it is not worked out again
+/// on every pass while the document stays as it is. Seen by changing the file under the same revision: the answer
+/// stays the canvas, where bounds that were never kept would find the new content.
+#[test]
+fn bounds_of_a_transparent_object_are_kept_for_the_revision() {
+    let mut app = app_with(false);
+    make_object(&mut app);
+    let size = photocraft_geom::Size::new(40, 20);
+    let transparent = photocraft_doc::Document::new("source", size, photocraft_doc::ColorMode::Rgb, photocraft_doc::SampleType::U8);
+    let red = photocraft_doc::Document::with_background(
+        "source",
+        size,
+        photocraft_doc::ColorMode::Rgb,
+        photocraft_doc::SampleType::U8,
+        photocraft_color::Color::rgb(1.0, 0.0, 0.0),
+    );
+    let path = std::env::temp_dir().join(format!("pcraft-pins-clear-{}-{}.pcraft", std::process::id(), red.id.0));
+    std::fs::write(&path, photocraft_engine::smart_cmds::encode_source(&transparent).unwrap()).unwrap();
+    edit_smart(&mut app, |sm| sm.source = photocraft_doc::SmartSource::Linked { path: path.to_string_lossy().into_owned() });
+    let canvas = rect_of(&mut app);
+    assert_eq!(initial(&mut app, COMMAND).unwrap().1, canvas, "nothing to bound: the canvas");
+    std::fs::write(&path, photocraft_engine::smart_cmds::encode_source(&red).unwrap()).unwrap();
+    let again = initial(&mut app, COMMAND).unwrap().1;
+    let _ = std::fs::remove_file(&path);
+    assert_eq!(again, canvas, "the answer is kept until the document changes");
+}
+
+/// The canvas of the active document, as the dialog's bounds name it.
+fn rect_of(app: &mut PhotocraftApp) -> [f64; 4] {
+    let b = app.session.active().unwrap().doc.bounds();
+    [f64::from(b.x0), f64::from(b.y0), f64::from(b.x1), f64::from(b.y1)]
 }

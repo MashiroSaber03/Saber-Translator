@@ -77,8 +77,9 @@ fn short_word_char(ch: char) -> bool {
 
 pub(crate) fn takes_cross_baseline(text: &str) -> bool {
     let mut chars = text.chars();
-    chars.next().is_some_and(|ch| chars.next().is_some()
-        || !matches!(CodePointMapData::<EastAsianWidth>::new().get(ch), EastAsianWidth::Fullwidth | EastAsianWidth::Wide))
+    chars.next().is_some_and(|ch| {
+        chars.next().is_some() || !matches!(CodePointMapData::<EastAsianWidth>::new().get(ch), EastAsianWidth::Fullwidth | EastAsianWidth::Wide)
+    })
 }
 
 impl Groups {
@@ -89,34 +90,46 @@ impl Groups {
     pub(crate) fn for_text(text: &str, vertical: bool, runs: &[TextRun]) -> Self {
         // Callers without a measured layout use the conventional two-mark cells.
         Self::with_emphasis_cells(text, vertical, runs, |marks, start| {
-            marks.char_indices().step_by(2).skip(1).map(|(at, _)| start + at)
-                .chain(std::iter::once(start + marks.len())).collect()
+            marks.char_indices().step_by(2).skip(1).map(|(at, _)| start + at).chain(std::iter::once(start + marks.len())).collect()
         })
     }
 
-    pub(crate) fn with_emphasis_cells(
-        text: &str, vertical: bool, runs: &[TextRun],
-        mut fit: impl FnMut(&str, usize) -> Vec<usize>,
-    ) -> Self {
+    pub(crate) fn with_emphasis_cells(text: &str, vertical: bool, runs: &[TextRun], mut fit: impl FnMut(&str, usize) -> Vec<usize>) -> Self {
         let mut groups = Self::default();
-        if !vertical { return groups; }
+        if !vertical {
+            return groups;
+        }
         let mut plain = 0;
         for (at, _) in text.match_indices('<') {
-            if at < plain { continue; }
-            let Some(tag) = text.get(at..at + 3) else { continue; };
+            if at < plain {
+                continue;
+            }
+            let Some(tag) = text.get(at..at + 3) else {
+                continue;
+            };
             let horizontal = tag.eq_ignore_ascii_case("<H>");
-            if !horizontal && !tag.eq_ignore_ascii_case("<E>") { continue; }
+            if !horizontal && !tag.eq_ignore_ascii_case("<E>") {
+                continue;
+            }
             let rest = &text[at + 3..];
             let close = if horizontal { b"</H>" } else { b"</E>" };
             let end = rest.find(['\r', '\n', '\u{3}', '<']).unwrap_or(rest.len());
-            if !rest.as_bytes().get(end..end + 4).is_some_and(|s| s.eq_ignore_ascii_case(close)) { continue; }
+            if !rest.as_bytes().get(end..end + 4).is_some_and(|s| s.eq_ignore_ascii_case(close)) {
+                continue;
+            }
             groups.scan(&text[plain..at], plain, &mut fit);
             let body = at + 3..at + 3 + end;
             groups.tags.extend([at..body.start, body.end..body.end + 4]);
             plain = body.end + 4;
             if !body.is_empty() {
                 let upright = horizontal && rest[..end].chars().count() <= 2;
-                let kind = if upright { GroupKind::Upright } else if horizontal { GroupKind::Sideways } else { GroupKind::Linear };
+                let kind = if upright {
+                    GroupKind::Upright
+                } else if horizontal {
+                    GroupKind::Sideways
+                } else {
+                    GroupKind::Linear
+                };
                 groups.push(body, kind, upright);
             }
         }
@@ -130,27 +143,31 @@ impl Groups {
         let mut start = 0;
         for run in runs {
             let end = start + run.len;
-            if let Some(mode) = run.style.vertical_orientation {
-                let kind = match mode {
-                    VerticalTextMode::Combined => GroupKind::Upright,
-                    VerticalTextMode::Upright => GroupKind::Stacked,
-                };
+            let kind = match run.style.vertical_orientation {
+                Some(VerticalTextMode::Combined) => Some(GroupKind::Upright),
+                Some(VerticalTextMode::Upright) => Some(GroupKind::Stacked),
+                None if run.style.rotate_roman => Some(GroupKind::Sideways),
+                None => None,
+            };
+            if let Some(kind) = kind {
                 for (offset, ch) in text[start..end].char_indices() {
                     let at = start + offset;
-                    if !is_vertical_roman(ch) || range_at(&self.tags, at).is_some() { continue; }
+                    if !is_vertical_roman(ch) || range_at(&self.tags, at).is_some() {
+                        continue;
+                    }
                     let next = at + ch.len_utf8();
                     if let Some(group) = overrides.last_mut().filter(|g| g.kind == kind && g.range.end == at) {
                         group.range.end = next;
                     } else {
-                        overrides.push(Group {
-                            range: at..next, source: at, kind, cross: kind == GroupKind::Upright,
-                        });
+                        overrides.push(Group { range: at..next, source: at, kind, cross: kind == GroupKind::Upright });
                     }
                 }
             }
             start = end;
         }
-        if overrides.is_empty() { return; }
+        if overrides.is_empty() {
+            return;
+        }
         // A manual group replaces any automatic cell it touches. Scan first so the
         // ends of an unselected long word do not become new automatic two-letter cells.
         self.spans.retain(|group| {
@@ -188,7 +205,9 @@ impl Groups {
         while let Some((at, ch)) = chars.next() {
             let mut end = at + ch.len_utf8();
             if joins_cell(ch) {
-                while let Some((next, c)) = chars.next_if(|(_, c)| joins_cell(*c)) { end = next + c.len_utf8(); }
+                while let Some((next, c)) = chars.next_if(|(_, c)| joins_cell(*c)) {
+                    end = next + c.len_utf8();
+                }
                 let mut start = base + at;
                 if end - at == ch.len_utf8() {
                     self.push(start..base + end, GroupKind::Upright, ch.is_ascii());
@@ -204,7 +223,9 @@ impl Groups {
                 self.push(base + at..base + end, GroupKind::Upright, cross);
             } else if short_word_char(ch) {
                 let mut count = 1usize;
-                while let Some((next, c)) = chars.next_if(|(_, c)| short_word_char(*c)) { end = next + c.len_utf8(); }
+                while let Some((next, c)) = chars.next_if(|(_, c)| short_word_char(*c)) {
+                    end = next + c.len_utf8();
+                }
                 count += text[at + ch.len_utf8()..end].chars().count();
                 // The legacy recognizer treated a Western phrase as one sideways
                 // item. Its short words must not turn into separate upright cells.
@@ -228,7 +249,9 @@ impl Groups {
                 if count == 2 {
                     self.push(base + at..base + end, GroupKind::Upright, true);
                 } else if ch == '-' && text[at..end].chars().all(|c| c == '-') {
-                    while let Some((next, c)) = chars.next_if(|(_, c)| linear_family(*c) == Some(LinearFamily::Dashes)) { end = next + c.len_utf8(); }
+                    while let Some((next, c)) = chars.next_if(|(_, c)| linear_family(*c) == Some(LinearFamily::Dashes)) {
+                        end = next + c.len_utf8();
+                    }
                     if end > at + ch.len_utf8() {
                         self.push(base + at..base + end, GroupKind::Linear, false);
                     }
@@ -243,7 +266,6 @@ impl Groups {
             }
         }
     }
-
 }
 
 pub(crate) fn equivalent_marks(ch: char, vertical: bool) -> &'static str {
@@ -252,14 +274,32 @@ pub(crate) fn equivalent_marks(ch: char, vertical: bool) -> &'static str {
         _ if !vertical => "",
         '!' | '！' | '﹗' => "！!",
         '?' | '？' | '﹖' => "?？",
-        '.' => "．", '．' => ".", ',' => "，", '，' => ",",
-        ':' => "：", '：' => ":", ';' => "；", '；' => ";",
-        '·' => "・", '・' => "·", '⋯' => "…", '…' => "⋯",
+        '.' => "．",
+        '．' => ".",
+        ',' => "，",
+        '，' => ",",
+        ':' => "：",
+        '：' => ":",
+        ';' => "；",
+        '；' => ";",
+        '·' => "・",
+        '・' => "·",
+        '⋯' => "…",
+        '…' => "⋯",
         '—' | '―' | '─' | '−' | '－' => "—–-",
         '～' | '〜' | '〰' => "～〜~",
-        '(' => "（", '（' => "(", ')' => "）", '）' => ")",
-        '[' => "［", '［' => "[", ']' => "］", '］' => "]",
-        '{' => "｛", '｛' => "{", '}' => "｝", '｝' => "}",
+        '(' => "（",
+        '（' => "(",
+        ')' => "）",
+        '）' => ")",
+        '[' => "［",
+        '［' => "[",
+        ']' => "］",
+        '］' => "]",
+        '{' => "｛",
+        '｛' => "{",
+        '}' => "｝",
+        '｝' => "}",
         _ => "",
     }
 }
@@ -267,7 +307,9 @@ pub(crate) fn equivalent_marks(ch: char, vertical: bool) -> &'static str {
 /// Prefer an equivalent glyph in the requested face when the input mark is missing.
 pub(crate) fn local_mark(face: Option<&FontData>, ch: char, vertical: bool) -> char {
     let equivalents = equivalent_marks(ch, vertical);
-    if equivalents.is_empty() { return ch; }
+    if equivalents.is_empty() {
+        return ch;
+    }
     let Some(font) = face.and_then(|f| FontRef::from_index(f.data.as_ref(), f.index).ok()) else { return ch };
     let map = font.charmap();
     if map.map(ch).is_some() { ch } else { equivalents.chars().find(|&other| map.map(other).is_some()).unwrap_or(ch) }
@@ -275,10 +317,14 @@ pub(crate) fn local_mark(face: Option<&FontData>, ch: char, vertical: bool) -> c
 
 /// Use the chosen face's ellipsis for two or three consecutive dots in the same style.
 fn compact_dots(
-    chars: &mut Peekable<impl Iterator<Item = (usize, char)>>, face: Option<&FontData>, same_style: impl Fn(usize) -> bool,
+    chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
+    face: Option<&FontData>,
+    same_style: impl Fn(usize) -> bool,
 ) -> Option<(char, usize)> {
     let is_dot = |&(at, ch): &(usize, char)| ch == '.' && same_style(at);
-    if !chars.peek().is_some_and(is_dot) { return None; }
+    if !chars.peek().is_some_and(is_dot) {
+        return None;
+    }
     let face = face?;
     let font = FontRef::from_index(face.data.as_ref(), face.index).ok()?;
     let mark = ['…', '⋯'].into_iter().find(|&ch| font.charmap().map(ch).is_some())?;
@@ -290,8 +336,13 @@ fn compact_dots(
 /// Append the display spelling of a comic mark and return the consumed source end.
 /// The editor and the editable PSD use this spelling with their own source offsets.
 pub(crate) fn push_display_mark(
-    output: &mut String, (at, ch): (usize, char), chars: &mut Peekable<impl Iterator<Item = (usize, char)>>, groups: &Groups,
-    face: Option<&FontData>, vertical: bool, same_style: impl Fn(usize) -> bool,
+    output: &mut String,
+    (at, ch): (usize, char),
+    chars: &mut Peekable<impl Iterator<Item = (usize, char)>>,
+    groups: &Groups,
+    face: Option<&FontData>,
+    vertical: bool,
+    same_style: impl Fn(usize) -> bool,
 ) -> Option<usize> {
     if vertical {
         if let Some(tag) = range_at(&groups.tags, at).and_then(|i| groups.tags.get(i)) {
@@ -299,18 +350,24 @@ pub(crate) fn push_display_mark(
             return Some(tag.end);
         }
         // These characters participate in font shaping and remain literal in editable PSDs.
-        if joins_cell(ch) { return None; }
+        if joins_cell(ch) {
+            return None;
+        }
         if let Some(marks) = compound(ch) {
             output.extend(marks.chars().map(|mark| local_mark(face, mark, true)));
             return Some(at + ch.len_utf8());
         }
-        if ch == '.' && let Some((mark, end)) = compact_dots(chars, face, same_style) {
+        if ch == '.'
+            && let Some((mark, end)) = compact_dots(chars, face, same_style)
+        {
             output.push(mark);
             return Some(end);
         }
     }
     let mark = local_mark(face, ch, vertical);
-    if mark == ch { return None; }
+    if mark == ch {
+        return None;
+    }
     output.push(mark);
     Some(at + ch.len_utf8())
 }
@@ -323,7 +380,9 @@ pub(crate) struct SourceOffsets {
 }
 
 impl SourceOffsets {
-    pub(crate) fn new(prefix: usize) -> Self { Self { prefix, changes: Vec::new() } }
+    pub(crate) fn new(prefix: usize) -> Self {
+        Self { prefix, changes: Vec::new() }
+    }
 
     pub(crate) fn record(&mut self, source: Range<usize>, display: Range<usize>) {
         self.changes.push((source, display));
@@ -349,8 +408,7 @@ impl SourceOffsets {
 
     pub(crate) fn source(&self, at: usize, end: bool) -> usize {
         let i = self.changes.partition_point(|(_, display)| display.end < at || (display.end == at && (!end || !display.is_empty())));
-        if let Some((source, display)) = self.changes.get(i).filter(|(_, display)| display.contains(&at)
-            || (end && display.is_empty() && display.start == at))
+        if let Some((source, display)) = self.changes.get(i).filter(|(_, display)| display.contains(&at) || (end && display.is_empty() && display.start == at))
         {
             if end && at > display.start { source.end } else { source.start }
         } else {
@@ -374,18 +432,21 @@ pub(crate) struct Member {
 }
 
 fn cell_script_gap(layout: &TextLayout, text: &str, left: &Member, right: &Member) -> f32 {
-    let class = |cluster: usize| {
-        text.get(layout.clusters[cluster].range.clone()).and_then(|s| s.chars().next())
-            .map_or(Class::Other, Class::in_tate_chu_yoko)
-    };
+    let class = |cluster: usize| text.get(layout.clusters[cluster].range.clone()).and_then(|s| s.chars().next()).map_or(Class::Other, Class::in_tate_chu_yoko);
     let (a, b) = (class(left.clusters.end - 1), class(right.clusters.start));
-    let Some(gap_em) = a.between_scripts(b, 1.0, 1.0) else { return 0.0; };
+    let Some(gap_em) = a.between_scripts(b, 1.0, 1.0) else {
+        return 0.0;
+    };
     let cjk = if a == Class::EastAsian { left } else { right };
     let glyph = &layout.glyphs[cjk.glyph];
-    if !layout.japanese_styles.get(glyph.style as usize).copied().unwrap_or(false) { return 0.0; }
+    if !layout.japanese_styles.get(glyph.style as usize).copied().unwrap_or(false) {
+        return 0.0;
+    }
     let face = &layout.faces[glyph.face as usize];
     // Photoshop applies this spacing to glyphs from a Japanese face within a Mojikumi paragraph.
-    if !mojikumi::uses_japanese_spacing(None, Some(&face.font)) { return 0.0; }
+    if !mojikumi::uses_japanese_spacing(None, Some(&face.font)) {
+        return 0.0;
+    }
     let em = face.size_px * glyph_scale(layout.styles[glyph.style as usize].vertical_scale);
     gap_em * em
 }
@@ -411,10 +472,8 @@ pub(crate) fn place_cells(layout: &mut TextLayout, text: &str, members: &[Member
             let style = &layout.styles[glyph.style as usize];
             let em = face.size_px * glyph_scale(style.horizontal_scale);
             let vertical_em = face.size_px * glyph_scale(style.vertical_scale);
-            let [l, _, r, _] = crate::render::local_glyph_bounds(layout, glyph, GlyphOrient::Upright)
-                .unwrap_or([0.0, 0.0, em * 0.5, 0.0]);
-            let down = VerticalMetrics::new(&face.font, &face.coords, vertical_em, style)
-                .map_or(vertical_em * 0.88, |m| m.origin(glyph.id).1);
+            let [l, _, r, _] = crate::render::local_glyph_bounds(layout, glyph, GlyphOrient::Upright).unwrap_or([0.0, 0.0, em * 0.5, 0.0]);
+            let down = VerticalMetrics::new(&face.font, &face.coords, vertical_em, style).map_or(vertical_em * 0.88, |m| m.origin(glyph.id).1);
             for c in clusters {
                 top = top.min(c.x);
                 bottom = bottom.max(c.x + c.advance);
@@ -445,7 +504,8 @@ pub(crate) fn place_cells(layout: &mut TextLayout, text: &str, members: &[Member
             glyph.y = top + origin;
             glyph.orient = GlyphOrient::Upright;
             glyph.scale_x = scale;
-            let left = glyph.x + l * scale;
+            let shift = layout.styles[glyph.style as usize].baseline_shift_pt * layout.px_per_pt;
+            let left = glyph.x + l * scale + shift;
             let clusters = &mut layout.clusters[member.clusters.clone()];
             let step = ((r - l) * scale).max(0.01) / clusters.len() as f32;
             for (i, c) in clusters.iter_mut().enumerate() {

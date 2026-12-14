@@ -15,7 +15,7 @@ from sqlalchemy import insert, select, update
 
 from src.backend_v2.auth.constants import LOCAL_USER_ID
 from src.backend_v2.auth.ownership import owner_scope
-from src.backend_v2.rendering.fonts import character_font_face, character_font_style, resolve_font_path
+from src.backend_v2.rendering.fonts import character_font_style, font_metadata, resolve_font_path
 from src.backend_v2.storage import font_files
 from src.backend_v2.storage.assets import AssetQuotaExceeded, AssetStorageService
 from src.backend_v2.storage.database import create_sqlite_engine
@@ -85,8 +85,9 @@ def test_large_catalog_reuses_metadata_and_notices_changed_files(directory_fonts
         files = editor_font_files(connection, storage)
         assert len(files) == len(opened) == 151
         for item in files:
-            style, _ = character_font_face(item['path'])
-            assert style['font_family'] in item['names']
+            style, _, names = font_metadata(item['path'])
+            assert set(names) == set(item['names'])
+            assert style['font_family'] in names
         assert len(opened) == 151
         changed = Path(files[-1]['path'])
         stamp = changed.stat().st_mtime_ns + 1_000_000_000
@@ -120,7 +121,8 @@ def test_batch_paths_scan_once_and_observe_removal_on_next_request(directory_fon
 
 def test_character_face_reports_features_separately_from_applied_style():
     path = next(font.path for font in font_files.bundled_font_files() if '丸书体' in font.path.name)
-    style, features = character_font_face(str(path))
+    style, features, names = font_metadata(str(path))
+    assert style['postscript_name'] in names
     assert style == character_font_style(str(path))
     assert 'features' not in style
     assert {'dlig', 'onum', 'vert', 'palt', 'vpal'} <= set(features)

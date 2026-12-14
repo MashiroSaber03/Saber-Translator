@@ -3,8 +3,6 @@
 //! The kernel never scans a full document. Callers pass the search window plus a
 //! read halo that covers a 1 px morphological shrink and a Gaussian of σ = 0.8.
 
-#![allow(clippy::needless_range_loop)]
-
 /// Gaussian σ applied to the pupil mask after a 1 px shrink.
 pub const SIGMA: f32 = 0.8;
 /// Largest window (search + halo) the engine may allocate, in pixels on a side.

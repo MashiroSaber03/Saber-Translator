@@ -4,11 +4,26 @@
 //! Works in the surface's own channels at any depth and in any colour model: only the alpha
 //! channel changes (or, under a transparency lock, the colour channels move toward `lock_color`).
 
-use photocraft_color::{read_sample, write_sample};
+use photocraft_color::{ColorMode, SampleType, read_sample, write_sample};
 use photocraft_geom::Rect;
 use photocraft_raster::Surface;
 
 use crate::selection::Region;
+
+/// The strength (0–1) the Magic Eraser's Opacity `percent` erases with on a layer of `mode` at `depth`: the
+/// `amount` of [`magic_erase`].
+///
+/// In 8-bit RGB the reference application steps it in 255ths, round(percent × 2.55) / 255, so 50 % is 128/255 and
+/// three clicks on an opaque pixel leave alpha 127, 63, 31 (#18069). Other depths and colour modes are not measured
+/// and keep percent / 100.
+pub fn opacity_strength(percent: f32, mode: ColorMode, depth: SampleType) -> f32 {
+    if mode == ColorMode::Rgb && depth == SampleType::U8 {
+        // × 255 before ÷ 100, so that 50 % is exactly 127.5 and rounds up to the measured 128.
+        (percent * 255.0 / 100.0).round() / 255.0
+    } else {
+        percent / 100.0
+    }
+}
 
 /// Erases `region` from `target` at `amount` (0–1, the tool's opacity), weighted by the selection's
 /// coverage. With `lock_color` (native colour channels, e.g. the background colour converted to the
@@ -173,3 +188,7 @@ mod tests {
         assert!(magic_erase(&mut g, &region(Rect::new(0, 0, 4, 4), 255), 1.0, None, None).is_empty());
     }
 }
+
+#[cfg(test)]
+#[path = "magic_eraser_opacity_strength_tests.rs"]
+mod magic_eraser_opacity_strength_tests;

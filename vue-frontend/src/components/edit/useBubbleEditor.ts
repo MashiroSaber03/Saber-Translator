@@ -11,8 +11,7 @@ import type {
   InpaintMethod,
   LogicalAlign,
 } from '@/types/bubble'
-import { apiClient } from '@/api/client'
-import { listEditorLayerStyles, type LayerStyleSelection } from '@/api/v2/content'
+import { listEditorFonts, listEditorLayerStyles, type LayerStyleSelection } from '@/api/v2/content'
 import type { UiSelectGroup } from '@/components/ui/selectTypes'
 import {
   defaultRun, plainRun, nativeColor, textColor, OPEN_TYPE_OPTIONS, openTypeEnabled, openTypePatch,
@@ -585,7 +584,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
 
   async function loadFontList(): Promise<void> {
     try {
-      const { items: fonts } = await apiClient.get<{ items: EditorFont[] }>('/api/v2/editor/fonts')
+      const fonts = await listEditorFonts()
       if (!isOwnerMounted) return
       editorFonts.value = fonts
     } catch {

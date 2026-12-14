@@ -13,7 +13,7 @@
         <UiIcon :name="statusError ? 'alert-triangle' : loading || saving || repairing ? 'loading' : 'check'" :size="14" :class="{ 'fine-editor__spinner': loading || saving || repairing }" />
         <span>{{ loading ? '正在加载…' : statusError || (repairing ? '正在修复…' : saving ? '正在保存…' : '已自动保存') }}</span>
       </span>
-      <UiButton v-if="loadFailed || saveFailed" size="sm" variant="inverse" @click="retry">重试</UiButton>
+      <UiButton v-if="loadFailed || saveFailed || failedFonts.size" size="sm" variant="inverse" @click="retry">重试</UiButton>
       <UiButton size="sm" variant="inverse" :disabled="loading || loadFailed || repairing" @click="retry"><UiIcon name="save" :size="15" />保存</UiButton>
       <slot name="toolbar-end" />
     </div>
@@ -25,7 +25,7 @@
 </template>
 
 <script setup lang="ts">
-import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, shallowReactive, watch } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiIcon from '@/components/ui/UiIcon.vue'
 import UiIconButton from '@/components/ui/UiIconButton.vue'
@@ -33,13 +33,14 @@ import InpaintModelSelect from '@/components/settings/InpaintModelSelect.vue'
 import UiColorInput from '@/components/ui/UiColorInput.vue'
 import { usePublicUserAccess } from '@/composables/usePublicUserAccess'
 import { apiClient } from '@/api/client'
-import { getPageDocument, type LayerStyleRecipe, type V2PageDocumentMutationResponse } from '@/api/v2/content'
+import { getPageDocument, listEditorFonts, type LayerStyleRecipe, type V2PageDocumentMutationResponse } from '@/api/v2/content'
 import { flushPageDocument, hasPendingPageDocument, queueEditorDocumentSave, registerPageDocument, registerPageEditor, saveEditorDocument } from '@/services/pageDocumentPersistence'
 import { useEditRender } from '@/composables/useEditRender'
 import { createUuid } from '@/utils/uuid'
 import { triggerBlobDownload } from '@/utils/browserDownload'
 import { deepClone } from '@/utils/deepClone'
 import type { InpaintMethod } from '@/types/bubble'
+import type { EditorFont } from './richTextDocument'
 import { createMaskRepair, waitForOperation } from '@/api/v2/operations'
 import { useImageStore } from '@/stores/imageStore'
 
@@ -57,17 +58,20 @@ const error = ref('')
 const canUndo = ref(false)
 const canRedo = ref(false)
 const render = useEditRender()
-const statusError = computed(() => error.value || (repairing.value ? '' : render.renderError.value))
+const failedFonts = shallowReactive(new Set<EditorFont>())
+const statusError = computed(() => error.value || (repairing.value ? '' : render.renderError.value) ||
+  (failedFonts.size ? '字体预览加载失败' : ''))
 let ready = false
 let loadedPage = ''
 let silentRevision = 0
 let loadVersion = 0
 let unregister: (() => void) | undefined
 let disposed = false
-const loadedFonts = new Set<string>()
+let catalog: EditorFont[] = []
+const fontLoads = new Map<string, Promise<void>>()
 let hiddenSignature = ''
 const requests = new Map<string, { resolve: (value: Reply) => void; reject: (error: Error) => void; timer: ReturnType<typeof setTimeout> }>()
-interface Reply { requestId?: string; error?: string; event?: string; filename?: string; revision?: number; pageId?: string; bytes?: Uint8Array; canUndo?: boolean; canRedo?: boolean }
+interface Reply { requestId?: string; error?: string; event?: string; filename?: string; revision?: number; pageId?: string; bytes?: Uint8Array; fontIds?: string[]; families?: string[]; canUndo?: boolean; canRedo?: boolean }
 
 async function applyTheme(): Promise<void> {
   const style = getComputedStyle(document.documentElement)
@@ -91,7 +95,7 @@ function request(payload: Record<string, unknown>, bytes?: ArrayBuffer): Promise
   return new Promise((resolve, reject) => {
     const timer = setTimeout(() => { requests.delete(requestId); reject(new Error('编辑内核响应超时，请保留当前页面并重试')) }, 60_000)
     requests.set(requestId, { resolve, reject, timer })
-    frame.value!.contentWindow!.postMessage({ saberEditor: true, payload: { ...payload, requestId }, bytes }, location.origin)
+    frame.value!.contentWindow!.postMessage({ saberEditor: true, payload: { ...payload, requestId }, bytes }, location.origin, bytes ? [bytes] : [])
   })
 }
 
@@ -102,12 +106,33 @@ function connectEditor(page: string): void {
 
 async function save(baseRevision: number): Promise<V2PageDocumentMutationResponse> {
   const page = loadedPage
+  await Promise.all(fontLoads.values())
   const snapshot = await request({ op: 'snapshot' })
   if (!snapshot.bytes) throw new Error('编辑快照为空')
   const response = await saveEditorDocument(page, baseRevision, new Blob([new Uint8Array(snapshot.bytes).buffer], { type: 'application/x-photocraft' }))
   await request({ op: 'saved', revision: snapshot.revision })
   silentRevision = Math.max(silentRevision, snapshot.revision ?? 0)
   return response
+}
+
+// One registration per file and iframe. A preview and a confirmed selection
+// can request the same family while its data is still in flight.
+function loadFont(font: EditorFont, onDemand: boolean): Promise<void> {
+  const pending = fontLoads.get(font.id)
+  if (pending) return pending
+  const task = apiClient.get<ArrayBuffer>(font.url, { responseType: 'arraybuffer' })
+    .then(async bytes => {
+      await request({ op: 'font', ui: font.isDefault, family: onDemand ? font.style.font_family : undefined }, bytes)
+      failedFonts.delete(font)
+    })
+    .catch(reason => {
+      fontLoads.delete(font.id)
+      if (!onDemand) throw reason
+      // The native renderer resolves saved styles itself. Retry only the missing preview.
+      if (catalog.includes(font)) failedFonts.add(font)
+    })
+  fontLoads.set(font.id, task)
+  return task
 }
 
 async function load(): Promise<void> {
@@ -121,14 +146,20 @@ async function load(): Promise<void> {
   try {
     await applyTheme()
     if (loadedPage) await flushPageDocument(loadedPage)
-    const catalog = await apiClient.get<{ items: { id: string; url: string; isDefault: boolean }[] }>('/api/v2/editor/fonts')
-    for (const font of catalog.items) {
-      if (loadedFonts.has(font.id)) continue
-      const bytes = await apiClient.get<ArrayBuffer>(font.url, { responseType: 'arraybuffer' })
-      await request({ op: 'font', ui: font.isDefault }, bytes)
-      loadedFonts.add(font.id)
+    const [fonts, document] = await Promise.all([listEditorFonts(), getPageDocument(page)])
+    if (token !== loadVersion || disposed) return
+    catalog = fonts
+    failedFonts.clear()
+    const { fontIds } = await request({
+      op: 'catalog',
+      fonts: catalog.map(({ id, style, names }) => ({ id, style, names: names ?? [style.font_family, style.postscript_name] })),
+      defaultFontId: document.defaultFontId,
+      bubbles: document.bubbles,
+    })
+    for (const font of catalog) {
+      if (token !== loadVersion || disposed) return
+      if (font.isDefault || fontIds?.includes(font.id)) await loadFont(font, false)
     }
-    const document = await getPageDocument(page)
     const response = await fetch(`/api/v2/pages/${page}/editor-document`, { credentials: 'same-origin' })
     if (!response.ok) throw new Error((await response.json()).message || '编辑文档加载失败')
     const revision = Number(response.headers.get('X-Document-Revision'))
@@ -192,7 +223,11 @@ async function retry(): Promise<void> {
     frame.value.src = '/photocraft/index.html'
     return
   }
-  try { if (!loadedPage || loadFailed.value) await load(); else await saveNow() }
+  try {
+    if (!loadedPage || loadFailed.value) return await load()
+    if (failedFonts.size) await Promise.all(Array.from(failedFonts, font => loadFont(font, true)))
+    await saveNow()
+  }
   catch (reason) { error.value = reason instanceof Error ? reason.message : '保存失败，请重试' }
 }
 async function command(id: string): Promise<void> {
@@ -250,7 +285,12 @@ function onMessage(event: MessageEvent): void {
       clearTimeout(pending.timer); requests.delete(reply.requestId)
       if (reply.error) pending.reject(new Error(reply.error)); else pending.resolve(reply)
     }
-  } else if (reply.event === 'ready') { ready = true; void load() }
+  } else if (reply.event === 'ready') { fontLoads.clear(); ready = true; void load() }
+  else if (reply.event === 'fonts' && reply.families) {
+    for (const font of catalog) {
+      if (reply.families.includes(font.style.font_family) && !failedFonts.has(font)) void loadFont(font, true)
+    }
+  }
   else if (reply.event === 'error') {
     ready = false
     loading.value = false

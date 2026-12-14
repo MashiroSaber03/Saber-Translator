@@ -1,6 +1,6 @@
 """Build the pinned Rust core for Python workers and the browser editor.
 
-Run after installing Rust 1.95.0, the wasm32-unknown-unknown target, and
+Run after installing Rust 1.100.0, the wasm32-unknown-unknown target, and
 wasm-bindgen-cli 0.2.129. End users only need the resulting packaged files.
 """
 
@@ -16,6 +16,7 @@ import os
 import sys
 import tomllib
 from collections.abc import Iterator
+from tempfile import TemporaryDirectory
 from urllib.error import HTTPError
 from zipfile import ZipFile, ZIP_DEFLATED
 
@@ -27,8 +28,8 @@ WEB_HOST_FILES = ("index.html", "host.js")
 sys.path.insert(0, str(ROOT))
 
 from src.backend_v2.editor_runtime import (
-    NOTICE_FILES, STAMP, bundle_name, checksum, download_runtime_bundle, pinned_build,
-    runtime_files, runtime_ready, runtime_stamp,
+    NATIVE_EDITOR, NOTICE_FILES, STAMP, WEB_ROOT, bundle_name, checksum, download_runtime_bundle,
+    pinned_build, require_windows_x64, runtime_files, runtime_ready, runtime_stamp, unpack_runtime_bundle,
 )
 
 
@@ -73,7 +74,8 @@ def source_fingerprint(root: Path) -> str:
               root / "src/backend_v2/editor_runtime.py", root / ".github/workflows/editor-runtime.yml"}
     inputs.update(runtime_crate_inputs(source, tomllib.loads(workspace.read_text(encoding="utf-8"))))
     inputs.update(source / name for name in NOTICE_FILES)
-    for directory in ("assets", ".cargo", "contributors"):
+    inputs.add(source / "rust-toolchain.toml")
+    for directory in ("assets", ".cargo", "contributors", "crates/algo/data"):
         inputs.update(path for path in (source / directory).rglob("*") if path.is_file())
     inputs.update(root / "scripts/editor" / name for name in WEB_HOST_FILES)
     digest = hashlib.sha256()
@@ -92,15 +94,40 @@ def source_fingerprint(root: Path) -> str:
 
 
 def package_runtime(root: Path, output: Path, build: str) -> Path:
+    require_windows_x64()
     if not runtime_ready(root, build):
         raise ValueError("Build the complete matching native and web runtime before packaging")
     output.mkdir(parents=True, exist_ok=True)
     archive = output / bundle_name(build)
     with ZipFile(archive, "w", ZIP_DEFLATED) as package:
-        for path in (*runtime_files(), STAMP):
+        for path in (*runtime_files(root), STAMP):
             package.write(root / path, path.as_posix())
     archive.with_suffix(".zip.sha256").write_text(f"{checksum(archive)}  {archive.name}\n", encoding="ascii")
     return archive
+
+
+def fetch_package(build: str, directory: Path) -> Path | None:
+    try:
+        return download_runtime_bundle(build, directory)
+    except HTTPError as error:
+        if error.code != 404:
+            raise
+        return None
+
+
+def reuse_web(root: Path, directory: Path, build: str) -> bool:
+    """Docker can reuse the browser half of a matching package, never its executable."""
+    with TemporaryDirectory() as tmp:
+        archive = directory / bundle_name(build)
+        if not archive.is_file():
+            archive = fetch_package(build, Path(tmp))
+            if archive is None:
+                return False
+        staged = Path(tmp) / "verified"
+        unpack_runtime_bundle(archive, staged, build)
+        shutil.copytree(staged / WEB_ROOT, root / WEB_ROOT, dirs_exist_ok=True)
+        print(f"Reused verified browser editor {build}")
+        return True
 
 
 def run(*command):
@@ -111,6 +138,8 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--native-only", action="store_true")
     parser.add_argument("--web-only", action="store_true")
+    parser.add_argument("--reuse-web", type=Path, metavar="DIR",
+                        help="Use the matching ZIP from DIR or the runtime repository, compiling the web editor if unpublished")
     parser.add_argument("--pin", action="store_true", help="Update the source fingerprint; no Rust required")
     parser.add_argument("--check", action="store_true", help="Verify and print the pinned fingerprint; no Rust required")
     parser.add_argument("--package", type=Path, help="Write the source-user runtime ZIP to this directory")
@@ -128,12 +157,8 @@ def main():
         print(build)
         return
     if args.fetch_package:
-        try:
-            download_runtime_bundle(build, args.fetch_package)
-        except HTTPError as error:
-            if error.code != 404:
-                raise
-            raise SystemExit(4) from None
+        if fetch_package(build, args.fetch_package) is None:
+            raise SystemExit(4)
         return
     if args.package_only:
         if not args.package:
@@ -144,24 +169,26 @@ def main():
         parser.error("--native-only and --web-only cannot be combined")
     cargo = shutil.which("cargo")
     if not cargo:
-        raise SystemExit("Install Rust 1.95.0 and add cargo to PATH")
+        raise SystemExit("Install Rust 1.100.0 and add cargo to PATH")
     (ROOT / STAMP).unlink(missing_ok=True)
     target = Path(os.environ.get("CARGO_TARGET_DIR", SOURCE / "target")).resolve()
     if not args.web_only:
         run(cargo, "build", "--locked", "--release", "-p", "saber-editor")
-        name = "saber-editor.exe" if os.name == "nt" else "saber-editor"
-        (ROOT / "native").mkdir(exist_ok=True)
-        native_output = target / os.environ.get("CARGO_BUILD_TARGET", "") / "release" / name
-        shutil.copy2(native_output, ROOT / "native" / name)
-    if not args.native_only:
+        (ROOT / NATIVE_EDITOR).parent.mkdir(exist_ok=True)
+        native_output = target / os.environ.get("CARGO_BUILD_TARGET", "") / "release" / NATIVE_EDITOR.name
+        shutil.copy2(native_output, ROOT / NATIVE_EDITOR)
+    reused = not args.native_only and args.reuse_web is not None and reuse_web(ROOT, args.reuse_web, build)
+    if not args.native_only and not reused:
         bindgen = shutil.which("wasm-bindgen")
         if not bindgen:
             raise SystemExit("Install wasm-bindgen-cli 0.2.129: cargo install wasm-bindgen-cli --version 0.2.129 --locked")
+        os.environ["CRAFT_I18N_DIR"] = str(SOURCE / "assets/craft-i18n")
+        os.environ["CRAFT_I18N_REQUIRED"] = "1"
         run(cargo, "build", "--locked", "--profile", "wasm-release", "--target", "wasm32-unknown-unknown", "-p", "photocraft-web")
-        output = ROOT / "src" / "backend_v2" / "static" / "photocraft"
+        output = ROOT / WEB_ROOT
         output.mkdir(exist_ok=True, parents=True)
         run(bindgen, str(target / "wasm32-unknown-unknown" / "wasm-release" / "photocraft-web.wasm"),
-            "--target", "web", "--out-name", "photocraft", "--out-dir", str(output))
+            "--target", "web", "--remove-name-section", "--out-name", "photocraft", "--out-dir", str(output))
         for filename in WEB_HOST_FILES:
             shutil.copy2(ROOT / "scripts" / "editor" / filename, output / filename)
     if not args.native_only and not args.web_only:

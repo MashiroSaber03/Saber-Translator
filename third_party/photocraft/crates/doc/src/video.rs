@@ -6,8 +6,10 @@ use serde::{Deserialize, Serialize};
 
 use photocraft_raster::Surface;
 
+use crate::{Document, Layer, LayerId};
+
 /// Where a video layer's footage came from.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, craft_ui_macros::PlainData)]
 pub enum VideoSource {
     /// Created blank (Layer › Video Layers › New Blank Video Layer).
     Blank,
@@ -20,7 +22,7 @@ pub enum VideoSource {
 ///
 /// Frames are full raster surfaces held in memory and saved in native documents. The
 /// optional original footage is kept separately from painted frames for comparison/restore.
-#[derive(Clone, Debug)]
+#[derive(Clone, Debug, craft_ui_macros::PlainData)]
 pub struct VideoData {
     pub frames: Vec<Surface>,
     /// Immutable original footage of a file-backed sequence. COW surfaces share unchanged
@@ -57,7 +59,7 @@ impl PartialEq for VideoData {
 }
 
 /// The document timeline.
-#[derive(Clone, Debug, PartialEq, Serialize, Deserialize)]
+#[derive(Clone, Debug, PartialEq, Serialize, Deserialize, craft_ui_macros::PlainData)]
 pub struct Timeline {
     /// Frames per second.
     pub fps: f32,
@@ -99,6 +101,43 @@ impl Timeline {
     pub fn time(&self) -> f32 {
         self.current as f32 / self.fps.max(1e-3)
     }
+}
+
+/// One video track of the timeline: a layer and its clip, in frames.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct VideoTrack {
+    pub layer: LayerId,
+    /// The layer's name, which the track shows.
+    pub name: String,
+    /// First frame of the layer's clip.
+    pub clip_start: usize,
+    /// Length of the clip in frames (>= 1).
+    pub clip_len: usize,
+}
+
+/// The video tracks of `doc`'s timeline, top of the stack first: one per layer except the
+/// Background, each with one clip from frame 0. A video layer's clip is as long as its footage, any
+/// other layer's spans the whole timeline. Empty without a timeline.
+///
+/// The list is read from the layer stack rather than kept beside it, so every layer change, Undo
+/// included, updates the tracks in the same step: Layer from Background adds one, Background from
+/// Layer removes one. Groups get no track of their own; their layers do.
+pub fn layer_tracks(doc: &Document) -> Vec<VideoTrack> {
+    fn rec(layers: &[Layer], duration: usize, background: Option<LayerId>, out: &mut Vec<VideoTrack>) {
+        for l in layers.iter().rev() {
+            if let Some(children) = l.children() {
+                rec(children, duration, background, out);
+            } else if Some(l.id) != background {
+                let clip_len = l.video.as_ref().map_or(duration, |v| v.len().clamp(1, duration));
+                out.push(VideoTrack { layer: l.id, name: l.name.clone(), clip_start: 0, clip_len });
+            }
+        }
+    }
+    let mut out = Vec::new();
+    if let Some(t) = &doc.timeline {
+        rec(&doc.layers, t.duration.max(1), doc.background().map(|b| b.id), &mut out);
+    }
+    out
 }
 
 /// A usable frame rate: positive and finite, else the 30 fps default.

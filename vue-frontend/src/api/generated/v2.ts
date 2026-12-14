@@ -10738,6 +10738,8 @@ export interface operations {
                             scope: "shared" | "private";
                             isDefault: boolean;
                             url: string;
+                            /** @description Family and PostScript names for all faces in the file. */
+                            names?: string[];
                             /** @description OpenType layout feature tags advertised by the selected face. */
                             openTypeFeatures: string[];
                             style: {

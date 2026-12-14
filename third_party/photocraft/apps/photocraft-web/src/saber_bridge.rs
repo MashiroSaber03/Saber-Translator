@@ -1,6 +1,7 @@
 //! Same-origin host bridge. The engine owns document state; the host owns persistence.
-use photocraft_ui_egui::PhotocraftApp;
-use photocraft_ui_egui::theme::{self, ThemeKind, Tokens};
+use photocraft_engine::presets::PresetsExt;
+use photocraft_ui_egui::theme::{self, AppTheme, Tokens};
+use photocraft_ui_egui::{PhotocraftApp, served_fonts};
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 use wasm_bindgen::{JsCast as _, JsValue, closure::Closure};
@@ -12,7 +13,7 @@ pub struct Bridge {
     incoming: Incoming,
     page: String,
     revision: Option<u64>,
-    theme: Option<Tokens>,
+    theme: Option<AppTheme>,
 }
 
 pub fn emit(value: Value, bytes: Option<&[u8]>) {
@@ -22,18 +23,21 @@ pub fn emit(value: Value, bytes: Option<&[u8]>) {
     let Ok(object) = js_sys::JSON::parse(&value.to_string()) else { return };
     let _ = js_sys::Reflect::set(&object, &JsValue::from_str("saberEditor"), &JsValue::TRUE);
     if let Some(bytes) = bytes {
-        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("bytes"), &js_sys::Uint8Array::from(bytes));
+        let data = js_sys::Uint8Array::from(bytes);
+        let _ = js_sys::Reflect::set(&object, &JsValue::from_str("bytes"), &data);
+        let _ = parent.post_message_with_transfer(&object, &origin, &js_sys::Array::of1(&data.buffer()));
+    } else {
+        let _ = parent.post_message(&object, &origin);
     }
-    let _ = parent.post_message(&object, &origin);
 }
 
 impl Bridge {
     pub fn apply_theme(&self, app: &mut PhotocraftApp, ctx: &egui::Context) {
-        if let Some(tokens) = self.theme
-            && Tokens::get(ctx) != tokens
+        if let Some(theme) = &self.theme
+            && Tokens::get(ctx) != theme.tokens()
         {
-            app.ui.theme = tokens.kind;
-            theme::apply_tokens(ctx, tokens);
+            app.ui.theme = theme.clone();
+            theme::apply(ctx, &app.ui.theme);
         }
     }
 
@@ -68,10 +72,18 @@ impl Bridge {
     pub fn tick(&mut self, app: &mut PhotocraftApp, ctx: &egui::Context) {
         let requests = std::mem::take(&mut *self.incoming.lock().unwrap_or_else(|e| e.into_inner()));
         for (request, bytes) in requests {
-            let result = self.handle(app, ctx, &request, &bytes);
+            let result = self.handle(app, ctx, &request, bytes);
             if let Err(error) = result {
                 emit(json!({"requestId":request.get("requestId"),"error":error}), None);
             }
+        }
+    }
+
+    /// Announce pending font loads before the host can schedule an autosave.
+    pub fn notify(&mut self, app: &PhotocraftApp) {
+        let families = served_fonts::take_requests();
+        if !families.is_empty() {
+            emit(json!({"event": "fonts", "families": families}), None);
         }
         if let Some(st) = app.session.active()
             && self.revision != Some(st.revision.saturating_sub(st.view_revision))
@@ -86,7 +98,7 @@ impl Bridge {
         }
     }
 
-    fn handle(&mut self, app: &mut PhotocraftApp, ctx: &egui::Context, request: &Value, bytes: &[u8]) -> Result<(), String> {
+    fn handle(&mut self, app: &mut PhotocraftApp, ctx: &egui::Context, request: &Value, bytes: Vec<u8>) -> Result<(), String> {
         let id = request.get("requestId").cloned().unwrap_or(Value::Null);
         let mut response = json!({"requestId":id});
         match request.get("op").and_then(Value::as_str).unwrap_or("") {
@@ -96,12 +108,11 @@ impl Bridge {
                     let [r, g, b] = photocraft_engine::prefs::parse_hex(value).ok_or_else(|| format!("无效主题颜色：{key}"))?;
                     Ok(egui::Color32::from_rgb(r, g, b))
                 };
-                let mut t = Tokens::for_kind(ThemeKind::Pro);
+                let mut t = AppTheme::pro().tokens();
                 t.chrome = color("surface")?;
                 t.card = t.chrome;
                 t.tab_strip = t.chrome;
                 t.canvas = color("canvas")?;
-                t.canvas_dot = t.canvas;
                 t.dock = color("background")?;
                 t.field = color("field")?;
                 t.histogram_bg = t.field;
@@ -130,11 +141,21 @@ impl Bridge {
                 if let Some(radius) = request.get("radiusLarge").and_then(Value::as_f64).filter(|r| r.is_finite() && (0.0..=32.0).contains(r)) {
                     t.radius_lg = radius as f32;
                 }
-                self.theme = Some(t);
+                self.theme = Some(AppTheme::for_page(t));
                 self.apply_theme(app, ctx);
             }
+            "catalog" => {
+                let catalog = request["fonts"].as_array().ok_or("缺少字体目录")?;
+                photocraft_saber::set_served_fonts(catalog)?;
+                let selected = photocraft_saber::page_fonts(None, request);
+                response["fontIds"] = Value::Array(selected.into_iter().map(|font| font["id"].clone()).collect());
+            }
             "font" => {
-                let face = photocraft_saber::register_font(bytes.to_vec())?;
+                if let Some(family) = request["family"].as_str() {
+                    served_fonts::install(app, ctx, vec![(family.to_owned(), bytes)]);
+                    emit(response, None);
+                    return Ok(());
+                }
                 if request.get("ui").and_then(Value::as_bool) == Some(true) {
                     let mut definitions = ctx.fonts(|fonts| fonts.definitions().clone());
                     definitions.font_data.insert("saber-cjk".into(), Arc::new(egui::FontData::from_owned(bytes.to_vec())));
@@ -143,29 +164,28 @@ impl Bridge {
                     }
                     ctx.set_fonts(definitions);
                 }
-                response["font"] = face;
+                response["font"] = photocraft_saber::register_font(bytes)?;
             }
             "open" => {
                 let page = request.get("pageId").and_then(Value::as_str).ok_or("pageId required")?;
                 // Validate before closing the previous page, so a failed load keeps the work.
                 let styles = photocraft_saber::manga_styles()?;
                 let mut replacement = photocraft_engine::Session::new();
-                photocraft_saber::open(&mut replacement, bytes, page)?;
+                photocraft_saber::open(&mut replacement, &bytes, page)?;
                 photocraft_saber::render_pending_text(&mut replacement);
+                let source = replacement.active().ok_or("没有打开的文档")?;
                 while !app.session.documents().is_empty() {
                     app.session.close(0);
                 }
                 // Separate files can reuse a persisted ID and revision; release the closed page's caches first.
                 app.sync_views();
-                // Reuse the engine's history budget; desktop defaults exceed a browser's address space.
-                app.session.edit_prefs(|prefs| prefs.performance.memory_usage_mb = 256);
-                app.session.presets.bundled_styles = styles;
-                if let Some(st) = replacement.active() {
-                    app.session.add_document(st.doc.as_ref().clone(), Some("page.pcraft".into()));
+                if app.session.presets().bundled_styles.is_empty() {
+                    app.session.presets_mut().edit(|presets| presets.bundled_styles = styles);
                 }
-                app.session.type_overflow_visible = true;
+                app.session.add_document(source.doc.as_ref().clone(), Some("page.pcraft".into()));
                 self.page = page.into();
                 if let Some(st) = app.session.active_mut() {
+                    st.required_layer = source.required_layer;
                     st.saved_revision = st.revision;
                     self.revision = Some(st.revision.saturating_sub(st.view_revision));
                 }
@@ -209,7 +229,7 @@ impl Bridge {
             }
             "replace" => {
                 let mut replacement = photocraft_engine::Session::new();
-                photocraft_saber::open(&mut replacement, bytes, &self.page)?;
+                photocraft_saber::open(&mut replacement, &bytes, &self.page)?;
                 photocraft_saber::render_pending_text(&mut replacement);
                 let mut updated = replacement.active().ok_or("没有打开的文档")?.doc.as_ref().clone();
                 photocraft_ui_egui::type_tool::commit(app);

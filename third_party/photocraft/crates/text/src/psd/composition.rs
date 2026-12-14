@@ -4,8 +4,11 @@
 use std::collections::BTreeMap;
 
 use photocraft_doc::TextLayer;
+use photocraft_doc::text::FontFeature;
 
-use super::{D, E, HARD_KINSOKU, HARD_KINSOKU_RULES, MAX_TEXT_INDEX, ed, engine_data, parse_tysh, real, txt2_style_runs, with_txt2_styles};
+use super::build::{HARD_KINSOKU, HARD_KINSOKU_RULES, char_spans, needs_txt2, write_txt2_features};
+use super::import::real;
+use super::{D, E, MAX_TEXT_INDEX, ed, engine_data, parse_tysh};
 
 fn dict<const N: usize>(entries: [(&str, E); N]) -> E {
     E::Dict(entries.into_iter().map(|(key, value)| (key.into(), value)).collect())
@@ -13,6 +16,52 @@ fn dict<const N: usize>(entries: [(&str, E); N]) -> E {
 
 fn list(key: &str, values: Vec<E>) -> E {
     dict([(key, E::Array(values))])
+}
+
+// Photoshop stores indexed alternates independently of the style runs. A
+// Boolean StylisticAlternates flag alone only selects the first salt glyph.
+fn indexed(tag: &str, value: u16) -> bool {
+    matches!((tag, value), ("aalt" | "nalt", 1..) | ("salt", 2..))
+}
+
+pub(super) fn glyph_choice(entry: &E) -> Option<FontFeature> {
+    let tag = entry.get("1")?.as_str()?;
+    let value = u16::try_from(entry.get("2")?.as_array()?.first()?.as_i64()?).ok()?;
+    indexed(tag, value).then(|| FontFeature { tag: tag.into(), value })
+}
+
+pub(super) fn write_glyph_runs(model: &mut E, layer: &TextLayer) {
+    if !layer.runs.iter().any(|r| r.style.features.iter().any(|f| indexed(&f.tag, f.value))) {
+        if model.path(&["9", "0"]).and_then(E::as_array).is_some_and(|a| a.iter().any(|r| r.path(&["0", "0"]).and_then(glyph_choice).is_some()))
+            && let E::Dict(fields) = model
+        {
+            fields.retain(|(key, _)| key != "9");
+        }
+        return;
+    }
+    let styles = layer.char_runs();
+    let mut spans = char_spans(layer);
+    if let Some((_, len)) = spans.last_mut() {
+        *len -= 1; // Leave the trailing paragraph mark unstyled.
+    }
+    let run = |data, len| dict([("0", data), ("1", E::Int(len))]);
+    let mut items = Vec::new();
+    let mut gap = 0;
+    for (i, len) in spans {
+        let Some(feature) = styles[i].style.features.iter().find(|f| indexed(&f.tag, f.value)) else {
+            gap += len;
+            continue;
+        };
+        if gap > 0 {
+            items.push(run(E::dict(), gap));
+            gap = 0;
+        }
+        // Resolve through the font's GSUB at composition time. Glyph IDs are local to one font revision.
+        let data = dict([("0", E::Int(0)), ("1", E::RawString(feature.tag.clone())), ("2", E::Array(vec![E::Int(feature.value.into())]))]);
+        items.push(run(dict([("0", data)]), len));
+    }
+    items.push(run(E::dict(), gap + 1));
+    model.set("9", list("0", items));
 }
 
 fn properties(source: &E, keys: &[(&str, &str)]) -> E {
@@ -26,9 +75,8 @@ fn indexed_resources(values: Vec<E>) -> E {
 
 fn kinsoku_resources() -> E {
     let entry = |name: &str, strict: bool| {
-        let mut rules = E::Dict(HARD_KINSOKU_RULES.into_iter().map(|(_, key, text)| {
-            (key.into(), E::String(if strict { text.into() } else { String::new() }))
-        }).collect());
+        let mut rules =
+            E::Dict(HARD_KINSOKU_RULES.into_iter().map(|(_, key, text)| (key.into(), E::String(if strict { text.into() } else { String::new() }))).collect());
         rules.set("4", E::Int(i64::from(strict)));
         dict([("0", dict([("0", E::String(name.into())), ("5", rules)]))])
     };
@@ -138,6 +186,10 @@ fn style_runs(engine: &E, fonts: &mut Vec<String>, layer: &TextLayer, needs_mode
         ("NoBreak", "52"),
         ("FillFlag", "56"),
     ];
+    let styles = layer.char_runs();
+    let spans = char_spans(layer);
+    let mut span = 0;
+    let mut left = spans.first()?.1;
     let runs = engine.path(&["EngineDict", "StyleRun"])?;
     let runs = runs
         .get("RunArray")?
@@ -146,7 +198,19 @@ fn style_runs(engine: &E, fonts: &mut Vec<String>, layer: &TextLayer, needs_mode
         .zip(runs.get("RunLengthArray")?.as_array()?)
         .map(|(row, length)| {
             let source = row.path(&["StyleSheet", "StyleSheetData"])?;
-            *needs_model |= source.get("BaselineDirection").is_some()
+            // Pair kerning and comic cells can split a character run. Apply its
+            // OpenType settings to each piece without creating another copy of the runs.
+            if left == 0 {
+                span += 1;
+                left = spans.get(span)?.1;
+            }
+            let character = &styles.get(spans[span].0)?.style;
+            left -= length.as_i64()?;
+            if left < 0 {
+                return None;
+            }
+            *needs_model |= character.features.iter().any(|feature| super::import::TXT2_FEATURES.iter().any(|&(_, tag)| tag == feature.tag))
+                || source.get("BaselineDirection").is_some()
                 || source.get("NoBreak").and_then(E::as_bool) == Some(true);
             let local = usize::try_from(source.get("Font")?.as_i64()?).ok()?;
             let name = local_fonts.get(local)?.get("Name")?.as_str()?;
@@ -156,6 +220,7 @@ fn style_runs(engine: &E, fonts: &mut Vec<String>, layer: &TextLayer, needs_mode
             });
             let mut style = properties(source, &keys);
             style.set("0", E::Int(id as i64));
+            write_txt2_features(&mut style, character);
             for (key, id) in [("Strikethrough", "15"), ("Underline", "16")] {
                 if let Some(on) = source.get(key).and_then(E::as_bool) {
                     style.set(id, E::Int(i64::from(on)));
@@ -168,9 +233,7 @@ fn style_runs(engine: &E, fonts: &mut Vec<String>, layer: &TextLayer, needs_mode
             Some(tagged_run("6", "5", style, length))
         })
         .collect::<Option<Vec<_>>>()?;
-    let settings = txt2_style_runs(layer);
-    *needs_model |= settings.iter().any(|(style, _)| style.has_opentype());
-    with_txt2_styles(&runs, &settings)
+    Some(runs)
 }
 
 fn paragraph_runs(engine: &E, has_strict: &mut bool) -> Option<Vec<E>> {
@@ -236,7 +299,7 @@ pub fn build_composition_txt2<'a>(tysh: impl Iterator<Item = &'a [u8]>, layers: 
     let by_index: BTreeMap<_, _> = layers.iter().copied().collect();
     let mut frames = Vec::new();
     let mut fonts = vec!["AdobeInvisFont".into()];
-    let mut needs_model = false;
+    let mut needs_model = needs_txt2(layers);
     for bytes in tysh {
         let ty = parse_tysh(bytes)?;
         let Some(D::Integer(index)) = ty.text.get("TextIndex") else { return None };
@@ -251,7 +314,8 @@ pub fn build_composition_txt2<'a>(tysh: impl Iterator<Item = &'a [u8]>, layers: 
         let child = engine.path(&["EngineDict", "Rendered", "Shapes", "Children"])?.as_array()?.first()?;
         let view = list("0", vec![dict([("0", E::Int(frames.len() as i64))])]);
         frames.push(frame(child)?);
-        let model = dict([("0", text), ("5", list("0", p)), ("6", list("0", s))]);
+        let mut model = dict([("0", text), ("5", list("0", p)), ("6", list("0", s))]);
+        write_glyph_runs(&mut model, layer);
         if objects.insert(*index, dict([("0", model), ("1", view)])).is_some() {
             return None;
         }

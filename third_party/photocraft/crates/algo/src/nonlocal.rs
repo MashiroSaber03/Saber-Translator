@@ -203,6 +203,71 @@ struct Solver<'a> {
     ctl: &'a Interrupt<'a>,
 }
 
+/// Known target pixels in scan order, reused for all source candidates of one centre.
+#[derive(Default)]
+struct KnownPatch {
+    /// Interleaved target index and signed offset from a candidate's source index.
+    samples: Vec<(usize, isize)>,
+    row_ends: Vec<usize>,
+}
+
+impl KnownPatch {
+    fn gather(&mut self, solver: &Solver<'_>, t: (i32, i32), known: &[bool]) {
+        self.samples.clear();
+        self.row_ends.clear();
+        let (w, h, cha, r) = (solver.w, solver.h as i32, solver.cha, solver.r);
+        for dy in -r..=r {
+            let y = t.1 + dy;
+            if !(0..h).contains(&y) {
+                continue;
+            }
+            let start = self.samples.len();
+            for dx in -r..=r {
+                let x = t.0 + dx;
+                if !(0..w as i32).contains(&x) {
+                    continue;
+                }
+                let pixel = y as usize * w + x as usize;
+                if known[pixel] {
+                    let offset = (dy as isize * w as isize + dx as isize) * cha as isize;
+                    self.samples.push((pixel * cha, offset));
+                }
+            }
+            if start != self.samples.len() {
+                self.row_ends.push(self.samples.len());
+            }
+        }
+    }
+
+    /// The caller admits only source centres with the whole patch in bounds.
+    fn distance(&self, solver: &Solver<'_>, s: (i32, i32), cutoff: f32) -> f32 {
+        if self.samples.is_empty() {
+            return f32::INFINITY;
+        }
+        let cha = solver.cha;
+        let origin = (s.1 as usize * solver.w + s.0 as usize) * cha;
+        let n = (self.samples.len() * cha) as f32;
+        let mut sum = 0.0f32;
+        let mut start = 0;
+        for &end in &self.row_ends {
+            for &(ti, offset) in &self.samples[start..end] {
+                let si = origin.wrapping_add_signed(offset);
+                for c in 0..cha {
+                    let d = solver.img[ti + c] - solver.img[si + c];
+                    sum += d * d;
+                }
+            }
+            // Divide by the same rounded count as the final mean. Adding nonnegative
+            // terms cannot lower it. A later NaN cannot win the strict comparison either.
+            if sum / n >= cutoff {
+                return f32::INFINITY;
+            }
+            start = end;
+        }
+        sum / n
+    }
+}
+
 impl Solver<'_> {
     #[inline]
     fn is_valid(&self, x: i32, y: i32) -> bool {
@@ -214,9 +279,9 @@ impl Solver<'_> {
         self.valid_list.get((rng.next() % n) as usize).copied().unwrap_or((0, 0))
     }
 
-    /// Mean squared difference between the target patch at `t` (clipped to the grid; with `known`,
-    /// only its known cells) and the source patch at `s`. Gives up (∞) once it can't beat `cutoff`.
-    fn dist(&self, t: (i32, i32), s: (i32, i32), cutoff: f32, known: Option<&[bool]>) -> f32 {
+    /// Mean squared difference between the target patch at `t` (clipped to the grid) and
+    /// the source patch at `s`. Gives up (∞) once it can't beat `cutoff`.
+    fn dist(&self, t: (i32, i32), s: (i32, i32), cutoff: f32) -> f32 {
         let (w, h, cha, r) = (self.w as i32, self.h as i32, self.cha, self.r);
         let full = ((2 * r + 1) * (2 * r + 1)) as f32 * cha as f32;
         let (mut sum, mut n) = (0.0f32, 0usize);
@@ -231,9 +296,6 @@ impl Solver<'_> {
                     continue;
                 }
                 let tc = ty as usize * self.w + tx as usize;
-                if known.is_some_and(|k| !k[tc]) {
-                    continue;
-                }
                 let (ti, si) = (tc * cha, ((s.1 + dy) as usize * self.w + (s.0 + dx) as usize) * cha);
                 for c in 0..cha {
                     let d = self.img[ti + c] - self.img[si + c];
@@ -242,7 +304,7 @@ impl Solver<'_> {
                 n += cha;
             }
             // The mean can only end up at or above sum / (full patch size).
-            if known.is_none() && sum > cutoff * full {
+            if sum > cutoff * full {
                 return f32::INFINITY;
             }
         }
@@ -274,7 +336,7 @@ impl Solver<'_> {
                     let (mut best, mut bc) = (nn[li], co[li]);
                     let try_cand = |cand: (i32, i32), best: &mut (i32, i32), bc: &mut f32| {
                         if cand != *best && self.is_valid(cand.0, cand.1) {
-                            let d = self.dist(t, cand, *bc, None);
+                            let d = self.dist(t, cand, *bc);
                             if d < *bc {
                                 (*best, *bc) = (cand, d);
                             }
@@ -317,7 +379,7 @@ impl Solver<'_> {
     /// Refresh every target's distance to its current match (hole cells change between iterations).
     fn refresh_costs(&self, nnf: &[(i32, i32)], cost: &mut [f32]) {
         let one = |(i, c): (usize, &mut f32)| {
-            *c = if self.targets[i] { self.dist(((i % self.w) as i32, (i / self.w) as i32), nnf[i], f32::INFINITY, None) } else { f32::INFINITY };
+            *c = if self.targets[i] { self.dist(((i % self.w) as i32, (i / self.w) as i32), nnf[i], f32::INFINITY) } else { f32::INFINITY };
         };
         #[cfg(not(target_arch = "wasm32"))]
         if self.w * self.h >= PAR_MIN {
@@ -614,7 +676,7 @@ impl Solver<'_> {
         // `FUSE_BAND` of a seam are solved for.
         const FUSE_BAND: usize = 16;
         let seams: Vec<bool> = (0..w * h).map(|i| div[i * ch..(i + 1) * ch].iter().any(|v| *v != 0.0)).collect();
-        let band = crate::remove::dilate(w, h, &seams, FUSE_BAND);
+        let band = crate::square_dilate::dilate_square(w, h, &seams, FUSE_BAND);
         let halves: [Vec<usize>; 2] = [0, 1].map(|colour| copied.iter().map(|(p, _, _)| *p).filter(|&p| band[p] && (p % w + p / w) % 2 == colour).collect());
         let mut delta = vec![0.0f32; w * h * ch];
         let mut next: Vec<f32> = Vec::new();
@@ -701,13 +763,14 @@ impl Solver<'_> {
             let this = &*self;
             let known_ref = &known;
             let (nnf_ref, has_ref) = (&*nnf, &*has);
-            let search = |&ci: &usize| -> (usize, (i32, i32), f32) {
+            let search = |patch: &mut KnownPatch, &ci: &usize| -> (usize, (i32, i32), f32) {
                 let t = ((ci % w) as i32, (ci / w) as i32);
+                patch.gather(this, t, known_ref);
                 let mut rng = Rng::new(seed ^ (ci as u64).wrapping_mul(0x9E37_79B9) ^ (layer_no << 48));
                 let (mut best, mut bc) = ((0, 0), f32::INFINITY);
                 let try_cand = |cand: (i32, i32), best: &mut (i32, i32), bc: &mut f32| {
                     if this.is_valid(cand.0, cand.1) {
-                        let d = this.dist(t, cand, *bc, Some(known_ref));
+                        let d = patch.distance(this, cand, *bc);
                         if d < *bc {
                             (*best, *bc) = (cand, d);
                         }
@@ -739,10 +802,13 @@ impl Solver<'_> {
             #[cfg(not(target_arch = "wasm32"))]
             let found: Vec<(usize, (i32, i32), f32)> = {
                 use rayon::prelude::*;
-                centres.par_iter().map(search).collect()
+                centres.par_iter().map_init(KnownPatch::default, search).collect()
             };
             #[cfg(target_arch = "wasm32")]
-            let found: Vec<(usize, (i32, i32), f32)> = centres.iter().map(search).collect();
+            let found: Vec<(usize, (i32, i32), f32)> = {
+                let mut patch = KnownPatch::default();
+                centres.iter().map(|ci| search(&mut patch, ci)).collect()
+            };
             let mut cs = Vec::with_capacity(found.len());
             for &(ci, s, c) in &found {
                 if c.is_finite() {
@@ -846,15 +912,7 @@ pub fn complete_with(w: usize, h: usize, ch: usize, img: &[f32], hole: &[bool], 
             return Ok(None);
         }
         let ri = r as i32;
-        let mut targets = vec![false; lw * lh];
-        for (i, _) in level.hole.iter().enumerate().filter(|(_, m)| **m) {
-            let (x, y) = ((i % lw) as i32, (i / lw) as i32);
-            for ty in (y - ri).max(0)..=(y + ri).min(lh as i32 - 1) {
-                for tx in (x - ri).max(0)..=(x + ri).min(lw as i32 - 1) {
-                    targets[ty as usize * lw + tx as usize] = true;
-                }
-            }
-        }
+        let targets = crate::square_dilate::dilate_square(lw, lh, &level.hole, r);
         let mut s = Solver { w: lw, h: lh, cha, ch, r: ri, img: level.img.clone(), hole: &level.hole, valid, valid_list, targets, ctl };
         let mut nnf = vec![(0i32, 0i32); lw * lh];
         let mut cost = vec![f32::INFINITY; lw * lh];
@@ -946,6 +1004,41 @@ pub fn complete_with(w: usize, h: usize, ch: usize, img: &[f32], hole: &[bool], 
 mod tests {
     use super::*;
 
+    #[test]
+    fn masked_distance_preserves_the_winning_score_and_rejects_ties() {
+        let (w, h, cha) = (5, 4, 2);
+        let mut solver = Solver {
+            w,
+            h,
+            cha,
+            ch: cha,
+            r: 1,
+            img: vec![0.0; w * h * cha],
+            hole: &[],
+            valid: Vec::new(),
+            valid_list: Vec::new(),
+            targets: Vec::new(),
+            ctl: &Interrupt::NONE,
+        };
+        let mut known = vec![false; w * h];
+        known[0] = true;
+        known[w + 1] = true;
+        solver.img[(2 * w + 3) * cha] = 1.0;
+        solver.img[(3 * w + 4) * cha + 1] = 0.5;
+        let mut patch = KnownPatch::default();
+        patch.gather(&solver, (0, 0), &known);
+        let score = 0.3125_f32;
+        assert_eq!(patch.distance(&solver, (3, 2), score.next_up()).to_bits(), score.to_bits());
+        assert_eq!(patch.distance(&solver, (3, 2), score), f32::INFINITY);
+
+        solver.img[(3 * w + 4) * cha + 1] = f32::NAN;
+        assert!(patch.distance(&solver, (3, 2), score.next_up()).is_nan());
+
+        known.fill(false);
+        patch.gather(&solver, (0, 0), &known);
+        assert_eq!(patch.distance(&solver, (3, 2), f32::INFINITY), f32::INFINITY);
+    }
+
     fn noise(i: usize) -> f32 {
         ((i as u32).wrapping_mul(2_654_435_761) >> 8) as f32 / (1u32 << 24) as f32
     }
@@ -1011,5 +1104,21 @@ mod tests {
         let cancel = || true;
         let progress = |_: f32| {};
         assert_eq!(complete_with(w, h, 1, &img, &hole, &Params::default(), &Interrupt::new(&cancel, &progress)), Err(Cancelled));
+    }
+
+    /// Every cancellation check point stops the completion: moving or dropping one is a change.
+    #[test]
+    fn cancelling_at_each_early_check_is_an_error() {
+        use std::sync::atomic::{AtomicUsize, Ordering};
+        let (w, h) = (64, 64);
+        let img: Vec<f32> = (0..w * h).map(noise).collect();
+        let hole: Vec<bool> = (0..w * h).map(|i| (20..40).contains(&(i % w)) && (20..40).contains(&(i / w))).collect();
+        for k in 1..=6 {
+            let calls = AtomicUsize::new(0);
+            let cancel = || calls.fetch_add(1, Ordering::Relaxed) + 1 >= k;
+            let progress = |_: f32| {};
+            let got = complete_with(w, h, 1, &img, &hole, &Params::default(), &Interrupt::new(&cancel, &progress));
+            assert_eq!(got, Err(Cancelled), "cancelling at check {k}");
+        }
     }
 }

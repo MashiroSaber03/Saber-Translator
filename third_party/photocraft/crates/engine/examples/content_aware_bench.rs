@@ -12,6 +12,7 @@
 //! (every sampling and adaptation option), Edit › Fill Content-Aware, Delete and Fill, Spot
 //! Healing, Patch and Content-Aware Move at 8, 16 and 32 bits, and for the algorithms called
 //! directly on synthetic buffers (1, 3 and 4 channels).
+use photocraft_engine::color_cmds::ColorExt;
 use std::time::{Duration, Instant};
 
 use photocraft_algo::content_aware::{self, FillOptions};
@@ -316,7 +317,10 @@ fn doc_cases(depth: u64, out: &mut Vec<(String, String)>) -> Res<()> {
     step(&mut s, "fill-ca", &[ellipse(200, 300, 50, 60), ("edit.fill", json!({"contents": "contentAware"}))])?;
     step(&mut s, "fill-ca-noadapt", &[ellipse(650, 550, 50, 40), ("edit.fill", json!({"contents": "contentAware", "colorAdaptation": false}))])?;
     step(&mut s, "delete-and-fill", &[ellipse(100, 600, 45, 45), ("edit.deleteAndFillSelection", json!({}))])?;
-    exec(&mut s, "select.deselect", json!({}))?;
+    // Delete and Fill deselects; Deselect refuses to run without a selection.
+    if s.active().is_some_and(|d| d.doc.selection.is_some()) {
+        exec(&mut s, "select.deselect", json!({}))?;
+    }
     for (k, kind) in ["contentAware", "proximityMatch", "createTexture"].into_iter().enumerate() {
         let (x, y) = (150 + 220 * k as u32, 250);
         let pts: Vec<Value> = (0..8).map(|j| json!([x + j * 10, y + j * 5])).collect();

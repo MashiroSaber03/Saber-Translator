@@ -1,0 +1,62 @@
+{
+  "schema": "craft-nightly-release-policy/v3",
+  "repository": "storytold/photocraft",
+  "repository_id": null,
+  "producer_workflow_id": null,
+  "producer_workflow_path": ".github/workflows/nightly.yml",
+  "producer_tooling_revision": null,
+  "producer_workflow_ref": null,
+  "signer_workflow_path": ".github/workflows/nightly-sign.yml",
+  "signer_tooling_revision": null,
+  "release_branch": "nightly-signer",
+  "manual_actors": [],
+  "max_age_seconds": null,
+  "candidate_policy": {
+    "schema": "craft-nightly-candidate-policy/v3",
+    "epoch": null,
+    "repository": "storytold/photocraft",
+    "branch": "main",
+    "required_workflows": null,
+    "sonar": {
+      "organization": null,
+      "project": null,
+      "app_id": null,
+      "check_name": null,
+      "details_url": null,
+      "issue_types": null,
+      "accepted_conditions": null,
+      "required_conditions": null,
+      "debt": null
+    }
+  },
+  "max_artifact_bytes": null,
+  "automatic_signer_actors": [],
+  "platforms": {
+    "windows-x86_64": {
+      "unsigned_artifact_name": "nightly-unsigned-windows-x86_64",
+      "trust": {
+        "publisher_subject": "CN=Learning Machines Inc, O=Learning Machines Inc, L=Atlanta, S=Georgia, C=US"
+      }
+    },
+    "linux-x86_64": {
+      "unsigned_artifact_name": "nightly-unsigned-linux-x86_64",
+      "trust": {
+        "fingerprint": "2B76741B414AAD6CD33E631213A005C0B9D7C3ED"
+      },
+      "package_formats": [
+        "appimage",
+        "arch",
+        "deb",
+        "flatpak",
+        "oci",
+        "rpm"
+      ]
+    },
+    "macos-aarch64": {
+      "unsigned_artifact_name": "nightly-unsigned-macos-aarch64",
+      "trust": {
+        "apple_team_id": "DJ6XS33FX8"
+      }
+    }
+  }
+}

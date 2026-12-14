@@ -1,0 +1,3496 @@
+# Türkçe (tr) interface catalog for PhotoCraft.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+
+	% of all commits	Tüm commit'lerin yüzdesi
+	(coming soon)	(yakında)
+	(No neutral color exists for {mode} mode.)	({mode} modu için nötr renk bulunmuyor.)
+	(none)	(none)
+	(print to the printer)	(yazıcıya yazdır)
+	+ Add variable	+ Değişken ekle
+	0 turns this threshold off; SVG groups nested deeper than 100 levels are always rasterized.	0 bu eşiği kapatır; 100 düzeyden daha derine yerleştirilmiş SVG grupları her zaman rasterleştirilir.
+	10 fps	10 fps
+	100%	100%
+	101 by 101 Average	101'e 101 Ortalama
+	105%	105%
+	11 by 11 Average	11'e 11 Ortalama
+	110%	110%
+	115%	115%
+	12 Columns	12 Sütun
+	120%	120%
+	125%	125%
+	15 fps	15 fps
+	150%	150%
+	16 Bits/Channel	16 Bit/Kanal
+	175%	175%
+	180°	180°
+	2-up Horizontal	2'li Yatay
+	2-up Vertical	2'li Dikey
+	200%	200%
+	24 fps	24 fps
+	25 fps	25 fps
+	250%	250%
+	3 by 3 Average	3'e 3 Ortalama
+	3 x 3	3 x 3
+	3-up Horizontal	3'lü Yatay
+	3-up Stacked	3'lü Yığılmış
+	3-up Vertical	3'lü Dikey
+	30 fps	30 fps
+	30 frames @ 30 fps	30 kare @ 30 fps
+	300%	300%
+	31 by 31 Average	31'e 31 Ortalama
+	32 bit (float)	32 bitlik (kayan noktalı)
+	32 Bits/Channel	32 Bit/Kanal
+	32-bit Preview Options	32 bit Önizleme Seçenekleri
+	32-bit Preview Options…	32-bit Önizleme Seçenekleri…
+	3D	3B
+	3D LUT File	3D LUT Dosyası
+	3D…	3B…
+	4 x 4	4 x 4
+	4-up	4'lü
+	5 by 5 Average	5'e 5 Ortalama
+	5 Columns, 3 Rows	5 Sütun, 3 Satır
+	5 x 5	5 x 5
+	50% Gray	%50 Gri
+	50% Threshold	%50 Eşik
+	51 by 51 Average	51'e 51 Ortalama
+	6-up	6'lı
+	75%	75%
+	8 Bits/Channel	8 Bit/Kanal
+	8 Columns	8 Sütun
+	80%	80%
+	85%	85%
+	90%	90%
+	90° Clockwise	90° Saat Yönünde
+	90° Counter Clockwise	90° Saat Yönünün Tersine
+	95%	95%
+	@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{binAdded} / −{binDeleted} binary assets, {first} – {last}	@{login}: {prs} PR, {commits} commit, +{added} / −{deleted} satır (Δ {delta}), +{binAdded} / −{binDeleted} ikili varlık, {first} – {last}
+	A brush preset with this name already exists	Bu adda bir fırça ön ayarı zaten var
+	A frame supports affine transforms; select its image for perspective transforms	Çerçeve afin dönüşümleri destekler; perspektif dönüşümleri için içindeki görüntüyü seçin
+	A frame supports affine transforms; select its image to warp it	Çerçeve afin dönüşümleri destekler; çarpıtmak için içindeki görüntüyü seçin
+	A picked document is no longer a grayscale document of the same size.	Seçilen belgelerden biri artık aynı boyutta gri tonlamalı bir belge değil.
+	A picked document is no longer open.	Seçilen belgelerden biri artık açık değil.
+	A save to {name} is still running; try again when it finishes	{name} konumuna kaydetme işlemi hâlâ devam ediyor; bittiğinde tekrar dene
+	About PhotoCraft	PhotoCraft Hakkında
+	About {app}	{app} Hakkında
+	Accelerated	Hızlandırılmış
+	Accept and Go to Conflict	Kabul Et ve Çakışmaya Git
+	Accurate	Kesin
+	ACES	ACES
+	Action	Eylem
+	Action playback stopped	Eylem oynatma durduruldu
+	Active	Etkin
+	Actual Color	Gerçek Renk
+	Actual Pixels	Gerçek Pikseller
+	Adaptive Wide Angle	Uyarlanabilir Geniş Açı
+	Adaptive Wide Angle isn't open	Uyarlanabilir Geniş Açı açık değil
+	Adaptive Wide Angle…	Uyarlanabilir Geniş Açı…
+	Add a layer style	Katman stili ekle
+	Add a mask  (from the selection; {key} inverts)	Bir maske ekleyin (seçimden; {key} tersine çevirir)
+	Add a mask  (from the selection; ⌥ inverts)	Bir maske ekleyin (seçimden; ⌥ tersine çevirir)
+	Add an adjustment	Ayarlama ekle
+	Add Anchor Point Tool	Çapa Noktası Ekleme Aracı
+	Add beauty precomp from the AOVs	AOV'lerden güzellik ön kompozisyonu ekle
+	Add disk	Disk ekle
+	Add Layer Above to Selection	Seçime Yukarıdaki Katmanı Ekle
+	Add Layer Below to Selection	Aşağıdaki Katmanı Seçime Ekle
+	Add Layer Mask	Katman Maskesi Ekle
+	Add Mask	Maske Ekle
+	Add Mask to Selection	Maskeyi Seçime Ekle
+	Add New Artboard	Yeni Çalışma Yüzeyi Ekle
+	Add Noise	Gürültü Ekle
+	Add Noise…	Gürültü Ekle…
+	Add Open Files	Açık Dosyaları Ekle
+	Add pair	Çift ekle
+	Add Pins	Pim Ekle
+	Add Shortcut	Kısayol Ekle
+	Add space after paragraph	Paragraftan sonra boşluk ekle
+	Add space before paragraph	Paragraftan önce boşluk ekle
+	Add Stop	Durak Ekle
+	Add to	Şuna ekle:
+	Add to Favorites	Favorilere ekle
+	Add to Sample	Örneğe Ekle
+	Add to selection  ({key})	Seçime ekle ({key})
+	Add to selection  (⇧)	Seçime ekle (⇧)
+	Add Vector Mask	Vektör Maskesi Ekle
+	Add vector mask	Vektör maskesi ekle
+	Add “copy” to Copied Layers and Groups	Kopyalanan Katman ve Gruplara “kopya” Ekle
+	Additional plugins folder	Ek eklentiler klasörü
+	Adds grain to the soft edges of the brush tip.	Fırça ucunun yumuşak kenarlarına gren ekler.
+	Adds the current gradient to the Gradients panel	Geçerli degradeyi Degradeler paneline ekler
+	Adjust for Zoom	Yakınlaştırma için Ayarlama
+	Adjust Interval For Loops	Döngüler İçin Aralığı Ayarla
+	Adjustment	Ayarlama
+	Adjustment Layer	Ayarlama Katmanı
+	Adjustment Layers	Ayarlama Katmanları
+	Adjustment layers have nothing to transform	Ayarlama katmanlarının dönüştürülecek hiçbir şeyi yok
+	Adjustment Preview	Ayarlama Önizlemesi
+	Adjustment Properties	Ayarlama Özellikleri
+	Adjustment visible	Ayarlama görünür
+	Adobe	Adobe
+	Adobe rgb	Adobe RGB
+	Adobe RGB (1998)	Adobe RGB (1998)
+	Adobe RGB (1998) compatible	Adobe RGB (1998) uyumlu
+	Advanced Blending	Gelişmiş Karıştırma
+	Advanced Controls	Gelişmiş Kontroller
+	Adwaita	Adwaita
+	Adwaita dark	Adwaita koyu
+	Adwaita Dark Theme	Adwaita Koyu Tema
+	Adwaita Light Theme	Adwaita Açık Tema
+	After	Sonra
+	After (X)	Sonra (X)
+	Again	Tekrarla
+	AHD (adaptive homogeneity)	AHD (uyarlamalı homojenlik)
+	AI Integrations	Yapay Zeka Entegrasyonları
+	AI Integrations…	Yapay Zeka Entegrasyonları…
+smartSvg	AI/PDF/EPS contents will be edited as SVG. Saving replaces the embedded source; format-specific features may change.	AI/PDF/EPS içeriği SVG olarak düzenlenecek. Kaydetmek gömülü kaynağı değiştirir; biçime özgü özellikler değişebilir.
+	Airbrush: keeps depositing paint while the pointer rests.	Airbrush: İşaretçi dururken boyayı bırakmaya devam eder.
+	Airbrush: keeps painting while the pointer rests.	Airbrush: İşaretçi dururken boyamaya devam eder.
+	Align and Distribute	Hizala ve Dağıt
+	Align and distribute	Hizala ve dağıt
+	Align bottom edges	Alt kenarları hizala
+	Align horizontal centers	Yatay merkezleri hizala
+	Align left edges	Sol kenarları hizala
+	Align right edges	Sağ kenarları hizala
+	Align top edges	Üst kenarları hizala
+	Align vertical centers	Dikey merkezleri hizala
+	Align with layer	Katmanla hizala
+	Align {what}	{what} hizala
+	Aligned	Hizalı
+	All Classes	Tüm sınıflar
+	All Layers No Adjustments	Tüm Katmanlar Ayarlama Yok
+	All shortcuts reset to PhotoCraft defaults.	Tüm kısayollar PhotoCraft varsayılanlarına sıfırlanır.
+	All User Slices	Tüm Kullanıcı Dilimleri
+	Allow agent control	Aracı kontrolüne izin ver
+	Allow Continue	Devam Etmeye İzin Ver
+	Allow Non-Linear History	Doğrusal Olmayan Geçmişe İzin Ver
+	Allow scripts to connect	Komut dosyalarının bağlanmasına izin ver
+	Alt	Alt
+	Alt-click a plane to set the clone source	Klon kaynağını ayarlamak için bir düzleme Alt+tıklayın
+	Alt-click to define a source point to clone from	Kopyalanacak kaynak noktayı tanımlamak için Alt tuşuna basarak tıklayın
+	Alt-click went to the desktop, which moves windows with Alt-drag. Set its window-move key to Super, or latch Alt in Window › Modifier Keys.	Alt-tıklama masaüstüne gitti; masaüstü pencereleri Alt-sürükleyerek taşıyor. Pencere taşıma tuşunu Super olarak ayarlayın veya Pencere › Değiştirici Tuşlar'da Alt'ı sabitleyin.
+	Alternates for Current Selection	Geçerli Seçimin Alternatifleri
+	Alternative	Alternatif
+	Altitude	Rakım
+	Always create smart objects when placing	Yerleştirirken daima akıllı nesneler yaratın
+	Always Show Overlay	Kaplamayı Her Zaman Göster
+	Always use pressure for opacity	Opaklık için her zaman basıncı kullan
+	Always use pressure for size	Boyut için her zaman basıncı kullan
+	Ambience	Ortam
+	Ambient	Ortam
+cameraRaw	Amount	Miktar
+	Amplitude Max	Maksimum Genlik
+	Amplitude Min	Minimum Genlik
+	Analysis	Analiz
+	Anamorphic 2:1 (2)	Anamorfik 2:1 (2)
+	Anchor:	Çapa noktası:
+	Android 1080p	Android 1080p
+	Angle Gradient	Açısal Degrade
+	Angle Jitter	Açı Değişimi
+	Angled Strokes	Açılı Vuruşlar
+	Animated zoom	Animasyonlu yakınlaştırma
+	Animation Options	Animasyon Seçenekleri
+	Anisotropic	Anizotropik
+	Answer the unsaved-changes prompt first	Önce kaydedilmemiş değişiklikler istemini yanıtlayın
+	Anti-aliased	Kenar yumuşatma
+	Anti-aliasing method	Kenar yumuşatma yöntemi
+	Aperture	Diyafram
+	Appearance (Layer Style)	Görünüm (Katman Stili)
+	Appearance Mode	Görünüm Modu
+	Apple RGB	Apple RGB
+	Apple Watch 45mm	Apple Watch 45mm
+	Applies at next launch.	Bir sonraki açılışta geçerlidir.
+	Applies immediately when saved. Memory is not reserved in advance.	Kaydedilince hemen uygulanır. Bellek önceden ayrılmaz.
+	Apply At Canvas Bounds	Tuval Sınırlarında Uygula
+	Apply auto tone	Otomatik tonu uygula
+	Apply Data Set…	Veri Kümesini Uygula…
+	Apply Image	Görüntüyü Uygula
+	Apply Image…	Görüntüyü Uygula…
+	Apply Layer Comp	Katman Kompozisyonunu Uygula
+	Apply Layer Mask	Katman Maskesini Uygula
+	Apply Mask	Maskeyi Uygula
+	Apply next selected layer comp	Sonraki seçilen katman kompozisyonunu uygula
+	Apply Per Tip	Uç Başına Uygula
+	Apply previous selected layer comp	Önceki seçilen katman kompozisyonunu uygula
+	Apply the pen's tilt and rotation to the tip shape	Kalemin eğimini ve dönüşünü uç şekline uygulayın
+	Apply the removal ({key})	Kaldırmayı uygula ({key})
+	Apply to All	Tümüne Uygula
+	Apply Vanishing Point ({key})	Ufuk Noktasını Uygula ({key})
+	Aqua	Turkuaz
+cameraRaw	Aqua	Turkuaz
+	Arbitrary	keyfi
+	Arbitrary…	Keyfi…
+	Arch	Kemer
+	Are you sure you want to quit?	Çıkmak istediğinizden emin misiniz?
+	Are you sure?	Emin misiniz?
+	Around Center	Merkez Çevresi
+	Arrangement	Düzenleme
+	Art & Illustration	Sanat ve İllüstrasyon
+	Art History Brush	Sanat Geçmişi Fırçası
+	Art History Brush Tool	Sanat Tarihi Fırçası Aracı
+	Artboard Background Color	Çalışma Yüzeyi Arka Plan Rengi
+	Artboard from Group	Gruptan çalışma yüzeyi
+	Artboard from Group…	Gruptan Çalışma Yüzeyi…
+	Artboard from Layers	Katmanlardan Çalışma Yüzeyi
+	Artboard from Layers…	Katmanlardan Çalışma Yüzeyi…
+	Artboard Guides	Çalışma Yüzeyi Kılavuzları
+	Artboard Tool	Çalışma Yüzeyi Aracı
+	Artboards	Çalışma Yüzeyleri
+	Artboards to Files	Çalışma Yüzeylerinden Dosyalara
+	Artboards to Files…	Çalışma Yüzeylerinden Dosyalara…
+	Artboards to PDF	Çalışma Yüzeylerinden PDF'ye
+	Artboards to PDF…	Çalışma Yüzeylerinden PDF'ye…
+	Artboard…	Çalışma Yüzeyi…
+	Artist	Sanatçı
+	Ask	Sor
+	Ask before saving layered tiff	Katmanlı tiff'i kaydetmeden önce sor
+	Ask Before Saving Saved Embedded	Kaydedilen Gömülü Kaydetmeden Önce Sor
+	Ask When Pasting	Yapıştırırken Sor
+	Assign Profile	Profil Ata
+	Assign working space	Çalışma renk uzayını ata
+	At	Şu tarihte:
+	Attempt to Automatically Align Source Images	Kaynak Görüntüleri Otomatik Hizalamayı Dene
+	Auto Add/Delete	Otomatik Ekle/Sil
+	Auto Adjust Opacity	Opaklığı Otomatik Ayarla
+	Auto Center Preview	Otomatik Merkezleme Önizlemesi
+	Auto Clean Brush	Otomatik Temizleme Fırçası
+	Auto collapse icon panels	Simge panellerini otomatik daralt
+	Auto Contrast	Otomatik Kontrast
+	Auto Erase	Otomatik Silme
+	Auto Hide	Otomatik Gizle
+	Auto Hide Notifications	Bildirimleri Otomatik Gizle
+	Auto Scale	Otomatik Ölçeklendirme
+	Auto show hidden panels	Gizli panelleri otomatik göster
+	Auto show home screen	Ana ekranı otomatik göster
+	Auto Show Overlay	Kaplamayı Otomatik Göster
+	Auto Tone	Otomatik Ton
+	Auto-Align Layers	Katmanları Otomatik Hizala
+	Auto-Align Layers…	Katmanları Otomatik Hizala…
+	Auto-Blend Layers	Katmanları Otomatik Karıştır
+	Auto-Blend Layers…	Katmanları Otomatik Karıştır…
+	Auto-Hide	Otomatik Gizle
+	Auto-Leading	Otomatik Satır Aralığı
+	Auto-leading %	Otomatik satır aralığı %
+	Auto-nest Layers	Katmanları Otomatik İç İçe Yerleştir
+	Auto-Select:	Otomatik Seç:
+	Auto-size Canvas	Tuvali Otomatik Boyutlandır
+	Automatic (recommended)	Otomatik (önerilen)
+	Automatic paragraph direction	Otomatik paragraf yönü
+	Automatic uses GPU acceleration when available and falls back to CPU rendering on errors.	Otomatik, mümkün olduğunda GPU hızlandırmayı kullanır ve hatalarda CPU oluşturmaya geri döner.
+	Automatically Check for Updates	Güncellemeleri Otomatik Denetle
+	Automatically Create First Snapshot	İlk Anlık Görüntüyü Otomatik Olarak Oluştur
+	Automatically Create New Snapshot When Saving	Kaydederken Otomatik Olarak Yeni Anlık Görüntü Oluştur
+	Automatically level near-horizontal line segments	Yataya yakın çizgi bölümlerini otomatik olarak hizalayın
+	Automatically straighten and level	Otomatik olarak doğrultun ve hizalayın
+	Automatically straighten near-vertical line segments	Dikeye yakın çizgi bölümlerini otomatik olarak doğrultun
+	Autosave	Otomatik kaydetme
+	Autosave minutes	Dakikaları otomatik kaydet
+	Avoid Widows/Orphans	Dul/Yetim Satırlardan Kaçın
+	Back	Geri
+	Background (Default)	Arka plan (varsayılan)
+	Background (default)	Arka plan (varsayılan)
+	Background (default):	Arka plan (varsayılan):
+	Background Eraser Tool	Arka Plan Silgisi Aracı
+	Background From Layer	Katmandan Arka Plan
+	Background from Layer	Katmandan Arka Plan
+	Background Level	Arka Plan Düzeyi
+	Balance	Denge
+	Bamboo	Bambu
+	Bas Relief	Bas Rölyef
+	Base Tree Type	Temel Ağaç Türü
+	Baseline	Taban Çizgisi
+	Baseline ("Standard")	Temel (“Standart”)
+	Baseline Optimized	Optimize edilmiş temel
+	Baseline shift	Taban çizgisi kayması
+	Beep when done	Bittiğinde bip sesi
+	Before	Önce
+	Before (Y)	Önce (Y)
+	Begin recording	Kaydı başlat
+	Behind	Arkada
+	Berries	Meyveler
+	Best	En iyi
+	Bevel	Eğim
+	Bevel & Emboss	Eğim ve Kabartma
+	Bevel & Emboss…	Eğim ve Kabartma…
+	Bicubic (smooth gradients)	Bikübik (düzgün degradeler)
+	Bicubic Automatic	Bikübik Otomatik
+	Bicubic automatic	Bikübik otomatik
+	Bicubic Sharper	Bikübik Daha Keskin
+	Bicubic sharper	Bikübik daha keskin
+	Bicubic Sharper (reduction)	Bikübik Daha Keskin (azaltma)
+	Bicubic Smoother	Bikübik Pürüzsüzleştirici
+	Bicubic smoother	Bikübik daha pürüzsüz
+	Bicubic Smoother (enlargement)	Bikübik Pürüzsüzleştirici (büyütme)
+	Bilinear	Çift doğrusal
+	Binary assets added	İkili varlıklar eklendi
+	Binary assets removed	İkili varlıklar kaldırıldı
+	Bit depth	Bit derinliği
+	Bitmap	Bit Eşlem
+	Bitmap…	Bit eşlem…
+fontWeight	Black	En Kalın
+	Black & White	Siyah ve Beyaz
+	Black & White…	Siyah ve Beyaz…
+	Black Clip	Siyah Klip
+	Black Matte	Siyah Mat
+	Black Point Compensation	Kara Nokta Telafisi
+	Black, White	Siyah, Beyaz
+	Blackletter	Gotik
+cameraRaw	Blacks	Siyahlar
+	Blade Curvature	Bıçak Eğrisi
+	BLANK DOCUMENT PRESETS ({n})	BOŞ BELGE ÖN AYARLARI ({n})
+	Blast	Patlama
+	Bleach Bypass	Ağartma Baypası
+	Blend	Karışım
+	Blend If	Koşullu Karıştırma
+	Blend If:	Koşullu Karıştırma:
+	Blend Mode	Karıştırma Modu
+	Blend RGB Colors Using Gamma 1.0	Gama 1.0 Kullanarak RGB Renklerini Karıştır
+	Blending	Karıştırma
+cameraRaw	Blending	Karıştırma
+	Blending Options	Karıştırma Seçenekleri
+	Blending Options ({filter})	Karışım Seçenekleri ({filter})
+	Blending Options…	Karışım Seçenekleri…
+cameraRaw	Blue	Mavi
+	Blue Primary	Mavi ana renk
+	Blue Yellow	Mavi Sarı
+	Blue, Red, Yellow	Mavi, Kırmızı, Sarı
+	Blues	Maviler
+	Blur Gallery	Bulanıklaştırma Galerisi
+	Blur More	Daha Fazla Bulanıklaştır
+	Blur Tool	Bulanıklık Aracı
+fontWeight	Bold	Kalın
+	Bold Italic	Kalın İtalik
+	Border	Kenarlık
+	Border Thickness	Kenarlık Kalınlığı
+	Border…	Kenarlık…
+	Both	Her İkisi
+	Both Axes	Her İki Eksen
+	Bottom Edges	Alt Kenarlar
+	Box Blur	Kutu Bulanıklığı
+	Box Blur…	Kutu Bulanıklığı…
+	Branches Color	Dal Rengi
+	Branches Height	Dal Yüksekliği
+	Branches Thickness	Dal Kalınlığı
+	Breeze	Breeze
+	Breeze dark	Breeze koyu
+	Breeze Dark Theme	Breeze Koyu Tema
+	Breeze light	Breeze açık
+	Breeze Light Theme	Breeze Açık Tema
+	Brightness Cube	Parlaklık Küpü
+	Brightness Jitter	Parlaklık Titreşimi
+	Brightness/Contrast	Parlaklık/Kontrast
+	Brightness/Contrast…	Parlaklık/Kontrast…
+	Bring the selected pin forward	Seçilen pimi öne getir
+	Bristle Detail	Kıl Ayrıntısı
+	Browse	Gözat
+	Browser storage is unavailable; brushes are session-only. Keep this tab open to retain them.	Tarayıcı depolama alanı kullanılamıyor; fırçalar yalnızca oturum içindir. Bunları korumak için bu sekmeyi açık tutun.
+	Brush	Fırça
+	Brush Detail	Fırça Ayrıntısı
+	Brush Name	Fırça Adı
+	Brush name	Fırça adı
+	Brush picker	Fırça seçici
+	Brush Pose	Fırça Duruşu
+	Brush preset changes are not saved: {error}	Fırça ön ayarı değişiklikleri kaydedilmedi: {error}
+	Brush Preset Options	Fırça Ön Ayarı Seçenekleri
+	Brush Preset picker	Fırça Ön Ayarı seçici
+	Brush Preview	Fırça Önizlemesi
+	Brush preview color	Fırça önizleme rengi
+	Brush Projection	Fırça Projeksiyonu
+	Brush Reconstruct Options	Fırçayla Yeniden Yapılandırma Seçenekleri
+	Brush Settings	Fırça Ayarları
+	Brush Settings…  (F5): every option of this brush	Fırça Ayarları… (F5): bu fırçanın tüm seçenekleri
+	Brush Stroke	Fırça Vuruşu
+	Brush Strokes	Fırça Vuruşları
+	Brush Tip	Fırça Ucu
+	Brush Tip Shape	Fırça Ucu Şekli
+	Brush Tool	Fırça Aracı
+	Brush Tool Options	Fırça Aracı Seçenekleri
+	Brush Type	Fırça Tipi
+	Build-up	Birikim
+	Bulge	Şişkinlik
+	Bundle Arrow-Key Nudges	Ok tuşlarıyla kaydırmaları birleştir
+	Burn	Yakma
+	Burn Tool	Yakma Aracı
+	Butt / Flat	Düz Uç / Düz
+	Button Mode	Düğme modu
+	Button Mode On	Düğme modu açık
+	Byline	Yazar Satırı
+	Byline Title	Yazar Satırı Unvanı
+	Cache Level:	Önbellek Düzeyi:
+	Cache levels	Önbellek düzeyleri
+	Cache tile size	Önbellek kutucuğu boyutu
+	Calculations	Hesaplamalar
+	Calculations…	Hesaplamalar…
+	Calibration	Kalibrasyon
+	Camera Calibration	Kamera Kalibrasyonu
+	Camera Data	Kamera Verileri
+	Camera Make	Kamera Markası
+	Camera Model	Kamera Modeli
+	Cancel (Esc)	İptal (Esc)
+	Cancel any current edits (Esc)	Geçerli düzenlemeleri iptal et (Esc)
+	Cancel current crop operation  (Esc)	Geçerli kırpma işlemini iptal et (Esc)
+	Cancel opening	Açılışı iptal et
+	Cancel transform (Esc)	Dönüşümü iptal et (Esc)
+	Cancel warp (Esc)	Çarpıtmayı İptal Et (Esc)
+	Canceled opening {name}	{name} açılışı iptal edildi
+	Canceled {label}	{label} iptal edildi
+	Candle Light	Mum Işığı
+	Canvas	Tuval
+	Canvas border	Tuval kenarlığı
+	Canvas color	Tuval rengi
+	Canvas custom color	Tuval özel rengi
+	Canvas extension color:	Tuval uzatma rengi:
+	Canvas Guides	Tuval Kılavuzları
+	Canvas rotation	Tuval döndürme
+	Canvas Size	Tuval Boyutu
+	Canvas Size…	Tuval Boyutu…
+	Caps	Uçlar
+	Caption Credits	Altyazı Kredisi
+	Capture	Yakala
+	Capture Brush Size in Preset	Fırça Boyutunu Ön Ayara Kaydet
+	Capture Comp	Kompozisyonu Yakala
+	Capture the visibility, position and style of every layer with + below, then switch between versions.	Aşağıdaki + ile her katmanın görünürlüğünü, konumunu ve stilini yakalayın, ardından sürümler arasında geçiş yapın.
+	Cascade	Basamakla
+	Catch-up on Stroke End	Vuruş Sonunda Yakalama
+	Center	Merkez
+	Center Columns	Merkezi Sütunlar
+	Center Crop Marks	Orta Kırpma İşaretleri
+	Center text	Metni ortala
+	Center the gradient (offset 0, 0)	Degradeyi ortalayın (kaydırma 0, 0)
+	Chalk & Charcoal	Tebeşir ve Kömür
+	Chalk Area	Tebeşir Alanı
+	Change Panel Group	Panel Grubunu Değiştir
+	Change Screen Mode  (F)	Ekran Modunu Değiştir (F)
+	Change To:	Şuna Değiştir:
+	Changes have not been saved.	Değişiklikler kaydedilmedi.
+	Changes Saved	Değişiklikler Kaydedildi
+	Changes undone.	Değişiklikler geri alındı.
+	Change…	Değiştir…
+	Channel Color	Kanal Rengi
+	Channel Mixer	Kanal Karıştırıcı
+	Channel Mixer…	Kanal Karıştırıcı…
+	Channel Options…	Kanal Seçenekleri…
+	Channel1	Kanal 1
+	Channel2	Kanal 2
+	Channel3	Kanal 3
+	Channel4	Kanal 4
+	Channel:	Kanal:
+	Channels:	Kanallar:
+	Character Panel	Karakter Paneli
+	Character Styles Panel	Karakter Stilleri Paneli
+	Charcoal	Kömür
+	Charcoal Area	Kömür Alanı
+	Charcoal Thickness	Kömür Kalınlığı
+	Check All Layers	Tüm Katmanları Denetle
+	Check for Updates	Güncellemeleri Denetle
+	Check for Updates…	Güncellemeleri Denetle…
+	Check Spelling	Yazımı Denetle
+	Chisel Hard	Sert Keski
+	Chisel Soft	Yumuşak Keski
+	Choke	Daraltma
+	Choose a format that keeps it, such as Photoshop (PSD), or save a copy.	Photoshop (PSD) gibi her şeyi koruyan bir biçim seçin ya da bir kopyasını kaydedin.
+	Choose a gradient file (.grd).	Bir degrade dosyası (.grd) seçin.
+	Choose a new shortcut for this command, or leave it without one.	Bu komut için yeni bir kısayol seçin veya kısayolsuz bırakın.
+smartSvg	Choose executable…	Çalıştırılabilir dosya seç…
+	Choose Folder	Klasör Seç
+	Choose Stack Mode:	Yığın Modunu Seçin:
+smartSvg	Choose the application used to edit this SVG:	Bu SVG'yi düzenlemek için kullanılacak uygulamayı seçin:
+	Chrome	Krom
+	CIE RGB	CIE RGB
+	Circle	daire
+	Circularity	Dairesellik
+	Classic Theme	Klasik Tema
+	Clean Brush	Fırçayı Temizle
+	Clean the brush after each stroke	Her vuruştan sonra fırçayı temizle
+	Cleanliness	Temizlik
+	Clear Amount	Temizleme Miktarı
+	Clear aspect ratio values	En-boy oranı değerlerini temizleyin
+	Clear Brush Controls	Fırça Denetimlerini Temizle
+	Clear Brush Strokes	Fırça Vuruşlarını Temizle
+	Clear Canvas Guides	Tuval Kılavuzlarını Temizle
+	Clear Existing Guides	Mevcut Kılavuzları Temizle
+	Clear Layer Style	Katman Stilini Temizle
+	Clear Override	Geçersiz Kılmayı Temizle
+	Clear Recent File List	Son Dosyaları Temizle
+	Clear Samples	Örnekleri Temizle
+	Clear Selected Artboard Guides	Seçilen Çalışma Yüzeyi Kılavuzlarını Temizle
+	Clear Selected Guides	Seçili Kılavuzları Temizle
+	Clear Selection	Seçimi Temizle
+	Clear Slices	Dilimleri Temizle
+	Clear Smart Filters	Akıllı Filtreleri Temizle
+	Click a red pupil to neutralize it	Nötrleştirmek için kırmızı bir gözbebeğine tıklayın
+	Click a segment to add an anchor point · {alt}-click an anchor to delete it	Çapa noktası eklemek için bir parçaya tıklayın · silmek için bir çapa noktasına {alt}-tıklayın
+	Click an anchor point to delete it · {alt}-click a segment to add one	Silmek için bir çapa noktasına tıklayın · eklemek için bir parçaya {alt}-tıklayın
+	Click sets foreground · right-click sets background	Tıklama ön planı, sağ tıklama arka planı ayarlar
+	Click the first point or press {key} to close · Esc cancels	Kapatmak için ilk noktayı tıklayın veya {key} tuşuna basın · Esc iptal eder
+	Click the first point or press {key} to close · {del} removes a point · Esc cancels	İlk noktayı tıklayın veya kapatmak için {key} tuşuna basın · {del} bir noktayı kaldırır · Esc iptal eder
+	Click the first point or press ↵ to close · Esc cancels	Kapatmak için ilk noktayı tıklayın veya ↵ tuşuna basın · Esc iptal eder
+	Click the image to add a pin; drag a pin to move it, or its ring to change its blur. Delete removes the selected pin.	Pim eklemek için görüntüye tıklayın; taşımak için pimi, bulanıklığını değiştirmek için halkasını sürükleyin. Delete seçili pimi siler.
+	Click to add a point · drag off or {key}-click or Delete to remove	Nokta eklemek için tıklayın · kaldırmak için dışarı sürükleyin, {key}-tıklayın veya Delete'e basın
+	Click to add a point · drag off or ⌘/Ctrl-click or Delete to remove	Nokta eklemek için tıklayın · sürükleyin veya kaldırmak için ⌘/Ctrl tuşuna basarak tıklayın veya Sil
+	Click to add a point, right-click to remove	Nokta eklemek için tıklayın, kaldırmak için sağ tıklayın
+	Click to add text	Metin eklemek için tıklayın
+	Click to apply, {key}-click to clear overrides, double-click for Style Options	Uygulamak için tıklayın, geçersiz kılmaları temizlemek için {key}-tıklayın, Stil Seçenekleri için çift tıklayın
+	Click to apply, ⌥-click to clear overrides, double-click for Style Options	Uygulamak için tıklayın, geçersiz kılmaları temizlemek için ⌥-tıklayın, Stil Seçenekleri için çift tıklayın
+	Click to edit the gradient	Degradeyi düzenlemek için tıklayın
+	Click to fill similar colors	Benzer renkleri doldurmak için tıklayın
+	Click to pick · Esc to cancel	Seçmek için tıklayın · İptal etmek için Esc
+	Click to place · Alt-click or drag off-canvas to remove	Yerleştirmek için tıklayın · Kaldırmak için Alt tuşuna basarak tıklayın veya tuvalin dışına sürükleyin
+	Click to restore the current color	Geçerli rengi geri yüklemek için tıklayın
+	Click to sample the foreground color  ·  {key}-click for background	Ön plan rengini örneklemek için tıklayın · arka plan için {key}-tıklayın
+	Click to zoom in  ·  {key}-click to zoom out  ·  drag right/left to zoom in/out	Yakınlaştırmak için tıklayın · uzaklaştırmak için {key}-tıklayın · yakınlaştırmak/uzaklaştırmak için sağa/sola sürükleyin
+	Click to zoom in  ·  ⌥-click to zoom out	Yakınlaştırmak için tıklayın · Uzaklaştırmak için ⌥-tıklayın
+	Click with the Note tool to add a note.	Not eklemek için Not aracıyla tıklayın.
+	Click, then move along an edge · click to fasten a point · {alt}-click for a straight segment · double-click to close	Tıklayın, ardından bir kenar boyunca hareket edin · bir noktayı sabitlemek için tıklayın · düz bir parça için {alt}-tıklayın · kapatmak için çift tıklayın
+	Click: corner · Drag: smooth · Click first point: close · {key} finish · Esc cancel	Tıklayın: köşe · Sürükleyin: pürüzsüz · İlk noktaya tıklayın: kapat · {key} bitiş · Esc iptal
+	Click: corner · Drag: smooth · Click first point: close · ↩ finish · Esc cancel	Tıklayın: köşe · Sürükleyin: pürüzsüz · İlk noktaya tıklayın: kapat · ↩ bitir · Esc iptal
+	Click: corner · Drag: smooth · {alt}-drag: break handle · Click or drag first point: close · {key} finish · Esc cancel	Tıklayın: köşe · Sürükleyin: pürüzsüz · {alt}-sürükleyin: tutamacı kırın · İlk noktayı tıklayın veya sürükleyin: kapat · {key} bitiş · Esc iptal
+	Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath	Tıklayın: çapa noktasını seçin · Sürükleyin: çapa noktasını, tutamacı veya parçayı taşıyın · {shift}-tıklayın: ekleyin · {alt}-tıklayın: alt yolun tamamı
+	Click: smooth point · Double-click: corner · Drag a point: move · Click first point: close · {key} finish	Tıklama: düzgün nokta · Çift tıklama: köşe · Bir noktayı sürükleyin: taşıma · İlk noktayı tıklayın: kapat · {key} bitiş
+	Clip Thumbnails to Document Bounds	Küçük resimleri belge sınırlarına kırp
+	Clip Thumbnails to Layer Bounds	Küçük resimleri katman sınırlarına kırp
+	Clip thumbnails to layer bounds	Küçük resimleri katman sınırlarına kırp
+	Clip to layer below	Aşağıdaki katmana kırp
+	Clipped	Kırpılmış
+	Clipping Path	Kırpma Yolu
+	Clone Source	Klon Kaynağı
+	Clone source {n} ({key}-click with Clone Stamp to set)	Klon kaynağı {n} (ayarlamak için Klonlama Damgası ile {key}-tıklayın)
+	Clone Stamp	Klonlama Damgası
+	Clone Stamp Tool	Klonlama Damgası Aracı
+	Close Others	Diğerlerini Kapat
+	Close Style Options	Stil Seçeneklerini Kapat
+	Close Tab Group	Sekme Grubunu Kapat
+	Close Window	Pencereyi Kapat
+	Clouds	Bulutlar
+	Clumped	Topaklanmış
+	Cmd	Cmd
+	CMYK Sliders	CMYK Kaydırıcıları
+	CMYK Spectrum	CMYK Spektrumu
+	Coated CMYK	Kaplamalı CMYK
+	Coerce to sRGB	sRGB'ye zorla
+	Collapse All Groups	Tüm Grupları Daralt
+	Collapse group  ({key}-click: all groups)	Grubu daralt ({key}-tıklama: tüm gruplar)
+	Collapse group  (⌥-click: all groups)	Grubu daralt (⌥ tuşuna basarak tıklayın: tüm gruplar)
+	Collapse Panel Group	Panel Grubunu Daralt
+cameraRaw	Color	Renk
+	Color & Swatches	Renk ve Renk Örnekleri
+	Color Adaptation	Renk Uyarlaması
+	Color Aware	Renge Duyarlı
+	Color Balance…	Renk Dengesi…
+	Color Blindness - Deuteranopia-type	Renk Körlüğü - Döteranopi tipi
+	Color Blindness - Protanopia-type	Renk Körlüğü - Protanopi tipi
+	Color Burn	Renk Yakma
+	Color Burn (Paint.NET)	Renk Yakma (Paint.NET)
+	Color Decontaminate	Renkleri Arındır
+	Color Decontaminate…	Renkleri Arındır…
+	Color Detail	Renk Ayrıntısı
+cameraRaw	Color Detail	Renk Ayrıntısı
+	Color Dodge (Paint.NET)	Renk Soldurma (Paint.NET)
+	Color Dynamics	Renk Dinamiği
+	Color Grading	Renk Derecelendirme
+cameraRaw	Color Grading	Renk Derecelendirme
+	Color Halftone	Renk Yarım Tonu
+	Color Halftone…	Renk Yarım Tonu…
+	Color indicates	Renk şunu gösterir:
+	Color Indicates:	Rengin Gösterdiği:
+	Color Lookup	Renk Arama
+	Color Lookup Tables	Renk Arama Tabloları
+	Color Lookup Tables…	Renk Arama Tabloları…
+	Color Lookup…	Renk Arama…
+	Color Management Policies	Renk Yönetimi Politikaları
+	Color Mixer	Renk Karıştırıcı
+	Color Noise Reduction	Renk Gürültüsü Azaltma
+	Color Overlay	Renk Kaplaması
+	Color Overlay…	Renk Kaplama…
+	Color picker	Renk seçici
+	Color Picker (Crop Shield Color)	Renk Seçici (Kırpma Kalkanı Rengi)
+	Color Picker (Fill Color)	Renk Seçici (Dolgu Rengi)
+	Color Picker (Layer Style Color)	Renk Seçici (Katman Stili Rengi)
+	Color Picker (Solid Color)	Renk Seçici (Düz Renk)
+	Color Picker (Stroke Color)	Renk Seçici (Kontur Rengi)
+	Color Picker (Text Color)	Renk Seçici (Metin Rengi)
+	Color Picker ({name})	Renk Seçici ({name})
+	Color Priority	Renk Önceliği
+	Color Profile	Renk Profili
+	Color Range	Renk Aralığı
+	Color Range preview	Renk Aralığı önizlemesi
+	Color Range…	Renk Aralığı…
+	Color Replacement	Renk Değiştirme
+	Color Replacement Tool	Renk Değiştirme Aracı
+	Color space	Renk alanı
+	Color Table…	Renk Tablosu…
+	Color to Alpha…	Alfa'ya Renk…
+	Color Wheel	Renk Çarkı
+	Colored Pencil	Renkli Kalem
+	ColorMatch RGB	ColorMatch RGB
+	ColorSync	ColorSync
+	Combine Shapes	Şekilleri Birleştir
+	Comic Book	Çizgi Roman
+	command or shortcut	komut veya kısayol
+	Commit any current edits ({key})	Geçerli düzenlemeleri tamamlayın ({key})
+	Commit any current edits (⌘↩)	Geçerli düzenlemeleri onayla (⌘↩)
+	Commit current crop operation  ({key})	Geçerli kırpma işlemini gerçekleştir ({key})
+	Commit current crop operation  (↵)	Mevcut kırpma işlemini gerçekleştir (↵)
+	Commit Perspective Warp ({key})	Perspektif Çarpıtmayı Uygula ({key})
+	Commit Perspective Warp (↩)	Perspektif Çarpıtmayı Uygula (↩)
+	Commit Puppet Warp ({key})	Kukla Çarpıtmayı Uygula ({key})
+	Commit Puppet Warp (↩)	Kukla Çarpıtmayı Uygula (↩)
+	Commit transform ({key})	Dönüşümü kaydet ({key})
+	Commit transform (↩)	Dönüşümü onayla (↩)
+	Commit warp ({key})	Çarpıtmayı onayla ({key})
+	Commit warp (↩)	Çarpıtmayı onayla (↩)
+	Compose	Oluştur
+	Concise	Kısa
+	Condensed	Dar
+	Conditional Mode Change	Koşullu Mod Değişikliği
+	Conditional Mode Change…	Koşullu Mod Değişikliği…
+	Cone (Inverted)	Koni (Ters)
+	Cone - Inverted	Koni - Ters
+	Confirm	Onayla
+	Confirm or cancel the open action step dialog first	Önce açık eylem adımı iletişim kutusunu onaylayın veya iptal edin
+	Conform	Uyarla
+	Consolidate All to Here	Tümünü Buraya Birleştir
+	Consolidate All to Tabs	Tümünü Sekmelerde Birleştir
+	Constant	Sabit
+	Constrain proportions	Oranları koru
+	Constraints	Kısıtlamalar
+	Constraints ({n})	Kısıtlamalar ({n})
+	Contact Sheet II	Kontak Sayfası II
+	Contact Sheet II…	Kontak Sayfası II…
+	Content-Aware	İçeriğe Duyarlı
+	Content-Aware Fill	İçeriğe Duyarlı Dolgu
+	Content-aware fill	İçeriğe göre doldurma
+	Content-Aware Fill needs a selection on a pixel layer	İçeriğe Duyarlı Dolgu, piksel katmanında seçim yapılmasını gerektirir
+	Content-Aware Fill…	İçeriğe Duyarlı Dolgu…
+	Content-Aware Move	İçeriğe Duyarlı Taşıma
+	Content-Aware Move Tool	İçeriğe Duyarlı Taşıma Aracı
+	Content-Aware Scale	İçeriğe Duyarlı Ölçekleme
+	Contents:	İçerik:
+	Contextual Alternates	Bağlamsal Alternatifler
+	Contextual Task Bar	Bağlamsal Görev Çubuğu
+	Contiguous	Bitişik
+	Contour	Kontur
+	Contour Editor	Kontur Düzenleyici
+	Contract	Daralt
+	Contract…	Daralt…
+	Contrasty	Kontrastlı
+	Contributors: {contributors} · Commits: {commits}	Katkıda Bulunanlar: {contributors} · Commit'ler: {commits}
+	Control port	Kontrol portu
+	Control:	Kontrol:
+	Conté Crayon	Conte Crayon
+	Convert	Convert
+	Convert for Smart Filters	Akıllı Filtreler için Dönüştür
+	Convert Frames > Video Layers	Kareleri Dönüştür > Video Katmanları
+	Convert Point Tool	Nokta Dönüştürme Aracı
+	Convert to Embedded	Gömülüye Dönüştür
+	Convert to Frame…	Çerçeveye Dönüştür…
+	Convert to Grayscale	Gri Tonlamaya Dönüştür
+	Convert to Layers	Katmanlara Dönüştür
+	Convert to Linked	Bağlantılıya Dönüştür
+	Convert to Linked…	Bağlantılıya Dönüştür…
+	Convert to Paragraph Text	Paragraf Metnine Dönüştür
+	Convert to Point Text	Nokta Metnine Dönüştür
+	Convert to Profile	Profile Dönüştür
+	Convert to Profile…	Profile Dönüştür…
+	Convert to Smart Object	Akıllı Nesneye Dönüştür
+	Convert to srgb	sRGB'ye dönüştür
+	Convert to the working space ({profile})	Çalışma alanına dönüştürün ({profile})
+	Cool	Soğuk
+	Cooling L B B	Soğutma L B B
+	Cooling80	Soğutma 80
+	Cooling82	Soğutma 82
+	Copper	Bakır
+	Copy Color as HTML	Rengi HTML Olarak Kopyala
+	Copy Color's Hex Code	Rengin Onaltılık Kodunu Kopyala
+	Copy Layer Style	Katman Stilini Kopyala
+	Copy Merged	Birleştirilmiş Olarak Kopyala
+	Copy Texture to Other Tools	Dokuyu Diğer Araçlara Kopyala
+	Copyright and Contact Info	Telif Hakkı ve İletişim Bilgileri
+	Copyright Info URL	Telif Hakkı Bilgisi URL'si
+	Copyright Notice	Telif hakkı bildirimi
+	Copyright Status	Telif Hakkı Durumu
+	Corner Crop Marks	Köşe Kırpma İşaretleri
+	Corner radius	Köşe yarıçapı
+	Correct C A	Kromatik Sapmayı Düzelt
+	Correct Distortion	Bozulmayı Düzelt
+	Correct Vignette	Vinyeti Düzelt
+	Could not complete the Free Transform command because the layer is locked.	Katman kilitli olduğundan Serbest Dönüştürme komutu tamamlanamadı.
+	Could not open	Açılamadı
+	Could not transform because the layer is locked.	Katman kilitli olduğundan dönüştürme yapılamadı.
+	Could not transform: the layer is empty	Dönüştürülemedi: katman boş
+	Could not use Perspective Warp: the layer is empty	Perspektif Çarpıtma kullanılamadı: katman boş
+	Could not use Puppet Warp: no opaque pixels	Kukla Çarpıtma kullanılamadı: opak piksel yok
+	Could not use Puppet Warp: the layer is empty	Kukla Çarpıtma kullanılamadı: katman boş
+	Could not use the move tool because the layer is locked.	Katman kilitli olduğundan taşıma aracı kullanılamadı.
+	Could not write {name}: {error}	{name} yazılamadı: {error}
+	Couldn't place {name}: {error}	{name} yerleştirilemedi: {error}
+	Count	Sayım
+	Count Jitter	Sayım Titreşimi
+	Count Tool	Sayma Aracı
+	Count: {n}	Sayım: {n}
+	Cove - Deep	Koy - Derin
+	Cove - Shallow	Koy - Sığ
+	CPU (no GPU acceleration)	CPU (GPU hızlandırması yok)
+	CPU / Compatibility	CPU / Uyumluluk
+	Craquelure	Küçük çatlak
+	Create a new count group	Yeni bir sayım grubu oluşturun
+	Create a new custom frame	Yeni özel çerçeve oluştur
+	Create a new document or open an existing file.	Yeni bir belge oluşturun veya mevcut bir dosyayı açın.
+	Create a new elliptical frame	Yeni bir eliptik çerçeve oluşturun
+	Create a new group	Yeni bir grup oluştur
+	Create a new layer	Yeni bir katman oluştur
+	Create a new layer  (⇧⌘N)	Yeni bir katman oluştur (⇧⌘N)
+	Create a new polygonal frame	Yeni çokgen çerçeve oluştur
+	Create a new rectangular frame	Yeni bir dikdörtgen çerçeve oluşturun
+	Create a new triangular frame	Yeni üçgen çerçeve oluştur
+	Create a single history state	Tek bir geçmiş durumu oluştur
+	Create By	Oluşturan
+	Create Date	Oluşturma Tarihi
+	Create Droplet	Damlacık Oluştur
+	Create Droplet…	Damlacık Oluştur…
+	Create Ellipse	Elips Oluştur
+	Create Layer	Katman Oluştur
+	Create Multiple Picture Packages	Çoklu Resim Paketi Oluştur
+	Create new action	Yeni eylem oluştur
+	Create new brush from the current settings	Geçerli ayarlardan yeni fırça oluştur
+	Create new brush from these settings	Bu ayarlardan yeni fırça oluştur
+	Create new brush preset from the current settings	Geçerli ayarlardan yeni fırça ön ayarı oluştur
+	Create new channel	Yeni kanal oluştur
+	Create new count group	Yeni sayım grubu oluştur
+	Create new document from current state	Geçerli durumdan yeni belge oluştur
+	Create new fill or adjustment layer	Yeni dolgu veya ayarlama katmanı oluştur
+	Create new gradient	Yeni degrade oluştur
+	Create new group	Yeni grup oluştur
+	Create new layer	Yeni katman oluştur
+	Create new layer comp	Yeni katman kompozisyonu oluştur
+	Create new path	Yeni yol oluştur
+	Create new pattern from the selection	Seçimden yeni desen oluştur
+	Create new set	Yeni grup oluştur
+	Create new shape from the current path	Geçerli yoldan yeni şekil oluştur
+	Create new snapshot	Yeni anlık görüntü oluştur
+	Create new style (from the selected type)	Yeni stil oluştur (seçilen metinden)
+	Create new style from the selected layer	Seçilen katmandan yeni stil oluştur
+	Create new swatch	Yeni renk örneği oluştur
+	Create new tool preset	Yeni araç ön ayarı oluştur
+	Create Plane	Düzlem Oluştur
+	Create Polygon	Çokgen Oluştur
+	Create Rectangle	Dikdörtgen Oluştur
+	Create Smart Object after Loading Layers	Katmanları Yükledikten Sonra Akıllı Nesne Oluştur
+	Create Snapshot	Anlık Görüntü Oluştur
+	Create Texture	Doku Oluştur
+	Create Triangle	Üçgen Oluştur
+	Create Video Timeline	Video Zaman Çizelgesi Oluştur
+	Create Warped Text	Çarpıtılmış Metin Oluştur
+	Create warped text	Çarpık metin oluştur
+	Create Work Path	Çalışma Yolu Oluştur
+	Create…	Oluştur…
+	Credit	Kredi
+	Crisp	Çıtır
+	Crop and Straighten Photos	Fotoğrafları Kırp ve Düzelt
+	Crop Factor	Kırpma Faktörü
+	Crop Shield color	Kırpma Kalkanı rengi
+	Crop Tool	Kırpma Aracı
+	Cross Process	Çapraz İşleme
+	Crosswise	Çapraz olarak
+	Crystallize…	Kristalleştir…
+	Current	Geçerli
+	current	geçerli
+	Current & Below	Geçerli ve Altındakiler
+	Current & Below No Adjustments	Mevcut ve Altında Ayarlama Yok
+	Current Brush Load	Geçerli Fırça Yükü
+	Current Colors	Geçerli Renkler
+	Current Layer	Geçerli Katman
+	Current Layer:	Geçerli Katman:
+	Current Path	Geçerli Yol
+	Current Size	Geçerli Boyut
+	Current Time	Geçerli Zaman
+	Current Tool	Geçerli Araç
+	Current Tool Only	Yalnızca Geçerli Araç
+	Cursors	İmleçler
+	Cursors…	İmleçler…
+	Curvature Pen Tool	Eğrilik Kalemi Aracı
+	Curve Darks	Eğri Koyu Tonlar
+	Curve Fit:	Eğri Uyumu:
+	Curve Highlights	Eğri Parlak Tonlar
+	Curve Lights	Eğri Açık Tonlar
+	Curve Shadows	Eğri Gölgeleri
+	Curve Splits	Eğri Bölmeleri
+	Custom background color	Özel Arka Plan Rengi
+	Custom Branch Color	Özel Dal Rengi
+	Custom dark	Özel koyu
+	Custom light	Özel açık
+	Custom Pattern	Özel Desen
+	Custom pattern	Özel desen
+	Custom Pattern:	Özel Desen:
+	Custom Pixel Aspect Ratio	Özel Piksel En Boy Oranı
+	Custom Pixel Aspect Ratio…	Özel Piksel En Boy Oranı…
+	Custom Shape Tool	Özel Şekil Aracı
+	Custom Shapes	Özel Şekiller
+	Custom…	Özel…
+	Cutout	Kesim
+	Cyan  ·  Red	Camgöbeği · Kırmızı
+	Cyans	Camgöbeği
+	Cycle Orientation	Yönler Arasında Geç
+	Cycle Overlay	Kaplamalar Arasında Geç
+	Cycle Screen Mode	Ekran Modları Arasında Geç
+	D1/DV NTSC (0.91)	D1/DV NTSC (0,91)
+	D1/DV NTSC Widescreen (1.21)	D1/DV NTSC Geniş Ekran (1,21)
+	D1/DV PAL (1.09)	D1/DV PAL (1,09)
+	D1/DV PAL Widescreen (1.46)	D1/DV PAL Geniş Ekran (1,46)
+	Dab	Benek
+	Daisies	Papatyalar
+	Damaged Photoshop document	Hasarlı Photoshop belgesi
+	Dark Intensity	Koyu Yoğunluğu
+	Dark Rough	Koyu Kaba
+	Darken Amount	Koyulaştırma Miktarı
+	Darken Interface	Arayüzü koyulaştır
+	Darken Only	Yalnızca Koyulaştır
+	Darker Color	Daha Koyu Renk
+	Darks	Koyu Tonlar
+cameraRaw	Darks	Koyu Tonlar
+	Dash	Tire
+	Dash / gap lengths × stroke width	Tire / boşluk uzunlukları × kontur genişliği
+	Dash offset	Tire kaydırması
+	Dashed line	Kesikli çizgi
+	Dashed lines	Kesikli çizgiler
+	Data Sets	Veri Kümeleri
+	Data Sets as Files	Dosya Olarak Veri Kümeleri
+	Data Sets as Files…	Veri Kümelerini Dosya Olarak…
+	Data Sets…	Veri Kümeleri…
+cameraData	Date Taken	Çekim Tarihi
+	DateTime Original	Orijinal Tarih/Saat
+	Day For Night	Gündüz Gece
+	DDS Options	DDS Seçenekleri
+	De-Interlace…	Taramasızlaştırma…
+	Decontaminate	Dekontaminasyon
+	Decontaminate Colors	Renkleri Arındır
+	Decorative	Dekoratif
+	Decrease Brush Hardness	Fırça sertliğini azalt
+	Decrease Brush Size	Fırça boyutunu küçült
+	Deep Blue	Koyu Mavi
+	Deep Emerald	Koyu Zümrüt
+	Deep Red	Koyu Kırmızı
+	Deep Yellow	Koyu Sarı
+	Default Features	Varsayılan Özellikler
+	Default Foreground and Background Colors	Varsayılan Ön Plan ve Arka Plan Renkleri
+	Default Foreground and Background Colors (D)	Varsayılan Ön Plan ve Arka Plan Renkleri (D)
+	Default Leaves	Varsayılan Yapraklar
+	Default PhotoCraft Size	Varsayılan PhotoCraft Boyutu
+	Default printer	Varsayılan yazıcı
+	Default restored.	Varsayılan geri yüklendi.
+	Defaults	Varsayılanlar
+	Defaults restored.	Varsayılanlar geri yüklendi.
+	Define	Tanımla
+	Define at least one variable first.	İlk önce en az bir değişken tanımlayın.
+	Define Brush Preset	Fırça Ön Ayarını Tanımla
+	Define Brush Preset…	Fırça Ön Ayarını Tanımla…
+	Define Custom Shape	Özel Şekli Tanımla
+	Define Custom Shape…	Özel Şekli Tanımla…
+	Define Pattern	Deseni Tanımla
+	Define Pattern…	Deseni Tanımla…
+	Define…	Tanımla…
+	Definition	Belirginlik
+	Defringe	Kenar Halesini Kaldır
+	Defringe…	Kenar Halesini Kaldır…
+	Degrees	Dereceler
+	Dehaze	Buğu giderme
+	Delete All Empty Layers	Tüm Boş Katmanları Sil
+	Delete Anchor Point Tool	Çapa Noktası Silme Aracı
+	Delete and Fill Selection	Seçimi Sil ve Doldur
+	Delete brush	Fırçayı sil
+	Delete Channel	Kanalı Sil
+	Delete Contour	Konturu sil
+	Delete count group	Sayım grubunu sil
+	Delete Crop Preset…	Kırpma Ön Ayarını Sil…
+	Delete Cropped Pixels	Kırpılmış Pikselleri Sil
+	Delete current channel	Geçerli kanalı sil
+	Delete current state	Geçerli durumu sil
+	Delete effect	Efekti sil
+	Delete effect layer	Efekt katmanını sil
+	Delete Filter Mask	Filtre Maskesini Sil
+	Delete Frame	Kareyi Sil
+	Delete layer	Katmanı sil
+	Delete layer comp	Katman kompozisyonunu sil
+	Delete Layer Mask	Katman Maskesini Sil
+	Delete layer ‘{name}’?	'{name}' katmanı silinsin mi?
+	Delete layer?	Katman silinsin mi?
+	Delete Layers	Katmanları Sil
+	Delete Layer…	Katmanı Sil…
+	Delete note	Notu sil
+	Delete Path	Yolu Sil
+	Delete path	Yolu sil
+	Delete Pins	Pimleri Sil
+	Delete Preset…	Ön Ayarı Sil…
+	Delete selected measurements	Seçilen ölçümleri sil
+	Delete Shortcut	Kısayolu Sil
+	Delete Smart Filters	Akıllı Filtreleri Sil
+	Delete Snapshot	Anlık Görüntüyü Sil
+	Delete style	Stili sil
+	Delete this set	Bu Kümeyi Sil
+	Delete Timeline	Zaman Çizelgesini Sil
+	Delete Tool Preset	Araç Ön Ayarını Sil
+	Delete tool preset	Araç ön ayarını sil
+	Delete Vector Mask	Vektör Maskesini Sil
+	Delete vector mask	Vektör maskesini sil
+	Delete Workspace…	Çalışma Alanını Sil…
+	Delete {count} layers? {names}	{count} katman silinsin mi? {names}
+	Demosaic	Demozaikleme
+	Density	Yoğunluk
+	Density:	Yoğunluk:
+	Depth Jitter	Derinlik Titreşimi
+	Depth Map	Derinlik Haritası
+	Depth Mode	Derinlik Modu
+	Desaturate Monitor Colors By	Monitör Renklerinin Doygunluğunu Azaltma
+	Deselect Layers	Katmanların Seçimini Kaldır
+	Despeckle	Benekleri Gider
+	Detail	Ayrıntı
+	Detailed	Ayrıntılı
+	Detect Faces	Yüzleri Algıla
+	Determines if pixel data outside the crop box is retained or deleted	Kırpma çerçevesinin dışındaki piksellerin korunup silineceğini belirler
+	Developing {name}	{name} geliştiriliyor
+	Diagonal	Çapraz
+	Diagonal (Descending)	Çapraz (Azalan)
+	Diamond	Elmas
+	Diamond Gradient	Elmas Degrade
+	Difference Clouds	Fark Bulutları
+	Diffuse	Yay
+	Diffuse Glow	Dağınık Işıma
+	Diffuse…	Yay…
+	Diffusion Dither	Difüzyon Titreklik
+	Dimensions:	Ölçüler:
+	Direction of Stroke	Vuruş Yönü
+	DirectX 12	DirectX 12
+	Disable	Devre dışı bırak
+	Disable Filter Mask	Filtre Maskesini Devre Dışı Bırak
+	Disable Layer Mask	Katman Maskesini Devre Dışı Bırak
+	Disable Mask	Maskeyi Devre Dışı Bırak
+	Disable Smart Filters	Akıllı Filtreleri Devre Dışı Bırak
+	Disabled	Devre dışı
+	Discard Changes	Değişiklikleri At
+	Discard Layers and Save a Copy	Katmanları At ve Kopyasını Kaydet
+	Discard the embedded profile (don't color manage)	Gömülü profili atın (renk yönetimi yapmayın)
+	Discontiguous	Bitişik Değil
+	Disks	Diskler
+	Dismiss	Kapat
+	Displace	Yer Değiştir
+	Displace…	Yer Değiştir…
+	Display P3	Display P3
+	Display p3	Display P3
+	Display Text	Metni Görüntüle
+	Displays pop-up help for the fill methods	Dolgu yöntemleri için açılır yardımı gösterir
+	Dissolve	Eritme
+	Dissolve is approximated: it blends without Photoshop's dither.	Eritme yaklaşık olarak uygulanır: Photoshop'un dither'ı olmadan karıştırır.
+	Distribute Heights	Yükseklikleri Dağıt
+	Distribute horizontally	Yatay olarak dağıt
+	Distribute vertically	Dikey olarak dağıt
+	Distribute Widths	Genişlikleri Dağıt
+	Distribution	Dağıtım
+	Dither	Titreşim
+	Divide…	Böl…
+	Do not append "copy" to filename when saving a copy	Kopya kaydederken dosya adına "copy" ekleme
+	Do you want to save the changes you made to “{name}” before closing?	Kapatmadan önce “{name}” üzerinde yaptığınız değişiklikleri kaydetmek istiyor musunuz?
+	Do you want to save the changes you made to “{name}” before quitting?	Çıkmadan önce “{name}” öğesinde yaptığınız değişiklikleri kaydetmek istiyor musunuz?
+	Do you want to save you made to “{name}” before quitting?	Çıkmadan önce “{name}” belgesinde yaptığınız değişiklikleri kaydetmek istiyor musunuz?
+	Doc: {flat}/{layered}	Belge: {flat}/{layered}
+	Doc: {w} × {h} px	Belge: {w} × {h} piksel
+	Dock Panel	Paneli Sabitle
+	Document Bounds	Belge Sınırları
+	Document Dimensions	Belge Ölçüleri
+	Document Profile	Belge Profili
+	Document Size	Belge Boyutu
+	Document Sizes	Belge Boyutları
+	Document Title	Belge başlığı
+	Documentation	Dokümantasyon
+	Dodge	Soldurma
+	Dodge Tool	Soldurma Aracı
+	Dodge/Burn	Soldurma/Yakma
+	Domed	Kubbeli
+	Domed (Inverted)	Kubbeli (Ters)
+	Don't also tick Mirror Image in Print Settings…: the two flips cancel out.	Yazdırma Ayarlarında ayrıca Ayna Görüntüsünü açmayın: iki yansıtma birbirini iptal eder.
+	Don't Import	İçe Aktarma
+	Don't show again	Bir daha gösterme
+	Double click layer mask launches select and mask	Çift tıklama katman maskesi seçme ve maskelemeyi başlatır
+	Double Line	Çift Çizgi
+	Drag (lasso) or click points (polygonal) · {add} add · {sub} subtract	Noktaları sürükleyin (kement) veya tıklayın (çokgen) · {add} ekle · {sub} çıkar
+	Drag a box or click four corners · drag the corners onto the edges of a skewed shape · {commit} commits · Esc cancels	Bir kutuyu sürükleyin veya dört köşeye tıklayın · köşeleri çarpık bir şeklin kenarlarına sürükleyin · {commit} onaylar · Esc iptal eder
+	Drag a crop box · drag inside to move · edges resize ({ratio} ratio, {centre} center) · Space moves while drawing · arrows nudge · X swaps orientation · {commit} commits · Esc cancels	Kırpma kutusunu sürükleyin · taşımak için içeriye sürükleyin · kenarlar yeniden boyutlandırır ({ratio} oran, {centre} merkez) · çizerken Space taşır · ok tuşları hafifçe kaydırır · X yönü değiştirir · {commit} onaylar · Esc iptal eder
+	Drag a rectangle around the object	Nesnenin çevresine bir dikdörtgen sürükleyin
+	Drag around the center to rotate the view  ·  Shift constrains to 15°	Görünümü döndürmek için merkez etrafında sürükleyin · Shift 15° ile sınırlar
+	Drag on the image to add a constraint; Shift for horizontal/vertical; right-click a constraint to change or delete it.	Kısıtlama eklemek için görüntü üzerinde sürükleyin; yatay/dikey için Shift tuşunu kullanın; değiştirmek veya silmek için bir kısıtlamaya sağ tıklayın.
+	Drag on the image to add a constraint; Shift for horizontal/vertical; right-click to delete.	Kısıtlama eklemek için görüntü üzerinde sürükleyin; yatay/dikey için Shift; silmek için sağ tıklayın.
+	Drag or click polygon points · hold Alt during lasso for straight segments · {add} add · {sub} before drawing subtracts	Çokgen noktalarını sürükleyin veya tıklayın · düz parçalar için kement sırasında Alt tuşunu basılı tutun · {add} ekler · çizimden önce {sub} çıkarır
+	Drag the arrow to set the angle, the dots to set the roundness	Açıyı ayarlamak için oku, yuvarlaklığı ayarlamak için noktaları sürükleyin
+	Drag the handles on the outline to resize and turn it, the square to round its corners, and the dots inside to set where the blur starts.	Yeniden boyutlandırmak ve döndürmek için dış çizgideki tutamaçları, köşeleri yuvarlamak için kareyi, bulanıklığın nerede başlayacağını belirlemek için içerideki noktaları sürükleyin.
+	Drag the handles on the outline to resize and turn it; the ring sets the blur angle.	Yeniden boyutlandırmak ve döndürmek için dış çizgideki tutamaçları sürükleyin; halka bulanıklık açısını belirler.
+	Drag the pin to move the band, or its ring to change its blur. Drag the solid lines to widen the sharp band, the dashed lines to set the transition, and the dots to turn it.	Bandı taşımak için pimi, bulanıklığını değiştirmek için halkasını sürükleyin. Keskin bandı genişletmek için düz çizgileri, geçişi ayarlamak için kesikli çizgileri, döndürmek için noktaları sürükleyin.
+	Drag to draw a gradient	Degrade çizmek için sürükleyin
+	Drag to draw the curve · {key}-click draws a straight line	Eğriyi çizmek için sürükle · {key}-tıklama düz çizgi çizer
+	Drag to move the active layer	Etkin katmanı taşımak için sürükleyin
+	Drag to move the active shape's path or the Work Path	Etkin şeklin yolunu veya Çalışma Yolunu taşımak için sürükleyin
+	Drag to move the layer	Katmanı taşımak için sürükleyin
+	Drag to move the selected path	Seçili yolu taşımak için sürükleyin
+	Drag to pan  ·  hold Space with any tool	Kaydırmak için sürükleyin · herhangi bir araçla Space tuşunu basılı tutun
+	Drag to pan · Scroll to zoom · Double-click to fit	Kaydırmak için sürükleyin · Yakınlaştırmak için kaydırın · Sığdırmak için çift tıklayın
+	Drag: draw freehand · Release on the start point: close	Sürükleyin: serbest çizim yapın · Başlangıç noktasında bırakın: kapat
+	Drag: draw freehand · {alt}-click: straight segment · Release on the start point: close	Sürükle: serbest çiz · {alt}-tıkla: düz parça · Başlangıç noktasında bırak: kapat
+	Draw to modify the curve	Eğriyi değiştirmek için çiz
+	Draw with the Pen tool (P) or make a work path from a selection.	Kalem aracıyla (P) çizim yapın veya seçimden bir çalışma yolu oluşturun.
+	Drop an image or PSD anywhere to open it.	Açmak için bir görüntüyü veya PSD'yi herhangi bir yere bırakın.
+	Drop shadow	Alt gölge
+	Dry Brush	Kuru Fırça
+	Dual Axis	Çift Eksen
+	Dual Brush	Çift Fırça
+	Duotone	Çift Tonlu
+	Duotone…	Çift tonlu…
+	Duplicate Channel	Kanalı Çoğalt
+	Duplicate Frame	Kareyi Çoğalt
+	Duplicate Layer Comp	Katman Kompozisyonunu Çoğalt
+	Duplicate Layers	Katmanları Çoğalt
+	Duplicate Layers…	Katmanları Çoğalt…
+	Duplicate Layer…	Katmanı Çoğalt…
+	Duplicate Path	Yolu Çoğalt
+	Duplicate style	Stili çoğalt
+	Duplicated selection name	Yinelenen seçim adı
+	Dust & Scratches	Toz ve Çizikler
+	Dust & Scratches…	Toz ve Çizikler…
+	DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1,5)
+	Dynamic color sliders	Dinamik renk kaydırıcıları
+	East asian	Doğu Asya
+	East Asian Features	Doğu Asya Özellikleri
+	Edge Detection	Kenar Algılama
+	Edge Extension	Kenar Uzantısı
+	Edge Fidelity	Kenar Doğruluğu
+	Edit Brush…	Fırçayı Düzenle…
+	Edit in Quick Mask Mode	Hızlı Maske Modunda Düzenleme
+	Edit in Quick Mask Mode  (Q)	Hızlı Maske Modunda Düzenleme (Q)
+	Edit in Standard Mode  (Q)	Standart Modda Düzenleme (Q)
+	Edit Pins	Pimleri Düzenle
+	Edit Plane	Düzlemi Düzenle
+	Edit points to modify the curve	Eğriyi değiştirmek için noktaları düzenle
+	Edit Selected Guides	Seçili Kılavuzları Düzenle
+smartSvg	Edit SVG Smart Object	SVG Akıllı Nesnesini Düzenle
+	Edit Toolbar…	Araç Çubuğunu Düzenle…
+	Edit Type	Metni Düzenle
+	Edit › Keyboard Shortcuts › Reset All to Defaults undoes an import.	Düzenle › Klavye Kısayolları › Tümünü Varsayılanlara Sıfırla, içe aktarma işlemini geri alır.
+	Edit › Paste	Düzenle › Yapıştır
+@id	edit.purge.undo	Geri Al
+@id	edit.stroke	Kontur…
+@id	edit.transform.scale	Ölçekle
+	Edits	Düzenlemeler
+	Edits that change the whole document, such as a layer's blend mode, opacity or visibility, redraw all of it.	Bir katmanın karışım modu, opaklığı veya görünürlüğü gibi belgenin tamamını değiştiren düzenlemeler, belgenin tamamını yeniden çizer.
+	Effect cache mb	Efekt önbelleği (MB)
+	Efficiency	Verimlilik
+	Efficiency: 100%	Verimlilik: %100
+	Ellipse	Elips
+	Elliptical Marquee Tool	Eliptik Seçim Çerçevesi Aracı
+	Email	E-posta
+	Embed All Linked	Tüm Bağlantılıları Göm
+	Embed Color Profile	Renk Profilini Göm
+	Embed Linked	Bağlantılıyı Göm
+	Embed profiles	Profilleri göm
+	Embedded Profile Mismatch	Gömülü Profil Uyuşmazlığı
+	Emboss…	Kabartma…
+	Emulsion Down	Emülsiyon Aşağı
+	Enable airbrush-style build-up effects	Airbrush tarzı birikim efektlerini etkinleştir
+	Enable Crop Shield	Kırpma Kalkanını Etkinleştir
+	Enable flick panning	Hızlı kaydırmayı etkinleştir
+	Enable floating document window docking	Kayan belge penceresi yerleştirmeyi etkinleştir
+	Enable Generator	Oluşturucuyu etkinleştir
+	Enable Layer Mask	Katman Maskesini Etkinleştir
+	Enable Mask	Maskeyi Etkinleştir
+	Enable narrow options bar	Dar seçenekler çubuğunu etkinleştir
+	Enable Smart Filters	Akıllı Filtreleri Etkinleştir
+	Enable Timeline Quick Config	Zaman Çizelgesi Hızlı Yapılandırmasını Etkinleştir
+	Enable Vector Mask	Vektör Maskesini Etkinleştir
+	Enable {name}	{name}'yi etkinleştir
+	Enabled	Etkin
+	End X	Bitiş X
+	End Y	Bitiş Y
+	Enhance Edge	Kenarı Geliştir
+	Enhanced Controls	Gelişmiş Kontroller
+	Enhanced Controls…	Gelişmiş Kontroller…
+	Enter a name for the brush preset	Fırça ön ayarı için bir ad girin
+	Enter a name for the crop preset	Kırpma ön ayarı için bir ad girin
+	Enter description…	Açıklamayı girin…
+	Entire Document	Tüm Belge
+	Entropy	Entropi
+	Equalize	Eşitle
+	Equalize Entire Image Based On Selected Area	Tüm Görüntüyü Seçili Alana Göre Eşitle
+	Equalize Selected Area Only	Yalnızca Seçili Alanı Eşitle
+	Error File	Hata Dosyası
+	Errors	Hatalar
+	Esc to cancel	İptal etmek için Esc
+	Essentials	Temel Öğeler
+	Exact	Tam
+	Exclude Overlapping Shapes	Çakışan Şekilleri Hariç Tut
+	Excluded Area	Hariç Tutulan Alan
+	EXIF	EXIF
+	EXIF Version	EXIF Sürümü
+	Expand All Groups	Tüm Grupları Genişlet
+	Expand Detection Area	Algılama Alanını Genişlet
+	Expand group  ({key}-click: all groups)	Grubu genişlet ({key}-tıklayın: tüm gruplar)
+	Expand group  (⌥-click: all groups)	Grubu genişlet (⌥ tuşuna basarak tıklayın: tüm gruplar)
+	Expand layer group on click	Tıklayınca katman grubunu genişlet
+	Expand New Effects	Yeni Efektleri Genişlet
+	Expand Panel Group	Panel Grubunu Genişlet
+	Expand…	Genişlet…
+	Expansion:	Genişleme:
+	Export clipboard	Panoyu dışa aktar
+	Export Contents	İçeriği Dışa Aktar
+	Export Contents…	İçeriği Dışa Aktar…
+	Export Image	Görüntüyü Dışa Aktar
+	Export Preferences	Dışa Aktarma Tercihleri
+	Export Preferences…	Dışa Aktarma Tercihleri…
+	Export Presets	Ön Ayarları Dışa Aktar
+	Export selected measurements (CSV)	Seçilen ölçümleri dışa aktar (CSV)
+	Export Selected Styles…	Seçili Stilleri Dışa Aktar…
+	Export Settings	Ayarları Dışa Aktar
+	Export Styles…	Stilleri Dışa Aktar…
+	Export Swatches for Exchange…	Değişim için Renk Örneklerini Dışa Aktar…
+	Export Swatches…	Renk Örneklerini Dışa Aktar…
+	Export/Import Presets	Ön Ayarları Dışa Aktarma/İçe Aktarma
+	Export/Import Presets…	Ön Ayarları Dışa/İçe Aktar…
+@plural	Exported {n} style to {file}|Exported {n} styles to {file}	{n} stil {file} dosyasına dışa aktarıldı|{n} stil {file} dosyasına dışa aktarıldı
+@plural	Exported {n} swatch to {file}|Exported {n} swatches to {file}	{n} renk örneği {file} dosyasına dışa aktarıldı|{n} renk örneği {file} dosyasına dışa aktarıldı
+	Exporting…	Dışa aktarılıyor…
+	Export…	Dışa Aktar…
+cameraData	Exposure	Pozlama
+	Exposure and Gamma	Pozlama ve Gama
+	Exposure Program	Pozlama Programı
+	Exposure:	Pozlama:
+	Exposure…	Pozlama…
+	EXR	EXR
+	Extend	Uzat
+	Extensions	Uzantılar
+	Extra Bold	Ekstra Kalın
+	Extra Large	Ekstra Büyük
+	Extra large	Ekstra büyük
+	Extra Light	Ekstra Hafif
+	ExtraBold	Ekstra Kalın
+fontWeight	ExtraBold	Ekstra Kalın
+	ExtraLight	Ekstra Hafif
+fontWeight	ExtraLight	Ekstra Hafif
+	Extras	Ekstralar
+	Extrude	Ekstrüzyon
+	Extrude…	Ekstrüzyon…
+	Eyedroppers:	Damlalıklar:
+	F	F
+	F cycles the views; hold X to see the image	F görünümleri döndürür; görüntüyü görmek için X'i basılı tutun
+cameraData	F-Stop	Diyafram
+	Facet	Faset
+	Factor:	Faktör:
+	Fade	Solma
+	Fade steps	Solma Adımı Sayısı
+	Fade…	Soldur…
+	Failed	Başarısız
+	Failed to open file	Dosya açılamadı
+	Failed to save file	Dosya kaydedilemedi
+	Faux Bold	Sahte Kalın
+	Faux Italic	Sahte İtalik
+	Favorite fonts	Favori yazı tipleri
+	Feather	Geçiş Yumuşatma
+	Feather Radius	Geçiş Yumuşatma Yarıçapı
+	Feather…	Geçiş Yumuşatma…
+	Fewer Points	Daha Az Nokta
+	Fiber Length	Lif Uzunluğu
+	Fibers	Lifler
+	Fibers…	Lifler…
+	Field Blur	Alan Bulanıklığı
+	Field Blur…	Alan Bulanıklığı…
+	File Handling…	Dosya İşleme…
+	File Info	Dosya Bilgileri
+	File Naming	Dosya Adlandırma
+	File not found	Dosya bulunamadı
+	File path	Dosya yolu
+	File Settings	Dosya Ayarları
+	Filename	Dosya adı
+	Fill Color	Dolgu Rengi
+	Fill color	Dolgu rengi
+	Fill Content	İçeriği Doldur
+	Fill Layer	Dolgu Katmanı
+	Fill Light	Dolgu Işığı
+	Fill new type layers with placeholder	Yeni metin katmanlarını yer tutucuyla doldur
+	Fill Opacity	Dolgu Opaklığı
+	Fill options	Dolgu seçenekleri
+	Fill Path	Yolu Doldur
+	Fill path with foreground color	Yolu ön plan rengiyle doldur
+	Fill Screen	Ekranı Doldur
+	Fill Settings	Dolgu Ayarları
+	Fill the expanded area with your background color or transparent pixels	Genişletilmiş alanı arka plan rengiyle veya saydam piksellerle doldurun
+	Fill with {mode}-neutral color (50% gray)	{mode} nötr rengiyle doldur (%50 gri)
+	Fill with {mode}-neutral color (black)	{mode} nötr rengiyle doldur (siyah)
+	Fill with {mode}-neutral color (white)	{mode} nötr rengiyle doldur (beyaz)
+	Fill:	Dolgu:
+	Fill…	Doldur…
+	Film & Video	Film ve Video
+	Film Grain	Film Tanesi
+	Filter for adjustment layers	Ayarlama katmanları için filtre
+	Filter for pixel layers	Piksel katmanları için filtre
+	Filter for shape layers	Şekil katmanları için filtre
+	Filter for smart objects	Akıllı nesneler için filtre
+	Filter for type layers	Metin katmanları için filtre
+	Filter Gallery	Filtre Galerisi
+	Filter Gallery…	Filtre Galerisi…
+	Filter Options	Filtre Seçenekleri
+@id	filter.sharpen.sharpen	Keskinleştir
+	Filter:	Filtre:
+	Find and Replace Text	Metni Bul ve Değiştir
+	Find and Replace Text…	Metni Bul ve Değiştir…
+	Find Edges	Kenarları Bul
+	Find Layers	Katmanları Bul
+	Fine	İnce
+	Finger Painting	Parmak Boyama
+	Finish	Bitir
+	First Brush	İlk fırça
+	First Color Readout	İlk Renk Okuması
+	First Line Indent	İlk Satır Girintisi
+	Fish	Balık
+	Fisheye	Balık Gözü
+	Fit Artboard on Screen	Çalışma Yüzeyini Ekrana Sığdır
+	Fit Content to Frame	İçeriği Çerçeveye Sığdır
+	Fit Frame to Content	Çerçeveyi İçeriğe Sığdır
+	Fit Image	Görüntüyü Sığdır
+	Fit Image…	Görüntüyü Sığdır…
+	Fit Layer(s) on Screen	Katmanları Ekrana Sığdır
+	Fit on Screen	Ekrana Sığdır
+	Fit Screen	Ekrana Sığdır
+	Fit to Window	Pencereye Sığdır
+	Fix the red plane first: its corners must form a convex quad	Önce kırmızı düzlemi düzeltin: köşeleri dışbükey bir dörtgen oluşturmalı
+	Fixed Ratio	Sabit Oran
+	Fixed Size	Sabit Boyut
+	Flag	Bayrak
+	Flame	Alev
+	Flame Bottom Alignment	Alev Alt Hizalaması
+	Flame Lines	Alev Hatları
+	Flame Shape	Alev Şekli
+	Flame Style	Alev Stili
+	Flame Type	Alev Tipi
+	Flame…	Alev…
+	Flat	Düz
+	Flat Shading	Düz Gölgeleme
+	Flatten All Layer Effects	Tüm Katman Efektlerini Düzleştir
+	Flatten All Masks	Tüm Maskeleri Düzleştir
+	Flatten Frames Into Clips	Kareleri Kliplere Düzleştir
+	Flatten Frames Into Layers	Kareleri Katmanlara Düzleştir
+	Flatten Image	Görüntüyü Düzleştir
+	Flip Canvas Horizontal	Tuvali Yatay Çevir
+	Flip Canvas Vertical	Tuvali Dikey Çevir
+	Flip X	X'i Çevir
+	Flip X Jitter	X Çevirme Titreşimi
+	Flip Y	Y'yi Çevir
+	Flip Y Jitter	Y Çevirme Titreşimi
+	Float All in Windows	Tümünü Pencerelerde Yüzdür
+	Float in Window	Pencerede Yüzdür
+	Float Panel	Paneli Yüzdür
+	Floating point	Kayan nokta
+	Flow	Akış
+	Flow Jitter	Akış Titreşimi
+	Flower Color	Çiçek Rengi
+	Focal Distance	Odak Mesafesi
+	Focal Length	Odak Uzunluğu
+cameraData	Focal Length	Odak Uzunluğu
+cameraData	Focal Length (35 mm)	Odak Uzunluğu (35 mm)
+	Focal Length35mm	Odak Uzunluğu (35 mm)
+	Focus Area	Odak Alanı
+	Focus Area…	Odaklanma Alanı…
+	Follows only edges this close to the pointer ([ and ] change it)	Yalnızca işaretçiye bu kadar yakın olan kenarları takip eder ([ ve ] bunu değiştirir)
+	Font	Yazı tipi
+	Font preview	Yazı tipi önizlemesi
+	Font Preview Size	Yazı Tipi Önizleme Boyutu
+	Font preview:	Yazı tipi önizlemesi:
+	Font size presets	Yazı tipi boyutu hazır ayarları
+	Foreground	Ön plan
+	Foreground Color	Ön Plan Rengi
+	Foreground Level	Ön Plan Düzeyi
+	Foreground to Background	Ön Plandan Arka Plana
+	Foreground/Background Jitter	Ön Plan/Arka Plan Titreşimi
+	Format Options	Biçim Seçenekleri
+	Fragment	Parça
+	Frame coordinates must be finite and within 600000 pixels	Çerçeve koordinatları sonlu olmalı ve 600000 piksel sınırları içinde kalmalıdır
+	Frame Duration	Kare Süresi
+	Frame from Layers	Katmanlardan Kare
+	Frame from Layers…	Katmanlardan Kare…
+	Frame Sync	Kare Senkronizasyonu
+	Frame Tool	Çerçeve Aracı
+	Frame {current} / {total}	Kare {current} / {total}
+	Free	Serbest
+	Free Transform a Copy	Bir Kopyayı Serbest Dönüştür
+	Free Transform is still being applied; try again when it has finished.	Serbest Dönüştürme hâlâ uygulanıyor; bittiğinde yeniden deneyin.
+	Freeform Pen Tool	Serbest Kalem Aracı
+	Freeze Lasso: drag to freeze an area, Alt-drag to thaw it (L)	Kementi Dondur: bir alanı dondurmak için sürükleyin, çözmek için Alt tuşuyla sürükleyin (L)
+	Frequency:	Frekans:
+	Fresco	Fresk
+	From	Şuradan
+	From Center	Merkezden
+	From Left	Soldan
+	From Right	Sağdan
+	From Transparency	Saydamlıktan
+	From:	Kaynak:
+	Front Image	Ön Görüntü
+	Fuchsia	Fuşya
+	Full Document	Tam Belge
+	Full Screen	Tam Ekran
+	Full Screen Mode With Menu Bar	Menü Çubuklu Tam Ekran Modu
+	Full size tip	Tam boyutlu uç
+	Full Spherical	Tam Küresel
+	Full-resolution preview unavailable	Tam çözünürlüklü önizleme kullanılamıyor
+	Fullscreen	Tam ekran
+	Fuzziness	Bulanıklık
+	Fuzziness:	Bulanıklık:
+	Gamma:	Gama:
+	Gamut warning color	Gamut uyarı rengi
+	Gamut warning opacity	Gamut uyarı opaklığı
+	Gap	Boşluk
+	Gaussian	Gauss
+	General Blend	Genel Karışım
+	General Brushes	Genel Fırçalar
+	Generate Mipmaps	Mipmap oluştur
+	Generator enabled	Oluşturucu etkin
+	Generators	Oluşturucular
+	Generic	Genel
+	Gif	GIF
+	Global	Genel
+cameraRaw	Global	Genel
+	Global Light	Genel Işık
+	Global Light…	Genel Işık…
+	Global Refinements	Genel Hassaslaştırmalar
+	Gloss	Parlama
+	Gloss Contour	Parlak Kontur
+	Glossy	parlak
+	Glow	Işıma
+	Glow Amount	Işıma Miktarı
+	Glow Brightness	Işıma Parlaklığı
+	Glow Color	Işıma Rengi
+	Glow Size	Işıma Boyutu
+	Glowing Edges	Parlayan Kenarlar
+	Glyph	Glif
+	Glyph Scaling	Glif Ölçekleme
+	Glyphs Panel	Glifler Paneli
+	Go to Layer	Katmana Git
+	Golden Ratio	Altın Oran
+	Golden Spiral	Altın Spiral
+	GPS	GPS
+	GPU	GPU
+	GPU acceleration could not continue. Your documents are unchanged.	GPU hızlandırması devam edemedi. Belgeleriniz değişmedi.
+	GPU acceleration resumed.	GPU hızlandırması sürdürüldü.
+	GPU adapter	GPU bağdaştırıcısı
+	GPU Backend	GPU Arka Ucu
+	GPU backend	GPU arka ucu
+	GPU Memory (MB, 0 = Automatic)	GPU Belleği (MB, 0 = Otomatik)
+	GPU memory budget: {budget}	GPU bellek bütçesi: {budget}
+	GPU Memory Full	GPU Belleği Dolu
+	Grab bag	Çeşitli
+	Grade Balance	Derecelendirme Dengesi
+	Grade Blending	Derecelendirme Karıştırma
+	Grade Global	Genel Derecelendirme
+	Grade Highlights	Derecelendirme Parlak Tonları
+	Grade Midtones	Derecelendirme Orta Tonları
+	Grade Shadows	Derecelendirme Gölgeleri
+	Gradient	Degrade
+	Gradient Editor	Degrade Düzenleyici
+	Gradient Map	Degrade Eşlemesi
+	Gradient Map…	Degrade Eşlemesi…
+	Gradient Options	Degrade Seçenekleri
+	Gradient Overlay	Degrade Kaplaması
+	Gradient Overlay…	Degrade Kaplaması…
+	Gradient picker	Degrade seçici
+	Gradient Preset Options	Degrade Ön Ayarı Seçenekleri
+	Gradient stops	Degrade durakları
+	Gradient-corrected interpolation: sharp and fast, with some color fringing on fine detail.	Gradyan düzeltmeli ara değerleme: keskin ve hızlı, ince ayrıntılarda biraz renk saçağı.
+	Gradient…	Degrade…
+	Grain	Tane
+	Grain Amount	Tane Miktarı
+	Grain Roughness	Tane Pürüzlülüğü
+	Grain Size	Tane Boyutu
+	Grain Type	Tane Türü
+	Graphic and Web	Grafik ve Web
+	Graphic and web	Grafik ve web
+	Graphic Pen	Grafik Kalemi
+	Graphics memory: {size}	Grafik belleği: {size}
+	Gray Value (Maximum)	Gri Değeri (Maksimum)
+	Gray Value (Mean)	Gri Değeri (Ortalama)
+	Gray Value (Median)	Gri Değeri (Medyan)
+	Gray Value (Minimum)	Gri Değeri (Minimum)
+	Gray:	Gri:
+	Grayscale	Gri Tonlamalı
+	Grayscale Ramp	Gri Tonlama Şeridi
+	Grayscale Slider	Gri Tonlama Kaydırıcısı
+cameraRaw	Green	Yeşil
+	Green Primary	Yeşil ana renk
+	Greens	Yeşiller
+	Grid  (⌘')	Izgara (⌘')
+	Grid color	Izgara rengi
+	Grid colors	Izgara renkleri
+	Grid size	Izgara boyutu
+	Grid style	Izgara stili
+	Grid unit	Izgara ünitesi
+	Grid:	Izgara:
+	Group from Layers	Katmanlardan Grup
+	Group from Layers…	Katmanlardan Grup…
+	Group Layer	Grup Katmanı
+	Group Layers	Katmanları Gruplandır
+	Group name	Grup adı
+	Group · {n} layer	Grup · {n} katman
+@plural	Group · {n} layer|Group · {n} layers	Grup · {n} katman|Grup · {n} katman
+	Group…	Grup…
+	Grow	Büyüt
+	Guide color	Kılavuz rengi
+	Guide Layout…	Kılavuz Düzeni…
+	Guide style	Kılavuz stili
+	Guides, Grid & Slices	Kılavuzlar, Izgaralar ve Dilimler
+	Guides, Grid & Slices…	Kılavuzlar, Izgaralar ve Dilimler…
+	Gutter	Oluk
+	H	H
+	Half Round	Yarım Yuvarlak
+	Halftone Pattern	Yarım Ton Deseni
+	Halftone Screen	Yarım Ton Tarama
+	Handwritten	El yazısı
+	Hanging Punctuation	Asılı Noktalama İşaretleri
+	Hardness	Sertlik
+	Hardness:	Sertlik:
+	HDR Toning	HDR Tonlama
+	HDR Toning…	HDR Tonlama…
+	HDTV (Rec. 709)	HDTV (Rec. 709)
+	HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1,33)
+	Heal	Düzelt
+	Heal Auto	Otomatik Düzeltme
+	Heal Color	Rengi Düzelt
+	Heal Off	Düzeltme Kapalı
+	Heal On	Düzeltme Açık
+	Healing	Düzeltme
+	Healing Brush Tool	Düzeltme Fırçası Aracı
+	Hearts	Kalpler
+	Heptagon	Yedigen
+	Hidden Layers	Gizli Katmanlar
+	Hide All Effects	Tüm Efektleri Gizle
+	Hide Auto Slices	Otomatik Dilimleri Gizle
+	Hide bar	Çubuğu gizle
+	Hide Font Classes	Yazı tipi sınıflarını gizle
+	Hide Layers	Katmanları Gizle
+	Hide Properties	Özellikleri Gizle
+	Hide Selection	Seçimi Gizle
+	Hide Styles	Stilleri gizle
+	Hide the layer's effects  ({key}-click: all layers)	Katmanın efektlerini gizle ({key}-tıklama: tüm katmanlar)
+	Hide the layer's effects  (⌥-click: all layers)	Katmanın efektlerini gizleyin (⌥ tuşuna basarak tıklayın: tüm katmanlar)
+	Hide the layer's effects and Smart Filters  ({key}-click: all layers)	Katmanın efektlerini ve Akıllı Filtrelerini gizle  ({key}-tık: tüm katmanlar)
+	Hide {app}	{app}'ı gizle
+	High Pass…	Yüksek Geçiş…
+	High Quality Preview	Yüksek Kaliteli Önizleme
+	Higher values follow only edges that contrast sharply with their surroundings	Daha yüksek değerler yalnızca çevreleriyle keskin bir kontrast oluşturan kenarları takip eder
+	Highlight	Vurgula
+	Highlight Amount	Parlak Ton Miktarı
+	Highlight Area	Vurgu Alanı
+	Highlight Clipping Warning (O)	Parlak Ton Kırpma Uyarısı (O)
+	Highlight Color	Vurgu Rengi
+	Highlight Compression	Parlak Ton Sıkıştırma
+	Highlight Mode	Vurgu Modu
+	Highlight Opacity	Vurgu Opaklığı
+	Highlight Priority	Parlak Ton Önceliği
+	Highlight Radius	Parlak Ton Yarıçapı
+	Highlight Strength	Vurgu Gücü
+	Highlight Tone	Parlak Ton Tonu
+	Highlights	Parlak Tonlar
+	Highlights from:	Parlak tonlar (başlangıç):
+	Hirakawa–Parks: the cleanest edges and the least color fringing, the slowest.	Hirakawa–Parks: en temiz kenarlar ve en az renk saçağı, en yavaş.
+	Histories	Geçmiş
+	History	Geçmiş
+	History Brush	Geçmiş Fırçası
+	History Brush Tool	Geçmiş Fırçası Aracı
+	History Log	Geçmiş Günlüğü
+	History Log…	Geçmiş Günlüğü…
+	History Options…	Geçmiş Seçenekleri…
+	History states	Geçmiş durumları
+	Hold Alt while drawing for straight segments	Düz parçalar çizerken Alt tuşunu basılı tutun
+	Home	Ana sayfa
+	Horizontal Centers	Yatay Merkezler
+	Horizontal Only	Yalnızca Yatay
+	Horizontal type	Yatay metin
+	Horizontal Type Mask Tool	Yatay Metin Maskesi Aracı
+	Horizontal Type Tool	Yatay Metin Aracı
+	Horizontally	Yatay Olarak
+	Hotspot	Sıcak nokta
+	How expanded crop area gets filled	Genişletilmiş kırpma alanının nasıl doldurulacağı
+	How often fastening points are placed by themselves	Sabitleme noktalarının kendi başlarına ne sıklıkla yerleştirildiği
+	How the camera's color filter mosaic is filled in. It is applied when the file opens; the preview shows the method it was opened with.	Kameranın renk filtresi mozaiğinin nasıl doldurulduğu. Dosya açılırken uygulanır; önizleme dosyanın açıldığı yöntemi gösterir.
+	Hsb	HSB
+	HSB Color	HSB Renk
+	HSB Sliders	HSB Kaydırıcıları
+	HSB/HSL	HSB/HSL
+	Hsl	HSL
+	Hsl Hue	HSL Ton
+	Hsl Lum	HSL Lüminans
+	Hsl Sat	HSL Doygunluk
+	HSL/Grayscale	HSL/Gri Tonlamalı
+	Hue	Ton
+cameraRaw	Hue	Ton
+	Hue Cube	Renk Tonu Küpü
+	Hue Jitter	Renk Tonu Titreşimi
+	Hue/Saturation	Ton/Doygunluk
+	Hue/Saturation…	Ton/Doygunluk…
+	Huge	Devasa
+	Humidity	Nem
+	Hyphenate	Tireleme
+	ICO is limited to 256 × 256 pixels	ICO 256 × 256 piksel ile sınırlıdır
+	If you continue, saving over the original may permanently discard unreadable data. Save a copy to keep the original.	Devam ederseniz, orijinalin üzerine kaydetmek okunamayan verileri kalıcı olarak silebilir. Orijinali korumak için bir kopya kaydedin.
+	Ignore exif profile tag	Exif profil etiketini yoksay
+	Image Assets	Görüntü Varlıkları
+	Image Balance	Görüntü Dengesi
+	Image Compression	Görüntü Sıkıştırma
+	image file path	görüntü dosyası yolu
+	Image interpolation	Görüntü enterpolasyonu
+	Image Options	Görüntü Seçenekleri
+	Image previews	Görüntü önizlemeleri
+	Image Processor	Görüntü İşlemcisi
+	Image Processor…	Görüntü İşlemcisi…
+	Image Rotation	Görüntü Döndürme
+	Image Size	Görüntü Boyutu
+	Image Size:	Görüntü Boyutu:
+	Image Size…	Görüntü Boyutu…
+	Import	İçe Aktar
+	Import .GRD	.GRD İçe Aktar
+	Import Brushes	Fırçaları İçe Aktar
+	Import brushes (.abr)	Fırçaları içe aktar (.abr)
+	Import Brushes…	Fırçaları İçe Aktar…
+	Import Brushes… (.abr)	Fırçaları İçe Aktar… (.abr)
+	Import Image	Görüntüyü İçe Aktar
+	Import Image…	Görüntü İçe Aktar…
+	Import keyboard shortcuts?	Klavye kısayolları içe aktarılsın mı?
+	Import Options	İçe Aktarma Seçenekleri
+	Import Presets	Ön Ayarları İçe Aktar
+	Import Settings	Ayarları İçe Aktar
+	Import Shortcuts…	Kısayolları İçe Aktar…
+	Import Styles…	Stilleri İçe Aktar…
+	Import Swatches…	Renk Örneklerini İçe Aktar…
+	Imported	İçe Aktarıldı
+@plural	Imported {n} brush from {group}|Imported {n} brushes from {group}	{group} grubundan {n} fırça içe aktarıldı|{group} grubundan {n} fırça içe aktarıldı
+	Imported {n} shortcuts from {file}. Click OK to keep them.	{n} kısayol {file} dosyasından içe aktarıldı. Saklamak için Tamam'a tıklayın.
+@plural	Imported {n} style from {file}|Imported {n} styles from {file}	{file} dosyasından {n} stil içe aktarıldı|{file} dosyasından {n} stil içe aktarıldı
+@plural	Imported {n} swatch from {file}|Imported {n} swatches from {file}	{file} dosyasından {n} renk örneği içe aktarıldı|{file} dosyasından {n} renk örneği içe aktarıldı
+	Importing…	İçe aktarılıyor…
+	Import…	İçe Aktar…
+	Impressionist	Empresyonist
+	In	içinde
+	In Black	Giriş Siyahı
+	In Front	Önde
+	In White	Giriş Beyazı
+	Include All Subfolders	Tüm Alt Klasörleri Dahil Et
+	Include Color	Rengi Dahil Et
+	Include ICC Profile	ICC Profilini Ekle
+	Include in playback	Oynatmaya dahil et
+	Include Tool Settings	Araç Ayarlarını Dahil Et
+	Including layers will increase file size.	Katmanların eklenmesi dosya boyutunu artıracaktır.
+	Increase Brush Hardness	Fırça sertliğini artır
+	Increase Brush Size	Fırça boyutunu büyüt
+	Indent First	İlk Satır Girintisi
+	Indent first line	İlk satıra girinti koy
+	Indent Left	Sola Girinti
+	Indent left margin	Sol kenar boşluğunu girintile
+	Indent Right	Sağa Girinti
+	Indent right margin	Sağ kenar boşluğunu girintile
+	Indexed	İndekslenmiş
+	Indexed Color	İndekslenmiş Renk
+	Indexed Color…	İndekslenmiş Renk…
+	Indicates	Gösterir
+	Indigo	Çivit Mavisi
+	Industry Standard	Endüstri Standardı
+	Infinite	Sonsuz
+	Info Options…	Bilgi Seçenekleri…
+	Information	Bilgi
+	Initial Direction	Başlangıç Yönü
+	Initial Direction of Stroke	Başlangıç Vuruş Yönü
+	Ink Characteristics	Mürekkep Özellikleri
+	Ink Outlines	Mürekkep Ana Hatları
+	Inner Bevel	İç Eğim
+	Inner Glow	İç Işıma
+	Inner Shadow	İç Gölge
+	Inner Shadow…	İç Gölge…
+	Input	Giriş
+	Input Levels	Giriş Düzeyleri
+	Input Mode	Giriş Modu
+	Insert Blank Frame	Boş Kare Ekle
+	Insert Stop…	Durdurma Ekle…
+	Installed RAM: {ram} MB; this limit: {percent}%	Kurulu RAM: {ram} MB; bu sınır: {percent}%
+	Integer	Tamsayı
+	Integrated Density	Entegre Yoğunluk
+	Integrations	Entegrasyonlar
+	Integrations…	Entegrasyonlar…
+	Interface…	Arayüz…
+	Internet Standard RGB (sRGB)	İnternet Standardı RGB (sRGB)
+	Interpolation:	Enterpolasyon:
+	Interpret Footage	Görüntüyü Yorumlama
+	Interpret Footage…	Görüntüyü Yorumla…
+	Intersect Mask with Selection	Maskeyi Seçimle Kesiştir
+	Intersect Shape Areas	Şekil Alanlarını Kesiştir
+	Intersect with	Şununla kesiştir:
+	Intersect with selection  ({key})	Seçimle kesiştir ({key})
+	Intersect with selection  (⇧⌥)	Seçimle kesiştir (⇧⌥)
+	Interval	Aralık
+	Invalid delete command	Geçersiz silme komutu
+	Invalid frame transform	Geçersiz çerçeve dönüşümü
+	Invalid guide layout	Geçersiz kılavuz düzeni
+	Invalid nested file drop	Geçersiz iç içe dosya bırakma
+	Invalid numeric entry. An integer between {min}% and {max}% is required. Previous value was inserted.	Geçersiz sayısal giriş. {min}% ile {max}% arasında bir tam sayı gerekiyor. Önceki değer eklendi.
+	Invalid {mode} profile	Geçersiz {mode} profili
+	Inverse	Ters Çevir
+	Invert All	Tümünü Ters Çevir
+	Invert has no settings.	Tersine çevirmenin hiçbir ayarı yoktur.
+	Invert Selection	Seçimi Ters Çevir
+	Invert…	Ters çevir…
+	Iris Blur	İris Bulanıklığı
+	Iris Blur…	İris Bulanıklığı…
+	ISO	ISO
+	ISO Speed	ISO Hızı
+cameraData	ISO Speed	ISO Hızı
+	Isolate Layers	Katmanları Yalıt
+fontWeight	Italic	İtalik
+	Its layers need {needed} of GPU memory; the budget leaves them {budget}.	Katmanlarının {needed} GPU belleğine ihtiyacı var; bütçe onlara {budget} bırakıyor.
+	Ivy	sarmaşık
+	Jag	Jag
+	Join the ArtCraft Discord	ArtCraft Discord'una Katıl
+	Join the ArtCraft Discord…	ArtCraft Discord'una Katıl…
+	JPEG Options	JPEG Seçenekleri
+	Jpeg quality	JPEG kalitesi
+	Jpg	JPG
+	Justification	İki Yana Yaslama
+	Justify all	Tümünü iki yana yasla
+	Justify last centered	Son satır ortalı, iki yana yasla
+	Justify last left	Son satır sola yaslı, iki yana yasla
+	Justify last right	Son satır sağa yaslı, iki yana yasla
+	Keep proportions	Oranları koru
+	Keep Relative Position During Layer Reordering	Katmanları Yeniden Sıralarken Göreli Konumu Koru
+	Keep this tab open to retain your brushes.	Fırçalarınızı korumak için bu sekmeyi açık tutun.
+	Keep Using CPU	CPU'yu Kullanmaya Devam Et
+	Keep view in sync	Görünümü senkronize tutun
+	Keeps the current texture when switching presets.	Ön ayarları değiştirirken geçerli dokuyu korur.
+	Kept {name}: written by another application	{name} korundu: başka bir uygulama tarafından yazılmış
+	Kernel	Çekirdek
+	Keyboard	Klavye
+	Keyboard Shortcuts and Menus	Klavye Kısayolları ve Menüler
+	Keyboard shortcuts imported	Klavye kısayolları içe aktarıldı
+	Keywords	Anahtar Kelimeler
+	Kind	Tür
+	Knockout	Delme
+	Kurtosis	Basıklık
+	Lab Color	Lab Renk
+	Lab Sliders	Lab Kaydırıcıları
+	Label Size	Etiket Boyutu
+	Lanczos (sharp)	Lanczos (keskin)
+	Landscape, 10 x 8	Yatay, 10 x 8
+	Landscape, 6 x 4	Yatay, 6 x 4
+	Landscape, 7 x 5	Yatay, 7 x 5
+	Large document: redrawing on the CPU	Büyük belge: CPU'da yeniden çizim
+	Large tabs	Büyük sekmeler
+	Large Thumbnails	Büyük Boyutlu Küçük Resimler
+	Lasso around an area, then drag the selection	Bir alanı kementle çevreleyin, ardından seçimi sürükleyin
+	Last Brush	Son fırça
+	Last Document State	Son Belge Durumu
+	Last Filter	Son Filtre
+	Last Modified	Son Değiştirilme
+	Layer Bounds	Katman Sınırları
+	Layer Comp	Katman Kompozisyonu
+	Layer Comps	Katman Kompozisyonları
+	Layer Comps to Files	Katman Kompozisyonlarından Dosyalara
+	Layer Comps to Files…	Katman Kompozisyonlarından Dosyalara…
+	Layer Content Options	Katman İçeriği Seçenekleri
+	Layer Content Options…	Katman İçerik Seçenekleri…
+	Layer Count	Katman Sayısı
+	Layer deleted, but confirmation preference could not be saved: {error}	Katman silindi ancak onay tercihi kaydedilemedi: {error}
+	Layer Edges	Katman Kenarları
+	Layer From Background	Arka Plandan Katman
+	Layer from Background	Arka Plandan Katman
+	Layer From Background…	Arka Plandan Katman…
+	Layer from Background…	Arka Plandan Katman…
+	Layer Knocks Out Drop Shadow	Katman Alt Gölgeyi Gizler
+	Layer Mask	Katman Maskesi
+	Layer Mask Display Options…	Katman Maskesi Görüntüleme Seçenekleri…
+	Layer Properties	Katman Özellikleri
+	Layer Style	Katman Stili
+	Layer Styles	Katman Stilleri
+	Layer Via Copy	Kopyalama Yoluyla Katman
+	Layer Via Cut	Kesim Yoluyla Katman
+	Layers Panel Options	Katmanlar Paneli Seçenekleri
+	Layers to Files	Katmanlardan Dosyalara
+	Layers to Files…	Katmanlardan Dosyalara…
+	Layer…	Katman…
+	Leading	Satır Aralığı
+	Leading (set to the font size × auto-leading when Auto)	Satır Aralığı (Otomatik olduğunda yazı tipi boyutu × otomatik satır aralığına ayarlanır)
+	Leading presets	Satır aralığı hazır ayarları
+	Leaf Color	Yaprak Rengi
+	Learn	Öğrenin
+	Learn More	Daha Fazla Bilgi Al
+	Leave as is (don't color manage)	Olduğu gibi bırakın (renk yönetimi yapmayın)
+	Leave empty for automatic size	Otomatik boyut için boş bırakın
+	Leaves Amount	Yaprak Miktarı
+	Leaves Color	Yaprak Rengi
+	Leaves Size	Yaprak Boyutu
+	Left align text	Metni sola hizala
+	Left Edges	Sol Kenarlar
+	Left-to-right paragraph direction	Soldan sağa paragraf yönü
+	Legacy	Eski
+	Legacy compositing	Eski birleştirme
+	Legacy Macintosh RGB (Gamma 1.8)	Eski Macintosh RGB (Gamma 1.8)
+	Legal	Legal
+	Lens	Objektif
+cameraData	Lens	Lens
+	Lens Blur	Mercek Bulanıklığı
+	Lens Blur…	Mercek Bulanıklığı…
+	Lens Correction	Mercek Düzeltme
+	Lens Corrections	Mercek Düzeltmeleri
+	Lens Correction…	Mercek Düzeltme…
+	Lens Flare…	Mercek Parlaması…
+	Lens Info	Objektif Bilgisi
+	Letter	Letter
+	Letter Spacing	Harf Aralığı
+	Level	Düzey
+	Level Based	Düzeye Dayalı
+	Levels	Düzeyler
+	Ligature	Bitişik Harf
+	Light	Hafif
+cameraRaw	Light	Açık Tonlar
+fontWeight	Light	Hafif
+	Light Dark Balance	Açık Karanlık Dengesi
+	Light Red	Açık Kırmızı
+	Light Rough	Hafif Kaba
+	Light Source	Işık Kaynağı
+	Light Theme	Açık Tema
+	Light X	Işık X
+	Light Y	Işık Y
+	Light Z	Işık Z
+	Lighten Grout	Derzi Açıklaştır
+	Lighten Interface	Arayüzü açıklaştır
+	Lighten Only	Yalnızca Açıklaştır
+	Lighting Effects…	Aydınlatma Efektleri…
+	Lightness	Açıklık
+	Lights	Açık Tonlar
+cameraRaw	Lights	Açık Tonlar
+	Limit Playback	Oynatmayı Sınırla
+	Limits each open document's pixels plus History. Oldest undo states are discarded when the limit is exceeded.	Her açık belgenin piksellerini ve Geçmişini sınırlar. Sınır aşılınca en eski geri alma durumları atılır.
+	Limits:	Sınırlar:
+	Line	Hat
+	Line Tool	Çizgi Aracı
+	Linear Burn	Doğrusal Yakma
+	Linear Dodge	Doğrusal Soldurma
+	Linear Dodge (Add)	Doğrusal Soldurma (Ekle)
+	Linear Height	Doğrusal Yükseklik
+	Lines	Çizgiler
+	Lines +/−	Satırlar +/−
+	Lines added	Satırlar eklendi
+	Lines deleted	Satırlar silindi
+	Lines/Centimeter	Çizgi/Santimetre
+	Lines/Inch	Çizgi/İnç
+	Link	Link
+	Link Layer Mask	Katman Maskesini Bağla
+	Link Layers	Katmanları Bağla
+	Link layers	Katmanları bağla
+	Link radii	Yarıçapları bağla
+	Link the mask to the layer	Maskeyi katmana bağla
+	Link Vector Mask	Vektör Maskesini Bağla
+	Link width and height	Genişliği ve yüksekliği bağla
+	Link with Layer	Katmanla Bağlantı
+	Linux display server	Linux görüntü sunucusu
+	Liquify	Sıvılaştır
+	Liquify is not open	Sıvılaştırma açık değil
+	Liquify…	Sıvılaştır…
+	Live Preview	Canlı Önizleme
+	Load	Yükle
+	Load 3D LUT	3D LUT'u Yükle
+	Load 3D LUT…	3D LUT'u Yükle…
+	Load a keyboard shortcut set saved as .kys	.kys olarak kaydedilen bir klavye kısayolu kümesi yükleyin
+	Load Actions…	Eylemleri Yükle…
+	Load Brush	Fırçayı Yükle
+	Load channel as selection	Kanalı seçim olarak yükle
+	Load Contours…	Konturları yükle…
+	Load Default Type Styles	Varsayılan Metin Stillerini Yükle
+	Load Files into Stack	Dosyaları Yığına Yükle
+	Load Files into Stack…	Dosyaları Yığına Yükle…
+	Load path as a selection	Yolu seçim olarak yükle
+	Load Selection	Seçimi Yükle
+	Load Selection…	Seçimi Yükle…
+	Load settings from a Camera Raw .xmp file	Ayarları bir Camera Raw .xmp dosyasından yükle
+	Load Settings…	Ayarları Yükle…
+	Load the brush after each stroke	Her vuruştan sonra fırçayı yükle
+	Loaded contours from {file}	Konturlar {file} dosyasından yüklendi
+	Loaded RAW Develop settings from {file}	RAW Geliştirme ayarları {file} dosyasından yüklendi
+	Loaded RAW Develop settings from {file} ({n} not supported)	RAW Geliştirme ayarları {file} dosyasından yüklendi ({n} desteklenmiyor)
+@plural	Loaded {n} action from {file}|Loaded {n} actions from {file}	{file} dosyasından {n} eylem yüklendi|{file} dosyasından {n} eylem yüklendi
+	Loading fonts…	Yazı tipleri yükleniyor…
+	Loading…	Yükleniyor…
+	Load…	Yükle…
+	Localize Color Clusters	Renk Kümelerini Yerelleştir
+	Localized Color Clusters	Yerel Renk Kümeleri
+	Lock All	Tümünü Kilitle
+	Lock all	Tümünü kilitle
+	Lock Image Pixels	Görüntü Piksellerini Kilitle
+	Lock image pixels	Görüntü piksellerini kilitle
+	Lock layer	Katmanı kilitle
+	Lock Layers	Katmanları Kilitle
+	Lock Layers…	Katmanları Kilitle…
+	Lock Position	Konumu Kilitle
+	Lock position	Konumu kilitle
+	Lock Transparent Pixels	Saydam Pikselleri Kilitle
+	Lock transparent pixels	Saydam pikselleri kilitle
+	Lock Workspace	Çalışma Alanını Kilitle
+	Lock:	Kilit:
+	Lock: keep these settings when picking another preset	Kilitle: başka bir ön ayar seçerken bu ayarları koruyun
+	Log Errors To File	Hataları Dosyaya Günlüğe Kaydet
+	Logical Length:	Mantıksal Uzunluk:
+	Logical Units:	Mantıksal Birimler:
+	Loop	Döngü
+	Loose Curl	Gevşek Kıvrım
+	Loose Long	Gevşek Uzun
+	Loose Medium	Gevşek Orta
+	Lorem Ipsum	Lorem Ipsum
+	Lossless	Kayıpsız
+	Low resolution previews	Düşük çözünürlüklü önizlemeler
+	Low-Latency Drawing (vsync off, applies at next launch)	Düşük gecikmeli çizim (dikey eşitleme kapalı, sonraki açılışta geçerli)
+	Lower	Daha düşük
+	Lowercase extension	Küçük harf uzantısı
+	Lum	Lüminans
+	Luminance	Lüminans
+cameraRaw	Luminance	Lüminans
+	Luminance Detail	Lüminans Ayrıntısı
+cameraRaw	Luminance Detail	Lüminans Ayrıntısı
+	Luminance Smoothness	Lüminans Yumuşaklığı
+	Lut	Lut
+	LUT folder	LUT klasörü
+	LZW	LZW
+	Mac Crisp	Mac Net
+	Mac LCD	Mac LCD
+	Mac OS	Mac OS
+	Mac Sharp	Mac Keskin
+	Mac Smooth	Mac Yumuşak
+	Mac Strong	Mac Güçlü
+cameraRaw	Magenta	Macenta
+	Magenta  ·  Green	Macenta · Yeşil
+	Magentas	Macentalar
+	Magic Eraser Tool	Sihirli Silgi Aracı
+	Magnetic Lasso	Manyetik Kement
+	Magnetic Lasso Tool	Manyetik Kement Aracı
+	Maintain aspect ratio	En boy oranını koru
+	Make	Üretici
+cameraData	Make	Üretici
+	Make Default	Varsayılan Yap
+	Make Landscape	Yatay Yap
+	Make Layer Visibility Changes Undoable	Katman Görünürlüğü Değişikliklerini Geri Alınabilir Yap
+	Make Portrait	Dikey Yap
+	Make Ramp Web Safe	Şeridi Web Renkleriyle Sınırla
+	Make Selection	Seçim Yap
+	Make Shape	Şekil Yap
+	Make Work Path	Çalışma Yolu Oluştur
+	Make work path from selection	Seçimden çalışma yolu oluştur
+	Malvar–He–Cutler	Malvar–He–Cutler
+	Manage submitted jobs in the system print queue	Gönderilen işleri sistem yazdırma kuyruğunda yönetin
+	Manual	Manuel
+	Map Document	Harita Belgesi
+	Map Layer	Harita Katmanı
+	Map Path	Harita Yolu
+	Marching Ants	Yürüyen Karıncalar
+	Margin	Marj
+	Marker Size	İşaretleyici Boyutu
+	Marquee	Seçim Çerçevesi
+	Mask All	Tümünü Maskele
+	Mask All Objects	Tüm Nesneleri Maskele
+	Mask Incomplete Blocks	Tamamlanmamış Blokları Maskele
+	Mask Options	Maske Seçenekleri
+	Mask Options…	Maske Seçenekleri…
+	Masked Areas	Maskelenmiş Alanlar
+	Masking	Maskeleme
+cameraRaw	Masking	Maskeleme
+	Master	Ana
+	Match All	Tümünü Eşleştir
+	Match Canvas	Tuvalle Eşleştir
+	Match Color	Rengi Eşleştir
+	Match Color…	Rengi Eşleştir…
+	Match Location	Konumu Eşleştir
+	Match Rotation	Döndürmeyi Eşleştir
+	Match Zoom	Yakınlaştırmayı Eşleştir
+	Matting	Matlama
+	Max Offset	Maksimum Kaydırma
+	Max Radius	Maksimum Yarıçap
+	Maximize psd compatibility	PSD uyumluluğunu en üst düzeye çıkar
+	Maximum…	Maksimum…
+	Mean	Ortalama
+	Mean:	Ortalama:
+	Measurement Log	Ölçüm Günlüğü
+	Measurement Scale	Ölçüm Ölçeği
+	Measurement Scale Marker	Ölçüm Ölçeği İşaretleyicisi
+	Median:	Medyan:
+	Median…	Medyan…
+fontWeight	Medium	Orta
+	Medium Blue	Orta Mavi
+	Medium gray	Orta gri
+	Medium Strokes	Orta Vuruşlar
+	Medium Thumbnails	Orta Boyutlu Küçük Resimler
+	Memory Usage	Bellek kullanımı
+	Memory usage mb	Bellek kullanımı (MB)
+	Memory usage percent	Bellek kullanım yüzdesi
+	Menus	Menüler
+	Menus…	Menüler…
+	Merge Channels…	Kanalları Birleştir…
+	Merge Down	Aşağı Birleştir
+	Merge Group	Grubu Birleştir
+	Merge Shape Components	Şekil Bileşenlerini Birleştir
+	Merge Spot Channel	Spot Kanalı Birleştir
+	Merge to HDR Pro	HDR Pro'ya Birleştir
+	Merge to HDR Pro…	HDR Pro'ya Birleştir…
+	Merge Visible	Görünürleri Birleştir
+	Merged Layers	Birleştirilmiş Katmanlar
+	Merged PRs	Birleştirilmiş PR'ler
+	Mesh	Ağ
+	Mesh Size	Ağ Boyutu
+	Message	İleti
+	Metal	Metal
+	Metallic	Metalik
+	Metering Mode	Ölçüm Modu
+	Metrics	Metrikler
+	Middle Eastern & South Asian Composer	Orta Doğu ve Güney Asya Dizgi Motoru
+	Middle Eastern Features	Orta Doğu Özellikleri
+	Midtone	Orta ton
+	Midtones from:	Orta tonlar (başlangıç):
+	Midtones to:	Orta tonlar (bitiş):
+	Migrate Presets	Ön Ayarları Taşı
+	Minimalistic	Minimalist
+	Minimum	Minimum
+	Minimum Depth	Minimum Derinlik
+	Minimum Diameter	Minimum Çap
+	Minimum Roundness	Minimum Yuvarlaklık
+	Minimum…	Minimum…
+	Missing delete command	Silme komutu eksik
+	Missing glyph protection	Eksik glif koruması
+	Missing Profiles: Ask When Opening	Eksik Profiller: Açarken Sor
+	Miter	Gönye
+	Miter limit	Gönye sınırı
+	Mix	Karışım
+	Mix Jitter	Karıştırma Titreşimi
+	Mixer Brush	Karıştırıcı Fırça
+	Mixer Brush Tool	Karıştırıcı Fırça Aracı
+cameraData	Model	Model
+	modified	değiştirilmiş
+	Modifier Keys	Değiştirici Tuşlar
+	Modify Date	Değiştirilme Tarihi
+	Monitor RGB	Monitör RGB
+	Mono Contrast	Mono Kontrast
+	Monochromatic	Tek renkli
+	Monospace	Eş aralıklı
+	More documents	Daha fazla belge
+	More options	Diğer seçenekler
+	More panels	Daha fazla panel
+	More Points	Daha Fazla Nokta
+	Mosaic…	Mozaik…
+	Motion Blur	Hareket Bulanıklığı
+	Motion Blur…	Hareket Bulanıklığı…
+	Mouse	Fare
+	Mouse Controls	Fare Kontrolleri
+	Mouse Coordinates	Fare Koordinatları
+	Move bar	Çubuğu taşı
+	Move effect down	Efekti aşağı taşı
+	Move effect layer down	Efekt katmanını aşağı taşı
+	Move effect layer up	Efekt katmanını yukarı taşı
+	Move effect up	Efekti yukarı taşı
+	Move Group Down	Grubu Aşağı Taşı
+	Move Group Up	Grubu Yukarı Taşı
+	Move Layer	Katmanı Taşı
+	Move to	Şuraya taşı:
+	Move to New Window	Yeni Pencereye Taşı
+	Move Tool	Taşıma Aracı
+	Move Toolbar to the Left	Araç çubuğunu sola taşı
+	Move Toolbar to the Right	Araç çubuğunu sağa taşı
+	Movie Prime	Film Prime
+	Multichannel	Çok Kanallı
+	Multiple Flames Along Path	Yol Boyunca Çoklu Alevler
+	Multiple Flames One Direction	Çoklu Alevler Tek Yön
+	Multiple Flames Path Directions	Çoklu Alev Yolu Yönleri
+	Multiple Flames Various Length	Çoklu Alevler Çeşitli Uzunluklar
+	My Brushes	Fırçalarım
+	name	ad
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or copy the image in your file manager and paste it with {paste}.	Yerel dosya sürükle ve bırak özelliği henüz Wayland'de desteklenmiyor. Dosya › Aç'ı kullanın veya görüntüyü dosya yöneticinizde kopyalayıp {paste} ile yapıştırın.
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or run PhotoCraft under XWayland with `WAYLAND_DISPLAY= photocraft`.	Yerel dosya sürükle ve bırak özelliği henüz Wayland'de desteklenmiyor. Dosya › Aç'ı kullanın veya PhotoCraft'ı XWayland altında `WAYLAND_DISPLAY= photocraft` ile çalıştırın.
+	Native file drag-and-drop is unavailable	Yerel dosya sürükle ve bırak özelliği kullanılamıyor
+	Nearest Neighbor	En Yakın Komşu
+	Nearest neighbor	En yakın komşu
+	Nearest Neighbor (hard edges)	En Yakın Komşu (sert kenarlar)
+	Negation	Olumsuzluk
+	Neon Glow	Neon Işıma
+	Netscape Gray	Netscape Grisi
+	Neutralize	Nötrleştir
+	Neutrals	Nötrler
+	Never Show Overlay	Kaplamayı Hiçbir Zaman Gösterme
+	new	yeni
+	New Action…	Yeni Eylem…
+	New Adjustment Layer	Yeni Ayarlama Katmanı
+	New Artboard…	Yeni Çalışma Yüzeyi…
+	New Blank Video Layer	Yeni Boş Video Katmanı
+	New Brush	Yeni Fırça
+	New Brush Preset…	Yeni Fırça Ön Ayarı…
+	New Channel	Yeni Kanal
+	New channel only	Yalnızca yeni kanal
+	New Channel…	Yeni Kanal…
+	New Crop Preset…	Yeni Kırpma Ön Ayarı…
+	New Document With Mask	Maskeli Yeni Belge
+	New Document…	Yeni Belge…
+	New document…	Yeni belge…
+	New document…     ⌘N	Yeni belge… ⌘N
+	New effect layer	Yeni efekt katmanı
+	New file	Yeni dosya
+	New Fill Layer	Yeni Dolgu Katmanı
+	New Frame	Yeni Çerçeve
+	New from Clipboard	Panodan Yeni
+	New Group from Layers…	Katmanlardan Yeni Grup…
+	New Group…	Yeni Grup…
+	New Guide Layout	Yeni Kılavuz Düzeni
+	New Guide Layout…	Yeni Kılavuz Düzeni…
+	New Guides From Shape	Şekilden Yeni Kılavuzlar
+	New Guide…	Yeni Kılavuz…
+	New Layer Based Slice	Yeni Katman Tabanlı Dilim
+	New Layer Comp	Yeni Katman Kompozisyonu
+	New Layer from Brush	Fırçadan Yeni Katman
+	New Layer With Mask	Maskeli Yeni Katman
+	New Path	Yeni Yol
+	New Selection	Yeni Seçim
+	New selection	Yeni seçim
+	New Set…	Yeni Küme…
+	New Shape Layer	Yeni Şekil Katmanı
+	New Size	Yeni Boyut
+	New Smart Object via Copy	Kopyalama Yoluyla Yeni Akıllı Nesne
+	New Snapshot	Yeni Anlık Görüntü
+	New Snapshot…	Yeni Anlık Görüntü…
+	New Spot Channel…	Yeni Spot Kanal…
+	New Swatch Group…	Yeni Renk Örneği Grubu…
+	New Swatch…	Yeni Renk Örneği…
+	New Tool Preset	Yeni Araç Ön Ayarı
+	New Type Layer	Yeni Metin Katmanı
+	New Video Group	Yeni Video Grubu
+	New Video Layer	Yeni Video Katmanı
+	New Video Layer from File	Dosyadan Yeni Video Katmanı
+	New Video Layer from File…	Dosyadan Yeni Video Katmanı…
+	Newspaper	Gazete
+	Next Brush	Sonraki fırça
+	Next Document	Sonraki Belge
+	Next frame	Sonraki kare
+	Next note	Sonraki not
+	Next Theme	Sonraki Tema
+	No author	Yazar yok
+	No brush presets	Fırça ön ayarı yok
+	No character style	Karakter stili yok
+layerLabel	No Color	Renk Yok
+	No Color Management	Renk Yönetimi Yok
+	No contributor data was built into this copy.	Bu kopyaya hiçbir katkıda bulunan verisi eklenmedi.
+	No favorite fonts yet: click the star beside a font to add it.	Henüz favori yazı tipi yok: eklemek için bir yazı tipinin yanındaki yıldıza tıklayın.
+	No fonts match these filters.	Bu filtrelerle eşleşen yazı tipi yok.
+	No Image	Görüntü Yok
+	No Layer Comps	Katman Kompozisyonu Yok
+	No Layers	Katman Yok
+	No layers	Katman yok
+	No matching settings	Eşleşen ayar yok
+	No model credits were built into this copy.	Bu kopyaya hiçbir model kredisi eklenmemiştir.
+	No object found there — drag a rectangle around it	Orada nesne bulunamadı — çevresine bir dikdörtgen sürükleyin
+	No path to make a selection from: draw one with the Pen tool or select one in the Paths panel.	Seçim yapılabilecek yol yok: Kalem aracıyla bir yol çizin veya Yollar panelinden birini seçin.
+	No patterns	Desen yok
+	No pin selected	Seçili pim yok
+	No presets for the current tool.	Geçerli araç için ön ayar yok.
+	No presets of this type.	Bu türden ön ayar yok.
+	No properties	Özellik yok
+	No recent files	Son dosya yok
+	No Results	Sonuç Yok
+	No Results Found	Sonuç Bulunamadı
+	No saved presets yet.	Henüz kayıtlı ön ayar yok.
+	No settings saved: these raws can't keep a sidecar here	Hiçbir şey kaydedilmedi: bu raw dosyaları burada yan dosyaya sahip olamaz
+	No similar fonts: the current font doesn't say what it looks like.	Benzer yazı tipi yok: geçerli yazı tipi görünümünü tanımlamıyor.
+	No Spelling Suggestions	Yazım Önerisi Yok
+	No subject found — try a rectangle around the object	Konu bulunamadı — nesnenin etrafında bir dikdörtgen oluşturmayı deneyin
+	No subject found — try Object Selection or the Lasso	Konu bulunamadı — Nesne Seçimi'ni veya Kement'i deneyin
+	No Thumbnails	Küçük Resim Yok
+	No tool presets.	Araç ön ayarı yok.
+	Noise Color	Gürültü Rengi
+	Noise Color Detail	Gürültü Rengi Ayrıntısı
+	Noise Luminance	Gürültü Lüminansı
+	Noise Luminance Detail	Gürültü Lüminansı Ayrıntısı
+	Noise Reduction	Gürültü Azaltma
+	Nonlinear History	Doğrusal Olmayan Geçmiş
+	Normal tip	Normal uç
+	Not a web color: click for the nearest web color	Web rengi değil: en yakın web rengi için tıklayın
+	Not enough grayscale documents for this mode.	Bu mod için yeterli gri tonlamalı belge yok.
+	Not in Dictionary:	Sözlükte Yok:
+	Not rendered: this adjustment ({key}) is kept as imported.	Görüntülenmiyor: bu ayarlama ({key}) içe aktarıldığı gibi korunuyor.
+	Note Paper	Not Kağıdı
+	Note Tool	Not Aracı
+	Note tool	Not aracı
+	Notes	Notlar
+	Notes…	Notlar…
+	Nothing to paste: PhotoCraft can't read the system clipboard here	Yapıştırılacak bir şey yok: PhotoCraft burada sistem panosunu okuyamıyor
+	Nothing to Redo	Yinelenecek Bir Şey Yok
+	Nothing to save: these raws are at their default settings	Kaydedilecek bir şey yok: bu raw dosyaları varsayılan ayarlarda
+	Nothing to Undo	Geri Alınacak Bir Şey Yok
+	Notification Duration (seconds)	Bildirim Süresi (saniye)
+	Now drag the selection onto another area	Şimdi seçimi başka bir alana sürükleyin
+	NTSC (1953)	NTSC (1953)
+	Nudge Bundle Pause (ms)	Kaydırma birleştirme duraklaması (ms)
+	Number Of Levels	Düzey Sayısı
+	Object Aware	Nesneye Duyarlı
+	Object Aware needs a segmentation model, which isn't available yet	Nesneye Duyarlı mod henüz kullanılamayan bir bölütleme modeli gerektirir
+	Object Finder	Nesne Bulucu
+	Object Name / Title	Nesne Adı / Başlığı
+	Object Selection found nothing there — try a tighter rectangle	Nesne Seçimi burada hiçbir şey bulamadı; daha dar bir dikdörtgen deneyin
+	Object Selection Tool	Nesne Seçme Aracı
+	Ocean Ripple	Okyanus Dalgalanması
+	Off: the speed of the pointer sets the spacing	Kapalı: işaretçinin hızı aralığı belirler
+	Offset	Kaydırma
+	Offset…	Kaydırma…
+	Oil Paint	Yağlı Boya
+	Oil Paint…	Yağlı Boya…
+	Oldstyle	Eski Stil
+	On Black	Siyah Üzerinde
+	On Layers	Katmanlarda
+	On White	Beyaz Üzerinde
+	On your computer	Bilgisayarınızda
+	One Flame Along Path	Yol Boyunca Bir Alev
+	Onion Skin	Soğan Kabuğu
+	Opacity Jitter	Opaklık Titreşimi
+	Opacity Mask	Opaklık Maskesi
+	Opacity must be between 0% and 100%.	Opaklık %0 ile %100 arasında olmalıdır.
+	Opacity Threshold	Opaklık Eşiği
+	Open a document to define variables.	Değişkenleri tanımlamak için bir belge açın.
+	Open a document to select a color range.	Bir renk aralığı seçmek için bir belge açın.
+	Open a document to use the timeline.	Zaman çizelgesini kullanmak için bir belge açın.
+	Open As	Farklı Aç
+	Open as smart object	Akıllı nesne olarak aç
+	Open As…	Farklı Aç…
+	Open color-less EXR as ACEScg	Renk bilgisi olmayan EXR'yi ACEScg olarak aç
+	Open documents as tabs	Belgeleri sekmeler halinde aç
+	Open Document…	Aç…
+	Open EXR Parts…	EXR Parçalarını Aç…
+	Open File	Dosyayı Aç
+	Open Folder	Klasörü Aç
+	Open Image	Görüntüyü Aç
+	Open paths use centered strokes	Açık yollar ortalanmış konturlar kullanır
+	open source	açık kaynak
+	Open the release page to choose an installer for your system.	Sisteminize uygun yükleyiciyi seçmek için sürüm sayfasını açın.
+	Opened {name}	{name} açıldı
+	OpenGL	OpenGL
+	Opening	Açılış
+	Opening {name}	{name} açılıyor
+	Opening {name}…	{name} açılıyor…
+	Opening…	Açılıyor…
+	OpenType font	OpenType yazı tipi
+	Open…     ⌘O	Aç… ⌘O
+	Operation	Operasyon
+	Operation canceled	İşlem iptal edildi
+	Operation cancelled	İşlem iptal edildi
+	Operation completed	İşlem tamamlandı
+	Operation failed	İşlem başarısız oldu
+	Optical	Optik
+	Option-click to define a source point to clone from	Kopyalanacak bir kaynak noktası tanımlamak için Option tuşunu basılı tutarak tıklayın
+	Or set Preferences › Performance › Linux display server to X11: PhotoCraft then always starts under XWayland.	Veya Tercihler › Performans › Linux görüntüleme sunucusunu X11 olarak ayarlayın: PhotoCraft bundan sonra her zaman XWayland altında başlar.
+cameraRaw	Orange	Turuncu
+	Original Ratio	Orijinal Oran
+	Ornaments	Süsler
+smartSvg	Other application	Diğer uygulama
+	Other…	Diğer…
+	Out	Dışarı
+	Out Black	Çıkış Siyahı
+	Out From Center	Merkezden Dışarı
+	Out Of Gamut	Gamut Dışı
+	Out of gamut for printing: click for the nearest printable color	Yazdırma için gamın dışında: yazdırılabilir en yakın renk için tıklayın
+	Out of memory	Bellek yetersiz
+	Out White	Çıkış Beyazı
+	Outer Bevel	Dış Eğim
+	Outer Glow	Dış Işıma
+	Output Channel:	Çıkış Kanalı:
+	Output Levels	Çıkış Düzeyleri
+	Output Levels:	Çıkış Düzeyleri:
+	Output Settings	Çıkış Ayarları
+	Output To	Çıkış Hedefi
+	Oval	oval
+	Overlay Color	Kaplama Rengi
+	Overlay Edge	Kaplama Kenarı
+	Overlay Opacity	Kaplama Opaklığı
+	Overlay: Rule of Thirds	Kaplama: Üçte Bir Kuralı
+	Overprint	Üst Baskı
+	Override Action "Save" Commands	Eylem "Kaydet" Komutlarını Geçersiz Kıl
+	Override Pressure	Basıncı Geçersiz Kıl
+	Override Rotation	Döndürmeyi Geçersiz Kıl
+	Override Tilt	Eğimi Geçersiz Kıl
+	Override Tilt X	X Eğimini Geçersiz Kıl
+	Override Tilt Y	Y Eğimini Geçersiz Kıl
+	Overscroll	Aşırı kaydırma
+	Package	Paket
+	Page Setup…	Sayfa Yapısı…
+	Paint Bucket Tool	Boya Kovası Aracı
+	Paint Daubs	Boya Lekeleri
+	Paint over hair or fur on the image; Alt paints the other mode	Görüntüde saç veya kürk üzerine boyayın; Alt diğer modu boyar
+	Paint Overlay	Boya Kaplaması
+	Paints from the document's opening state	Belgenin açılış durumundan boyar
+	Paints from the History panel's source state	Geçmiş panelinin kaynak durumundan boyar
+	PAL/SECAM	PAL/SECAM
+	Palette Knife	Palet Bıçağı
+	Panel	Panel
+	Panel locations are saved in the workspace. Keyboard shortcuts, menus and toolbar are optional.	Panel konumları çalışma alanına kaydedilir. Klavye kısayolları, menüler ve araç çubuğu isteğe bağlıdır.
+	Paper Brightness	Kağıt Parlaklığı
+	Paper Height	Kağıt Yüksekliği
+	Paper Width	Kağıt Genişliği
+	Paragraph Panel	Paragraf Paneli
+	Paragraph Styles Panel	Paragraf Stilleri Paneli
+	Parallel	paralel
+	Pass Through	Geçirgen
+	Paste in Place	Yerine Yapıştır
+	Paste Into	İçine Yapıştır
+	Paste Layer Style	Katman Stilini Yapıştır
+	Paste Lorem Ipsum	Lorem Ipsum'u Yapıştır
+	Paste Outside	Dışına Yapıştır
+	Pasting from other apps is unavailable	Diğer uygulamalardan yapıştırma kullanılamıyor
+	Patch	Yama
+	Patch Tool	Yama Aracı
+	Patch:	Yama:
+	Path Blur	Yol Bulanıklığı
+	Path Blur…	Yol Bulanıklığı…
+	Path operations	Yol işlemleri
+	Path Selection Tool	Yol Seçimi Aracı
+	Path to Illustrator…	Yoldan Illustrator'a…
+	Paths to Illustrator	Yollardan Illustrator'a
+	Paths to Illustrator…	Yollardan Illustrator'a…
+	Pattern Dither	Desen Titreklik
+	Pattern Overlay	Desen Kaplaması
+	Pattern Overlay…	Desen Kaplaması…
+	Pattern Preview	Desen Önizlemesi
+	Pattern Size	Desen Boyutu
+	Pattern Stamp	Desen Damgası
+	Pattern Stamp Tool	Desen Damgası Aracı
+	Patterns	Desenler
+	Pattern…	Desen…
+	Pause For	Şu kadar duraklat
+	Pause For:	Şu kadar duraklat:
+	PDF Presentation…	PDF Sunumu…
+	Pen Pressure	Kalem Basıncı
+	Pen Tilt	Kalem Eğimi
+	Pencil Width	Kalem Genişliği
+	Pentagon	Beşgen
+	Per-document RAM limit (MB)	Belge başına RAM sınırı (MB)
+	Perceptual	Algısal
+	Performance…	Performans…
+	Permission denied	İzin reddedildi
+	Perspective Crop	Perspektif Kırpma
+	Perspective Crop Tool	Perspektif Kırpma Aracı
+	Perspective Warp	Perspektif Çarpıtma
+	Perspective Warp is not active	Perspektif Çarpıtma etkin değil
+	Perspective Warp: draw planes along the image's perspective, then switch to Warp	Perspektif Çarpıtma: görüntünün perspektifi boyunca düzlemler çizin, ardından Çarpıtma'ya geçin
+	Phone	Telefon
+	Photo (2 × 3 in)	Fotoğraf (2 × 3 inç)
+	Photo (4 × 6 in)	Fotoğraf (4 × 6 inç)
+	Photo (5 × 7 in)	Fotoğraf (5 × 7 inç)
+	Photo (8 × 10 in)	Fotoğraf (8 × 10 inç)
+	Photo Filter	Fotoğraf Filtresi
+	Photo Filter…	Fotoğraf Filtresi…
+	PhotoCraft	PhotoCraft
+smartSvg	PhotoCraft (internal editor)	PhotoCraft (dahili düzenleyici)
+	PhotoCraft can't reach the system clipboard in this session. On Wayland, a Flatpak sandbox hides the protocol that images from other apps are read through.	PhotoCraft bu oturumda sistem panosuna erişemiyor. Wayland'de Flatpak korumalı alanı, diğer uygulamalardaki görüntülerin okunduğu protokolü gizler.
+	PhotoCraft Defaults	PhotoCraft Varsayılanları
+	PhotoCraft found your keyboard shortcut set {set} from another image editor on this computer: {n} of its shortcuts differ from PhotoCraft's. Import it?	PhotoCraft, bu bilgisayardaki başka bir görüntü düzenleyicide {set} klavye kısayol setinizi buldu: {n} kısayol PhotoCraft'tan farklı. İçe aktarılsın mı?
+	PhotoCraft is using the CPU image compositor. The window may still use your graphics adapter.	PhotoCraft, CPU görüntü birleştiricisini kullanıyor. Pencere yine de grafik bağdaştırıcınızı kullanıyor olabilir.
+	PhotoCraft Manages Colors	PhotoCraft Renkleri Yönetir
+	PhotoCraft on GitHub	GitHub'da PhotoCraft
+	PhotoCraft Website	PhotoCraft Web Sitesi
+	PhotoCraft website	PhotoCraft web sitesi
+	PhotoCraft — an open-source, native image editor written in Rust.	PhotoCraft — Rust'ta yazılmış açık kaynaklı, yerel bir görüntü düzenleyici.
+	PhotoCraft — Screen Color Picker	PhotoCraft — Ekran Rengi Seçici
+	Photography	Fotoğrafçılık
+	Photomerge	Fotoğraf Birleştir
+	Photomerge…	Fotoğraf Birleştir…
+	Pick a different document for each channel.	Her kanal için farklı bir belge seçin.
+	Pick a screen pixel or press Esc to cancel	Bir ekran pikseli seçin veya iptal etmek için Esc tuşuna basın
+	Pick Color From Image	Görüntüden Renk Seç
+	Pick screen color	Ekran rengini seç
+	Picture Frame	Resim Çerçevesi
+	Picture Frame…	Resim Çerçevesi…
+	Picture Package…	Resim Paketi…
+	Pillow Emboss	Yastık Kabartma
+	Pin bar position	Çubuk konumunu sabitle
+	Pin Depth:	Pim Derinliği:
+	Pinch	Sıkıştır
+	Pinch…	Sıkıştır…
+	Pins	Pimler
+	Pixel Art	Piksel Sanatı
+	Pixel Art Preview	Piksel Sanat Önizlemesi
+	Pixel Aspect Ratio	Piksel En Boy Oranı
+	Pixel Aspect Ratio Correction	Piksel En Boy Oranı Düzeltme
+	Pixel Grid	Piksel Izgarası
+	Pixel Layer	Piksel Katmanı
+	Pixel Length:	Piksel Uzunluğu:
+	Pixel Replacement	Piksel Değiştirme
+	Pixels/Centimeter	Piksel/Santimetre
+	Pixels/Inch	Piksel/İnç
+	Pixels:	Piksel:
+	Place Embedded	Gömülü Olarak Yerleştir
+	Place Embedded…	Gömülü Olarak Yerleştir…
+	Place Linked	Bağlantılı Olarak Yerleştir
+	Place Linked…	Bağlantılı Olarak Yerleştir…
+	Place Scale Marker	Ölçek İşaretçisini Yerleştir
+	Place Scale Marker…	Ölçek İşaretçisini Yerleştir…
+	Plane	Düzlem
+	Planes	Düzlemler
+	Plaster	Alçı
+	Plastic Wrap	Plastik Sarma
+	Play	Oynat
+	Play Once	Bir Kez Oynat
+	Play selection	Seçimi oynat
+	Playback Options	Oynatma Seçenekleri
+	Playback Options…	Oynatma Seçenekleri…
+@plural	Played {n} step|Played {n} steps	{n} adım oynatıldı|{n} adım oynatıldı
+	Please wait…	Lütfen bekleyin…
+	Plug-ins…	Eklentiler…
+	Plugins	Eklentiler
+	Plugins…	Eklentiler…
+	Png	PNG
+	Point Curve	Nokta Eğrisi
+	Point Curve Blue	Nokta Eğrisi Mavi
+	Point Curve Green	Nokta Eğrisi Yeşil
+	Point Curve Red	Nokta Eğrisi Kırmızı
+	Point Sample	Nokta Örneği
+	Point size	Nokta boyutu
+	Pointed	Sivri
+	Pointillize…	Noktalaştır…
+	Points	Punto
+	Polar Coordinates	Kutupsal Koordinatlar
+	Polar Coordinates…	Kutupsal Koordinatlar…
+	Polar To Rectangular	Kutupsaldan Dikdörtgene
+	Polygonal Lasso Tool	Çokgen Kement Aracı
+	Pond Ripples	Gölet Dalgaları
+	Portrait, 4 x 6	Dikey, 4 x 6
+	Portrait, 5 x 7	Dikey, 5 x 7
+	Position and Size	Konum ve Boyut
+	Posterize…	Posterleştir…
+	PostScript (72 points/inch)	PostScript (72 punto/inç)
+	Precise	Hassas
+	Presentation	Sunum
+	Preserve Details	Ayrıntıları Koru
+	Preserve details	Ayrıntıları koru
+	Preserve Transparency	Saydamlığı Koru
+	PRESET DETAILS	ÖN AYAR AYRINTILARI
+	Preset Manager…	Ön Ayar Yöneticisi…
+	Preset Name	Ön Ayar Adı
+	Preset Name:	Ön Ayar Adı:
+	Preset Type	Ön Ayar Türü
+	Presets	Ön Ayarlar
+	Press keys	Tuşlara basın
+	Pressure curve	Basınç eğrisi
+	Pressure for Opacity	Opaklık Basıncı
+	Pressure for Size	Boyut Basıncı
+	Prevent Auto-Nesting	Otomatik Yerleştirmeyi Önle
+	Prevent auto-nesting in and out of Artboards and Frames	Çalışma Yüzeyleri ve Çerçevelerin içine ve dışına otomatik yerleştirmeyi önleyin
+	Preview Image	Görüntü Önizlemesi
+	Preview on canvas when reordering layers	Katmanları yeniden sıralarken kanvasta önizle
+	Preview size	Önizleme Boyutu
+	Previous Brush	Önceki fırça
+	Previous Document	Önceki Belge
+	Previous frame	Önceki kare
+	Previous note	Önceki not
+	Prime105	Prime105
+	Prime35	Prime35
+	Print One Copy	Bir Kopya Yazdır
+	Print preview image	Baskı Önizleme Görüntüsü
+	Print resolution	Yazdırma çözünürlüğü
+	Print Resolution:	Baskı Çözünürlüğü:
+	Print Settings…	Yazdırma Ayarları…
+	Print Size	Baskı Boyutu
+	Printer Manages Colors	Yazıcı Renkleri Yönetir
+	Printer Setup	Yazıcı Kurulumu
+	Printing Marks	Baskı İşaretleri
+	Pro	Pro
+	Pro (Dark)	Pro (Koyu)
+	Pro (Light Gray)	Pro (Açık Gri)
+	Pro (Light)	Pro (Açık)
+	Pro (Medium Gray)	Pro (Orta Gri)
+	Pro Light	Pro Açık
+	Pro light	Pro açık
+	Pro Light Gray	Pro Açık Gri
+	Pro light gray	Pro açık gri
+	Pro Light Gray Theme	Pro Açık Gri Tema
+	Pro Light Theme	Pro Açık Tema
+	Pro Medium	Pro Orta
+	Pro medium	Pro orta
+	Pro Medium Gray	Pro Orta Gri
+	Pro Medium Gray Theme	Pro Orta Gri Tema
+	Pro photo	ProPhoto
+	Pro Theme	Pro Tema
+	Processing…	İşleniyor…
+	Profile Mismatches: Ask When Opening	Profil Uyuşmazlıkları: Açarken Sor
+	Promote	Yükselt
+	Proof Colors	Prova Renkleri
+	ProPhoto	ProPhoto
+	ProPhoto RGB	ProPhoto RGB
+	Protect Detail	Ayrıntıyı Koru
+	Protect Foreground Color	Ön Plan Rengini Koru
+	Protect skin tones	Cilt tonlarını koru
+	Protect Texture	Dokuyu Koru
+	Protect Tones	Tonları Koru
+	Protect:	Koru:
+	Province / State	İl / Eyalet
+	Proximity Match	Yakınlık Eşleşmesi
+	PSD	PSD
+	Pulled String Mode	Çekilen İp Modu
+	Pupil Size	Göz Bebeği Boyutu
+	Puppet Warp	Kukla Çarpıtma
+	Puppet Warp is not active	Kukla Çarpıtma etkin değil
+	Purge	Temizle
+	Purity	Saflık
+cameraRaw	Purple	Mor
+	Put this command's shortcuts back as they were	Bu komutun kısayollarını eski haline getir
+	Pyramids	Piramitler
+	Quick Export as PNG	PNG Olarak Hızlı Dışa Aktarma
+	Quick export format	Hızlı dışa aktarma formatı
+	Quick export location	Hızlı dışa aktarma konumu
+	Quick Mask	Hızlı Maske
+	Quick Selection	Hızlı Seçim
+	Quick Selection found nothing there	Hızlı Seçim orada hiçbir şey bulamadı
+	Quick Selection Tool	Hızlı Seçim Aracı
+	Quick Sync	Hızlı Senkronizasyon
+	Quit	Çıkış
+	Quit PhotoCraft	PhotoCraft'tan Çık
+	Quit {app}	{app}'dan çık
+	Radial Blur	Radyal Bulanıklığı
+	Radial Blur…	Radyal Bulanıklığı…
+	Radial Gradient	Radyal Degrade
+	Radius X	Yarıçap X
+	Radius Y	Yarıçap Y
+	Randomize Length	Uzunluğu Rastgeleleştir
+	Randomize Shapes	Şekilleri Rastgeleleştir
+	Rasterize Fill Content	Dolgu İçeriğini Rasterleştir
+	Rasterize Layer	Katmanı Rasterleştir
+	Rasterize Layer Style	Katman Stilini Rasterleştir
+	Rasterize Layers	Katmanları Rasterleştir
+	Rasterize Shape	Şekli Rasterleştir
+	Rasterize Smart Object	Akıllı Nesneyi Rasterleştir
+	Rasterize svg groups deeper than	Svg gruplarını şundan daha derin bir şekilde rasterleştirin:
+	Rasterize Type	Metni Rasterleştir
+	Rasterize Type Layer	Metin Katmanını Rasterleştir
+	Rate	Hız
+	Raw Data	Ham Veri
+	RAW Defaults	RAW Varsayılanları
+	Raw Defaults	Ham Varsayılanlar
+	RAW Defaults…	RAW Varsayılanları…
+	Raw Defaults…	Ham Varsayılanlar…
+	RAW Develop	RAW Geliştirme
+	RAW Develop ({name})	RAW Geliştirme ({name})
+	RAW Develop Filter	RAW Geliştirme Filtresi
+	RAW Develop Filter ({layer})	RAW Geliştirme Filtresi ({layer})
+	RAW Develop Filter…	RAW Geliştirme Filtresi…
+	RAW Develop isn't open	RAW Geliştirme açık değil
+	Reading	Okuma
+	Reading…	Okunuyor…
+	Real-Time Refinement	Gerçek Zamanlı Hassaslaştırma
+	Recent	Son
+	Recent file count	Son dosya sayısı
+	Recent files	Son dosyalar
+	Recent fonts	Son kullanılan yazı tipleri
+	Recent Items	Son Öğeler
+	Recently Used	Son Kullanılanlar
+	Recently Used Colors	Son Kullanılan Renkler
+	Reconstruct	Yeniden inşa et
+	Record Measurements	Ölçümleri Kaydet
+	Record ● a sequence of edits, then play ▶ it on any document.	Bir dizi düzenlemeyi kaydedin ● ve ardından herhangi bir belgede oynatın.
+	Recover on launch	Başlatıldığında kurtar
+	Recovery	Kurtarma
+	Rectangular Marquee Tool	Dikdörtgen Seçim Çerçevesi Aracı
+	Rectangular Selection	Dikdörtgen Seçimi
+	Rectangular To Polar	Dikdörtgenden Kutupsala
+cameraRaw	Red	Kırmızı
+	Red Cyan	Kırmızı Camgöbeği
+	Red Eye	Kırmızı Göz
+	Red Eye Tool	Kırmızı Göz Aracı
+	Red Primary	Kırmızı ana renk
+	Redefine style by current selection	Stili geçerli seçime göre yeniden tanımlayın
+	Redrawing	Yeniden çiziliyor
+	Reds	Kırmızılar
+	Reduce Color Noise	Renk Gürültüsünü Azalt
+	Reduce Noise	Gürültüyü Azalt
+	Reduce Noise…	Gürültüyü Azalt…
+	Reference point location	Referans noktası konumu
+	Refine Edge	Kenarı Hassaslaştır
+	Refine Edge Brush (R)	Kenarı Hassaslaştırma Fırçası (R)
+	Refine Edge Brush Tool	Kenarı Hassaslaştırma Fırçası Aracı
+	Refine Hair	Saçı Hassaslaştır
+	Refine Hair needs hair detection, which isn't available yet	Saçı Hassaslaştır henüz kullanılamayan saç algılama gerektirir
+	Refine Mode	Hassaslaştırma Modu
+	Refine Strokes	Fırça Vuruşlarını Hassaslaştır
+	Reflect	Yansıt
+	Reflected Gradient	Yansıyan Degrade
+	Registration Marks	Kayıt İşaretleri
+	Regular	Normal
+fontWeight	Regular	Normal
+	Relative	Bağıl
+	Release Clipping Mask	Kırpma Maskesini Serbest Bırak
+	Relief	Rölyef
+	Relight…	Yeniden Aydınlat…
+	Relink to File	Dosyaya Yeniden Bağla
+	Relink to File…	Dosyaya Yeniden Bağla…
+	Reload Frame	Kareyi Yeniden Yükle
+	Remember Settings	Ayarları Hatırla
+	Remember this choice for future images	Bu seçimi sonraki görüntüler için hatırla
+	Remember to turn off the printer's own color management in Print Settings…	Yazdırma Ayarlarında yazıcının kendi renk yönetimini kapatmayı unutmayın…
+	Remember workspace changes	Çalışma alanı değişikliklerini hatırla
+	Remove after each stroke	Her vuruştan sonra kaldır
+	Remove All	Tümünü Kaldır
+	Remove All Pins	Tüm Pimleri Kaldır
+	Remove Black Matte	Siyah Matı Kaldır
+	Remove from Favorites	Favorilerden kaldır
+	Remove from Recent	Son Kullanılanlardan Kaldır
+	Remove Jpeg Artifact	JPEG Bozulmasını Kaldır
+	Remove pair	Çifti kaldır
+	Remove Planes	Düzlemleri Kaldır
+	Remove stop	Durağı kaldır
+	Remove Tool	Aracı Kaldır
+	Remove variable	Değişkeni kaldır
+	Remove Warp Split	Çarpıtma Bölünmesini Kaldır
+	Remove White Matte	Beyaz Matı Kaldır
+	Remove {name} from Recent	{name} öğesini Son Kullanılanlardan kaldır
+	Rename Brush	Fırçayı Yeniden Adlandır
+	Rename Brush…	Fırçayı Yeniden Adlandır…
+	Rename Group	Grubu Yeniden Adlandır
+	Rename Layer	Katmanı Yeniden Adlandır
+	Rename Layer Comp	Katman Kompozisyonunu Yeniden Adlandır
+	Rename Layer…	Katmanı Yeniden Adlandır…
+	Rename Path…	Yolu Yeniden Adlandır…
+	Rename Tool Preset	Araç Ön Ayarını Yeniden Adlandır
+	Rename Tool Preset…	Araç Ön Ayarını Yeniden Adlandır…
+	Render	İşleme
+	Render Video	Videoyu Oluştur
+	Render Video…	Videoyu Oluştur…
+	Rendering Mode	Oluşturma Modu
+	Rendering mode	Oluşturma modu
+	Rendering…	Oluşturuluyor…
+	Reorder Layer	Katmanı Yeniden Sırala
+	Replace All Missing Fonts	Tüm Eksik Yazı Tiplerini Değiştir
+	Replace Color	Rengi Değiştir
+	Replace Color…	Rengi Değiştir…
+	Replace Contents	İçeriği Değiştir
+	Replace Contents…	İçeriği Değiştir…
+	Replace Contours…	Konturları değiştir…
+	Replace Footage	Görüntüyü Değiştir
+	Replace Footage…	Görüntüyü Değiştir…
+	Replace Image…	Görüntüyü Değiştir…
+	Replace it with this document, or cancel and use File › Save As to keep both.	Bu belgeyle değiştirin ya da iptal edip ikisini de korumak için Dosya › Farklı Kaydet'i kullanın.
+	Replace Swatches…	Renk Örneklerini Değiştir…
+	Report a Bug	Hata Bildir
+	Report an Issue	Sorun Bildir
+	Report an Issue…	Sorun Bildir…
+	Resample	Yeniden Örnekle
+	Reset Alignment	Hizalamayı Sıfırla
+	Reset All	Tümünü Sıfırla
+	Reset All Locked Settings	Tüm Kilitli Ayarları Sıfırla
+	Reset All to Defaults	Tümünü Varsayılanlara Sıfırla
+	Reset All Tools	Tüm Araçları Sıfırla
+	Reset all tools to their default settings?	Tüm araçlar varsayılan ayarlarına sıfırlansın mı?
+	Reset bar position	Çubuk konumunu sıfırla
+	Reset GPU Backend	GPU Arka Ucunu Sıfırla
+	Reset Section	Bölümü Sıfırla
+	Reset Swatches	Renk Örneklerini Sıfırla
+	Reset the brush to the defaults	Fırçayı varsayılanlara sıfırla
+	Reset the crop box, image rotation, and aspect ratio settings	Kırpma çerçevesini, görüntü döndürmesini ve en-boy oranını sıfırlayın
+	Reset to Default	Varsayılana Sıfırla
+	Reset to defaults	Varsayılanlara sıfırla
+	Reset Tool	Aracı Sıfırla
+	Reset Transform	Dönüşümü Sıfırla
+	Reset View	Görünümü Sıfırla
+	Reset Workspace	Çalışma Alanını Sıfırla
+	Resize image during place	Yerleştirme sırasında görüntüyü yeniden boyutlandır
+	Resize Windows to Fit	Pencereleri sığacak şekilde boyutlandır
+	Resolution: {dpi} pixels/inch	Çözünürlük: {dpi} piksel/inç
+	Resolve Missing Fonts	Eksik Yazı Tiplerini Çöz
+	Resolve Missing Fonts…	Eksik Yazı Tiplerini Çöz…
+	Response curve	Yanıt eğrisi
+	Restart	Yeniden başlat
+	Restart Required	Yeniden Başlatma Gerekli
+	Restore All	Tümünü Geri Yükle
+	Restore All Frames	Tüm Kareleri Geri Yükle
+	Restore Defaults	Varsayılanları Geri Yükle
+	Restore Frame	Kareyi Geri Yükle
+	Restore last viewed comp	Son görüntülenen kompozisyonu geri yükle
+	Restore Original Edge	Orijinal Kenarı Geri Yükle
+	Restore original size	Orijinal boyutu geri yükle
+	Restrictive (Web)	Kısıtlayıcı (Web)
+	Resume	Sürdür
+	Reticulation	Retikülasyon
+	Retry	Yeniden dene
+	Retry GPU	GPU'yu yeniden dene
+	Retry GPU requires a restart. Save your work first.	GPU'yu yeniden dene, yeniden başlatma gerektirir. Öncelikle çalışmanızı kaydedin.
+	Retry GPU tries the graphics processor again now.	GPU'yu yeniden dene, grafik işlemciyi hemen yeniden dener.
+	Retry saving presets	Ön ayarları kaydetmeyi yeniden deneyin
+	Reveal All	Tümünü Göster
+	Reveal in Explorer	Explorer'da Göster
+	Reveal Selection	Seçimi Göster
+	Revert “{name}” to the last saved version? Your changes will be lost.	“{name}” son kaydedilen sürüme döndürülsün mü? Değişiklikleriniz kaybolacak.
+	Rgb	RGB
+	RGB Sliders	RGB Kaydırıcıları
+	RGB Spectrum	RGB Spektrumu
+	Ridges	Sırtlar
+	Right align text	Metni sağa hizala
+	Right click with painting tools	Boyama araçlarıyla sağ tıklayın
+	Right Diagonal	Sağ Çapraz
+	Right Edges	Sağ Kenarlar
+	Right-to-left paragraph direction	Sağdan sola paragraf yönü
+	Right:	Sağ:
+	Rigid	Sert
+	Ring	Halka
+	Ring - Double	Halka - Çift
+	Ripple	Dalgalanma
+	Ripple Magnitude	Dalgalanma Büyüklüğü
+	Ripple Size	Dalgalanma Boyutu
+	Ripple…	Dalgalanma…
+	Rise	Yüksel
+	Rolling Slope - Descending	Yuvarlanan Eğim - Azalan
+	Roman	Roman
+	Roman Hanging Punctuation	Roman Asılı Noktalama İşaretleri
+	Rope	Halat
+	Roses	Güller
+	Rotate 180°	180° Döndür
+	Rotate 90° Clockwise	90° Saat Yönünde Döndür
+	Rotate 90° Counter Clockwise	90° Saat Yönünün Tersine Döndür
+	Rotate Auto	Otomatik Döndür
+	Rotate Fixed	Sabit Döndür
+	Rotate View	Görünümü Döndür
+	Rotate View Left	Görünümü Sola Döndür
+	Rotate View Right	Görünümü Sağa Döndür
+	Rotate View Tool	Görünümü Döndürme Aracı
+	Rotate view with trackpad	Görünümü dokunmatik yüzeyle döndür
+	Rotation Adaptation	Döndürme Uyarlaması
+	Rough Pastels	Kaba Pastel
+	Roughness	Pürüzlülük
+cameraRaw	Roughness	Pürüzlülük
+	Round	Yuvarlak
+	Rounded Steps	Yuvarlak Adımlar
+	Roundness Jitter	Yuvarlaklık Titreşimi
+	Row Order	Satır Sırası
+	Rule of Thirds	Üçte Bir Kuralı
+	Ruler Tool	Cetvel Aracı
+	Ruler Units	Cetvel Birimleri
+	Rulers  (⌘R)	Cetveller (⌘R)
+	Same folder	Aynı klasör
+	Sample a pixel anywhere on the screen	Ekranın herhangi bir yerinde bir pikseli örnekleyin
+	Sample All Layers	Tüm Katmanları Örnekle
+	Sample content from part of the image and use it to fill a small area	Küçük bir alanı doldurmak için görüntünün bir bölümünden içerik örnekleyin
+	Sample Size:	Örnek Boyutu:
+	Sample:	Örnek:
+	Sample: foreground color	Örnek: ön plan rengi
+	Sampled Colors	Örneklenen Renkler
+	Sampler	Örnekleyici
+	Sampling Area	Örnekleme Alanı
+	Sampling Area Options	Örnekleme Alanı Seçenekleri
+	Sampling Area Overlay	Örnekleme Alanı Kaplaması
+	Sampling Brush Tool	Örnekleme Fırçası Aracı
+	Sampling: Background Swatch	Örnekleme: Arka Plan Renk Örneği
+	Sampling: Continuous	Örnekleme: Sürekli
+	Sampling: Once	Örnekleme: Bir kez
+	Sans Serif	Tırnaksız
+	Sat	Doygunluk
+	Satin	Saten
+	Satin…	Saten…
+	Saturate	Doygunlaştır
+	Saturation Jitter	Doygunluk Titreşimi
+	Save a list of these shortcuts as a web page	Bu kısayolların listesini web sayfası olarak kaydet
+	Save Actions…	Eylemleri Kaydet…
+	Save As Preset	Ön Ayar Olarak Kaydet
+	Save before closing?	Kapatmadan önce kaydet?
+	Save canceled	Kaydetme iptal edildi
+	Save Changes	Değişiklikleri Kaydet
+	Save Contours…	Konturları kaydet…
+	Save Default Type Styles	Varsayılan Metin Stillerini Kaydet
+	Save failed: {error}	Kaydetme başarısız oldu: {error}
+	Save File	Dosyayı Kaydet
+	Save for Web (Legacy)	Web için Kaydet (Eski)
+	Save for Web (Legacy)…	Web İçin Kaydet (Eski)…
+	Save Full-Size Composite in .pcraft Files	.pcraft dosyalarına tam boyutlu bileşik görüntüyü kaydet
+	Save HTML and Images	HTML ve Görüntüleri Kaydet
+	Save Image	Görüntüyü Kaydet
+	Save Image Pyramid	Görüntü Piramidini Kaydet
+	Save in background	Arka planda kaydet
+	Save Pixel Aspect Ratio	Piksel En Boy Oranını Kaydet
+	Save selection as channel	Seçimi kanal olarak kaydet
+	Save Settings…	Ayarları Kaydet…
+	Save Set…	Seti Kaydet…
+	Save the changes to this set	Bu kümedeki değişiklikleri kaydet
+	Save the settings to each raw's sidecar without opening it	Ayarları her raw dosyasının yan dosyasına kaydet, açmadan
+	Save these settings as a Camera Raw .xmp file	Bu ayarları Camera Raw .xmp dosyası olarak kaydet
+	Save these shortcuts as a .kys file	Bu kısayolları .kys dosyası olarak kaydet
+	Save these shortcuts as a new set	Bu kısayolları yeni bir küme olarak kaydet
+smartSvg	Save to the opened SVG file. Each saved change becomes one undo step in PhotoCraft.	Açılan SVG dosyasına kaydedin. Kaydedilen her değişiklik PhotoCraft'ta bir geri alma adımı olur.
+	Save Transparency	Saydamlığı Kaydet
+	Saved contours to {file}	Konturlar {file} dosyasına kaydedildi
+@plural	Saved for Web: {n} file|Saved for Web: {n} files	Web İçin Kaydedildi: {n} dosya|Web İçin Kaydedildi: {n} dosya
+	Saved Multichannel	Çok Kanallı Kaydedildi
+	Saved RAW Develop settings to {file}	RAW Geliştirme ayarları {file} dosyasına kaydedildi
+	Saved {name}	{name} kaydedildi
+@plural	Saved {n} action to {file}|Saved {n} actions to {file}	{n} eylem {file} dosyasına kaydedildi|{n} eylem {file} dosyasına kaydedildi
+@plural	Saved {n} color to {file}|Saved {n} colors to {file}	{n} renk {file} konumuna kaydedildi|{n} renk {file} konumuna kaydedildi
+	Saving brush presets… Keep this tab open until saving finishes.	Fırça ön ayarları kaydediliyor… Kaydetme bitene kadar bu sekmeyi açık tutun.
+	Saving {name}	{name} kaydediliyor
+	Saving {percent}	Kaydediliyor {percent}
+	Saving…	Kaydediliyor…
+	Sawtooth 1	Testere Dişi 1
+	Scale Effects	Efektleri Ölçekle
+	Scale Effects…	Efektleri Ölçekle…
+	Scale Factor	Ölçek Faktörü
+	Scale Horizontally	Yatay Olarak Ölçeklendir
+	Scale or rotate the moved area, then press {key}	Taşınan alanı ölçeklendirin veya döndürün, ardından {key} tuşuna basın
+	Scale to Fit Media	Ortama Sığacak Şekilde Ölçekle
+	Scale Units	Ölçek Birimleri
+	Scale Vertically	Dikey Ölçeklendir
+	Scallops	tarak
+	Scatter	Dağılım
+	Scattering	Saçılma
+	Scope	Kapsam
+	Scratch Disks	Karalama Diskleri
+	Scratch disks	Karalama diskleri
+	Scratch Disks…	Karalama Diskleri…
+	Scratch Size Limit (MB, 0 = No Limit)	Geçici disk boyut sınırı (MB, 0 = Sınırsız)
+	Scratch Sizes	Karalama Boyutları
+	Scratch: {size}	Karalama: {size}
+	Screen resolution	Ekran çözünürlüğü
+	Script	Kaligrafik
+	Script Events Manager	Komut Dosyası Olay Yöneticisi
+	Script Events Manager…	Komut Dosyası Olay Yöneticisi…
+	Scripts	Komut Dosyaları
+	Scroll All Windows	Tüm Pencereleri Kaydır
+	Scroll to zoom	Yakınlaştırmak için kaydırın
+	Scrubby slider acceleration	Kaydırıcı sürükleme hızlanması
+	Scrubby Zoom	Sürüklemeli Yakınlaştırma
+	Seafoam	Deniz Köpüğü
+	Search Brushes	Fırçalarda Ara
+	Search commands	Arama komutları
+	Search commands (⌘K)	Arama komutları (⌘K)
+	Search commands, tools and panels	Komutları, araçları ve panelleri arayın
+	Search commands, tools and panels…	Komutları, araçları ve panelleri arayın…
+	Search fonts	Yazı tipi ara
+	Search menus	Arama menüleri
+	Search settings…	Arama ayarları…
+	Search…	Ara…
+	Second Color Readout	İkinci Renk Okuması
+	seconds	saniye
+	Seed	Tohum
+	Select a preset aspect ratio or crop size	Ön ayarlı bir en-boy oranı veya kırpma boyutu seçin
+	Select a type layer or click into text to insert glyphs	Bir metin katmanı seçin veya glif eklemek için metne tıklayın
+	Select a type layer to edit its character and paragraph settings.	Karakter ve paragraf ayarlarını düzenlemek için bir metin katmanı seçin.
+	Select All Layers	Tüm Katmanları Seç
+	Select an action first	Önce bir eylem seçin
+	Select and Mask	Seç ve Maskele
+	Select and Mask was closed: another layer was selected	Seç ve Maskele kapatıldı: başka bir katman seçildi
+	Select and Mask was closed: its document is no longer the active one	Seç ve Maskele kapatıldı: belgesi artık etkin değil
+	Select and Mask…	Seç ve Maskele…
+	Select Bottom Layer	Alt Katmanı Seç
+	Select Data Points	Veri Noktalarını Seçin
+	Select Data Points…	Veri Noktalarını Seç…
+	Select Folder…	Klasör Seç…
+	Select Inverse	Tersini Seç
+	Select Layer	Katmanı Seç
+	Select Layer Above	Yukarıdaki Katmanı Seç
+	Select Layer Below	Aşağıdaki Katmanı Seç
+	Select Linked Layers	Bağlantılı Katmanları Seç
+	Select Plane	Düzlem Seç
+	Select Similar Colors	Benzer Renkleri Seçin
+	Select Subject	Konuyu Seç
+	Select text to apply a character style	Karakter stili uygulamak için metni seçin
+	Select the crop presets to delete	Silinecek kırpma ön ayarlarını seçin
+	Select the crop presets to delete:	Silinecek kırpma ön ayarlarını seçin:
+	Select Top Layer	Üst Katmanı Seç
+@id	select.all	Tümünü Seç
+	Select:	Seç:
+	Selected	Seçilen
+	Selected Areas	Seçilen Alanlar
+	Selected Artboards	Seçilen Çalışma Yüzeyleri
+	Selection Edges	Seçim Kenarları
+	Selection Preview:	Seçim Önizlemesi:
+	Selections	Seçimler
+	Selective	Seçici
+	Selective Color	Seçici Renk
+	Selective Color…	Seçici Renk…
+	Semi Bold	Yarı Kalın
+	SemiBold	Yarı Kalın
+fontWeight	SemiBold	Yarı Kalın
+	Send the selected pin backward	Seçilen pimi geriye gönder
+	Sepia	Sepya
+	Serif	Tırnaklı
+	Sessions only	Yalnızca oturumlar
+	Set additional Crop options	Ek Kırpma seçeneklerini ayarlayın
+	Set additional smoothing options	Ek yumuşatma seçeneklerini ayarla
+	Set background color	Arka plan rengini ayarla
+	Set Black Point	Siyah Noktayı Ayarla
+	Set Colors	Renkleri Ayarla
+	Set deleted.	Küme silindi.
+	Set foreground color	Ön plan rengini ayarla
+	Set GPU Memory in Preferences › Performance to what your graphics card can hold, at most 3/8 of its memory. Automatic follows Memory Usage, within a quarter of this computer's memory and 3/8 of the card's, and doesn't count the document against a card whose memory is known. The status bar shows GPU Memory Full while they don't fit.	Tercihler › Performans içindeki GPU Belleği'ni ekran kartınızın kaldırabileceği miktara, en fazla belleğinin 3/8'ine ayarlayın. Otomatik, Bellek kullanımını izler; bu bilgisayarın belleğinin dörtte biri ve kartın belleğinin 3/8'i içinde kalır, belleği bilinen bir kartta belgeyi hesaba katmaz. Sığmadıkları sürece durum çubuğu GPU Belleği Dolu gösterir.
+	Set horizontal skew	Yatay eğmeyi ayarla
+	set in Print Settings…	Yazdırma Ayarlarında belirlenir…
+	Set Measurement Scale	Ölçüm Ölçeğini Ayarla
+	Set Measurement Scale…	Ölçüm Ölçeğini Ayarla…
+	set name	küme adı
+	Set Neutral Gray Point	Nötr Gri Noktayı Ayarla
+	Set New Snapshot as Default	Yeni Anlık Görüntüyü Varsayılan Olarak Ayarla
+	Set painting symmetry options	Boyama simetrisi seçeneklerini ayarla
+	Set saved.	Küme kaydedildi.
+	Set shape fill type	Şekil doldurma türünü ayarla
+	Set shape stroke type	Şekil kontur türünü ayarla
+	Set Start Timecode…	Başlangıç Zaman Kodunu Ayarla…
+	Set the aspect ratio for the crop box	Kırpma çerçevesinin en-boy oranını ayarlayın
+	Set the overlay options for the Crop Tool	Kırpma yer paylaşımı seçeneklerini ayarlayın
+	Set the overlay options for the Crop tool	Kırpma aracının kaplama seçeneklerini ayarla
+	Set the text color	Metin rengini ayarla
+	Set the tone sliders from the image	Ton kaydırıcılarını görüntüden ayarla
+	Set vertical skew	Dikey eğmeyi ayarla
+	Set White Point	Beyaz Noktayı Ayarla
+	Sets the source for the history brush	Geçmiş fırçasının kaynağını ayarlar
+	Settings from {name}	{name} ayarları
+	Settings from {name}; {count} not supported: {names}	{name} ayarları; {count} desteklenmiyor: {names}
+	Shadow Amount	Gölge Miktarı
+	Shadow Clipping Warning (U)	Gölge Kırpılması Uyarısı (U)
+	Shadow Color	Gölge Rengi
+	Shadow Intensity	Gölge Yoğunluğu
+	Shadow Mode	Gölge Modu
+	Shadow Opacity	Gölge Opaklığı
+	Shadow Radius	Gölge Yarıçapı
+	Shadow Tint	Gölge tonu
+	Shadow Tone	Gölge Tonu
+	Shadows up to:	Şuna kadar gölgeler:
+	Shadows/Highlights	Gölgeler/Parlak Tonlar
+	Shadows/Highlights…	Gölgeler/Parlak Tonlar…
+	Shape Blur	Şekil Bulanıklığı
+	Shape Blur…	Şekil Bulanıklığı…
+	Shape Dynamics	Şekil Dinamiği
+	Shape Layer	Şekil Katmanı
+	Shapes can't use patterns yet	Şekiller henüz desen kullanamaz
+	Sharp	Keskin
+	Sharpen Amount	Keskinleştirme Miktarı
+	Sharpen Detail	Keskinleştirme Ayrıntısı
+	Sharpen Details	Ayrıntıları Keskinleştir
+	Sharpen Edges	Kenarları Keskinleştir
+	Sharpen for	Şunun için keskinleştir:
+	Sharpen Masking	Keskinleştirme Maskelemesi
+	Sharpen More	Daha Fazla Keskinleştir
+	Sharpen Radius	Keskinleştirme Yarıçapı
+	Sharpen Tool	Keskinleştirme Aracı
+	Sharpening	Keskinleştirme
+	Shear	Kesme
+	Shear…	Kesme…
+	Shell Lower	Kabuk Alt Kısmı
+	Shell Upper	Kabuk Üstü
+	Shift Edge	Kenarı Kaydır
+	Shine	Parıltı
+	shortcut	kısayol
+	Shortcut removed.	Kısayol kaldırıldı.
+	Show All Fonts	Tüm yazı tiplerini göster
+	Show All Menu Items	Tüm Menü Öğelerini Göster
+	Show Altered Video	Değiştirilen Videoyu Göster
+	Show Backdrop	Arka Planı Göster
+	Show bounding box when dragging layer	Katmanı sürüklerken sınırlayıcı kutuyu göster
+	Show canvas dots	Tuval noktalarını göster
+	Show channels in color	Kanalları renkli göster
+	Show Cropped Area	Kırpılmış Alanı Göster
+	Show crosshair in brush tip	Fırça ucunda artı işaretini göster
+	Show dialog during playback	Oynatma sırasında iletişim kutusunu göster
+	Show Edge	Kenarı Göster
+	Show extension panels	Uzantı panellerini göster
+	Show Extras Options	Ekstra Seçeneklerini Göster
+	Show Extras Options…	Ekstra Seçeneklerini Göster…
+	Show Favorite Fonts	Favori yazı tiplerini göster
+	Show file name in title	Başlıkta dosya adını göster
+	Show Font Classes	Yazı tipi sınıflarını göster
+	Show font names in english	İngilizce yazı tipi adlarını göster
+	Show Guides  (⌘;)	Kılavuzları Göster (⌘;)
+	Show highlight on rollover	Rollover sırasında vurgulamayı göster
+	Show home recent files	Ana ekranda son dosyaları göster
+	Show hover bounds from Layers	Katmanlar'dan üzerine gelme sınırlarını göster
+	Show in Explorer	Explorer'da Göster
+	Show Lab Color Readouts	Lab Renk Okumalarını Göster
+	Show layer bounds on hover	Üzerine gelince katman sınırlarını göster
+	Show layer mask badges	Katman maskesi rozetlerini göster
+	Show Layers	Katmanları Göster
+	Show menu colors	Menü renklerini göster
+	Show Mesh	Ağı Göster
+	Show New Snapshot Dialog by Default	Yeni Anlık Görüntü İletişim Kutusunu Varsayılan Olarak Göster
+	Show only crosshair while painting	Boyama sırasında yalnızca artı işaretini göster
+	Show or hide the Notes panel	Notlar panelini göster veya gizle
+	Show Original	Orijinali Göster
+	Show Overlay	Kaplamayı Göster
+	Show Red at 3 o'clock	Kırmızıyı saat 3 yönünde göster
+	Show Sampling Area	Örnekleme Alanını Göster
+	Show Sampling Ring	Örnekleme Halkasını Göster
+	Show Selected Region	Seçilen Bölgeyi Göster
+	Show Similar Fonts	Benzer yazı tiplerini göster
+	Show Skin Tone Indicator	Cilt Tonu Göstergesini Göster
+	Show slice numbers	Dilim numaralarını göster
+	Show Styles	Stilleri göster
+	Show the layer mask as an overlay	Katman maskesini kaplama olarak göster
+	Show the layer's effects  ({key}-click: all layers)	Katmanın efektlerini göster ({key}-tıklama: tüm katmanlar)
+	Show the layer's effects  (⌥-click: all layers)	Katmanın efektlerini göster (⌥ tuşuna basarak tıklayın: tüm katmanlar)
+	Show the layer's effects and Smart Filters  ({key}-click: all layers)	Katmanın efektlerini ve Akıllı Filtrelerini göster  ({key}-tık: tüm katmanlar)
+	Show tooltips	Araç ipuçlarını göster
+	Show Transform Controls	Dönüştürme Kontrollerini Göster
+	Show transformation values	Dönüşüm değerlerini göster
+	Show Variable Fonts	Değişken yazı tiplerini göster
+	Show Vectorscope	Vectorscope'u göster
+	Show/Hide All Panels	Tüm Panelleri Göster/Gizle
+	Show/Hide Panels	Panelleri Göster/Gizle
+	Shrinkwrap Canvas on Save	Kaydederken Tuvali İçeriğe Göre Küçült
+	Shutter Speed	Enstantane Hızı
+	Sides	Kenarlar
+	Sides:	Kenar sayısı:
+	Similar	Benzer
+	Simple	Basit
+	Sine	sinüs
+	Single Column Marquee Tool	Tek Sütun Seçim Çerçevesi Aracı
+	Single Row Marquee Tool	Tek Satır Seçim Çerçevesi Aracı
+	Single Word Justification	Tek Sözcüğü İki Yana Yaslama
+	Size Jitter	Boyut Titreşimi
+	Skewness	Çarpıklık
+	Skip	Atla
+	Skip transform when placing	Yerleştirirken dönüştürmeyi atla
+	Sky	Gökyüzü
+	Slab Serif	Kalın tırnaklı
+	Slant	Eğimli
+	Slice color	Dilim rengi
+	Slice Select Tool	Dilim Seçme Aracı
+	Slices are locked (View › Lock Slices)	Dilimler kilitlidir (Görünüm › Dilimleri Kilitle)
+	Slices From Guides	Kılavuzlardan Dilimler
+	Small Thumbnails	Küçük Boyutlu Küçük Resimler
+	Smart Filter	Akıllı Filtre
+	Smart Filters	Akıllı Filtreler
+	Smart guide color	Akıllı kılavuz rengi
+	Smart Object	Akıllı Nesne
+	Smart Object Layer	Akıllı Nesne Katmanı
+	Smart Objects	Akıllı Nesneler
+	Smart Radius	Akıllı Yarıçap
+	Smart Sharpen	Akıllı Keskinleştirme
+	Smart Sharpen…	Akıllı Keskinleştirme…
+	Smooth	Pürüzsüz
+	Smooth the curve values	Eğri değerlerini yumuşat
+	Smoothing	Pürüzsüzleştirme
+	Smooth…	Düzelt…
+	SMPTE C	SMPTE-C
+	Smudge Stick	Leke Çubuğu
+	Smudge Tool	Leke Aracı
+	Snap	Yapış
+	Snap To	Şuna Yapış
+	Snap to Grid	Izgaraya Yapış
+	Snap to Origin	Orijine Yapış
+	Snap vector tools and transforms to pixel grid	Vektör araçlarını ve dönüşümleri piksel ızgarasına yapıştır
+	Snapshot 1	Anlık Görüntü 1
+	Snapshots	Anlık görüntüler
+	Snowflakes	Kar taneleri
+	Soft dark	Yumuşak koyu
+	Soft Dark Theme	Yumuşak koyu tema
+	Soft light	Yumuşak açık
+	Soft Light Theme	Yumuşak açık tema
+	Software	Yazılım
+	Solarized	Solarized
+	Solarized dark	Solarized koyu
+	Solarized Dark Theme	Solarized Koyu Tema
+	Solid	Sürekli
+	Solid Color	Düz Renk
+	Solid Color…	Düz Renk…
+	Solid Front Faces	Katı Ön Yüzler
+	Solidity:	Doluluk:
+	Some brush presets could not be loaded	Bazı fırça ön ayarları yüklenemedi
+	Some layers, pixels or masks could not be read. Do you want to continue opening it?	Bazı katmanlar, pikseller veya maskeler okunamadı. Açmaya devam etmek istiyor musunuz?
+	Some settings could not be saved; the raws stay open	Bazı ayarlar kaydedilemedi; raw dosyaları açık kalıyor
+	Sort By Name	Ada Göre Sırala
+	Source Files	Kaynak Dosyalar
+	Source Layer	Kaynak Katmanı
+	Source: not set ({key}-click with Clone Stamp)	Kaynak: ayarlanmadı (Klonlama Damgası ile {key} tuşuna basarak tıklayın)
+	Source: set	Kaynak: ayarlandı
+	Source: {name}	Kaynak: {name}
+	Space After	Sonraki Boşluk
+	Space Before	Önceki Boşluk
+	Sparkle	ışıltı
+	Specify Channels:	Kanalları Belirt:
+	Spell check complete.	Yazım denetimi tamamlandı.
+	Spherize…	Küreselleştir…
+	Spin	Döndürme
+	Spin Blur	Döndürme Bulanıklığı
+	Spin Blur…	Döndürme Bulanıklığı…
+	Split at Playhead	Oynatma Kafasında Böl
+	Split Channels	Kanalları Ayır
+	Split Toning	Bölünmüş Tonlama
+	Split Warp Crosswise	Çarpıtmayı Çapraz Olarak Böl
+	Split Warp Horizontally	Çarpıtmayı Yatay Olarak Böl
+	Split Warp Vertically	Çarpıtmayı Dikey Olarak Böl
+	Split:	Bölünmüş:
+	Sponge	Sünger
+	Sponge Tool	Sünger Aracı
+	Spot	Spot
+	Spot Channel	Spot Kanal
+	Spot Healing	Nokta Düzeltme
+	Spot Healing Brush Tool	Nokta Düzeltme Fırçası Aracı
+	Spot:	Spot:
+	Sprayed Strokes	Püskürtülmüş Vuruşlar
+	Spread	Yayılma
+	Sprinkles	serpintiler
+	Square, 12 x 12	Kare, 12 x 12
+	Square, 5 x 5	Kare, 5 x 5
+	Squareness	Karelik
+	Squeeze	Sıkıştır
+	Srgb	sRGB
+	sRGB	sRGB
+	Stack Mode	Yığın Modu
+	Stagger	Sendeleme
+	Stamp Down	Aşağıya Damgala
+	Stamp Visible	Görünür Katmanları Damgala
+	Standard Deviation	Standart Sapma
+	Standard Screen Mode	Standart Ekran Modu
+	Star ratio	Yıldız oranı
+	Star Ratio:	Yıldız Oranı:
+	Stars	Yıldızlar
+	Start Recording	Kaydı Başlat
+	Start X	Başlangıç X
+	Start Y	Başlangıç Y
+	Starting serial	Başlangıç sıra numarası
+	Statistics…	İstatistikler…
+	Status Information	Durum Bilgileri
+	Std Dev:	Standart Sapma:
+	Step Backward	Geri Adım
+	Step by Step	Adım adım
+	Step Forward	İleri Adım
+	Step {step} is waiting for its dialog	{step}. adım iletişim kutusunu bekliyor
+	Stop Color	Durak Rengi
+	Stop For Errors	Hatalar İçin Durdur
+	Stop playing/recording	Oynatmayı/kaydetmeyi durdur
+	Stop Recording	Kaydı Durdur
+smartSvg	Stop syncing this Smart Object	Bu Akıllı Nesnenin eşitlemesini durdur
+	Stops	Duraklar
+	Straighten	Doğrult
+	Straighten Layer	Katmanı Doğrult
+	Straighten the image by drawing a line on it	Üzerine bir çizgi çizerek görüntüyü doğrultun
+	Strength:	Güç:
+	Stretch	Esnet
+	Strikethrough	Üstü çizili
+	Stroke Catch-up	Vuruş Yakalama
+	Stroke color	Kontur rengi
+	Stroke Detail	Vuruş Ayrıntısı
+	Stroke Direction	Vuruş Yönü
+	Stroke Length	Vuruş Uzunluğu
+	Stroke Path	Kontur Yolu
+	Stroke path with brush	Fırçayla kontur yolu
+	Stroke Pressure	Vuruş Basıncı
+	Stroke Size	Vuruş Boyutu
+	Stroke Width	Kontur Genişliği
+	Stroke:	Kontur:
+	Strokes	Vuruşlar
+	Strokes to remove: {n} (Enter applies, Esc cancels)	Kaldırılacak vuruşlar: {n} (Enter uygular, Esc iptal eder)
+	Stroke…	Kontur…
+	Strong	Güçlü
+	Structure:	Yapı:
+	Studio (Dark)	Stüdyo (Koyu)
+	Studio (Light)	Stüdyo (Açık)
+	Studio Light	Stüdyo Açık
+	Studio light	Stüdyo açık
+	Studio Light Theme	Stüdyo Açık Tema
+	Studio Theme	Stüdyo Teması
+	Style Options	Stil Seçenekleri
+	Style Options…	Stil Seçenekleri…
+	Style {name} saved	{name} stili kaydedildi
+	Style: Normal	Stil: Normal
+	Stylistic Alternates	Stilistik Alternatifler
+	Stylization	Stilizasyon
+	Stylized dabs from a history state	Bir geçmiş durumundan stilize benekler
+	Stylus Wheel	Kalem Tekerleği
+	Subject Distance	Konu Mesafesi
+	Subscript	Alt simge
+	Subtract from	Şundan çıkar:
+	Subtract from Sample	Örnekten Çıkar
+	Subtract from selection  ({key})	Seçimden çıkar ({key})
+	Subtract from selection  (⌥)	Seçimden çıkar (⌥)
+	Subtract Front Shape	Ön Şekli Çıkar
+	Subtract Mask from Selection	Maskeyi Seçimden Çıkar
+	Subtract Shapes at Overlap	Çakışan Şekilleri Hariç Tut
+	Suggestions:	Öneriler:
+	Summarize…	Özetle…
+	Summation	Toplama
+	Supplemental Categories	Tamamlayıcı Kategoriler
+	Surface Blur	Yüzey Bulanıklığı
+	Surface Blur…	Yüzey Bulanıklığı…
+smartSvg	SVG editor opened. Save the SVG to update this Smart Object.	SVG düzenleyicisi açıldı. Bu Akıllı Nesneyi güncellemek için SVG'yi kaydedin.
+	Swaps height and width	Yüksekliği ve genişliği değiştirir
+	Swash	Süslü Harfler
+	Switch between free transform and warp modes	Serbest dönüştürme ve bükme modları arasında geçiş yapın
+	Switch Foreground and Background Colors	Ön Plan ve Arka Plan Renklerini Değiştir
+	Switch Foreground and Background Colors (X)	Ön Plan ve Arka Plan Renklerini Değiştir (X)
+	Switch theme	Temayı değiştir
+	Switched to CPU rendering	CPU oluşturmaya geçildi
+	Symmetry Off	Simetri Kapalı
+	System Info	Sistem Bilgisi
+	System Info…	Sistem Bilgisi…
+	System title bar	Sistem başlık çubuğu
+	Tablet	Tablet
+	Take the shortcut from the other command and select it	Kısayolu diğer komuttan al ve o komutu seç
+	Targa Options	Targa Seçenekleri
+	Target Path	Hedef Yolu
+	Target X	Hedef X
+	Target Y	Hedef Y
+	Teal Orange	Turkuaz Turuncu
+	Technique	Teknik
+	Technology Previews	Teknoloji Önizlemeleri
+	Technology Previews…	Teknoloji Önizlemeleri…
+cameraRaw	Temperature	Sıcaklık
+	Tetrahedral	Dörtyüzlü
+	Text engine	Metin motoru
+	Text file	Metin dosyası
+	Text Layer	Metin Katmanı
+	Text Position:	Metin Konumu:
+	Text Replacement	Metin Değiştirme
+	Texture Coverage	Doku Kapsamı
+	Texture Each Tip	Her Uca Doku Uygula
+	Texturizer	Dokulaştırıcı
+	The active layer has no pixels here — turn on Sample All Layers or select a layer with pixels	Etkin katmanda burada piksel yok — Tüm Katmanları Örnekle seçeneğini açın veya piksel içeren bir katman seçin
+	The current gradient (pick one in Window › Gradients)	Geçerli degrade (Pencere › Degradeler'den birini seçin)
+	The document is closed	Belge kapatıldı
+	The document or selected layers changed. Please request deletion again.	Belge veya seçilen katmanlar değişti. Lütfen tekrar silme talebinde bulunun.
+	The document or Smart Filter changed. Reopen its dialog.	Belge veya Akıllı Filtre değişti. İletişim kutusunu yeniden açın.
+	The document “{name}” does not have an embedded {mode} profile.	'{name}' belgesinde gömülü bir {mode} profili yok.
+	The document “{name}” has an embedded color profile that does not match the current {mode} working space.	“{name}” belgesinin gömülü renk profili geçerli {mode} çalışma renk uzayıyla eşleşmiyor.
+	The document “{name}” may be damaged.	“{name}” belgesi hasarlı olabilir.
+	The fastest and the softest, with color fringing on fine detail.	En hızlı ve en yumuşak, ince ayrıntılarda renk saçağı.
+	The file could not be opened.	Dosya açılamadı.
+	The file could not be saved.	Dosya kaydedilemedi.
+	The frame is locked	Çerçeve kilitli
+	The frame is unavailable	Çerçeve kullanılamıyor
+	The GPU compositor is still being prepared	The GPU compositor is still being prepared
+	The GPU compositor wasn't used: {reason}	GPU birleştiricisi kullanılmadı: {reason}
+	The gradient the Gradient tool paints with	Degrade aracının boyadığı degrade
+	The History Brush source was deleted: set a new source in the History panel	Geçmiş fırçasının kaynağı silindi: Geçmiş panelinde yeni bir kaynak ayarlayın
+	The keyboard shortcut set was not imported: {error}	Klavye kısayol seti içe aktarılmadı: {error}
+	The layer or its mask changed. Drag the mask onto the Trash again.	Katman veya maskesi değişti. Maskeyi yeniden Çöp Kutusu'na sürükleyin.
+	The layers need {needed} of GPU memory and may hold {budget}, so edits that redraw the whole document do it on the CPU. Click to set GPU Memory.	Katmanların {needed} GPU belleğine ihtiyacı var ve en fazla {budget} kullanabilirler; bu yüzden tüm belgeyi yeniden çizen düzenlemeler bunu CPU'da yapar. GPU Belleği'ni ayarlamak için tıklayın.
+	The name in the save dialog was “{name}”.	Kaydetme penceresindeki ad '{name}' idi.
+	The path was discarded	Yol atıldı
+	The path was kept as the Work Path	Yol, Çalışma Yolu olarak korundu
+	The transform couldn't be applied.	Dönüştürme uygulanamadı.
+	There are too many sets: delete one first.	Çok fazla küme var: önce birini silin.
+	There is no color table to save.	Kaydedilecek renk tablosu yok.
+	There is no crop size or ratio to save	Kaydedilecek kırpma boyutu veya oranı yok
+	These settings aren't available in PhotoCraft yet.	Bu ayarlar henüz PhotoCraft'ta mevcut değildir.
+	Thin	İnce
+fontWeight	Thin	İnce
+	This document's layers need {needed} but may hold {budget}: whole-document redraws use the CPU	Bu belgenin katmanlarının {needed} belleğe ihtiyacı var ama en fazla {budget} kullanabilirler: tüm belgenin yeniden çizimi CPU'yu kullanır
+	This document's layers: {needed} of {budget} for layers	Bu belgenin katmanları: katmanlar için {budget} içinden {needed}
+	This redraw took {seconds} s on the CPU.	Bu yeniden çizim CPU'da {seconds} saniye sürdü.
+	Threshold Level	Eşik Düzeyi
+	Threshold…	Eşik…
+	Thumbnail Contents	Küçük Resim İçeriği
+	Thumbnail Size	Küçük Resim Boyutu
+	Thumbnail size (smallest: list)	Küçük resim boyutu (en küçük: liste)
+	TIFF Options	TIFF Seçenekleri
+	Tight Curl	Sıkı Kıvrım
+	Tight Long	Sıkı Uzun
+	Tight Medium	Sıkı Orta
+	Tight Short	Sıkı Kısa
+	Tile	Döşe
+	Tile All Horizontally	Tümünü Yatay Olarak Döşe
+	Tile All Vertically	Tümünü Dikey Olarak Döşe
+	Tiles	Fayans
+	Tiles…	Fayans…
+	Tilt Scale	Eğim Ölçeği
+	Tilt X	X Eğimi
+	Tilt Y	Y Eğimi
+	Tilt-Shift	Tilt-Shift
+	Tilt-Shift…	Tilt-Shift…
+	Timeline	Zaman Çizelgesi
+	Timing	Zamanlama
+cameraRaw	Tint	Renk Tonu
+	Tiny	Minik
+	Tiny Lens	Minik Mercek
+	Title	Title
+	Titling Alternates	Başlık Alternatifleri
+	To Center	Merkeze
+	To drop files, start PhotoCraft under XWayland: `{command}`	Dosyaları bırakmak için XWayland altında PhotoCraft'ı başlatın: `{command}`
+	To paste from other apps, start PhotoCraft under XWayland: `{command}`	Diğer uygulamalardan yapıştırmak için PhotoCraft'ı XWayland altında başlatın: `{command}`
+	Toggle count group visibility	Sayım grubu görünürlüğünü değiştir
+	Toggle Last State	Son Durumu Değiştir
+	Toggle reference point	Referans noktasını değiştir
+	Toggle text orientation	Metin yönünü değiştir
+	Toggle the Brush Settings panel  (F5)	Fırça Ayarları panelini aç/kapat (F5)
+	Toggle visibility	Görünürlüğü aç/kapat
+	Tone Curve	Ton Eğrisi
+	Tone Histogram	Ton Histogramı
+	Tone:	Ton:
+	Too many clone strokes: apply Vanishing Point first	Çok fazla klon darbesi: önce Kaybolma Noktası'nı uygulayın
+	Tool Options	Araç Seçenekleri
+	Tool Presets	Araç Ön Ayarları
+	Toolbar	Araç Çubuğu
+	Toolbar…	Araç Çubuğu…
+	Tools…	Araçlar…
+	Top Edges	Üst Kenarlar
+	Torn Edges	Yırtık Kenarlar
+	Total Ink	Toplam Mürekkep
+	Touch gestures	Dokunma hareketleri
+	Trace Contour	Konturu İzle
+	Trace Contour…	Konturu İzle…
+	Tracking	İzleme
+	Tracking (1/1000 em)	İzleme (1/1000 em)
+	Tracking presets	İzleme hazır ayarları
+	Traditional (72.27 points/inch)	Geleneksel (72,27 punto/inç)
+	Transfer	Aktarım
+	Transform Again on a Copy	Bir Kopyada Yeniden Dönüştür
+	Transform On Drop	Bırakınca Dönüştür
+	Transform Selection	Seçimi Dönüştür
+	Transform Symmetry	Simetriyi Dönüştür
+	Transformation	Dönüşüm
+	Transition	Geçiş
+	Transmission Reference	İletim Referansı
+	Transparency	Saydamlık
+	Transparency & Gamut	Saydamlık ve Gamut
+	Transparency & Gamut…	Saydamlık ve Gamut…
+	Transparency Threshold	Saydamlık Eşiği
+	Transparent	Saydam
+	Transparent (default)	Saydam (varsayılan)
+	Trap	Tuzak
+	Tree	Ağaç
+	Tree…	Ağaç…
+	Triangle Tool	Üçgen Aracı
+	Trilinear	Üç Doğrusal
+	Trim	Kırpma
+	Trim…	Kırp (Kenar)…
+	TrueType font	TrueType yazı tipi
+	Turn the prompt back on with Ask On Mismatch in Edit › Color Settings.	Soruyu Düzen › Renk Ayarları'ndaki Ask On Mismatch ile yeniden açabilirsiniz.
+	Twirl	Girdap
+	Twirl…	Girdap…
+	Type	Metin
+	Type Layer	Metin Katmanı
+	Type Options	Metin Seçenekleri
+	Type Styles	Metin Stilleri
+	Type units	Metin birimleri
+	Type…	Metin…
+	UI font size	Arayüz yazı tipi boyutu
+	UI scale	Kullanıcı arayüzü ölçeği
+	Ultra Bold	Ultra Kalın
+	Ultra Light	Ultra Hafif
+	Unaltered	değiştirilmemiş
+	Unavailable in this color mode	Bu renk modunda kullanılamaz
+	Uncoated CMYK	Kaplamasız CMYK
+	Undefined Areas	Tanımsız Alanlar
+	Underline	Altı çizili
+	Underlying Layer:	Alttaki Katman:
+	Underpainting	Alt boyama
+	Underwater	Sualtı
+	Undo Changes	Değişiklikleri Geri Al
+	Ungroup Layers	Katmanların Grubunu Çöz
+	Uniform	Tekdüze
+	Unite Shapes	Şekil Alanlarını Birleştir
+	Unite Shapes at Overlap	Şekil Alanlarını Kesiştir
+	Units & Rulers	Birimler ve Cetveller
+	Units & Rulers…	Birimler ve Cetveller…
+	Unix	Unix
+	Unlink Layer Mask	Katman Maskesinin Bağlantısını Kaldır
+	Unlink the mask from the layer	Maskenin katmanla bağlantısını kaldırın
+	Unlock	Kilidi Aç
+	Unlock: picking a preset replaces these settings	Kilidi aç: bir ön ayarın seçilmesi bu ayarların yerini alır
+	Unlocked	Kilitli değil
+	Unnamed {mode} profile	Adsız {mode} profili
+	Unsaved Changes	Kaydedilmemiş Değişiklikler
+	Unsharp Mask…	Keskinliği Azaltma Maskesi…
+	Unsupported file format	Desteklenmeyen dosya biçimi
+	Unsupported format	Desteklenmeyen biçim
+	Untagged {mode}	Etiketlenmemiş {mode}
+	Untitled	Adsız
+	Untitled-1	Adsız-1
+	Up	Up
+	Update All Modified Content	Değiştirilen Tüm İçeriği Güncelle
+	Update All Text Layers	Tüm Metin Katmanlarını Güncelle
+	Update Layer Comp	Katman Kompozisyonunu Güncelle
+	Update layer comp (visibility, position and appearance)	Katman kompozisyonunu güncelleyin (görünürlük, konum ve görünüm)
+	Update Modified Content	Değiştirilen İçeriği Güncelle
+	Update the current brush with these settings	Geçerli fırçayı bu ayarlarla güncelle
+@plural	Updated {n} linked smart object changed on disk|Updated {n} linked smart objects changed on disk	Diskte değişen {n} bağlantılı akıllı nesne güncellendi|Diskte değişen {n} bağlantılı akıllı nesne güncellendi
+smartSvg	Updates wait while another document or an editing dialog is active.	Başka bir belge veya düzenleme iletişim kutusu etkin olduğunda güncellemeler bekler.
+	Upper	Üst
+	Urgency	Aciliyet
+	URLs	URL'ler
+	Use	Kullan
+	Use additional plugins folder	Ek eklentiler klasörünü kullan
+	Use Classic Mode	Klasik Modu Kullan
+	Use Custom Color	Özel Renk Kullan
+	Use Default Masks on Fill Layers	Dolgu Katmanlarında Varsayılan Maskeleri Kullan
+	Use esc to commit	Onaylamak için Esc kullan
+	Use File › Open to open an image.	Bir görüntüyü açmak için Dosya › Aç'ı kullanın.
+	Use File › Open, or paste a copied image with {paste}.	Dosya › Aç'ı kullanın veya kopyalanan görüntüyü {paste} ile yapıştırın.
+	Use finite lengths and a positive pattern total	Sonlu uzunluklar ve pozitif bir desen toplamı kullanın
+	Use Global Light	Genel Işığı Kullan
+	Use gpu	GPU'yu kullan
+	Use Legacy	Eskiyi Kullan
+	Use legacy free transform	Eski serbest dönüştürmeyi kullan
+	Use Measurement Scale	Ölçüm Ölçeğini Kullan
+	Use Previous Layer to Create Clipping Mask	Kırpma Maskesi Oluşturmak İçin Önceki Katmanı Kullan
+	Use Selection In Source	Kaynaktaki Seçimi Kullan
+	Use Selection In Target	Hedefteki Seçimi Kullan
+	Use shift key for tool switch	Araç değiştirmek için Shift tuşunu kullan
+	Use tablet pressure	Tablet basıncını kullan
+	Use tablet pressure to change pen width	Kalem genişliğini değiştirmek için tablet basıncını kullanın
+	Use the embedded profile ({profile})	Gömülü profili kullanın ({profile})
+	Use:	Kullan:
+	Uses the foreground and background colors.	Ön plan ve arka plan renklerini kullanır.
+	Vanishing Point	Ufuk Noktası
+	Vanishing Point is not active	Ufuk Noktası etkin değil
+	Vanishing Point: click four corners to create a plane	Ufuk Noktası: düzlem oluşturmak için dört köşeye tıklayın
+	Vanishing Point…	Ufuk Noktası…
+	Variable Data Sets	Değişken Veri Kümeleri
+	Variable Data Sets…	Değişken Veri Kümeleri…
+	Variable font	Değişken yazı tipi
+	Variables bind a layer's visibility, text or pixels to a named data slot.	Değişkenler bir katmanın görünürlüğünü, metnini veya piksellerini adlandırılmış bir veri yuvasına bağlar.
+	Variance	Varyans
+	Vary round brush hardness on hud	HUD'da yuvarlak fırça sertliğini değiştir
+	Vector Mask	Vektör Maskesi
+	Vector Mask from Current Path	Geçerli Yoldan Vektör Maskesi
+	Vertical Centers	Dikey Merkezler
+	Vertical Only	Yalnızca Dikey
+	Vertical scale	Dikey ölçek
+	Vertical type	Dikey metin
+	Vertical Type Mask Tool	Dikey Metin Maskesi Aracı
+	Vertically	Dikey Olarak
+cameraRaw	Vibrance	Canlılık
+	Vibrance…	Canlılık…
+	Video	Video
+	Video Cache	Video Önbelleği
+	Video Frames to Layers	Video Karelerinden Katmanlara
+	Video Frames to Layers…	Video Karelerinden Katmanlara…
+	Video Layers	Video Katmanları
+	View menu	Menüyü görüntüle
+	View Mode	Görünüm Modu
+	View Options	Görünüm Seçenekleri
+	Vignette Amount	Vinyet Miktarı
+	Vignette Feather	Vinyet Geçiş Yumuşatma
+	Vignette Highlights	Vinyet Parlak Tonlar
+	Vignette Midpoint	Vinyet Orta Noktası
+	Vignette Roundness	Vinyet Yuvarlaklığı
+	Vignette Style	Vinyet Stili
+	Vignetting	Vinyet
+	Vine Color	Asma Rengi
+	Vine With Flowers	Çiçekli Asma
+	Vine With Leaves	Yapraklı Asma
+	Violent	Şiddet içeren
+	Violet, Orange	Menekşe, Turuncu
+	Visible	Görünür
+	Vulkan	Vulkan
+	W	W
+	W x H x Resolution	G x Y x Çözünürlük
+	Wait for the current job to finish.	Geçerli işin bitmesini bekleyin.
+	Wand	Değnek
+	Warm	Sıcak
+	Warming L B A	Isınma L B A
+	Warming81	Isınma81
+	Warming85	Isınma85
+	Warmth	Sıcaklık
+	Warp	Çarpıt
+	Warp Text	Metni Çarpıt
+	Warp Text…	Metni Çarpıt…
+	Warp:	Çarpıtma:
+	Water Paper	Su Kağıdı
+	Watercolor	Suluboya
+	Watercolour look: lighter interior, darker rims.	Suluboya görünümü: daha açık iç kısım, daha koyu kenarlar.
+	Wavelength Max	Maksimum Dalga Boyu
+	Wavelength Min	Minimum Dalga Boyu
+	Waves	Dalgalar
+	Web	Web
+	Web Color	Web Rengi
+	Web Color Sliders	Web Rengi Kaydırıcıları
+	Web Large	Web Büyük
+	Web Minimum	Web Minimumu
+	Web Most Common	Web En Yaygın
+	Web Photo Gallery…	Web Fotoğraf Galerisi…
+	Web Snap	Web Snap
+	Webp	WebP
+	WebP (lossless)	WebP (kayıpsız)
+	Weight:	Ağırlık:
+	Wet Edges	Islak Kenarlar
+	Wetness	ıslaklık
+	Wetness Jitter	Islaklık Titreşimi
+	White Balance: As Shot	Beyaz Dengesi: Çekildiği Gibi
+	White Clip	Beyaz Klip
+	White Matte	Beyaz Mat
+cameraRaw	Whites	Beyazlar
+	WIA Support	WIA Desteği
+	WIA Support…	WIA Desteği…
+	Wide Blurry	Geniş Bulanık
+	Wide Gamut RGB	Wide Gamut RGB
+	Wide Sharp	Geniş Keskin
+	Wind	Rüzgâr
+	Windows LCD	Windows LCD
+	Wind…	Rüzgâr…
+	With GPU Memory set to Automatic, this also limits the GPU layer budget. That budget is capped at one quarter of installed RAM and, when known, three eighths of the graphics card's memory, with a 512 MB minimum. Raising this limit beyond those caps does not increase the GPU budget.	GPU Belleği Otomatikken GPU katman bütçesini de sınırlar. Tavan, RAM’in dörtte biri ve biliniyorsa kart belleğinin sekizde üçü, en az 512 MB. Sınırı yükseltmek GPU bütçesini artırmaz.
+	Word Spacing	Kelime Aralığı
+	Work Path	Çalışma Yolu
+	Working	Çalışma
+	Working Black Plate	Çalışma Siyah Plakası
+	Working CMY Plates	Çalışma CMY Plakaları
+	Working CMYK	Çalışma CMYK'si
+	Working Cyan Plate	Çalışma Camgöbeği Plakası
+	Working Gray Plate	Çalışma Gri Plakası
+	Working Magenta Plate	Çalışma Macenta Plakası
+	Working Space	Çalışma Renk Uzayı
+	Working Spaces	Çalışma Renk Uzayları
+	Working Yellow Plate	Çalışma Sarı Plakası
+	Working: {working}	Çalışma renk uzayı: {working}
+	Working…	Çalışıyor…
+	Workspace…	Çalışma alanı…
+	World ready	Dünya dili uyumlu (World-Ready)
+	Wrap	Sarma
+	Write xmp sidecars	XMP yan dosyalarını yaz
+	X11	X11
+	XOR	XOR
+cameraRaw	Yellow	Sarı
+	Yellow  ·  Blue	Sarı · Mavi
+	Yellows	Sarılar
+	Your keyboard shortcut set {set} is in use here: {n} shortcuts differ from the defaults. Edit › Keyboard Shortcuts shows them; Reset All to Defaults undoes this.	{set} klavye kısayol setiniz burada kullanılıyor: {n} kısayol varsayılanlardan farklı. Düzenle › Klavye Kısayolları bunları gösterir; Tümünü Varsayılanlara Sıfırla bu işlemi geri alır.
+	ZigZag	Zikzak
+	Zigzag	Zikzak
+	ZigZag…	Zikzak…
+	ZIP	ZIP
+	Zoom	Yakınlaştır
+	Zoom clicked point to center	Tıklanan noktayı merkeze yakınlaştır
+	Zoom resizes windows	Yakınlaştırma pencereleri yeniden boyutlandırır
+	Zoom with scroll wheel	Kaydırma tekerleği ile yakınlaştırma
+	Zoom with trackpad pinch	Dokunmatik yüzeyde sıkıştırarak yakınlaştır
+	{added}, {removed} subtracted	{added}, {removed} çıkarıldı
+	{file} is not a style library (.asl)	{file} bir stil kitaplığı değil (.asl)
+	{key} to subtract	{key} çıkarmak için
+	{key}-click to set the source	Kaynağı ayarlamak için {key} tuşuna basarak tıklayın
+	{label} is writing the file and can no longer be canceled	{label} dosyayı yazıyor ve artık iptal edilemez
+	{message} ({note})	{message} ({note})
+	{mode} Color · {bits} bit	{mode} Renk · {bits} bit
+	{name} (Photoshop)	{name} (Photoshop)
+	{name} can't keep everything in this document	{name} bu belgedeki her şeyi koruyamaz
+	{name} options	{name} seçenekleri
+	{name} Properties	{name} Özellikleri
+	{name} was changed by another app after it was opened or saved here.	{name}, burada açıldıktan veya kaydedildikten sonra başka bir uygulama tarafından değiştirildi.
+@plural	{n} action file loaded|{n} action files loaded	{n} eylem dosyası yüklendi|{n} eylem dosyası yüklendi
+@plural	{n} action|{n} actions	{n} eylem|{n} eylem
+	{n} commands are not in PhotoCraft.	{n} komut PhotoCraft'ta yok.
+@plural	{n} file could not be loaded: {errors}|{n} files could not be loaded: {errors}	{n} dosya yüklenemedi: {errors}|{n} dosya yüklenemedi: {errors}
+@plural	{n} layer recorded by this comp was deleted. Update the comp, or clear the warning.|{n} layers recorded by this comp were deleted. Update the comp, or clear the warning.	Bu kompozisyonun kaydettiği {n} katman silindi. Kompozisyonu güncelleyin veya uyarıyı temizleyin.|Bu kompozisyonun kaydettiği {n} katman silindi. Kompozisyonu güncelleyin veya uyarıyı temizleyin.
+@plural	{n} layer|{n} layers	{n} katman|{n} katman
+	{n} of {max} sample points	{n} / {max} örnek nokta
+@plural	{n} plane|{n} planes	{n} düzlem|{n} düzlem
+@plural	{n} preset|{n} presets	{n} ön ayar|{n} ön ayar
+@plural	{n} sample point removed|{n} sample points removed	{n} örnek nokta kaldırıldı|{n} örnek nokta kaldırıldı
+@plural	{n} sample|{n} samples	{n} örnek|{n} örnek
+@plural	{n} slice|{n} slices	{n} dilim|{n} dilim
+@plural	{n} step has no PhotoCraft equivalent yet|{n} steps have no PhotoCraft equivalent yet	{n} adımın PhotoCraft’ta henüz karşılığı yok|{n} adımın PhotoCraft’ta henüz karşılığı yok
+@plural	{n} step with no Photoshop equivalent left out|{n} steps with no Photoshop equivalent left out	Photoshop karşılığı olmayan {n} adım atlandı|Photoshop karşılığı olmayan {n} adım atlandı
+	{path}: the path is not valid Unicode; rename the file and open it again.	{path}: yol geçerli bir Unicode değil; dosyayı yeniden adlandırın ve tekrar açın.
+	{path}: the path is not valid Unicode; save under another name.	{path}: yol geçerli bir Unicode değil; başka bir adla kaydedin.
+	{set} (modified)	{set} (değiştirildi)
+	{set} from {file} replaced the one from {earlier}	{file} dosyasındaki {set} kümesi, {earlier} dosyasındakinin yerini aldı
+	{shortcut} is reserved by the system and can't be assigned.	{shortcut} sistem tarafından ayrılmıştır ve atanamaz.
+	{size} (was {old})	{size} (önceki: {old})
+@plural	{warning} (+{n} more brush preset warning)|{warning} (+{n} more brush preset warnings)	{warning} (+{n} fırça ön ayarı uyarısı daha)|{warning} (+{n} fırça ön ayarı uyarısı daha)
+@plural	{what} with {n} warning|{what} with {n} warnings	{what}, {n} uyarı ile|{what}, {n} uyarı ile
+	{w} px x {h} px ({ppi} ppi)	{w} px x {h} px ({ppi} ppi)
+	{w} {unit} x {h} {unit} ({ppi} ppi)	{w} {unit} x {h} {unit} ({ppi} ppi)
+	{zoom}%	%{zoom}
+	“{name}” already exists. Replace it?	'{name}' zaten var. Değiştirilsin mi?
+	…and {n} more	…ve {n} daha
+	↑↓ navigate   {key} run   esc close	↑↓ gezin {key} çalıştır esc kapat
+	↑↓ navigate   ↵ run   esc close	↑↓ gezin ↵ çalıştır esc kapat

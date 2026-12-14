@@ -542,13 +542,8 @@ impl CosKernel {
     }
 }
 
-/// Select › Modify › Feather: Gaussian blur of the mask with `σ = radius`, the kernel truncated
-/// at `⌈3σ⌉` and normalized, zero beyond the canvas. Photoshop's feather radius is the Gaussian's
-/// σ (measured on Photoshop 27.11; the same mapping the mask feather uses, fitted on the
-/// psd-tools corpus in `photocraft_compose::masks::feather_sigma`). It was `radius / 2`: half
-/// as wide as Photoshop's.
-pub(crate) fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
-    let n = w.saturating_mul(h);
+/// The feather's Gaussian σ, capped at [`MAX_SIGMA`]. Below 0.1 the feather leaves the mask as it is.
+fn feather_sigma(radius: f32) -> f32 {
     let sigma = if radius.is_finite() {
         radius.max(0.0)
     } else if radius > 0.0 {
@@ -556,11 +551,50 @@ pub(crate) fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
     } else {
         0.0
     };
+    if (0.1..1.0).contains(&sigma) {
+        // Fit the sampled Gaussian's edge coverage to the 0.2 and 0.5 px measurements
+        // (#18108). The mapping increases smoothly to the existing 1 px endpoint.
+        sigma.powf(0.57)
+    } else {
+        sigma.min(MAX_SIGMA)
+    }
+}
+
+/// How far [`feather`] spreads, in pixels: its kernel's truncation radius `⌈3σ⌉`, or 0 when it
+/// leaves the mask as it is. Samples farther than this from every nonzero sample stay 0.
+pub(crate) fn feather_reach(radius: f32) -> usize {
+    gaussian_reach(feather_sigma(radius))
+}
+
+fn gaussian_reach(sigma: f32) -> usize {
+    if sigma < 0.1 { 0 } else { (sigma * 3.0).ceil() as usize }
+}
+
+/// Select › Modify › Feather: Gaussian blur of the mask, normalized and truncated at `⌈3σ⌉`,
+/// with zero coverage beyond the canvas. Use the requested radius as σ from 1 px onward.
+pub(crate) fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
+    gaussian_feather(m, w, h, feather_sigma(radius), (2.0..=20.0).contains(&radius))
+}
+
+fn paint_feather_sigma(radius: f32) -> f32 {
+    // Paint uses the requested sigma even if selection feathering calibrates its radius.
+    if radius.is_nan() { 0.0 } else { radius.clamp(0.0, MAX_SIGMA) }
+}
+
+pub(crate) fn paint_feather_reach(radius: f32) -> usize {
+    gaussian_reach(paint_feather_sigma(radius))
+}
+
+pub(crate) fn paint_feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
+    gaussian_feather(m, w, h, paint_feather_sigma(radius), false)
+}
+
+fn gaussian_feather(m: &[f32], w: usize, h: usize, sigma: f32, trim_fringe: bool) -> Vec<f32> {
+    let n = w.saturating_mul(h);
     if sigma < 0.1 || m.len() != n || n == 0 {
         return m.to_vec();
     }
-    let sigma = sigma.min(MAX_SIGMA);
-    let r = (sigma * 3.0).ceil() as usize;
+    let r = gaussian_reach(sigma);
     let Some(b) = nonzero_bounds(m, w, h) else {
         return m.to_vec();
     };
@@ -581,11 +615,31 @@ pub(crate) fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
     });
     // Columns, a strip of columns at a time.
     let rows = Rows { tmp: &tmp, gw, bh: b.h(), off: b.y0 - win.y0, gh };
-    let res = strips(gw, |c0, sw| kv.strip(&rows, c0, sw));
+    let res = strips(gw, |c0, sw| {
+        let mut strip = kv.strip(&rows, c0, sw);
+        if trim_fringe {
+            // Remove only the newly spread fringe below roughly one stored selection level.
+            // Keep existing faint input coverage and leave the convolution and its reach intact.
+            const FRINGE: f32 = 0.96 / 255.0;
+            for (y, row) in strip.chunks_exact_mut(sw).enumerate() {
+                let start = (win.y0 + y) * w + win.x0 + c0;
+                for (v, &before) in row.iter_mut().zip(&m[start..start + sw]) {
+                    if before == 0.0 && *v < FRINGE {
+                        *v = 0.0;
+                    }
+                }
+            }
+        }
+        strip
+    });
     drop(tmp);
     // Rounding residue of the sliding sums is not coverage.
     assemble(&res, win, w, h, 0.0, |v| if v.abs() < 1e-7 { 0.0 } else { v })
 }
+
+#[cfg(test)]
+#[path = "selection/feather_bounds_tests.rs"]
+mod feather_bounds_tests;
 
 #[cfg(test)]
 mod tests {
@@ -635,28 +689,31 @@ mod tests {
             let k: Vec<f32> = (-r..=r).map(|i| (-(i * i) as f32 / (2.0 * sigma * sigma)).exp()).collect();
             let s: f32 = k.iter().sum();
             let k: Vec<f32> = k.iter().map(|v| v / s).collect();
+            // Keep the full kernel's normalization and visit only the taps inside the canvas.
+            let reach = r as usize;
             let mut tmp = vec![0.0f32; m.len()];
             for y in 0..h {
+                let row = &m[y * w..(y + 1) * w];
                 for x in 0..w {
+                    let left = x.saturating_sub(reach);
+                    let right = x.saturating_add(reach + 1).min(w);
+                    let first_weight = reach - (x - left);
                     let mut a = 0.0;
-                    for (i, kv) in k.iter().enumerate() {
-                        let xx = x as i64 + i as i64 - r;
-                        if xx >= 0 && xx < w as i64 {
-                            a += m[y * w + xx as usize] * kv;
-                        }
+                    for (&value, &weight) in row[left..right].iter().zip(&k[first_weight..]) {
+                        a += value * weight;
                     }
                     tmp[y * w + x] = a;
                 }
             }
             let mut out = vec![0.0f32; m.len()];
             for y in 0..h {
+                let top = y.saturating_sub(reach);
+                let bottom = y.saturating_add(reach + 1).min(h);
+                let first_weight = reach - (y - top);
                 for x in 0..w {
                     let mut a = 0.0;
-                    for (i, kv) in k.iter().enumerate() {
-                        let yy = y as i64 + i as i64 - r;
-                        if yy >= 0 && yy < h as i64 {
-                            a += tmp[yy as usize * w + x] * kv;
-                        }
+                    for (yy, &weight) in (top..bottom).zip(&k[first_weight..]) {
+                        a += tmp[yy * w + x] * weight;
                     }
                     out[y * w + x] = a;
                 }
@@ -715,7 +772,7 @@ mod tests {
         for (w, h, seed) in [(97, 61, 1), (40, 150, 2), (13, 7, 3)] {
             for (kind, m) in masks(w, h, seed) {
                 for radius in [0.1, 0.3, 1.0, 2.5, 8.0, 9.0, 17.0, 25.0, 50.0, 120.0, 1000.0] {
-                    let d = max_diff(&feather(&m, w, h, radius), &oracle::feather(&m, w, h, radius));
+                    let d = max_diff(&feather(&m, w, h, radius), &oracle::feather(&m, w, h, feather_sigma(radius)));
                     assert!(d <= 1.0 / 255.0, "{kind} {w}x{h} r {radius}: {d}");
                 }
             }
@@ -794,6 +851,26 @@ mod tests {
         }
         assert_eq!(feather(&dot, 50, 41, 5.0).len(), dot.len());
         assert_eq!(smooth(&dot, 49, 40, 5.0).len(), dot.len());
+    }
+
+    #[test]
+    fn paint_feather_uses_the_original_gaussian_and_bounds() {
+        let (w, h) = (17, 17);
+        let mut mask = vec![0.0; w * h];
+        mask[8 * w + 8] = 1.0;
+        for radius in [0.09, 0.2, 0.5, 2.0] {
+            let paint = paint_feather(&mask, w, h, radius);
+            assert!(max_diff(&paint, &oracle::feather(&mask, w, h, radius)) < 1e-6, "radius {radius}");
+        }
+        for radius in [f32::NAN, f32::NEG_INFINITY, -1.0, 0.09] {
+            assert_eq!(paint_feather_reach(radius), 0);
+            assert_eq!(paint_feather(&mask, w, h, radius), mask);
+        }
+        assert_eq!(paint_feather_reach(0.2), 1);
+        assert_eq!(paint_feather_reach(20.5), 62);
+        assert_eq!(paint_feather_reach(f32::INFINITY), paint_feather_reach(MAX_SIGMA));
+        assert_eq!(paint_feather_reach(MAX_SIGMA * 2.0), paint_feather_reach(MAX_SIGMA));
+        assert_eq!(paint_feather(&mask, w + 1, h, 2.0), mask);
     }
 
     /// Timings on a 24 MP ellipse (run with `--release -- --ignored --nocapture`).

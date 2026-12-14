@@ -117,4 +117,5 @@ CLAUDE.md
 /native/
 /third_party/photocraft/target/
 /third_party/photocraft/docs/brand/
+!/third_party/photocraft/crates/algo/data/
 /src/backend_v2/static/photocraft/

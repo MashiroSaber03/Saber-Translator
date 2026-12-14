@@ -1,10 +1,11 @@
-//! Photocraft's type engine.
+//! PhotoCraft's type engine.
 //!
 //! * [`fonts::FontDb`]: bundled fonts (Inter, JetBrains Mono; always available, including on the
 //!   web), optional system fonts from platform directory scans plus Fontconfig's Linux file list,
 //!   user font data, TrueType collections, PostScript-name lookup. Builds made with the optional
 //!   craft-fonts input
-//!   (`CRAFT_FONTS_DIR`, see [`craft_fonts`]) also carry its Japanese fonts as fallbacks.
+//!   (`CRAFT_FONTS_DIR`, see [`craft_fonts`]) also carry its fonts of every script (a single-face
+//!   file under its manifest family name); the ones the fallback lists name are fallbacks.
 //! * [`layout`]: shaping and line layout with [parley] (HarfRust shaping, bidi, line breaking),
 //!   point and paragraph (box) text, per-run styles, Photoshop leading/indent/spacing rules.
 //! * [`render`]: anti-aliased rasterization (exact-area accumulation, f32 coverage) into a
@@ -16,29 +17,39 @@
 #![forbid(unsafe_code)]
 #![deny(clippy::unwrap_used, clippy::expect_used, clippy::panic, clippy::unimplemented, clippy::todo, clippy::unreachable)]
 
+pub mod area;
 pub mod cjk;
+mod color_glyphs;
 mod comic;
 pub mod craft_fonts;
-pub mod engine_data;
+mod digits;
+#[cfg(test)]
+mod digits_tests;
+mod embolden;
+// The EngineData syntax of type layers is PSD format code: it lives in craft-psd.
+pub use craft_psd::engine_data;
+pub mod font_class;
 pub mod fonts;
 pub mod glyphs;
 pub mod layout;
 mod mojikumi;
 pub mod optical;
 pub mod psd;
+mod psd_path;
 pub mod psd_styles;
 pub mod raster;
 pub mod render;
 pub mod scripts;
 pub mod served;
 pub mod spell;
-mod vertical;
+pub(crate) use layout::vertical;
 pub mod warp;
 
 use photocraft_color::PixelFormat;
 use photocraft_doc::TextLayer;
 
 pub use craft_fonts::{CRAFT_FONTS, CraftFont};
+pub use font_class::{FamilyTraits, FontClass, FontFormat};
 pub use fonts::{FaceInfo, FontDb, ResolvedFont};
 pub use layout::{
     ClusterInfo, LineInfo, PlacedGlyph, TextLayout, byte_index, char_index, hit_char, line_edge, line_index, line_step, text_point_inside, word_boundary,
@@ -95,7 +106,7 @@ impl TextEngine {
             acc += r.len;
             at < acc
         })?;
-        let em = style_run.style.size_pt * if dpi > 0.0 { dpi / 72.0 } else { 1.0 };
+        let em = style_run.style.size_pt * if dpi.is_finite() && dpi > 0.0 { dpi / 72.0 } else { 1.0 };
         if em.is_nan() || em <= 0.0 {
             return None;
         }
@@ -139,6 +150,22 @@ impl TextEngine {
         layer.cache = Some(r.surface);
         r.rect
     }
+
+    /// Registers font bytes (for example a font embedded in an imported PDF) for later layout.
+    /// Returns the family names the font provides, best first.
+    pub fn register_font_data(&mut self, bytes: Vec<u8>) -> Vec<String> {
+        self.fonts.register_font_data(bytes)
+    }
+
+    /// [`Self::register_font_data`] under `family`, which cannot shadow an installed family.
+    pub fn register_font_data_as(&mut self, bytes: Vec<u8>, family: &str) -> Vec<String> {
+        self.fonts.register_font_data_as(bytes, family)
+    }
+
+    /// Whether `family` is available to this engine.
+    pub fn has_family(&mut self, family: &str) -> bool {
+        self.fonts.has_family(family)
+    }
 }
 
 static SHARED: warm::Warm<std::sync::Mutex<TextEngine>> = warm::Warm::new();
@@ -146,7 +173,20 @@ static SHARED: warm::Warm<std::sync::Mutex<TextEngine>> = warm::Warm::new();
 /// Whether [`shared`] scans the installed fonts (native builds, outside tests, unless
 /// `PHOTOCRAFT_NO_SYSTEM_FONTS` is set). Without the scan it is cheap to build.
 fn uses_system_fonts() -> bool {
-    cfg!(not(target_arch = "wasm32")) && !cfg!(test) && std::env::var_os("PHOTOCRAFT_NO_SYSTEM_FONTS").is_none()
+    scans_system_fonts(cfg!(not(target_arch = "wasm32")) && !cfg!(test), |name| std::env::var_os(name).is_some())
+}
+
+/// [`uses_system_fonts`] for a native build outside this crate's own tests (`native`) and the
+/// environment variables that are set (`set`).
+///
+/// `cfg!(test)` only covers this crate's tests: every other crate's test binaries link this crate
+/// as a normal dependency. Test processes run by cargo-nextest (`NEXTEST` set; CI runs every test
+/// that way) skip the scan as well. Each test is its own process there, so the background scan
+/// (on Windows also a `reg.exe` child for the UI locale) would repeat thousands of times beside
+/// the GPU tests, and tests would depend on the fonts the machine has installed (#15377). Tests
+/// that want installed fonts build their own engine with [`TextEngine::with_system_fonts`].
+fn scans_system_fonts(native: bool, set: impl Fn(&str) -> bool) -> bool {
+    native && !set("PHOTOCRAFT_NO_SYSTEM_FONTS") && !set("NEXTEST")
 }
 
 fn new_shared() -> std::sync::Mutex<TextEngine> {
@@ -307,6 +347,10 @@ mod warm {
     }
 }
 
+#[cfg(test)]
+mod baseline_shift_caret_tests;
+#[cfg(test)]
+mod color_tests;
 #[cfg(test)]
 mod tests;
 #[cfg(test)]

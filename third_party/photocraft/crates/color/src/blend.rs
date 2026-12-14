@@ -1,13 +1,13 @@
 //! Photoshop and Paint.NET blend modes (scalar reference implementation).
 //!
 //! Formulas follow the public PDF / ISO 32000-2 and W3C Compositing definitions,
-//! with Photoshop's variants where they differ (Soft Light, Hard Mix, Darker/Lighter Color,
+//! with Photoshop's variants where they differ (Hard Mix, Darker/Lighter Color,
 //! Linear Burn/Dodge, Vivid/Linear/Pin Light, Subtract, Divide). This is the CPU reference
 //! that the GPU kernels must match.
 
 use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Hash, Serialize, Deserialize, craft_ui_macros::PlainData)]
 pub enum BlendMode {
     /// Groups only: children blend directly into the group's backdrop.
     PassThrough,
@@ -46,7 +46,70 @@ pub enum BlendMode {
     PaintNetColorDodge,
 }
 
+/// Parse legacy command names and labels, retaining their case and punctuation tolerance.
+pub fn parse_blend(s: &str) -> Option<BlendMode> {
+    fn normalize(value: &str) -> String {
+        value.to_ascii_lowercase().replace([' ', '_', '-', '(', ')'], "")
+    }
+    static ALIASES: std::sync::OnceLock<std::collections::HashMap<String, BlendMode>> = std::sync::OnceLock::new();
+    let aliases = ALIASES.get_or_init(|| {
+        let mut aliases = std::collections::HashMap::new();
+        for mode in std::iter::once(BlendMode::PassThrough).chain(BlendMode::layer_modes()) {
+            aliases.entry(normalize(mode.label())).or_insert(mode);
+            aliases.entry(normalize(&format!("{mode:?}"))).or_insert(mode);
+        }
+        aliases
+    });
+    aliases.get(&normalize(s)).copied()
+}
+
 impl BlendMode {
+    /// Stable key used by the Layers panel.
+    pub fn key(self) -> &'static str {
+        match self {
+            Self::PassThrough => "passthrough",
+            Self::Normal => "normal",
+            Self::Dissolve => "dissolve",
+            Self::Darken => "darken",
+            Self::Multiply => "multiply",
+            Self::ColorBurn => "colorburn",
+            Self::LinearBurn => "linearburn",
+            Self::DarkerColor => "darkercolor",
+            Self::Lighten => "lighten",
+            Self::Screen => "screen",
+            Self::ColorDodge => "colordodge",
+            Self::LinearDodge => "lineardodgeadd",
+            Self::LighterColor => "lightercolor",
+            Self::Overlay => "overlay",
+            Self::SoftLight => "softlight",
+            Self::HardLight => "hardlight",
+            Self::VividLight => "vividlight",
+            Self::LinearLight => "linearlight",
+            Self::PinLight => "pinlight",
+            Self::HardMix => "hardmix",
+            Self::Difference => "difference",
+            Self::Exclusion => "exclusion",
+            Self::Subtract => "subtract",
+            Self::Divide => "divide",
+            Self::Hue => "hue",
+            Self::Saturation => "saturation",
+            Self::Color => "color",
+            Self::Luminosity => "luminosity",
+            Self::Reflect => "reflect",
+            Self::Glow => "glow",
+            Self::Negation => "negation",
+            Self::Xor => "xor",
+            Self::PaintNetColorBurn => "colorburnpaint.net",
+            Self::PaintNetColorDodge => "colordodgepaint.net",
+        }
+    }
+
+    /// Resolve a canonical Layers panel key.
+    pub fn from_key(key: &str) -> Option<Self> {
+        static MODES: std::sync::OnceLock<std::collections::HashMap<&'static str, BlendMode>> = std::sync::OnceLock::new();
+        MODES.get_or_init(|| std::iter::once(Self::PassThrough).chain(Self::layer_modes()).map(|mode| (mode.key(), mode)).collect()).get(key).copied()
+    }
+
     /// Paint.NET modes without an exact Photoshop equivalent.
     pub const PAINT_NET_MODES: [BlendMode; 6] = [Self::Reflect, Self::Glow, Self::Negation, Self::Xor, Self::PaintNetColorBurn, Self::PaintNetColorDodge];
 
@@ -183,10 +246,81 @@ pub fn blend_channel(mode: BlendMode, cb: f32, cs: f32) -> f32 {
 
 /// [`blend_channel`] for 32-bit float documents, whose values may exceed 1: Linear Dodge (Add)
 /// and Divide don't clip at 1 there (Photoshop's 32-bit Add is how light is added in HDR), only
-/// at `f32::MAX`, so they stay finite. Every other mode is [`blend_channel`].
+/// at `f32::MAX`, so they stay finite. Nonfinite results from finite inputs are retried in F64
+/// and saturated to the signed F32 range. Ordinary finite F32 results keep their rounding;
+/// Multiply also uses signed finite saturation for coverage-compositing callers.
 #[inline]
 pub fn blend_channel_hdr(mode: BlendMode, cb: f32, cs: f32) -> f32 {
-    channel(mode, cb, cs, f32::MAX)
+    let out = channel(mode, cb, cs, f32::MAX);
+    if !out.is_finite() && cb.is_finite() && cs.is_finite() {
+        return channel_hdr_wide(mode, cb, cs);
+    }
+    out
+}
+
+#[cold]
+/// Reevaluate an overflowing separable blend in F64 before bounding its signed F32 result.
+fn channel_hdr_wide(mode: BlendMode, cb: f32, cs: f32) -> f32 {
+    let (b, s) = (f64::from(cb), f64::from(cs));
+    let hard_light = |b: f64, s: f64| {
+        if s <= 0.5 {
+            b * 2.0 * s
+        } else {
+            let s = 2.0 * s - 1.0;
+            b + (1.0 - b) * s
+        }
+    };
+    let out = match mode {
+        BlendMode::Screen => b + s - b * s,
+        BlendMode::LinearBurn => (b + s - 1.0).max(0.0),
+        BlendMode::LinearDodge => b + s,
+        BlendMode::Overlay => hard_light(s, b),
+        BlendMode::HardLight => hard_light(b, s),
+        BlendMode::SoftLight => {
+            if s <= 0.5 {
+                b + (1.0 - 2.0 * s) * (b * b - b)
+            } else {
+                let backdrop = b.max(0.0);
+                let d = if backdrop <= 0.25 { ((16.0 * backdrop - 12.0) * backdrop + 4.0) * backdrop } else { backdrop.sqrt() };
+                if d == b { b } else { 2.0 * b * (1.0 - s) + d * (2.0 * s - 1.0) }
+            }
+        }
+        BlendMode::PinLight => {
+            if s <= 0.5 {
+                b.min(2.0 * s)
+            } else {
+                b.max(2.0 * s - 1.0)
+            }
+        }
+        BlendMode::Difference => (b - s).abs(),
+        BlendMode::Exclusion => b * (1.0 - 2.0 * s) + s,
+        BlendMode::Subtract => (b - s).max(0.0),
+        BlendMode::Divide => {
+            if s <= 0.0 {
+                if b <= 0.0 { 0.0 } else { 1.0 }
+            } else {
+                b / s
+            }
+        }
+        BlendMode::Negation => 1.0 - (1.0 - b - s).abs(),
+        BlendMode::PaintNetColorBurn => {
+            if s <= 0.0 {
+                0.0
+            } else {
+                (1.0 - (1.0 - b) / s).max(0.0)
+            }
+        }
+        BlendMode::PaintNetColorDodge => {
+            if s >= 1.0 {
+                1.0
+            } else {
+                (b / (1.0 - s)).min(1.0)
+            }
+        }
+        // The remaining scalar formulas already produce finite output for finite inputs.
+        _ => f64::from(channel(mode, cb, cs, f32::MAX)),
+    };
+    out.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32
 }
 
 /// `B(cb, cs)` with Linear Dodge and Divide clipped at `hi` (1 at integer depths).
@@ -195,7 +329,7 @@ fn channel(mode: BlendMode, cb: f32, cs: f32, hi: f32) -> f32 {
     match mode {
         BlendMode::Normal | BlendMode::Dissolve | BlendMode::PassThrough => cs,
         BlendMode::Darken => cb.min(cs),
-        BlendMode::Multiply => cb * cs,
+        BlendMode::Multiply => (cb * cs).clamp(-f32::MAX, f32::MAX),
         BlendMode::ColorBurn => color_burn(cb, cs),
         BlendMode::LinearBurn => (cb + cs - 1.0).max(0.0),
         BlendMode::Lighten => cb.max(cs),
@@ -323,10 +457,19 @@ fn hard_light(cb: f32, cs: f32) -> f32 {
     }
 }
 
-/// Photoshop's Soft Light (differs from the W3C/PDF definition in the upper half).
+/// Photoshop's Soft Light: the W3C/PDF curve. In the upper half (`cs > 0.5`) the backdrop moves
+/// towards `D(cb)`, which is `sqrt(cb)` above a quarter and the cubic `((16·cb − 12)·cb + 4)·cb`
+/// below it; with `sqrt` throughout, dark backdrops came out up to 20 levels too light (#8804,
+/// measured on psd-tools `blend-modes/rgb-blend-modes.psd`).
 #[inline]
 fn soft_light_ps(cb: f32, cs: f32) -> f32 {
-    if cs <= 0.5 { 2.0 * cb * cs + cb * cb * (1.0 - 2.0 * cs) } else { 2.0 * cb * (1.0 - cs) + cb.max(0.0).sqrt() * (2.0 * cs - 1.0) }
+    if cs <= 0.5 {
+        2.0 * cb * cs + cb * cb * (1.0 - 2.0 * cs)
+    } else {
+        let b = cb.max(0.0);
+        let d = if b <= 0.25 { ((16.0 * b - 12.0) * b + 4.0) * b } else { b.sqrt() };
+        2.0 * cb * (1.0 - cs) + d * (2.0 * cs - 1.0)
+    }
 }
 
 // ---- non-separable helpers (W3C Compositing Level 1) ----
@@ -429,7 +572,72 @@ pub fn blend_rgb_within(mode: BlendMode, cb: [f32; 3], cs: [f32; 3], top: f32) -
 /// [`blend_rgb`] for 32-bit float documents: separable modes use [`blend_channel_hdr`], and the
 /// non-separable ones keep values above 1 ([`blend_rgb_within`] at `f32::MAX`).
 pub fn blend_rgb_hdr(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
-    if mode.is_separable() { std::array::from_fn(|i| blend_channel_hdr(mode, cb[i], cs[i])) } else { blend_rgb_within(mode, cb, cs, f32::MAX) }
+    if mode.is_separable() {
+        return std::array::from_fn(|i| blend_channel_hdr(mode, cb[i], cs[i]));
+    }
+    let out = blend_rgb_within(mode, cb, cs, f32::MAX);
+    if out.iter().all(|v| v.is_finite()) || cb.iter().chain(&cs).any(|v| !v.is_finite()) {
+        return out;
+    }
+    nonseparable_hdr_wide(mode, cb, cs)
+}
+
+/// Only replay overflowing finite inputs. A shared F32 normalization can erase a tiny
+/// source's hue; raw F32 inputs and these helpers' products fit safely in F64.
+#[cold]
+fn nonseparable_hdr_wide(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
+    /// Compute the nonseparable blend luminance directly from wide RGB channels.
+    fn lum(c: [f64; 3]) -> f64 {
+        0.3 * c[0] + 0.59 * c[1] + 0.11 * c[2]
+    }
+    /// Measure wide RGB saturation as the distance between its largest and smallest channels.
+    fn sat(c: [f64; 3]) -> f64 {
+        c[0].max(c[1]).max(c[2]) - c[0].min(c[1]).min(c[2])
+    }
+    /// Rescale wide RGB saturation while preserving channel order and placing the minimum channel at zero.
+    fn set_sat(c: [f64; 3], s: f64) -> [f64; 3] {
+        let mut idx = [0usize, 1, 2];
+        idx.sort_by(|&a, &b| c[a].total_cmp(&c[b]));
+        let (imin, imid, imax) = (idx[0], idx[1], idx[2]);
+        let mut out = [0.; 3];
+        if c[imax] > c[imin] {
+            out[imid] = (c[imid] - c[imin]) * s / (c[imax] - c[imin]);
+            out[imax] = s;
+        }
+        out
+    }
+    /// Shift wide RGB to the requested luminance and compress gamut excursions against the F32 white point.
+    fn set_lum(c: [f64; 3], target: f64) -> [f64; 3] {
+        let d = target - lum(c);
+        let c = c.map(|v| v + d);
+        let l = lum(c);
+        let n = c[0].min(c[1]).min(c[2]);
+        let x = c[0].max(c[1]).max(c[2]);
+        let top = f64::from(f32::MAX);
+        let mut out = c;
+        if n < 0. {
+            let d = l - n;
+            for v in &mut out {
+                *v = if l > 0. && d > 0. { l + (*v - l) * l / d } else { l };
+            }
+        }
+        if x > top {
+            let d = x - l;
+            for v in &mut out {
+                *v = if l < top && d > 0. { l + (*v - l) * (top - l) / d } else { l };
+            }
+        }
+        out
+    }
+    let (cb, cs) = (cb.map(f64::from), cs.map(f64::from));
+    let out = match mode {
+        BlendMode::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
+        BlendMode::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
+        BlendMode::Color => set_lum(cs, lum(cb)),
+        BlendMode::Luminosity => set_lum(cb, lum(cs)),
+        _ => cs,
+    };
+    out.map(|v| v.clamp(-f64::from(f32::MAX), f64::from(f32::MAX)) as f32)
 }
 
 /// Composite a straight-alpha source over a straight-alpha backdrop with blend mode and opacity.
@@ -460,360 +668,133 @@ pub fn composite(mode: BlendMode, backdrop: [f32; 4], source: [f32; 4], opacity:
     out
 }
 
+/// [`composite`] with the backdrop's alpha kept (Lock Transparent Pixels, Fill's Preserve
+/// Transparency): "source atop", `Co = (1−αs)·Cb + αs·B(Cb,Cs)`, `αo = αb`. Unlike source-over
+/// followed by restoring the alpha, a half-transparent backdrop takes the new colour by `αs` alone.
+pub fn composite_atop(mode: BlendMode, backdrop: [f32; 4], source: [f32; 4], opacity: f32) -> [f32; 4] {
+    let as_ = source[3] * opacity;
+    if as_ <= 0.0 {
+        return backdrop;
+    }
+    let b = blend_rgb(mode, [backdrop[0], backdrop[1], backdrop[2]], [source[0], source[1], source[2]]);
+    let mut out = backdrop;
+    for i in 0..3 {
+        out[i] = (1.0 - as_) * backdrop[i] + as_ * b[i];
+    }
+    out
+}
+
+/// Whether CMYK paint blends `mode` on the inks themselves ([`blend_inks`]): the modes measured
+/// there (#18662). Normal, Dissolve and the rest keep the RGB path.
+pub fn blends_inks(mode: BlendMode) -> bool {
+    use BlendMode::*;
+    matches!(
+        mode,
+        Darken
+            | Multiply
+            | ColorBurn
+            | LinearBurn
+            | Lighten
+            | Screen
+            | ColorDodge
+            | LinearDodge
+            | Overlay
+            | SoftLight
+            | HardLight
+            | VividLight
+            | LinearLight
+            | PinLight
+            | HardMix
+            | Difference
+            | Exclusion
+            | Subtract
+            | Divide
+            | Hue
+            | Saturation
+            | Color
+            | Luminosity
+            | DarkerColor
+            | LighterColor
+    )
+}
+
+/// `B(Cb, Cs)` on CMYK inks, each given as `v = 1 − ink` (C, M, Y, K): the separable modes apply
+/// their RGB formula to all four channels; Hue, Saturation and Color work on C, M, Y and keep the
+/// backdrop's K, Luminosity keeps the source's K; Darker and Lighter Color pick the whole pixel by
+/// `lum(C, M, Y) × K`. Hard Mix gives full ink (0) where `cb + cs` is exactly 1, measured, also
+/// at the ends (paper under full ink), where the RGB formula gives white.
+pub fn blend_inks(mode: BlendMode, cb: [f32; 4], cs: [f32; 4]) -> [f32; 4] {
+    let cmy = |c: [f32; 4]| [c[0], c[1], c[2]];
+    let with_k = |c: [f32; 3], k: f32| [c[0], c[1], c[2], k];
+    let out = match mode {
+        BlendMode::Hue | BlendMode::Saturation | BlendMode::Color => with_k(blend_rgb(mode, cmy(cb), cmy(cs)), cb[3]),
+        BlendMode::Luminosity => with_k(blend_rgb(mode, cmy(cb), cmy(cs)), cs[3]),
+        BlendMode::DarkerColor | BlendMode::LighterColor => {
+            let (b, s) = (lum(cmy(cb)) * cb[3], lum(cmy(cs)) * cs[3]);
+            let source = if mode == BlendMode::DarkerColor { s < b } else { s > b };
+            if source { cs } else { cb }
+        }
+        // Callers pass 8- or 16-bit whole levels only, so a tie is exact up to f32 rounding.
+        BlendMode::HardMix => std::array::from_fn(|i| if cb[i] + cs[i] > 1.0 + 1e-6 { 1.0 } else { 0.0 }),
+        m => std::array::from_fn(|i| blend_channel(m, cb[i], cs[i])),
+    };
+    out.map(|v| v.clamp(0.0, 1.0))
+}
+
+/// [`composite`] (or [`composite_atop`] when `atop`) on CMYK inks (0 = none, 1 = full), blended
+/// with [`blend_inks`] in `v = 1 − ink`. `ab` is the backdrop's alpha and `as_` the source's
+/// alpha times its coverage. Returns the inks and the alpha.
+pub fn composite_inks(mode: BlendMode, backdrop: [f32; 4], ab: f32, source: [f32; 4], as_: f32, atop: bool) -> ([f32; 4], f32) {
+    if as_ <= 0.0 {
+        return (backdrop, ab);
+    }
+    let (cb, cs) = (backdrop.map(|v| 1.0 - v), source.map(|v| 1.0 - v));
+    let b = blend_inks(mode, cb, cs);
+    let (v, alpha): ([f32; 4], f32) = if atop {
+        (std::array::from_fn(|i| (1.0 - as_) * cb[i] + as_ * b[i]), ab)
+    } else {
+        let ao = as_ + ab * (1.0 - as_);
+        if ao <= 0.0 {
+            return ([0.0; 4], 0.0);
+        }
+        (std::array::from_fn(|i| ((1.0 - as_) * ab * cb[i] + (1.0 - ab) * as_ * cs[i] + as_ * ab * b[i]) / ao), ao)
+    };
+    (v.map(|v| (1.0 - v).clamp(0.0, 1.0)), alpha)
+}
+
 #[cfg(test)]
-mod tests {
-    use super::*;
+mod tests;
 
-    const E: f32 = 1e-5;
-
-    fn close(a: f32, b: f32) -> bool {
-        (a - b).abs() < E
-    }
+#[cfg(test)]
+mod key_tests {
+    use super::BlendMode;
 
     #[test]
-    fn psd_keys_roundtrip_and_unique() {
-        let mut seen = std::collections::HashSet::new();
-        for m in std::iter::once(BlendMode::PassThrough).chain(BlendMode::LAYER_MODES) {
-            assert!(seen.insert(m.psd_key()), "duplicate key {m:?}");
-            assert_eq!(BlendMode::from_psd_key(m.psd_key()), Some(m));
-        }
-        assert_eq!(BlendMode::from_psd_key(*b"zzzz"), None);
-        assert_eq!(seen.len(), 28);
-    }
-
-    #[test]
-    fn paint_net_modes_keep_their_math_and_distinct_psd_status() {
-        assert!(close(blend_channel(BlendMode::Reflect, 0.5, 0.5), 0.5));
-        assert!(close(blend_channel(BlendMode::Reflect, 0.2, 0.0), 0.04));
-        assert!(close(blend_channel(BlendMode::Glow, 0.5, 0.2), 0.08));
-        assert!(close(blend_channel(BlendMode::Negation, 0.2, 0.7), 0.9));
-        assert_eq!(blend_channel(BlendMode::Reflect, 0.0, 1.0), 1.0);
-        assert_eq!(blend_channel(BlendMode::Glow, 1.0, 0.0), 1.0);
-        assert_eq!(blend_channel(BlendMode::PaintNetColorBurn, 1.0, 0.0), 0.0);
-        assert_eq!(blend_channel(BlendMode::PaintNetColorDodge, 0.0, 1.0), 1.0);
-        for b in 0..=255u8 {
-            for s in 0..=255u8 {
-                assert!(close(blend_channel(BlendMode::Xor, f32::from(b) / 255.0, f32::from(s) / 255.0), f32::from(b ^ s) / 255.0));
-            }
-        }
-        for mode in BlendMode::PAINT_NET_MODES {
-            assert!(!mode.has_psd_equivalent());
-            assert_eq!(mode.psd_key(), *b"norm");
-            for b in [0.0, 0.1, 0.5, 1.0] {
-                for s in [0.0, 0.1, 0.5, 1.0] {
-                    let v = blend_channel(mode, b, s);
-                    assert!(v.is_finite() && (0.0..=1.0).contains(&v), "{mode:?}");
-                }
-            }
-        }
-        assert_eq!(BlendMode::layer_modes().count(), 33);
-    }
-
-    #[test]
-    fn normal_is_source() {
-        for &(cb, cs) in &[(0.2, 0.7), (1.0, 0.0), (0.0, 1.0)] {
-            assert!(close(blend_channel(BlendMode::Normal, cb, cs), cs));
-        }
-    }
-
-    #[test]
-    fn identities_with_white_and_black() {
-        // Multiply by white / screen with black / add black / darken with white leave backdrop unchanged.
-        for cb in [0.0f32, 0.1, 0.5, 0.9, 1.0] {
-            assert!(close(blend_channel(BlendMode::Multiply, cb, 1.0), cb));
-            assert!(close(blend_channel(BlendMode::Screen, cb, 0.0), cb));
-            assert!(close(blend_channel(BlendMode::LinearDodge, cb, 0.0), cb));
-            assert!(close(blend_channel(BlendMode::Darken, cb, 1.0), cb));
-            assert!(close(blend_channel(BlendMode::Lighten, cb, 0.0), cb));
-            assert!(close(blend_channel(BlendMode::Difference, cb, 0.0), cb));
-            assert!(close(blend_channel(BlendMode::Subtract, cb, 0.0), cb));
-            assert!(close(blend_channel(BlendMode::LinearBurn, cb, 1.0), cb));
-            assert!(close(blend_channel(BlendMode::Exclusion, cb, 0.0), cb));
-            // 50% gray is neutral for the "light" family
-            assert!(close(blend_channel(BlendMode::HardLight, cb, 0.5), cb));
-            assert!(close(blend_channel(BlendMode::SoftLight, cb, 0.5), cb));
-            assert!(close(blend_channel(BlendMode::LinearLight, cb, 0.5), cb));
-        }
-    }
-
-    #[test]
-    fn known_values() {
-        assert!(close(blend_channel(BlendMode::Multiply, 0.5, 0.5), 0.25));
-        assert!(close(blend_channel(BlendMode::Screen, 0.5, 0.5), 0.75));
-        assert!(close(blend_channel(BlendMode::Overlay, 0.25, 0.5), 0.25));
-        assert!(close(blend_channel(BlendMode::Overlay, 0.75, 1.0), 1.0));
-        assert!(close(blend_channel(BlendMode::ColorDodge, 0.5, 0.5), 1.0));
-        assert!(close(blend_channel(BlendMode::ColorBurn, 0.5, 0.5), 0.0));
-        assert!(close(blend_channel(BlendMode::ColorBurn, 1.0, 0.0), 1.0));
-        assert!(close(blend_channel(BlendMode::ColorDodge, 0.0, 1.0), 0.0));
-        assert!(close(blend_channel(BlendMode::Divide, 0.25, 0.5), 0.5));
-        assert!(close(blend_channel(BlendMode::Divide, 0.0, 0.0), 0.0));
-        assert!(close(blend_channel(BlendMode::Divide, 0.3, 0.0), 1.0));
-        assert!(close(blend_channel(BlendMode::Exclusion, 0.5, 0.5), 0.5));
-        assert!(close(blend_channel(BlendMode::PinLight, 0.8, 0.2), 0.4));
-        assert!(close(blend_channel(BlendMode::PinLight, 0.1, 0.9), 0.8));
-        assert!(close(blend_channel(BlendMode::HardMix, 0.6, 0.4), 1.0));
-        assert!(close(blend_channel(BlendMode::HardMix, 0.6, 0.3), 0.0));
-    }
-
-    #[test]
-    fn vivid_light_source_extremes_and_interior_values() {
-        for cb in [0.0, 0.25, 0.5, 0.75, 1.0] {
-            assert_eq!(blend_channel(BlendMode::VividLight, cb, 0.0), 0.0);
-            assert_eq!(blend_channel(BlendMode::VividLight, cb, 1.0), 1.0);
-        }
-        assert!(close(blend_channel(BlendMode::VividLight, 0.75, 0.25), 0.5));
-        assert!(close(blend_channel(BlendMode::VividLight, 0.25, 0.75), 0.5));
-    }
-
-    #[test]
-    fn hard_mix_matches_photoshop_extremes_and_interior_values() {
-        assert_eq!(blend_channel(BlendMode::HardMix, 1.0, 0.0), 1.0);
-        assert_eq!(blend_channel(BlendMode::HardMix, 0.0, 1.0), 0.0);
-        assert_eq!(blend_channel(BlendMode::HardMix, 1.0 - 1e-5, 0.0), 1.0);
-        assert_eq!(blend_channel(BlendMode::HardMix, 1e-5, 1.0), 0.0);
-        assert_eq!(blend_channel(BlendMode::HardMix, 0.6, 0.4), 1.0);
-        assert_eq!(blend_channel(BlendMode::HardMix, 0.6, 0.3), 0.0);
-    }
-
-    #[test]
-    fn vivid_light_and_hard_mix_composite_extremes() {
-        assert_eq!(composite(BlendMode::VividLight, [1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0], 1.0), [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(composite(BlendMode::VividLight, [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0], 1.0), [1.0, 1.0, 1.0, 1.0]);
-        assert_eq!(composite(BlendMode::HardMix, [0.0, 0.0, 0.0, 1.0], [1.0, 1.0, 1.0, 1.0], 1.0), [0.0, 0.0, 0.0, 1.0]);
-        assert_eq!(composite(BlendMode::HardMix, [1.0, 1.0, 1.0, 1.0], [0.0, 0.0, 0.0, 1.0], 1.0), [1.0, 1.0, 1.0, 1.0]);
-    }
-
-    #[test]
-    fn separable_outputs_stay_in_unit_range() {
-        let steps: Vec<f32> = (0..=20).map(|i| i as f32 / 20.0).collect();
-        for m in BlendMode::LAYER_MODES {
-            for &cb in &steps {
-                for &cs in &steps {
-                    let v = blend_rgb(m, [cb, cs, 0.5], [cs, cb, 0.25]);
-                    for c in v {
-                        assert!((-E..=1.0 + E).contains(&c), "{m:?} cb={cb} cs={cs} -> {c}");
-                    }
-                }
-            }
-        }
-    }
-
-    #[test]
-    fn add_and_divide_clip_at_integer_depths_but_not_in_float() {
-        // Integer depths: Photoshop clips Linear Dodge (Add) and Divide at 1.
-        assert_eq!(blend_channel(BlendMode::LinearDodge, 2.0, 0.5), 1.0);
-        assert_eq!(blend_channel(BlendMode::LinearDodge, 0.75, 0.5), 1.0);
-        assert_eq!(blend_channel(BlendMode::Divide, 2.0, 0.5), 1.0);
-        assert_eq!(blend_channel(BlendMode::Divide, 0.5, 0.25), 1.0);
-        // 32-bit float: light adds up past 1 (adding light never darkens).
-        assert!(close(blend_channel_hdr(BlendMode::LinearDodge, 2.0, 0.5), 2.5));
-        assert!(close(blend_channel_hdr(BlendMode::LinearDodge, 0.75, 0.5), 1.25));
-        assert!(close(blend_channel_hdr(BlendMode::Divide, 2.0, 0.5), 4.0));
-        assert!(close(blend_channel_hdr(BlendMode::Divide, 0.5, 0.25), 2.0));
-        assert_eq!(blend_rgb_hdr(BlendMode::LinearDodge, [2.0, 0.5, 4.0], [0.5, 0.25, 0.5]), [2.5, 0.75, 4.5]);
-        assert_eq!(blend_rgb_hdr(BlendMode::Divide, [2.0, 0.5, 4.0], [0.5, 0.25, 0.5]), [4.0, 2.0, 8.0]);
-        // Divide by zero keeps its guard; overflow stays finite.
-        assert_eq!(blend_channel_hdr(BlendMode::Divide, 0.0, 0.0), 0.0);
-        assert_eq!(blend_channel_hdr(BlendMode::Divide, 3.0, 0.0), 1.0);
-        assert_eq!(blend_channel_hdr(BlendMode::Divide, 3.0, -1.0), 1.0);
-        assert_eq!(blend_channel_hdr(BlendMode::Divide, f32::MAX, 1e-30), f32::MAX);
-        assert_eq!(blend_channel_hdr(BlendMode::LinearDodge, f32::MAX, f32::MAX), f32::MAX);
-        assert!(blend_channel_hdr(BlendMode::LinearDodge, f32::INFINITY, 1.0).is_finite());
-        // Every other separable mode is unchanged (the non-separable ones keep values above 1:
-        // blend_rgb_within), and the in-range results agree.
-        for m in BlendMode::LAYER_MODES.into_iter().filter(|m| m.is_separable() && !matches!(m, BlendMode::LinearDodge | BlendMode::Divide)) {
-            for (cb, cs) in [(0.2, 0.3), (0.9, 0.05), (2.0, 0.5), (0.4, 1.5)] {
-                assert_eq!(blend_rgb(m, [cb, cs, 0.5], [cs, cb, 0.25]), blend_rgb_hdr(m, [cb, cs, 0.5], [cs, cb, 0.25]), "{m:?} cb={cb} cs={cs}");
-            }
-        }
-        let (cb, cs) = ([0.2, 0.3, 0.1], [0.3, 0.4, 0.4]);
-        assert_eq!(blend_rgb_hdr(BlendMode::LinearDodge, cb, cs), blend_rgb(BlendMode::LinearDodge, cb, cs));
-        assert_eq!(blend_rgb_hdr(BlendMode::Divide, cb, cs), blend_rgb(BlendMode::Divide, cb, cs));
-    }
-
-    #[test]
-    fn luminosity_and_color_swap_components() {
-        let cb = [0.8, 0.2, 0.2];
-        let cs = [0.1, 0.1, 0.9];
-        let l = blend_rgb(BlendMode::Luminosity, cb, cs);
-        assert!(close(lum(l), lum(cs)));
-        let c = blend_rgb(BlendMode::Color, cb, cs);
-        assert!(close(lum(c), lum(cb)));
-        let h = blend_rgb(BlendMode::Hue, cb, cs);
-        assert!(close(lum(h), lum(cb)));
-        let s = blend_rgb(BlendMode::Saturation, cb, [0.5, 0.5, 0.5]);
-        // zero-saturation source desaturates the backdrop
-        assert!(close(s[0], s[1]) && close(s[1], s[2]));
-    }
-
-    /// ClipColor exactly as ISO 32000 / W3C write it (what `clip_color` was before it guarded
-    /// out-of-range luminosities).
-    fn spec_clip_color(c: [f32; 3]) -> [f32; 3] {
-        let l = lum(c);
-        let n = c[0].min(c[1]).min(c[2]);
-        let x = c[0].max(c[1]).max(c[2]);
-        let mut out = c;
-        if n < 0.0 {
-            let d = l - n;
-            for v in &mut out {
-                *v = if d.abs() < 1e-12 { l } else { l + (*v - l) * l / d };
-            }
-        }
-        if x > 1.0 {
-            let d = x - l;
-            for v in &mut out {
-                *v = if d.abs() < 1e-12 { l } else { l + (*v - l) * (1.0 - l) / d };
-            }
-        }
-        out
-    }
-
-    fn spec_blend_rgb(mode: BlendMode, cb: [f32; 3], cs: [f32; 3]) -> [f32; 3] {
-        let set_lum = |c: [f32; 3], l: f32| {
-            let d = l - lum(c);
-            spec_clip_color([c[0] + d, c[1] + d, c[2] + d])
+    fn parser_preserves_legacy_names_and_normalization() {
+        let normalize = |s: &str| s.to_ascii_lowercase().replace([' ', '_', '-', '(', ')'], "");
+        let legacy = |s: &str| {
+            let wanted = normalize(s);
+            std::iter::once(BlendMode::PassThrough)
+                .chain(BlendMode::layer_modes())
+                .find(|mode| normalize(mode.label()) == wanted || normalize(&format!("{mode:?}")) == wanted)
         };
-        match mode {
-            BlendMode::Hue => set_lum(set_sat(cs, sat(cb)), lum(cb)),
-            BlendMode::Saturation => set_lum(set_sat(cb, sat(cs)), lum(cb)),
-            BlendMode::Color => set_lum(cs, lum(cb)),
-            BlendMode::Luminosity => set_lum(cb, lum(cs)),
-            m => blend_rgb(m, cb, cs),
-        }
-    }
-
-    const NON_SEPARABLE: [BlendMode; 4] = [BlendMode::Hue, BlendMode::Saturation, BlendMode::Color, BlendMode::Luminosity];
-
-    #[test]
-    fn non_separable_modes_unchanged_on_integer_inputs() {
-        // 8/16-bit documents only hold 0..1, where the luminosity stays in range (up to a
-        // rounding step at white) and ClipColor is the plain ISO 32000 formula.
-        let mut edges: Vec<f32> = vec![0.0, 1.0 / 255.0, 0.5, 254.0 / 255.0, 65534.0 / 65535.0, 1.0];
-        edges.extend((0..=8).map(|i| i as f32 / 8.0));
-        let mut colors = Vec::new();
-        for &r in &edges {
-            for &g in &edges {
-                for &b in &edges {
-                    colors.push([r, g, b]);
-                }
+        for mode in std::iter::once(BlendMode::PassThrough).chain(BlendMode::layer_modes()) {
+            for name in [mode.label().to_owned(), format!("{mode:?}"), mode.label().to_ascii_uppercase().replace(' ', "_-")] {
+                assert_eq!(super::parse_blend(&name), legacy(&name), "{name}");
             }
         }
-        let mut seed = 0x1234_5678u32;
-        let mut next = |levels: u32| {
-            seed = seed.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
-            ((seed >> 8) % (levels + 1)) as f32 / levels as f32
-        };
-        for _ in 0..2000 {
-            let levels = if next(1) > 0.5 { 255 } else { 65535 };
-            colors.push([next(levels), next(levels), next(levels)]);
-        }
-        let mut worst = 0.0f32;
-        for (i, &cb) in colors.iter().enumerate() {
-            for &cs in colors.iter().skip(i % 7).step_by(7) {
-                for m in NON_SEPARABLE {
-                    let (got, want) = (blend_rgb(m, cb, cs), spec_blend_rgb(m, cb, cs));
-                    for k in 0..3 {
-                        worst = worst.max((got[k] - want[k]).abs());
-                    }
-                }
-            }
-        }
-        // Only white-ish colours whose luminosity rounds a step above 1 can differ, by a rounding step.
-        assert!(worst <= 1e-6, "{worst}");
-    }
-
-    #[test]
-    fn non_separable_modes_stable_when_luminosity_is_out_of_range() {
-        // The spec formula divided by `max − lum`, which is rounding noise for a grey above 1 and
-        // turns colours inside out when the luminosity is above 1: Luminosity of a grey of 2 over
-        // (0.5, 0.25, 0.125) gave (1.0, 2.32, 2.99).
-        let spec = spec_blend_rgb(BlendMode::Luminosity, [0.5, 0.25, 0.125], [2.0; 3]);
-        assert!(spec[0] < spec[2], "{spec:?}");
-        let colors: [[f32; 3]; 10] = [
-            [1.0, 1.0, 1.0],
-            [1.5, 1.5, 1.5],
-            [2.0, 2.0, 2.0],
-            [4.0, 4.0, 4.0],
-            [1000.0, 1000.0, 1000.0],
-            [2.0, 2.0, 1.999_999],
-            [4.0, 3.999_9, 4.0],
-            [3.0, 0.25, 0.125],
-            [1.25, 0.875, 3.75],
-            [-0.25, 0.5, 1.375],
-        ];
-        for top in [1.0, f32::MAX] {
-            for m in NON_SEPARABLE {
-                for cb in colors {
-                    for cs in colors {
-                        let r = blend_rgb_within(m, cb, cs, top);
-                        assert!(r.iter().all(|v| v.is_finite()), "{m:?} {cb:?} {cs:?} {top}: {r:?}");
-                        // The target luminosity is kept, at any depth.
-                        let want = if m == BlendMode::Luminosity { lum(cs) } else { lum(cb) };
-                        if want >= 0.0 {
-                            assert!((lum(r) - want).abs() <= 1e-4 * want.max(1.0), "{m:?} {cb:?} {cs:?} {top}: {r:?}");
-                        }
-                        let (lo, hi) = (r[0].min(r[1]).min(r[2]), r[0].max(r[1]).max(r[2]));
-                        if top == 1.0 {
-                            // In gamut, or (a luminosity above 1 has no in-gamut colour) its grey.
-                            assert!((lo >= 0.0 && hi <= 1.0 + E) || hi - lo <= 1e-6 * hi, "{m:?} {cb:?} {cs:?}: {r:?}");
-                        } else {
-                            assert!(lo >= -1e-6 * hi.max(1.0), "{m:?} {cb:?} {cs:?}: {r:?}");
-                        }
-                    }
-                }
-            }
-        }
-        // 32-bit: a grey backdrop gives a grey of its own luminosity in Hue and Saturation, a
-        // grey source a grey in Color, and bright colours keep their values above 1.
-        for g in [1.5f32, 2.0, 4.0, 1000.0] {
-            let grey = [g; 3];
-            for cs in colors {
-                for m in [BlendMode::Hue, BlendMode::Saturation] {
-                    let r = blend_rgb_within(m, grey, cs, f32::MAX);
-                    assert!(r.iter().all(|&v| (v - lum(grey)).abs() <= 1e-5 * g), "{m:?} {g} {cs:?}: {r:?}");
-                }
-            }
-            let r = blend_rgb_within(BlendMode::Luminosity, [0.5, 0.25, 0.125], grey, f32::MAX);
-            assert!(r[0] > 1.0 && r[0] > r[1] && r[1] > r[2], "{g}: {r:?}");
-            let r = blend_rgb_within(BlendMode::Color, grey, [3.0, 0.25, 0.125], f32::MAX);
-            assert!(r[0] > 1.0 && r[0] > r[1] && r[1] > r[2], "{g}: {r:?}");
-            // Integer documents: no colour of that luminosity fits in 0..1, so it is its grey.
-            let r = blend_rgb_within(BlendMode::Luminosity, [0.5, 0.25, 0.125], grey, 1.0);
-            assert!(r.iter().all(|&v| (v - lum(grey)).abs() <= 1e-5 * g), "{g}: {r:?}");
-        }
-        // Continuous across near-greys: the result barely moves from the grey's.
-        for m in NON_SEPARABLE {
-            let a = blend_rgb_within(m, [2.0, 2.0, 2.0], [4.0, 4.0, 4.0], f32::MAX);
-            let b = blend_rgb_within(m, [2.0, 2.0, 1.999_999], [4.0, 3.999_999, 4.0], f32::MAX);
-            assert!(a.iter().zip(b).all(|(x, y)| (x - y).abs() <= 1e-4), "{m:?}: {a:?} {b:?}");
+        for name in ["", "not a mode", "color.burn", "é"] {
+            assert_eq!(super::parse_blend(name), legacy(name), "{name}");
         }
     }
 
     #[test]
-    fn darker_lighter_color_pick_whole_pixel() {
-        let a = [0.9, 0.1, 0.1];
-        let b = [0.2, 0.6, 0.2];
-        assert_eq!(blend_rgb(BlendMode::DarkerColor, a, b), if lum(b) < lum(a) { b } else { a });
-        assert_eq!(blend_rgb(BlendMode::LighterColor, a, b), if lum(b) > lum(a) { b } else { a });
-    }
-
-    #[test]
-    fn composite_alpha_rules() {
-        let bg = [0.2, 0.4, 0.6, 1.0];
-        // Transparent source leaves backdrop.
-        assert_eq!(composite(BlendMode::Multiply, bg, [1.0, 0.0, 0.0, 0.0], 1.0), bg);
-        // Opaque normal source replaces.
-        let r = composite(BlendMode::Normal, bg, [1.0, 0.0, 0.0, 1.0], 1.0);
-        assert!(close(r[0], 1.0) && close(r[3], 1.0));
-        // Half opacity normal = lerp.
-        let r = composite(BlendMode::Normal, bg, [1.0, 1.0, 1.0, 1.0], 0.5);
-        assert!(close(r[0], 0.6) && close(r[1], 0.7) && close(r[2], 0.8));
-        // Blend over transparent backdrop yields source regardless of mode.
-        let r = composite(BlendMode::Multiply, [0.0; 4], [0.3, 0.5, 0.7, 1.0], 1.0);
-        assert!(close(r[0], 0.3) && close(r[1], 0.5) && close(r[2], 0.7) && close(r[3], 1.0));
-        // Alpha accumulates.
-        let r = composite(BlendMode::Screen, [0.0, 0.0, 0.0, 0.5], [0.0, 0.0, 0.0, 0.5], 1.0);
-        assert!(close(r[3], 0.75));
+    fn canonical_keys_match_legacy_panel_names_and_round_trip() {
+        for mode in std::iter::once(BlendMode::PassThrough).chain(BlendMode::layer_modes()) {
+            let old = mode.label().to_ascii_lowercase().replace([' ', '_', '-', '(', ')'], "");
+            assert_eq!(mode.key(), old);
+            assert_eq!(BlendMode::from_key(&old), Some(mode));
+        }
+        assert_eq!(BlendMode::from_key("no-such-mode"), None);
     }
 }

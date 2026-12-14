@@ -23,25 +23,20 @@ from src.core.config_models import validate_bubble_payload
 
 
 def character_font_style(path: str) -> dict[str, object]:
-    style, _ = character_font_face(path)
-    return style
+    style, _, _ = font_metadata(path)
+    return dict(style)
 
 
-def character_font_face(path: str) -> tuple[dict[str, object], tuple[str, ...]]:
-    """Describe the first face, matching the shared native font registration."""
-    style, features, _ = _font_metadata(path)
-    return dict(style), features
-
-
-def _font_metadata(path: str) -> tuple[dict[str, object], tuple[str, ...], tuple[str, ...]]:
+def font_metadata(path: str) -> tuple[dict[str, object], tuple[str, ...], tuple[str, ...]]:
+    """First-face style and features, plus the file aliases used by both renderers."""
     stat = Path(path).stat()
-    return _character_font_face(path, stat.st_mtime_ns, stat.st_size)
+    return _cached_font_metadata(path, stat.st_mtime_ns, stat.st_size)
 
 
 # A complete editor catalog is walked in order. Keep the lightweight metadata
 # for large libraries across both the sidebar and the native page requests.
 @lru_cache(maxsize=2048)
-def _character_font_face(path: str, modified_ns: int, size: int):
+def _cached_font_metadata(path: str, modified_ns: int, size: int):
     from fontTools.ttLib import TTCollection, TTFont
 
     collection = path.lower().endswith('.ttc')
@@ -89,7 +84,7 @@ def editor_font_files(connection: Connection, storage: AssetStorageService, page
     missing = {}
     for item in resolve_font_paths(connection, storage):
         try:
-            _, _, names = _font_metadata(item["path"])
+            _, _, names = font_metadata(item["path"])
         except FileNotFoundError:
             # Shared font IDs survive manual removal. Only a page depending on
             # that ID needs to stop, and a font change can resolve the problem.

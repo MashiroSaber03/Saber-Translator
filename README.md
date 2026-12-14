@@ -256,6 +256,12 @@ docker compose cp saber:/tmp/saber-export.zip ./chapter.zip
 *   所有更改实时预览，支持一键应用样式到全部气泡
 *   修改文字颜色和描边颜色会实时应用，无需额外点击确认；描边宽度支持小数调整
 
+**精细编辑**
+
+*   用文字工具选中一段文字，复制到同一精细编辑器的另一文字图层时，会保留各段的字体、字号和颜色。按 `Ctrl+Enter` 确认编辑。
+*   选中单个字符时，如果字体提供了 OpenType 替代字形，可以直接在画布上点选预览。原字符保持不变，切回普通编辑后仍可继续改字。
+*   字体列表会显示已安装的款式。精细编辑先加载当前页所用字体和必要的回退字体，预览或选择其他款式时再加载。
+
 **标注功能**：
 
 *   绘制/移动/调整/删除文本框，解决自动检测不准确的问题
@@ -493,17 +499,21 @@ npm run dev
 
 生产前端由 `npm run build:check` 输出到 `src/backend_v2/static/vue`，PyInstaller 使用 `app.spec` 打包统一桌面入口；API 与 Worker 仍由同一可执行文件以独立角色启动。
 
-本地构建编辑内核需要 Rust 1.95.0。Windows 使用 MSVC 工具链及 C++ Build Tools。
+普通编辑和精细编辑共用 [PhotoCraft 内核](third_party/photocraft/UPSTREAM.json)。同步上游时按这里记录的提交核对补入的改动，并按 `craft-i18n.rev` 同步 `assets/craft-i18n` 的翻译。页面和气泡的转换集中在 `crates/saber`，原生入口在 `apps/saber-editor`，浏览器与页面的通信在 `apps/photocraft-web/src/saber_bridge.rs`。
+
+仅本地构建内核需要 Rust 1.100.0。Windows 使用 MSVC 工具链及 C++ Build Tools。
 
 ```powershell
-rustup target add wasm32-unknown-unknown
-cargo install wasm-bindgen-cli --version 0.2.129 --locked
+rustup toolchain install 1.100.0 --target wasm32-unknown-unknown
+cargo +1.100.0 install wasm-bindgen-cli --version 0.2.129 --locked
 # 修改内核源码或 scripts/editor 后，更新配套版本并完整构建
 .\venv\Scripts\python.exe scripts/build_editor.py --pin
 .\venv\Scripts\python.exe scripts/build_editor.py
 ```
 
 `editor-runtime.json` 固定内核源码指纹，与应用版本独立。修改内核时将它与源码一起提交。PR、手动验证和正式发行会在工作流内验证并传递同一份本地程序和浏览器 WASM 包。其他平台目前保留自行构建入口。
+
+从源码构建 Docker 镜像时，Linux 程序在容器中编译。浏览器部分优先复用同一指纹的内核 ZIP，校验 SHA-256、文件清单和内容后只复制网页文件。内核尚未发布时，容器会从源码编译网页部分。内存较紧的开发机可以先在 Windows 上执行 `python scripts/build_editor.py --package .tmp-editor-dist`，再给 `docker buildx build` 加上 `--build-context editor-bundle=.tmp-editor-dist`。直接使用 Docker Hub 镜像无需这些步骤。
 
 维护者在干净的 Windows x64 `dev` 工作区提交变更后，通过以下命令推送。它会下载并校验当前指纹的公开包。缺包时，用 GitHub CLI 已登录的维护者账户在源码仓创建候选标签，启动内核仓库的 Windows 构建。ZIP 和 `.sha256` 发布并通过公网校验后才推送 `dev`。推送继续自动更新 Docker 镜像，正式版仍按原版本标签发布。
 

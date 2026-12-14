@@ -1,17 +1,38 @@
 //! Built-in brush presets (our own designs; sampled tips and textures are generated procedurally).
 //!
-//! Grouped like Photoshop's default Brushes panel folders: General, Dry Media, Wet Media and
-//! Special Effects. Every preset is plain [`BrushSettings`] data, so it serialises, journals and
-//! can be edited like any user preset.
+//! Grouped like the reference application's default Brushes panel folders: General Brushes, Dry
+//! Media Brushes, Wet Media Brushes and Special Effects Brushes. Every preset is plain
+//! [`BrushSettings`] data, so it serialises, journals and can be edited like any user preset.
 
-use crate::brush::*;
+use crate::brush::{
+    BrushPreset, BrushSettings, ColorDynamics, Control, DualBrush, Dynamic, MaskMode, Pattern, PatternStyle, PresetCaptures, Scattering, ShapeDynamics,
+    Smoothing, Texture, TipShape, Transfer,
+};
 use crate::procedural::{bristle_tip, chalk_tip, charcoal_tip, grass_tip, leaf_tip, rake_tip, spatter_tip, sponge_tip, star_tip};
 
-/// Preset groups, in panel order.
-pub const GROUPS: [&str; 4] = ["General", "Dry Media", "Wet Media", "Special Effects"];
+/// Preset groups, in panel order (#17654).
+pub const GROUPS: [&str; 4] = ["General Brushes", "Dry Media Brushes", "Wet Media Brushes", "Special Effects Brushes"];
+
+/// The built-in groups' names before #17654 and the names they have now.
+const RENAMED_GROUPS: [(&str, &str); 4] =
+    [("General", "General Brushes"), ("Dry Media", "Dry Media Brushes"), ("Wet Media", "Wet Media Brushes"), ("Special Effects", "Special Effects Brushes")];
+
+/// The group a saved preset or panel state named `group` belongs to now: a built-in group's old
+/// name maps to its new one, so presets and open folders saved before #17654 stay in the renamed
+/// group instead of a second group beside it. Any other name is returned as is.
+pub fn current_group(group: &str) -> &str {
+    RENAMED_GROUPS.iter().find(|(old, _)| *old == group).map_or(group, |(_, new)| new)
+}
 
 fn preset(group: &str, name: &str, brush: BrushSettings) -> BrushPreset {
-    BrushPreset { name: name.to_string(), brush, builtin: true, group: group.to_string(), folder: Vec::new(), captures: Default::default() }
+    BrushPreset {
+        name: name.to_string(),
+        brush,
+        builtin: true,
+        group: group.to_string(),
+        folder: Vec::new(),
+        captures: PresetCaptures { tool_settings: false, ..Default::default() },
+    }
 }
 
 fn pressure() -> Dynamic {
@@ -35,20 +56,36 @@ fn paper(seed: u32, depth: f32) -> Texture {
 }
 
 fn general(base: &BrushSettings) -> Vec<BrushPreset> {
-    let g = |n: &str, b: BrushSettings| preset("General", n, b);
+    let g = |n: &str, b: BrushSettings| preset("General Brushes", n, b);
+    let round = |name: &str, brush: BrushSettings| {
+        let mut preset = g(name, brush);
+        preset.captures.size = false;
+        preset
+    };
+    // Dense dabs keep large hard-round outlines and pressure-opacity tapers continuous (#8842).
+    let hard_round = BrushSettings { spacing: 0.05, ..base.clone() };
+    // Soft/Hard pairs first (#17654): plain, Pressure Size, Pressure Opacity, Pressure Opacity and Flow.
     vec![
-        g("Hard Round", BrushSettings { size: 30.0, hardness: 1.0, ..base.clone() }),
-        g("Soft Round", BrushSettings { size: 45.0, hardness: 0.0, ..base.clone() }),
-        g("Hard Round Fine", BrushSettings { size: 5.0, hardness: 1.0, spacing: 0.1, ..base.clone() }),
-        g("Soft Round Large", BrushSettings { size: 300.0, hardness: 0.0, spacing: 0.15, ..base.clone() }),
-        g("Hard Round Pressure Size", BrushSettings { size: 30.0, hardness: 1.0, shape_dynamics: size_dyn(pressure()), ..base.clone() }),
-        g("Soft Round Pressure Size", BrushSettings { size: 45.0, hardness: 0.0, shape_dynamics: size_dyn(pressure()), ..base.clone() }),
-        g("Hard Round Pressure Opacity", BrushSettings { size: 30.0, hardness: 1.0, transfer: transfer(pressure(), Dynamic::default()), ..base.clone() }),
-        g("Soft Round Pressure Opacity", BrushSettings { size: 45.0, hardness: 0.0, transfer: transfer(pressure(), Dynamic::default()), ..base.clone() }),
-        g(
-            "Hard Round Pressure Opacity and Flow",
-            BrushSettings { size: 30.0, hardness: 0.9, transfer: transfer(pressure(), pressure_min(0.2)), ..base.clone() },
+        round("Soft Round", BrushSettings { size: 45.0, hardness: 0.0, ..base.clone() }),
+        round("Hard Round", BrushSettings { size: 30.0, hardness: 1.0, ..hard_round.clone() }),
+        round("Soft Round Pressure Size", BrushSettings { size: 45.0, hardness: 0.0, shape_dynamics: size_dyn(pressure()), ..base.clone() }),
+        round("Hard Round Pressure Size", BrushSettings { size: 30.0, hardness: 1.0, shape_dynamics: size_dyn(pressure()), ..hard_round.clone() }),
+        round("Soft Round Pressure Opacity", BrushSettings { size: 45.0, hardness: 0.0, transfer: transfer(pressure(), Dynamic::default()), ..base.clone() }),
+        round(
+            "Hard Round Pressure Opacity",
+            BrushSettings { size: 30.0, hardness: 1.0, transfer: transfer(pressure(), Dynamic::default()), ..hard_round.clone() },
         ),
+        round(
+            "Soft Round Pressure Opacity and Flow",
+            BrushSettings { size: 45.0, hardness: 0.0, transfer: transfer(pressure(), pressure_min(0.2)), ..base.clone() },
+        ),
+        round(
+            "Hard Round Pressure Opacity and Flow",
+            BrushSettings { size: 30.0, hardness: 0.9, transfer: transfer(pressure(), pressure_min(0.2)), ..hard_round.clone() },
+        ),
+        // Our other General presets stay in this group after the measured pairs.
+        round("Hard Round Fine", BrushSettings { size: 5.0, hardness: 1.0, ..hard_round.clone() }),
+        round("Soft Round Large", BrushSettings { size: 300.0, hardness: 0.0, spacing: 0.15, ..base.clone() }),
         g("Airbrush Soft", BrushSettings { size: 80.0, hardness: 0.0, flow: 0.1, spacing: 0.1, build_up: true, build_up_rate: 25.0, ..base.clone() }),
         g(
             "Airbrush Pressure Flow",
@@ -68,7 +105,7 @@ fn general(base: &BrushSettings) -> Vec<BrushPreset> {
 }
 
 fn dry_media(base: &BrushSettings) -> Vec<BrushPreset> {
-    let g = |n: &str, b: BrushSettings| preset("Dry Media", n, b);
+    let g = |n: &str, b: BrushSettings| preset("Dry Media Brushes", n, b);
     vec![
         g("Hard Pencil", BrushSettings { size: 3.0, hardness: 1.0, aliased: true, spacing: 0.1, ..base.clone() }),
         g(
@@ -87,7 +124,7 @@ fn dry_media(base: &BrushSettings) -> Vec<BrushPreset> {
             "Chalk",
             BrushSettings {
                 size: 40.0,
-                tip: TipShape::Sampled(chalk_tip(64, 7)),
+                tip: TipShape::Sampled(chalk_tip(64, 7)).into(),
                 spacing: 0.2,
                 shape_dynamics: ShapeDynamics {
                     enabled: true,
@@ -103,7 +140,7 @@ fn dry_media(base: &BrushSettings) -> Vec<BrushPreset> {
             "Charcoal",
             BrushSettings {
                 size: 45.0,
-                tip: TipShape::Sampled(charcoal_tip(64, 4)),
+                tip: TipShape::Sampled(charcoal_tip(64, 4)).into(),
                 spacing: 0.12,
                 shape_dynamics: ShapeDynamics { enabled: true, size: pressure_min(0.5), angle: Dynamic::controlled(Control::Direction), ..Default::default() },
                 transfer: transfer(pressure_min(0.3), Dynamic::default()),
@@ -117,7 +154,7 @@ fn dry_media(base: &BrushSettings) -> Vec<BrushPreset> {
             "Pastel",
             BrushSettings {
                 size: 50.0,
-                tip: TipShape::Sampled(chalk_tip(64, 31)),
+                tip: TipShape::Sampled(chalk_tip(64, 31)).into(),
                 spacing: 0.15,
                 shape_dynamics: ShapeDynamics {
                     enabled: true,
@@ -153,7 +190,7 @@ fn dry_media(base: &BrushSettings) -> Vec<BrushPreset> {
             "Dry Bristle",
             BrushSettings {
                 size: 50.0,
-                tip: TipShape::Sampled(bristle_tip(64, 5)),
+                tip: TipShape::Sampled(bristle_tip(64, 5)).into(),
                 spacing: 0.04,
                 shape_dynamics: ShapeDynamics { enabled: true, angle: Dynamic::controlled(Control::Direction), ..Default::default() },
                 transfer: Transfer {
@@ -168,7 +205,7 @@ fn dry_media(base: &BrushSettings) -> Vec<BrushPreset> {
             "Rake",
             BrushSettings {
                 size: 60.0,
-                tip: TipShape::Sampled(rake_tip(64, 3, 7)),
+                tip: TipShape::Sampled(rake_tip(64, 3, 7)).into(),
                 spacing: 0.03,
                 shape_dynamics: ShapeDynamics { enabled: true, angle: Dynamic::controlled(Control::Direction), ..Default::default() },
                 transfer: transfer(pressure_min(0.25), Dynamic::default()),
@@ -179,7 +216,7 @@ fn dry_media(base: &BrushSettings) -> Vec<BrushPreset> {
 }
 
 fn wet_media(base: &BrushSettings) -> Vec<BrushPreset> {
-    let g = |n: &str, b: BrushSettings| preset("Wet Media", n, b);
+    let g = |n: &str, b: BrushSettings| preset("Wet Media Brushes", n, b);
     vec![
         g(
             "Watercolor Wet Edges",
@@ -220,7 +257,7 @@ fn wet_media(base: &BrushSettings) -> Vec<BrushPreset> {
             "Oil Bristle",
             BrushSettings {
                 size: 70.0,
-                tip: TipShape::Sampled(bristle_tip(64, 41)),
+                tip: TipShape::Sampled(bristle_tip(64, 41)).into(),
                 spacing: 0.03,
                 shape_dynamics: ShapeDynamics { enabled: true, angle: Dynamic::controlled(Control::Direction), size: pressure_min(0.6), ..Default::default() },
                 color_dynamics: ColorDynamics { enabled: true, per_tip: false, fg_bg: Dynamic::jitter(0.15), brightness_jitter: 0.05, ..Default::default() },
@@ -249,7 +286,7 @@ fn wet_media(base: &BrushSettings) -> Vec<BrushPreset> {
             "Ink Wash Sponge",
             BrushSettings {
                 size: 70.0,
-                tip: TipShape::Sampled(sponge_tip(96, 8)),
+                tip: TipShape::Sampled(sponge_tip(96, 8)).into(),
                 spacing: 0.3,
                 flow: 0.6,
                 wet_edges: true,
@@ -261,13 +298,13 @@ fn wet_media(base: &BrushSettings) -> Vec<BrushPreset> {
 }
 
 fn special_effects(base: &BrushSettings) -> Vec<BrushPreset> {
-    let g = |n: &str, b: BrushSettings| preset("Special Effects", n, b);
+    let g = |n: &str, b: BrushSettings| preset("Special Effects Brushes", n, b);
     vec![
         g(
             "Spatter",
             BrushSettings {
                 size: 60.0,
-                tip: TipShape::Sampled(spatter_tip(64, 11, 14)),
+                tip: TipShape::Sampled(spatter_tip(64, 11, 14)).into(),
                 spacing: 0.6,
                 shape_dynamics: ShapeDynamics {
                     enabled: true,
@@ -285,7 +322,7 @@ fn special_effects(base: &BrushSettings) -> Vec<BrushPreset> {
             "Stipple",
             BrushSettings {
                 size: 40.0,
-                tip: TipShape::Sampled(spatter_tip(64, 77, 40)),
+                tip: TipShape::Sampled(spatter_tip(64, 77, 40)).into(),
                 spacing: 0.5,
                 shape_dynamics: ShapeDynamics { enabled: true, angle: Dynamic::jitter(1.0), flip_x_jitter: true, ..Default::default() },
                 scattering: Scattering { enabled: true, scatter: Dynamic::jitter(0.6), both_axes: true, ..Default::default() },
@@ -310,7 +347,7 @@ fn special_effects(base: &BrushSettings) -> Vec<BrushPreset> {
             "Foliage",
             BrushSettings {
                 size: 50.0,
-                tip: TipShape::Sampled(leaf_tip(64)),
+                tip: TipShape::Sampled(leaf_tip(64)).into(),
                 spacing: 0.35,
                 shape_dynamics: ShapeDynamics {
                     enabled: true,
@@ -336,7 +373,7 @@ fn special_effects(base: &BrushSettings) -> Vec<BrushPreset> {
             "Grass",
             BrushSettings {
                 size: 70.0,
-                tip: TipShape::Sampled(grass_tip(96, 6, 11)),
+                tip: TipShape::Sampled(grass_tip(96, 6, 11)).into(),
                 spacing: 0.25,
                 shape_dynamics: ShapeDynamics {
                     enabled: true,
@@ -354,7 +391,7 @@ fn special_effects(base: &BrushSettings) -> Vec<BrushPreset> {
             "Sparkle",
             BrushSettings {
                 size: 40.0,
-                tip: TipShape::Sampled(star_tip(64)),
+                tip: TipShape::Sampled(star_tip(64)).into(),
                 spacing: 1.5,
                 shape_dynamics: ShapeDynamics { enabled: true, size: Dynamic { jitter: 0.8, minimum: 0.15, ..Default::default() }, ..Default::default() },
                 scattering: Scattering { enabled: true, scatter: Dynamic::jitter(2.5), both_axes: true, ..Default::default() },
@@ -366,7 +403,7 @@ fn special_effects(base: &BrushSettings) -> Vec<BrushPreset> {
             "Sponge Texture",
             BrushSettings {
                 size: 60.0,
-                tip: TipShape::Sampled(sponge_tip(64, 19)),
+                tip: TipShape::Sampled(sponge_tip(64, 19)).into(),
                 spacing: 0.45,
                 shape_dynamics: ShapeDynamics { enabled: true, angle: Dynamic::jitter(1.0), ..Default::default() },
                 transfer: transfer(Dynamic::jitter(0.3), Dynamic::default()),
@@ -436,8 +473,10 @@ impl Texture {
     }
 }
 
-/// The built-in preset set, in display order (grouped by [`GROUPS`]).
-pub fn builtin() -> Vec<BrushPreset> {
+#[cfg(test)]
+static BUILTIN_INITIALIZATIONS: std::sync::atomic::AtomicUsize = std::sync::atomic::AtomicUsize::new(0);
+
+fn build_builtin() -> Vec<BrushPreset> {
     let base = BrushSettings { pressure_size: false, spacing: 0.25, ..Default::default() };
     let mut v = general(&base);
     v.extend(dry_media(&base));
@@ -446,14 +485,49 @@ pub fn builtin() -> Vec<BrushPreset> {
     v
 }
 
+/// An owned copy of the built-in preset set, in display order (grouped by [`GROUPS`]).
+pub fn builtin() -> Vec<BrushPreset> {
+    builtin_shared().as_ref().clone()
+}
+
+/// The built-in set shared by new sessions until one is edited.
+pub fn builtin_shared() -> std::sync::Arc<Vec<BrushPreset>> {
+    static BUILTIN: std::sync::OnceLock<std::sync::Arc<Vec<BrushPreset>>> = std::sync::OnceLock::new();
+    BUILTIN
+        .get_or_init(|| {
+            #[cfg(test)]
+            BUILTIN_INITIALIZATIONS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+            std::sync::Arc::new(build_builtin())
+        })
+        .clone()
+}
+
 /// Find a preset by name (case-insensitive).
 pub fn find<'a>(presets: &'a [BrushPreset], name: &str) -> Option<&'a BrushPreset> {
     presets.iter().find(|p| p.name.eq_ignore_ascii_case(name))
 }
 
 #[cfg(test)]
+#[path = "round_presets_keep_size_tests.rs"]
+mod round_presets_keep_size_tests;
+
+#[cfg(test)]
+#[path = "presets_default_groups_tests.rs"]
+mod presets_default_groups_tests;
+
+#[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn builtins_initialize_once_across_owned_and_shared_calls() {
+        let first = builtin_shared();
+        let owned = builtin();
+        let second = builtin_shared();
+        assert!(std::sync::Arc::ptr_eq(&first, &second));
+        assert_eq!(*first, owned);
+        assert_eq!(BUILTIN_INITIALIZATIONS.load(std::sync::atomic::Ordering::Relaxed), 1);
+    }
 
     #[test]
     fn builtins_are_grouped_and_unique() {

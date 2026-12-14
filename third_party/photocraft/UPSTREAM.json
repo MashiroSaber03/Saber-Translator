@@ -1,8 +1,19 @@
 {
   "repository": "https://github.com/storytold/photocraft",
-  "commit": "c699e3cda69f4852b43c0b191ab0091aaeff9d6a",
-  "version": "0.9.0",
+  "commit": "3d66f4ef4448acd3ff969884df052d4b8cacf2f7",
+  "version": "0.24.6",
   "license": "MIT OR Apache-2.0",
-  "integration": ["crates/saber", "apps/saber-editor", "apps/photocraft-web/src/saber_bridge.rs"],
-  "hostChanges": "Browser messages and page-owned save/lifecycle hooks; image and text processing remain in Rust."
+  "integration": [
+    "crates/saber",
+    "apps/saber-editor",
+    "apps/photocraft-web/src/saber_bridge.rs",
+    "assets/craft-i18n"
+  ],
+  "hostChanges": "Page ownership and save hooks, manga typography and PSD export. Saber packages the web snippets from #18680 and uses the wasm-bindgen 0.2.129 toolchain shared by the runtime builds.",
+  "backports": [
+    19542,
+    20850,
+    23439,
+    23472
+  ]
 }

@@ -1,0 +1,3402 @@
+# 日本語 (ja) interface catalog for PhotoCraft.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+
+	% of all commits	全コミットに占める割合 (%)
+	(coming soon)	(近日対応)
+	(No neutral color exists for {mode} mode.)	({mode} モードには中間色がありません。)
+	(none)	(none)
+	(print to the printer)	(プリンターへ出力)
+	+ Add variable	+ 変数を追加
+	0 turns this threshold off; SVG groups nested deeper than 100 levels are always rasterized.	0 でこのしきい値は無効になります。100 階層を超えて入れ子になった SVG グループは常にラスタライズされます。
+	10 fps	10 fps
+	100%	100%
+	101 by 101 Average	101 × 101 平均
+	105%	105%
+	11 by 11 Average	11 × 11 平均
+	110%	110%
+	115%	115%
+	12 Columns	12列
+	120%	120%
+	125%	125%
+	15 fps	15 fps
+	150%	150%
+	16 Bits/Channel	16 ビット/チャンネル
+	175%	175%
+	180°	180°
+	2-up Horizontal	2 アップ (横)
+	2-up Vertical	2 アップ (縦)
+	200%	200%
+	24 fps	24 fps
+	25 fps	25 fps
+	250%	250%
+	3 by 3 Average	3 × 3 平均
+	3 x 3	3 × 3
+	3-up Horizontal	3 アップ (横)
+	3-up Stacked	3 アップ (積み重ね)
+	3-up Vertical	3 アップ (縦)
+	30 fps	30 fps
+	30 frames @ 30 fps	30 フレーム @ 30 fps
+	300%	300%
+	31 by 31 Average	31 × 31 平均
+	32 bit (float)	32 ビット (float)
+	32 Bits/Channel	32 ビット/チャンネル
+	32-bit Preview Options	32 ビットプレビューオプション
+	32-bit Preview Options…	32 ビットプレビューオプション…
+	3D	3D
+	3D LUT File	3D LUT ファイル
+	3D…	3D…
+	4 x 4	4 × 4
+	4-up	4 アップ
+	5 by 5 Average	5 × 5 平均
+	5 Columns, 3 Rows	5列、3行
+	5 x 5	5 × 5
+	50% Gray	50% グレー
+	50% Threshold	50% しきい値
+	51 by 51 Average	51 × 51 平均
+	6-up	6 アップ
+	75%	75%
+	8 Bits/Channel	8 ビット/チャンネル
+	8 Columns	8列
+	80%	80%
+	85%	85%
+	90%	90%
+	90° Clockwise	時計回りに 90°
+	90° Counter Clockwise	反時計回りに 90°
+	95%	95%
+	@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{binAdded} / −{binDeleted} binary assets, {first} – {last}	@{login}: PR {prs} 件、コミット {commits} 件、行 +{added} / −{deleted} (Δ {delta})、バイナリ +{binAdded} / −{binDeleted}、{first} – {last}
+	A brush preset with this name already exists	この名前のブラシプリセットは既に存在します
+	A frame supports affine transforms; select its image for perspective transforms	フレームはアフィン変換に対応しています。遠近法変換を行うにはフレーム内の画像を選択してください
+	A frame supports affine transforms; select its image to warp it	フレームはアフィン変換に対応しています。ワープするにはフレーム内の画像を選択してください
+	A picked document is no longer a grayscale document of the same size.	選択したドキュメントの一つが、同じサイズのグレースケールのドキュメントではなくなりました。
+	A picked document is no longer open.	選択したドキュメントの一つが開かれていません。
+	A save to {name} is still running; try again when it finishes	{name} への保存がまだ実行中です。完了してからもう一度お試しください
+	About	バージョン情報
+	About PhotoCraft	PhotoCraft について
+	Accelerated	高速
+	Accented Edges	輪郭の強調
+	Accept and Go to Conflict	適用して競合へ移動
+	Accurate	高精度
+	ACES	ACES
+	Action	アクション
+	Action playback stopped	アクションの再生を停止しました
+	Active	適用中
+	Actual Color	実際のカラー
+	Adaptive Wide Angle	広角補正
+	Adaptive Wide Angle isn't open	広角補正は開いていません
+	Adaptive Wide Angle…	広角補正…
+	Add a layer style	レイヤースタイルを追加
+	Add a mask  (from the selection; {key} inverts)	マスクを追加(選択範囲から。{key} で反転)
+	Add a mask  (from the selection; ⌥ inverts)	マスクを追加  (選択範囲から。⌥ で反転)
+	Add an adjustment	色調補正を追加
+	Add Anchor Point Tool	アンカーポイントの追加ツール
+	Add beauty precomp from the AOVs	AOVからビューティーをプリコンポーズして追加
+	Add disk	ディスクを追加
+	Add Layer Above to Selection	上のレイヤーを選択に追加
+	Add Layer Below to Selection	下のレイヤーを選択に追加
+	Add Layer Mask	レイヤーマスクを追加
+	Add Mask to Selection	マスクを選択範囲に追加
+	Add New Artboard	新規アートボードを追加
+	Add Noise	ノイズを加える
+	Add Noise…	ノイズを加える…
+	Add Open Files	開いているファイルを追加
+	Add pair	組を追加
+	Add Pins	ピンを追加
+	Add Shortcut	ショートカットを追加
+	Add space after paragraph	段落の後ろにスペースを追加
+	Add space before paragraph	段落の前にスペースを追加
+	Add Stop	分岐点を追加
+	Add to	追加
+	Add to Favorites	お気に入りに追加
+	Add to Sample	サンプルに追加
+	Add to selection  ({key})	選択範囲に追加({key})
+	Add to selection  (⇧)	選択範囲に追加  (⇧)
+	Add Vector Mask	ベクトルマスクを追加
+	Add vector mask	ベクトルマスクを追加
+	Add “copy” to Copied Layers and Groups	コピーしたレイヤーとグループの名前に「コピー」を追加
+	Additional plugins folder	追加のプラグインフォルダー
+	Adds grain to the soft edges of the brush tip.	ブラシ先端の柔らかい縁に粒子を加えます。
+	Adds the current gradient to the Gradients panel	現在のグラデーションをグラデーション パネルに追加します
+	Adjust for Zoom	ズームに合わせて調整
+	Adjust Interval For Loops	ループ用に間隔を調整
+	Adjustment	色調補正
+	Adjustment Layer	色調補正レイヤー
+	Adjustment layers have nothing to transform	色調補正レイヤーには変形するものがありません
+	Adjustment Preview	色調補正のプレビュー
+	Adjustment Properties	色調補正のプロパティ
+	Adjustment visible	色調補正を表示
+	Adobe	Adobe
+	Adobe rgb	Adobe RGB
+	Adobe RGB (1998)	Adobe RGB (1998)
+	Adobe RGB (1998) compatible	Adobe RGB (1998) 互換
+	Advanced Blending	高度な合成
+	Advanced Controls	詳細コントロール
+	Adwaita	Adwaita
+	Adwaita dark	Adwaita (ダーク)
+	Adwaita Dark Theme	Adwaita (ダーク) テーマ
+	Adwaita Light Theme	Adwaita (ライト) テーマ
+	After (X)	後 (X)
+	Again	もう一度
+	AHD (adaptive homogeneity)	AHD（適応的均質性）
+	AI Integrations	AI 連携
+	AI Integrations…	AI 連携…
+smartSvg	AI/PDF/EPS contents will be edited as SVG. Saving replaces the embedded source; format-specific features may change.	AI/PDF/EPS の内容を SVG として編集します。保存すると埋め込みソースが置き換わります。形式固有の機能が変わる場合があります。
+	Airbrush: keeps depositing paint while the pointer rests.	エアブラシ: ポインターを止めている間も塗料を乗せ続けます。
+	Airbrush: keeps painting while the pointer rests.	エアブラシ: ポインターを止めている間も描き続けます。
+	Align and Distribute	整列と分布
+	Align and distribute	整列と分布
+	Align bottom edges	下端を揃える
+	Align horizontal centers	水平方向の中央で整列
+	Align left edges	左端で整列
+	Align right edges	右端で整列
+	Align top edges	上端を揃える
+	Align vertical centers	垂直方向中央を揃える
+	Align with layer	レイヤーに揃える
+	Align {what}	{what}で整列
+	Aligned	位置合わせあり
+	All Classes	すべての分類
+	All Layers No Adjustments	すべてのレイヤー (色調補正なし)
+	All shortcuts reset to PhotoCraft defaults.	すべてのショートカットを初期状態に戻しました。
+	All User Slices	すべてのユーザースライス
+	Allow agent control	エージェントによる操作を許可
+	Allow Continue	続行を許可
+	Allow Non-Linear History	非線形のヒストリーを許可
+	Allow scripts to connect	スクリプトからの接続を許可
+	Alt-click a plane to set the clone source	Alt キーを押しながら平面をクリックしてコピー元を設定
+	Alt-click to define a source point to clone from	Alt+クリックでコピー元を指定
+	Alt-click went to the desktop, which moves windows with Alt-drag. Set its window-move key to Super, or latch Alt in Window › Modifier Keys.	Alt+クリックはデスクトップに取られました（Alt+ドラッグでウィンドウを移動する設定です）。デスクトップのウィンドウ移動キーを Super に変更するか、ウィンドウ › 修飾キーで Alt を固定してください。
+	Alternates for Current Selection	現在の選択範囲の代替字形
+	Alternative	代替
+	Altitude	高度
+	Always create smart objects when placing	配置時に常にスマートオブジェクトを作成
+	Always Show Overlay	オーバーレイを常に表示
+	Always use pressure for opacity	常に筆圧を不透明度に使う
+	Always use pressure for size	常に筆圧をサイズに使う
+	Ambience	アンビエンス
+	Ambient	環境光
+cameraRaw	Amount	適用量
+	Amplitude Max	振幅 (最大)
+	Amplitude Min	振幅 (最小)
+	Analysis	分析
+	Anamorphic 2:1 (2)	アナモルフィック 2:1 (2)
+	Anchor:	基準位置:
+	Android 1080p	Android 1080p
+	Angle Gradient	円錐形グラデーション
+	Angle Jitter	角度のジッター
+	Angled Strokes	斜めストローク
+	Animated zoom	アニメーションズーム
+	Animation Options	アニメーションオプション
+	Anisotropic	異方性
+	Answer the unsaved-changes prompt first	先に未保存の変更の確認に答えてください
+	Anti-aliased	アンチエイリアス
+	Anti-aliasing method	アンチエイリアスの種類
+	Aperture	絞り
+	Appearance (Layer Style)	外観 (レイヤースタイル)
+	Appearance Mode	外観モード
+	Apple RGB	Apple RGB
+	Apple Watch 45mm	Apple Watch 45mm
+	Applies at next launch.	次回の起動時に適用されます。
+	Applies immediately when saved. Memory is not reserved in advance.	保存するとすぐに適用されます。メモリは事前に予約されません。
+	Apply At Canvas Bounds	カンバスの境界に効果を適用
+	Apply auto tone	自動トーン補正を適用
+	Apply Data Set…	データセットを適用…
+	Apply Image	画像を適用
+	Apply Image…	画像を適用…
+	Apply Layer Comp	レイヤーカンプを適用
+	Apply Layer Mask	レイヤーマスクを適用
+	Apply mask to layer before removing?	削除する前にマスクをレイヤーに適用しますか？
+	Apply next selected layer comp	次のレイヤーカンプを適用
+	Apply Per Tip	先端ごとに適用
+	Apply previous selected layer comp	前のレイヤーカンプを適用
+	Apply the pen's tilt and rotation to the tip shape	ペンの傾きと回転を先端のシェイプに適用します
+	Apply the removal ({key})	削除を適用 ({key})
+	Apply Vanishing Point ({key})	消点を適用({key})
+	Aqua	アクア
+	Arbitrary	任意
+	Arbitrary…	角度を指定…
+	Arch	アーチ
+	Around Center	中心の周囲
+	Arrangement	配置
+	Art & Illustration	アート・イラスト
+	Art History Brush	アートヒストリーブラシ
+	Art History Brush Tool	アートヒストリーブラシツール
+	Artboard Background Color	アートボードの背景色
+	Artboard from Group	グループからアートボード
+	Artboard from Group…	グループからアートボード…
+	Artboard from Layers	レイヤーからアートボード
+	Artboard from Layers…	レイヤーからアートボード…
+	Artboard Guides	アートボードガイド
+	Artboard Tool	アートボードツール
+	Artboards to Files	アートボードをファイルへ
+	Artboards to Files…	アートボードをファイルへ…
+	Artboards to PDF	アートボードを PDF へ
+	Artboards to PDF…	アートボードを PDF へ…
+	Artboard…	アートボード…
+	Artist	アーティスト
+	Artistic	芸術風
+	Ask	確認する
+	Ask before saving layered tiff	レイヤー付き TIFF の保存前に確認
+	Ask Before Saving Saved Embedded	保存済みの埋め込みを保存する前に確認
+	Ask When Pasting	ペースト時に確認
+	Assign Profile	プロファイルを割り当て
+	Assign Profile…	プロファイルを割り当て…
+	Assign working space	作業用スペースを割り当て
+	At	位置
+	Attempt to Automatically Align Source Images	ソース画像の自動整列を試す
+	Auto Add/Delete	自動追加・削除
+	Auto Adjust Opacity	不透明度を自動調整
+	Auto Center Preview	プレビューを自動的に中央に配置
+	Auto Clean Brush	ブラシを自動的にクリーニング
+	Auto collapse icon panels	アイコンパネルを自動で折りたたむ
+	Auto Color	自動カラー補正
+	Auto Contrast	自動コントラスト
+	Auto Erase	自動消去
+	Auto Hide	自動的に隠す
+	Auto Hide Notifications	通知を自動的に隠す
+	Auto Scale	自動スケール
+	Auto show hidden panels	隠れたパネルを自動で表示
+	Auto show home screen	ホーム画面を自動で表示
+	Auto Show Overlay	オーバーレイを自動表示
+	Auto Tone	自動トーン補正
+	Auto-Align Layers	レイヤーを自動整列
+	Auto-Align Layers…	レイヤーを自動整列…
+	Auto-Blend Layers	レイヤーを自動合成
+	Auto-Blend Layers…	レイヤーを自動合成…
+	Auto-Hide	自動的に隠す
+	Auto-Leading	自動行送り
+	Auto-leading %	自動行送り %
+	Auto-nest Layers	レイヤーを自動でネスト
+	Auto-Select:	自動選択:
+	Auto-size Canvas	カンバスサイズを自動調整
+	Automatic (recommended)	自動（推奨）
+	Automatic paragraph direction	段落の方向を自動判別
+	Automatic uses GPU acceleration when available and falls back to CPU rendering on errors.	自動モードは利用可能な場合にGPUを使用し、エラー時はCPU描画に切り替えます。
+	Automatically Check for Updates	アップデートを自動的に確認
+	Automatically Create First Snapshot	最初のスナップショットを自動的に作成
+	Automatically Create New Snapshot When Saving	保存時に新規スナップショットを自動的に作成
+	Automatically level near-horizontal line segments	水平に近い線分を自動で水平にする
+	Automatically straighten and level	自動で傾きと水平を補正
+	Automatically straighten near-vertical line segments	垂直に近い線分を自動で垂直にする
+	Autosave	自動保存
+	Autosave minutes	自動保存の間隔(分)
+	Avoid Widows/Orphans	ウィドウ/オーファンを回避
+	Background (Default)	背景（既定）
+	Background (default)	背景（既定）
+	Background (default):	背景 (既定):
+	Background Contents	背景の内容
+	Background Eraser	背景消しゴム
+	Background Eraser Tool	背景消しゴムツール
+	Background From Layer	レイヤーから背景
+	Background from Layer	レイヤーから背景
+	Background Level	背景レベル
+	Bamboo	竹
+	Bas Relief	浅浮き彫り
+	Base Tree Type	基本の樹木タイプ
+	Based On	基準
+	Baseline ("Standard")	ベースライン（標準）
+	Baseline Optimized	ベースライン（最適化）
+	Baseline shift	ベースラインシフト
+	Batch	バッチ処理
+	Batch…	バッチ処理…
+	Beep when done	完了時にビープ音を鳴らす
+	Before (Y)	補正前(Y)
+	Begin recording	記録を開始
+	Behind	背面
+	Bend	曲げ
+	Bend:	曲げ:
+	Berries	ベリー
+	Best	最高
+	Bevel	ベベル
+	Bevel & Emboss	ベベルとエンボス
+	Bevel & Emboss…	ベベルとエンボス…
+	Bicubic (smooth gradients)	バイキュービック (滑らかな階調)
+	Bicubic Automatic	バイキュービック法 (自動)
+	Bicubic automatic	バイキュービック (自動)
+	Bicubic Sharper	バイキュービック法 - シャープ
+	Bicubic sharper	バイキュービック (シャープ)
+	Bicubic Sharper (reduction)	バイキュービック法 - シャープ (縮小)
+	Bicubic Smoother	バイキュービック法 - 滑らか
+	Bicubic smoother	バイキュービック (滑らか)
+	Bicubic Smoother (enlargement)	バイキュービック法 - 滑らか (拡大)
+	Bilinear	バイリニア
+	Binary assets added	追加したバイナリ
+	Binary assets removed	削除したバイナリ
+	Bit depth	ビット深度
+	Bitmap…	ビットマップ…
+fontWeight	Black	極太
+	Black & White…	白黒…
+	Black Clip	黒のクリップ
+	Black Matte	黒の背景
+	Black Point Compensation	黒点補正
+	Black, White	黒、白
+	Blackletter	ブラックレター
+cameraRaw	Blacks	黒レベル
+	Blade Curvature	葉の湾曲
+	BLANK DOCUMENT PRESETS ({n})	空白ドキュメントのプリセット ({n})
+	Blast	ブラスト
+	Bleach Bypass	銀残し
+	Blend	合成
+	Blend Clipped Layers as Group	クリップされたレイヤーをまとめて描画
+	Blend If	条件付き合成
+	Blend If:	条件付き合成:
+	Blend Interior Effects as Group	内部効果をまとめて描画
+	Blend RGB Colors Using Gamma 1.0	ガンマ 1.0 で RGB カラーを合成
+	Blending	合成
+cameraRaw	Blending	ブレンド
+	Blending Options	レイヤー効果
+	Blending Options ({filter})	描画オプション ({filter})
+	Blending Options…	レイヤー効果…
+	Bloat	膨張
+	Blue	青
+	Blue Primary	ブルー原色
+	Blue Yellow	青と黄
+	Blue, Red, Yellow	青、赤、黄
+	Blues	ブルー系
+	Blur Gallery	ぼかしギャラリー
+	Blur More	ぼかし (強)
+	Blur Tool	ぼかしツール
+	Bold	ボールド
+fontWeight	Bold	太字
+	Bold Italic	太字斜体
+	Border Thickness	枠の太さ
+	Border…	境界…
+	Both Axes	両方の軸
+	Bottom Edges	下端
+	Box Blur	ぼかし (ボックス)
+	Box Blur…	ぼかし (ボックス)…
+	Branches Color	枝の色
+	Branches Height	枝の高さ
+	Branches Thickness	枝の太さ
+	Breeze	Breeze
+	Breeze dark	Breeze ダーク
+	Breeze Dark Theme	Breeze ダークテーマ
+	Breeze light	Breeze ライト
+	Breeze Light Theme	Breeze ライトテーマ
+	Brightness Cube	明るさキューブ
+	Brightness Jitter	明るさのジッター
+	Brightness/Contrast	明るさ・コントラスト
+	Brightness/Contrast…	明るさ・コントラスト…
+	Bring the selected pin forward	選択したピンを前面へ
+	Bristle Detail	毛のディテール
+	Browser storage is unavailable; brushes are session-only. Keep this tab open to retain them.	ブラウザーのストレージを利用できないため、ブラシはこのセッション中のみ有効です。保持するには、このタブを開いたままにしてください。
+	Brush	ブラシ
+	Brush Detail	ブラシのディテール
+	Brush Name	ブラシ名
+	Brush name	ブラシ名
+	Brush picker	ブラシピッカー
+	Brush Pose	ブラシの姿勢
+	Brush preset changes are not saved: {error}	ブラシプリセットの変更は保存されていません: {error}
+	Brush Preset Options	ブラシプリセットのオプション
+	Brush Preset picker	ブラシプリセットの選択
+	Brush Preview	ブラシプレビュー
+	Brush preview color	ブラシプレビューの色
+	Brush Projection	ブラシの投影
+	Brush Reconstruct Options	ブラシの復元オプション
+	Brush Settings	ブラシ設定
+	Brush Settings…  (F5): every option of this brush	ブラシ設定…(F5): このブラシのすべてのオプション
+	Brush Stroke	ブラシストローク
+	Brush Tip	ブラシ先端
+	Brush Tip Shape	ブラシ先端のシェイプ
+	Brush Tool	ブラシツール
+	Brush Tool Options	ブラシツールのオプション
+	Brush Type	ブラシの種類
+	Build-up	重ね塗り
+	Bundle Arrow-Key Nudges	矢印キーの移動をまとめる
+	Burn	焼き込み
+	Burn Tool	焼き込みツール
+	Butt / Flat	平端
+	Button Mode	ボタンモード
+	Button Mode On	ボタンモード オン
+	Byline	バイライン
+	Byline Title	バイラインの肩書き
+	Cache Level:	キャッシュレベル:
+	Cache levels	キャッシュレベル
+	Cache tile size	キャッシュタイルのサイズ
+	Calculations	演算
+	Calculations…	演算…
+	Calibration	キャリブレーション
+	Camera Calibration	カメラキャリブレーション
+	Camera Data	カメラデータ
+	Camera Make	カメラのメーカー
+	Camera Model	カメラのモデル
+	Cancel (Esc)	キャンセル(Esc)
+	Cancel any current edits (Esc)	現在の編集をキャンセル(Esc)
+	Cancel current crop operation  (Esc)	現在の切り抜きをキャンセル(Esc)
+	Cancel opening	開くのをキャンセル
+	Cancel transform (Esc)	変形をキャンセル(Esc)
+	Cancel warp (Esc)	ワープをキャンセル(Esc)
+	Canceled opening {name}	{name} を開くのをキャンセルしました
+	Canceled {label}	{label} をキャンセルしました
+	Candle Light	キャンドルの光
+	Canvas border	カンバスの境界
+	Canvas color	カンバスの色
+	Canvas custom color	カンバスのカスタム色
+	Canvas extension color:	カンバス拡張カラー:
+	Canvas Guides	カンバスガイド
+	Canvas rotation	カンバスの回転
+	Canvas Size	カンバスサイズ
+	Canvas Size…	カンバスサイズ…
+	Caps	線端
+	Caption Credits	キャプションのクレジット
+	Capture	取り込み
+	Capture Brush Size in Preset	ブラシサイズをプリセットに保存
+	Capture Comp	カンプを取り込み
+	Capture the visibility, position and style of every layer with + below, then switch between versions.	下の + で、各レイヤーの表示状態・位置・スタイルを取り込み、バージョンを切り替えられます。
+	Catch-up on Stroke End	ストローク終了時に追いつく
+	Cell Size	セルサイズ
+	Center Columns	列を中央に配置
+	Center Crop Marks	中央のトンボ
+	Center text	中央揃え
+	Center the gradient (offset 0, 0)	グラデーションを中央に配置(オフセット 0, 0)
+	Chalk & Charcoal	チョーク・木炭
+	Chalk Area	チョークの範囲
+	Change All	すべて変更
+	Change Panel Group	パネルグループを変更
+	Change Panel Layout	パネルレイアウトを変更
+	Change Screen Mode  (F)	スクリーンモードを変更(F)
+	Change To:	変更後:
+	Changes undone.	変更を取り消しました。
+	Channel Color	チャンネルカラー
+	Channel Mixer…	チャンネルミキサー…
+	Channel Options…	チャンネルオプション…
+	Channel1	チャンネル 1
+	Channel2	チャンネル 2
+	Channel3	チャンネル 3
+	Channel4	チャンネル 4
+	Channel:	チャンネル:
+	Channels:	チャンネル:
+	Character Panel	文字パネル
+	Character Styles Panel	文字スタイルパネル
+	Charcoal	木炭
+	Charcoal Area	木炭の範囲
+	Charcoal Thickness	木炭の太さ
+	Check All Layers	すべてのレイヤーをチェック
+	Check for Updates…	アップデートを確認…
+	Check Spelling	スペルチェック
+	Chisel Hard	チゼルハード
+	Chisel Soft	チゼルソフト
+	Choke	境界のぼかし幅
+	Choose a format that keeps it, such as Photoshop (PSD), or save a copy.	Photoshop (PSD) などすべてを保持できる形式を選ぶか、コピーを保存してください。
+	Choose a gradient file (.grd).	グラデーションファイル (.grd) を選択してください。
+	Choose a new shortcut for this command, or leave it without one.	このコマンドに新しいショートカットを選択するか、なしのままにしてください。
+	Choose Stack Mode:	スタックモードを選択:
+	Chrome	クローム
+	CIE RGB	CIE RGB
+	Circle	円
+	Circularity	真円度
+	Classic Theme	クラシックテーマ
+	Clean Brush	ブラシを洗浄
+	Clean the brush after each stroke	ストロークごとにブラシを洗浄
+	Cleanliness	清潔さ
+	Clear	消去
+	Clear All	すべて消去
+	Clear Amount	クリアの量
+	Clear aspect ratio values	アスペクト比の値をクリア
+	Clear Brush Controls	ブラシのコントロールを消去
+	Clear Brush Strokes	ブラシストロークを消去
+	Clear Canvas Guides	カンバスガイドを消去
+	Clear Existing Guides	既存のガイドを削除
+	Clear Layer Style	レイヤースタイルを消去
+	Clear Override	上書きを解除
+	Clear Recent File List	最近使ったファイルを消去
+	Clear Samples	サンプルを消去
+	Clear Selected Artboard Guides	選択したアートボードのガイドを消去
+	Clear Selected Guides	選択したガイドを消去
+	Clear Selection	選択範囲をクリア
+	Clear Slices	スライスを消去
+	Clear Smart Filters	スマートフィルターを消去
+	Click a red pupil to neutralize it	赤い瞳をクリックして補正します
+	Click a segment to add an anchor point · {alt}-click an anchor to delete it	セグメントをクリックしてアンカーポイントを追加 · {alt}+クリック: アンカーポイントを削除
+	Click an anchor point to delete it · {alt}-click a segment to add one	アンカーポイントをクリックして削除 · {alt}+クリック: セグメントにアンカーポイントを追加
+	Click sets foreground · right-click sets background	クリックで前景色、右クリックで背景色を設定
+	Click the first point or press {key} to close · Esc cancels	最初の点をクリックするか {key} で閉じる · Esc でキャンセル
+	Click the first point or press {key} to close · {del} removes a point · Esc cancels	最初の点をクリックするか {key} を押して閉じる · {del} で点を削除 · Esc でキャンセル
+	Click the first point or press ↵ to close · Esc cancels	最初のポイントをクリックするか ↵ で閉じる · Esc で取り消し
+	Click the image to add a pin; drag a pin to move it, or its ring to change its blur. Delete removes the selected pin.	画像をクリックしてピンを追加します。ピンをドラッグして移動し、リングをドラッグしてぼかしを変更します。Delete キーで選択したピンを削除します。
+	Click to add a point · drag off or {key}-click or Delete to remove	クリックで点を追加 · 外へドラッグ、{key}+クリック、Delete で削除
+	Click to add a point · drag off or ⌘/Ctrl-click or Delete to remove	クリックでポイントを追加 · 外へドラッグ、⌘/Ctrl+クリック、または Delete で削除
+	Click to add a point, right-click to remove	クリックでポイントを追加、右クリックで削除
+	Click to add text	クリックしてテキストを追加
+	Click to apply, {key}-click to clear overrides, double-click for Style Options	クリックで適用、{key}+クリックで上書き解除、ダブルクリックでスタイルオプション
+	Click to apply, ⌥-click to clear overrides, double-click for Style Options	クリックで適用、⌥+クリックで上書きを解除、ダブルクリックでスタイルオプション
+	Click to edit the gradient	クリックしてグラデーションを編集
+	Click to fill similar colors	クリックして近い色を塗りつぶし
+	Click to pick · Esc to cancel	クリックで選択 · Escでキャンセル
+	Click to place · Alt-click or drag off-canvas to remove	クリックで配置 · Alt キーを押しながらクリック、またはカンバス外へドラッグで削除
+	Click to restore the current color	クリックして現在の色に戻す
+	Click to sample the foreground color  ·  {key}-click for background	クリックで描画色を取得 · {key}+クリックで背景色を取得
+	Click to zoom in  ·  {key}-click to zoom out  ·  drag right/left to zoom in/out	クリックで拡大 · {key}+クリックで縮小 · 右/左にドラッグで拡大/縮小
+	Click to zoom in  ·  ⌥-click to zoom out	クリックで拡大  ·  ⌥+クリックで縮小
+	Click with the Note tool to add a note.	注釈ツールでクリックすると注釈を追加できます。
+	Click, then move along an edge · click to fasten a point · {alt}-click for a straight segment · double-click to close	クリックしてエッジに沿って動かす · クリックで固定ポイント · {alt}-クリックで直線セグメント · ダブルクリックで閉じる
+	Click: corner · Drag: smooth · Click first point: close · {key} finish · Esc cancel	クリック: 角 · ドラッグ: 滑らか · 最初の点をクリック: 閉じる · {key} 完了 · Esc キャンセル
+	Click: corner · Drag: smooth · Click first point: close · ↩ finish · Esc cancel	クリック: 角 · ドラッグ: 滑らか · 最初のポイントをクリック: 閉じる · ↩ 完了 · Esc 取り消し
+	Click: corner · Drag: smooth · {alt}-drag: break handle · Click or drag first point: close · {key} finish · Esc cancel	クリック: 角 · ドラッグ: 滑らか · {alt}+ドラッグ: ハンドルを分割 · 最初の点をクリックまたはドラッグ: 閉じる · {key} 完了 · Esc キャンセル
+	Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath	クリック: アンカーポイントを選択 · ドラッグ: ポイント、ハンドル、セグメントを移動 · {shift}+クリック: 追加 · {alt}+クリック: サブパス全体
+	Click: smooth point · Double-click: corner · Drag a point: move · Click first point: close · {key} finish	クリック: スムーズポイント · ダブルクリック: 角 · 点をドラッグ: 移動 · 最初の点をクリック: 閉じる · {key} 完了
+	Clip Thumbnails to Document Bounds	サムネールをドキュメントの境界でクリップ
+	Clip Thumbnails to Layer Bounds	サムネールをレイヤーの境界でクリップ
+	Clip thumbnails to layer bounds	サムネールをレイヤーの境界でクリップ
+	Clip to layer below	下のレイヤーでクリッピング
+	Clipped	クリッピング済み
+	Clipping Path	クリッピングパス
+	Clone Source	コピーソース
+	Clone source {n} ({key}-click with Clone Stamp to set)	コピーソース {n} ({key}+クリックでコピースタンプのソースを設定)
+	Clone Stamp	コピースタンプ
+	Clone Stamp Tool	コピースタンプツール
+	Close Others	ほかを閉じる
+	Close Style Options	スタイルオプションを閉じる
+	Close Tab Group	タブグループを閉じる
+	Clouds	雲模様
+	Clumped	密集
+	CMYK Sliders	CMYK スライダー
+	CMYK Spectrum	CMYK スペクトル
+	Coarse Dots	粗いドット
+	Coated CMYK	コート紙 CMYK
+	Coerce to sRGB	sRGB に強制変換
+	Collapse All Groups	すべてのグループを折りたたむ
+	Collapse group  ({key}-click: all groups)	グループを折りたたむ ({key}+クリック: すべてのグループ)
+	Collapse group  (⌥-click: all groups)	グループを折りたたむ  (⌥+クリック: すべてのグループ)
+	Collapse Panel Group	パネルグループを折りたたむ
+	Color	カラー
+cameraRaw	Color	カラー
+	Color & Swatches	カラーとスウォッチ
+	Color Adaptation	カラー適応
+	Color Aware	カラー認識
+	Color Balance…	カラーバランス…
+	Color Blindness - Deuteranopia-type	色覚特性 - 2 型(D 型)
+	Color Blindness - Protanopia-type	色覚特性 - 1 型(P 型)
+	Color Burn (Paint.NET)	焼き込みカラー (Paint.NET)
+	Color Decontaminate	カラーの混入を除去
+	Color Decontaminate…	カラーの混入を除去…
+	Color Detail	カラーの精細度
+	Color Dodge (Paint.NET)	覆い焼きカラー (Paint.NET)
+	Color Dynamics	カラーの変化
+	Color Grading	カラーグレーディング
+	Color Halftone	カラーハーフトーン
+	Color Halftone…	カラーハーフトーン…
+	Color indicates	カラーの意味
+	Color Indicates:	着色表示:
+	Color Lookup	カラールックアップ
+	Color Lookup Tables	カラールックアップテーブル
+	Color Lookup Tables…	カラールックアップテーブル…
+	Color Lookup…	カラールックアップ…
+	Color Management Policies	カラー管理ポリシー
+	Color Mixer	カラーミキサー
+	Color Noise Reduction	カラーノイズの軽減
+	Color Overlay	カラーオーバーレイ
+	Color Overlay…	カラーオーバーレイ…
+	Color picker	カラーピッカー
+	Color Picker (Crop Shield Color)	カラーピッカー (切り抜きシールドのカラー)
+	Color Picker (Fill Color)	カラーピッカー (塗りつぶしカラー)
+	Color Picker (Layer Style Color)	カラーピッカー (レイヤースタイルの色)
+	Color Picker (Solid Color)	カラーピッカー (べた塗り)
+	Color Picker (Stroke Color)	カラーピッカー (線のカラー)
+	Color Picker (Text Color)	カラーピッカー (文字色)
+	Color Picker ({name})	カラーピッカー（{name}）
+	Color Priority	カラー優先
+	Color Profile	カラープロファイル
+	Color Range	色域指定
+	Color Range preview	色域指定のプレビュー
+	Color Range…	色域指定…
+	Color Replacement	色の置き換え
+	Color Replacement Tool	色の置き換えツール
+	Color space	カラースペース
+	Color Table…	カラーテーブル…
+	Color to Alpha…	カラーを透明に…
+	Color Wheel	カラーホイール
+	Color:	カラー:
+	Colored Pencil	色鉛筆
+	Colorize	色彩の統一
+	ColorMatch RGB	ColorMatch RGB
+	ColorSync	ColorSync
+	Combine Shapes	シェイプを合成
+	Comic Book	コミック
+	command or shortcut	コマンドまたはショートカット
+	Commit any current edits ({key})	現在の編集を確定({key})
+	Commit any current edits (⌘↩)	現在の編集をすべて確定 (⌘↩)
+	Commit current crop operation  ({key})	現在の切り抜きを確定({key})
+	Commit current crop operation  (↵)	現在の切り抜き操作を確定  (↵)
+	Commit Perspective Warp ({key})	遠近法ワープを確定({key})
+	Commit Perspective Warp (↩)	遠近法ワープを確定 (↩)
+	Commit Puppet Warp ({key})	パペットワープを確定({key})
+	Commit Puppet Warp (↩)	パペットワープを確定 (↩)
+	Commit transform ({key})	変形を確定({key})
+	Commit transform (↩)	変形を確定 (↩)
+	Commit warp ({key})	ワープを確定({key})
+	Commit warp (↩)	ワープを確定 (↩)
+	Company	会社
+	Compare	Compare
+	Compose	構成
+	Concise	簡潔
+	Condensed	コンデンス
+	Conditional Mode Change	条件付きカラーモード変更
+	Conditional Mode Change…	条件付きカラーモード変更…
+	Cone (Inverted)	円錐 (反転)
+	Cone - Inverted	円錐 - 反転
+	Confirm or cancel the open action step dialog first	先に開いているアクションのステップのダイアログを確定またはキャンセルしてください
+	Conform	適合
+	Consolidate All to Here	すべてをここに統合
+	Consolidate All to Tabs	すべてをタブに統合
+	Constant	一定
+	Constrain proportions	縦横比を固定
+	Constraints	制約
+	Constraints ({n})	制約 ({n})
+	Contact Sheet II	コンタクトシート II
+	Contact Sheet II…	コンタクトシート II…
+	Content-Aware	コンテンツに応じる
+	Content-Aware Fill	コンテンツに応じた塗りつぶし
+	Content-aware fill	コンテンツに応じた塗りつぶし
+	Content-Aware Fill needs a selection on a pixel layer	コンテンツに応じた塗りつぶしには、ピクセルレイヤー上の選択範囲が必要です
+	Content-Aware Fill…	コンテンツに応じた塗りつぶし…
+	Content-Aware Move	コンテンツに応じた移動
+	Content-Aware Move Tool	コンテンツに応じた移動ツール
+	Content-Aware Scale	コンテンツに応じた拡大・縮小
+	Contents:	内容:
+	Contextual Alternates	文脈検索代替字形
+	Contextual Task Bar	コンテキストタスクバー
+	Contiguous	隣接
+	Contour	輪郭
+	Contour Editor	輪郭エディター
+	Contract	縮小
+	Contract…	縮小…
+	Contrasty	高コントラスト
+	Contributors	コントリビューター
+	Contributors: {contributors} · Commits: {commits}	コントリビューター: {contributors} · コミット: {commits}
+	Control port	制御ポート
+	Control:	コントロール:
+	Conté Crayon	コンテ
+	Convert for Smart Filters	スマートフィルター用に変換
+	Convert Frames > Video Layers	フレームを変換 > ビデオレイヤー
+	Convert Point Tool	アンカーポイントの変換ツール
+	Convert to Alpha Channel	アルファチャンネルに変換
+	Convert to Embedded	埋め込みに変換
+	Convert to Frame…	フレームに変換…
+	Convert to Grayscale	グレースケールに変換
+	Convert to Layers	レイヤーに変換
+	Convert to Linked	リンクに変換
+	Convert to Linked…	リンクに変換…
+	Convert to Paragraph Text	段落文字に変換
+	Convert to Point Text	ポイント文字に変換
+	Convert to Profile	プロファイルを変換
+	Convert to Profile…	プロファイルを変換…
+	Convert to Smart Object	スマートオブジェクトに変換
+	Convert to srgb	sRGB に変換
+	Convert to the working space ({profile})	作業用スペースに変換 ({profile})
+	Cool	クール
+	Cooling L B B	寒色フィルター (LBB)
+	Cooling80	寒色フィルター (80)
+	Cooling82	寒色フィルター (82)
+	Copper	銅
+	Copy Color as HTML	カラーを HTML としてコピー
+	Copy Color's Hex Code	カラーの 16 進コードをコピー
+	Copy Layer Style	レイヤースタイルをコピー
+	Copy Merged	統合部分をコピー
+	Copy Texture to Other Tools	テクスチャを他のツールにコピー
+	Copyright and Contact Info	著作権と連絡先
+	Copyright Info URL	著作権情報の URL
+	Copyright Notice	著作権表示
+	Copyright Status	著作権の状態
+	Corner Crop Marks	角のトンボ
+	Corner radius	角の半径
+	Corners	角
+	Correct C A	色収差を補正
+	Correct Distortion	ゆがみを補正
+	Correct Vignette	周辺光量を補正
+	Could not complete the Free Transform command because the layer is locked.	レイヤーがロックされているため、自由変形コマンドを完了できません。
+	Could not open	開けませんでした
+	Could not transform because the layer is locked.	レイヤーがロックされているため、変形できません。
+	Could not transform: the layer is empty	変形できません: レイヤーが空です
+	Could not use Perspective Warp: the layer is empty	遠近法ワープを使えません: レイヤーが空です
+	Could not use Puppet Warp: no opaque pixels	パペットワープを使えません: 不透明なピクセルがありません
+	Could not use Puppet Warp: the layer is empty	パペットワープを使えません: レイヤーが空です
+	Could not use the move tool because the layer is locked.	レイヤーがロックされているため、移動ツールを使用できません。
+	Could not write {name}: {error}	{name} を書き込めません: {error}
+	Couldn't place {name}: {error}	{name} を配置できませんでした: {error}
+	Count	カウント
+	Count Jitter	数のジッター
+	Count Tool	カウントツール
+	Count: {n}	カウント: {n}
+	Cove - Deep	入り江 - 深
+	Cove - Shallow	入り江 - 浅
+	CPU (no GPU acceleration)	CPU (GPU アクセラレーションなし)
+	CPU / Compatibility	CPU / 互換性
+	Crack Brightness	ひびの明るさ
+	Crack Depth	ひびの深さ
+	Crack Spacing	ひびの間隔
+	Craquelure	クラクリュール
+	Create a new count group	新しいカウントグループを作成
+	Create a new custom frame	新しいカスタムフレームを作成
+	Create a new document or open an existing file.	新規ドキュメントを作成するか、既存のファイルを開きます。
+	Create a new elliptical frame	新しい楕円形フレームを作成
+	Create a new group	新しいグループを作成
+	Create a new layer	新規レイヤーを作成
+	Create a new layer  (⇧⌘N)	新規レイヤーを作成  (⇧⌘N)
+	Create a new polygonal frame	新しい多角形フレームを作成
+	Create a new rectangular frame	新しい長方形フレームを作成
+	Create a new triangular frame	新しい三角形フレームを作成
+	Create a single history state	単一のヒストリー状態を作成
+	Create By	作成基準
+	Create Date	作成日
+	Create Droplet	ドロップレットを作成
+	Create Droplet…	ドロップレットを作成…
+	Create Ellipse	楕円を作成
+	Create Layer	レイヤーを作成
+	Create Multiple Picture Packages	複数のピクチャパッケージを作成
+	Create new action	新規アクションを作成
+	Create new brush from the current settings	現在の設定から新規ブラシを作成
+	Create new brush from these settings	この設定から新規ブラシを作成
+	Create new brush preset from the current settings	現在の設定から新規ブラシプリセットを作成
+	Create new channel	新規チャンネルを作成
+	Create new count group	新規カウントグループを作成
+	Create new document from current state	現在の状態から新規ドキュメントを作成
+	Create new fill or adjustment layer	新規塗りつぶし/色調補正レイヤーを作成
+	Create new gradient	新規グラデーションを作成
+	Create new group	新規グループを作成
+	Create new layer	新規レイヤーを作成
+	Create new layer comp	新規レイヤーカンプを作成
+	Create new path	新規パスを作成
+	Create new pattern from the selection	選択範囲から新規パターンを作成
+	Create new set	新規セットを作成
+	Create new shape from the current path	現在のパスから新規シェイプを作成
+	Create new snapshot	新規スナップショットを作成
+	Create new style (from the selected type)	新規スタイルを作成（選択したテキストから）
+	Create new style from the selected layer	選択したレイヤーから新規スタイルを作成
+	Create new swatch	新規スウォッチを作成
+	Create new tool preset	新規ツールプリセットを作成
+	Create Plane	平面を作成
+	Create Polygon	多角形を作成
+	Create Rectangle	長方形を作成
+	Create Smart Object after Loading Layers	レイヤーの読み込み後にスマートオブジェクトを作成
+	Create Snapshot	スナップショットを作成
+	Create Texture	テクスチャを作成
+	Create Triangle	三角形を作成
+	Create Video Timeline	ビデオタイムラインを作成
+	Create Warped Text	ワープテキストを作成
+	Create warped text	ワープテキストを作成
+	Create Work Path	作業用パスを作成
+	Credit	クレジット
+	Crisp	鮮明
+	Crop and Straighten Photos	写真を切り抜いて傾き補正
+	Crop Factor	切り抜き係数
+	Crop Shield color	切り抜きシールドのカラー
+	Crop Tool	切り抜きツール
+	Cross Process	クロスプロセス
+	Crosswise	十字
+	Crystallize	水晶
+	Crystallize…	水晶…
+	Currency	通貨記号
+	current	現在
+	Current & Below	現在のレイヤーとその下
+	Current & Below No Adjustments	現在のレイヤーとその下 (色調補正なし)
+	Current Brush Load	現在のブラシの絵の具
+	Current Colors	現在のカラー
+	Current Layer	現在のレイヤー
+	Current Layer:	現在のレイヤー:
+	Current Path	現在のパス
+	Current Size	現在のサイズ
+	Current Tool	現在のツール
+	Current Tool Only	現在のツールのみ
+	Cursors	カーソル
+	Cursors…	カーソル…
+	Curvature Pen Tool	曲線ペンツール
+	Curve Darks	カーブ (暗部)
+	Curve Fit:	カーブフィット:
+	Curve Highlights	カーブ (ハイライト)
+	Curve Lights	カーブ (明部)
+	Curve Shadows	カーブ (シャドウ)
+	Curve Splits	カーブ (分割点)
+	Custom background color	カスタム背景色
+	Custom Branch Color	カスタムの枝の色
+	Custom dark	カスタム (ダーク)
+	Custom light	カスタム (ライト)
+	Custom Pattern	カスタムパターン
+	Custom pattern	カスタムパターン
+	Custom Pattern:	カスタムパターン:
+	Custom Pixel Aspect Ratio	ピクセル縦横比をカスタム
+	Custom Pixel Aspect Ratio…	ピクセル縦横比をカスタム…
+	Custom Shape Tool	カスタムシェイプツール
+	Custom Shapes	カスタムシェイプ
+	Custom…	カスタム…
+	Cutout	切り抜き
+	Cyan  ·  Red	シアン · 赤
+	Cyans	シアン系
+	Cycle Orientation	方向を切り替え
+	Cycle Overlay	オーバーレイを切り替え
+	Cycle Screen Mode	スクリーンモードを切り替え
+	Cyrillic	キリル文字
+	D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+	D1/DV NTSC Widescreen (1.21)	D1/DV NTSC ワイド (1.21)
+	D1/DV PAL (1.09)	D1/DV PAL (1.09)
+	D1/DV PAL Widescreen (1.46)	D1/DV PAL ワイド (1.46)
+	Dab	ダブ
+	Daisies	デイジー
+	Damaged Photoshop document	破損した Photoshop ドキュメント
+	Dark Intensity	暗部の強さ
+	Dark Rough	暗く粗い
+	Darken Amount	暗くする量
+	Darken Interface	インターフェイスを暗くする
+	Darken Only	暗くのみ
+	Darker Color	カラー比較(暗)
+	Darkness	暗さ
+	Darks	暗部
+	Dash	線分
+	Dash / gap lengths × stroke width	線分 / 間隔の長さ × 線幅
+	Dash offset	破線のオフセット
+	Dashed line	破線
+	Dashed lines	破線
+	Data Sets as Files	データセットをファイルへ
+	Data Sets as Files…	データセットをファイルへ…
+	Data Sets…	データセット…
+cameraData	Date Taken	撮影日時
+	DateTime Original	撮影日時
+	Day For Night	デイ・フォー・ナイト
+	DDS Options	DDS オプション
+	De-Interlace…	インターレース解除…
+	Decontaminate	混入を除去
+	Decontaminate Colors	不要なカラーの除去
+	Decorative	装飾
+	Decrease Brush Hardness	ブラシの硬さを下げる
+	Decrease Brush Size	ブラシサイズを小さく
+	Deep Blue	濃い青
+	Deep Emerald	濃いエメラルド
+	Deep Red	濃い赤
+	Deep Yellow	濃い黄
+	Default Features	既定の機能
+	Default Foreground and Background Colors	前景色と背景色を既定に戻す
+	Default Foreground and Background Colors (D)	前景色と背景色を既定に戻す (D)
+	Default Leaves	既定の葉
+	Default PhotoCraft Size	PhotoCraft 既定サイズ
+	Default printer	既定のプリンター
+	Default restored.	既定に戻しました。
+	Defaults restored.	既定値を復元しました。
+	Define	定義
+	Define at least one variable first.	先に変数を 1 つ以上定義してください。
+	Define Brush Preset	ブラシプリセットを定義
+	Define Brush Preset…	ブラシプリセットを定義…
+	Define Custom Shape	カスタムシェイプを定義
+	Define Custom Shape…	カスタムシェイプを定義…
+	Define Pattern	パターンを定義
+	Define Pattern…	パターンを定義…
+	Define…	定義…
+	Definition	鮮明度
+	Defringe	フリンジ削除
+	Defringe…	フリンジ削除…
+	Dehaze	かすみの除去
+	Delete All Empty Layers	空のレイヤーをすべて削除
+	Delete Anchor Point Tool	アンカーポイントの削除ツール
+	Delete and Fill Selection	選択範囲を削除して塗りつぶし
+	Delete brush	ブラシを削除
+	Delete Channel	チャンネルを削除
+	Delete Contour	カーブを削除
+	Delete count group	カウントグループを削除
+	Delete Crop Preset…	切り抜きプリセットを削除…
+	Delete Cropped Pixels	切り抜かれたピクセルを削除
+	Delete current channel	現在のチャンネルを削除
+	Delete current state	現在の状態を削除
+	Delete effect	効果を削除
+	Delete effect layer	効果レイヤーを削除
+	Delete Filter Mask	フィルターマスクを削除
+	Delete Frame	フレームを削除
+	Delete layer	レイヤーを削除
+	Delete layer comp	レイヤーカンプを削除
+	Delete Layer Mask	レイヤーマスクを削除
+	Delete layer ‘{name}’?	レイヤー「{name}」を削除しますか？
+	Delete layer?	レイヤーを削除しますか？
+	Delete Layers	レイヤーを削除
+	Delete Layer…	レイヤーを削除…
+	Delete note	注釈を削除
+	Delete Path	パスを削除
+	Delete path	パスを削除
+	Delete Pins	ピンを削除
+	Delete Preset…	プリセットを削除…
+	Delete selected measurements	選択した測定値を削除
+	Delete Shortcut	ショートカットを削除
+	Delete Smart Filters	スマートフィルターを削除
+	Delete Snapshot	スナップショットを削除
+	Delete style	スタイルを削除
+	Delete the vector mask?	ベクトルマスクを削除しますか？
+	Delete this set	このセットを削除
+	Delete Timeline	タイムラインを削除
+	Delete Tool Preset	ツールプリセットを削除
+	Delete tool preset	ツールプリセットを削除
+	Delete Vector Mask	ベクトルマスクを削除
+	Delete vector mask	ベクトルマスクを削除
+	Delete Workspace…	ワークスペースを削除…
+	Delete {count} layers? {names}	{count} 個のレイヤーを削除しますか？ {names}
+	Demosaic	デモザイク
+	Density	密度
+	Density:	密度:
+	Depth Jitter	深さのジッター
+	Depth Map	深度マップ
+	Depth Mode	深度モード
+	Desaturate Monitor Colors By	モニターのカラーの彩度を下げる量
+	Deselect Layers	レイヤーの選択を解除
+	Despeckle	ダスト除去
+	Detail	ディテール
+	Detailed	詳細
+	Detect Faces	顔を検出
+	Determines if pixel data outside the crop box is retained or deleted	切り抜き枠の外側のピクセルを保持するか削除するかを指定
+	Developing {name}	{name} を現像中
+	Diagonal (Descending)	斜め (下降)
+	Diamond	ダイヤモンド形
+	Diamond Gradient	ダイヤモンド形グラデーション
+	Difference Clouds	雲模様 (差の絶対値)
+	Diffuse	拡散
+	Diffuse Glow	拡散光
+	Diffuse…	拡散…
+	Diffusion Dither	拡散ディザ
+	Dimensions:	寸法:
+	Direct Selection Tool	パス選択ツール
+	Direction of Stroke	ストロークの方向
+	DirectX 12	DirectX 12
+	Disable Filter Mask	フィルターマスクを無効にする
+	Disable Layer Mask	レイヤーマスクを無効にする
+	Disable Smart Filters	スマートフィルターを無効にする
+	Discard Layers and Save a Copy	レイヤーを破棄してコピーを保存
+	Discard the embedded profile (don't color manage)	埋め込みプロファイルを破棄 (カラーマネジメントしない)
+	Discontiguous	不連続
+	Disks	ディスク
+	Displace	置き換え
+	Displace…	置き換え…
+	Display	Display
+	Display P3	Display P3
+	Display p3	Display P3
+	Display Text	表示テキスト
+	Displays pop-up help for the fill methods	塗りつぶし方法のポップアップヘルプを表示
+	Dissolve	ディザ合成
+	Dissolve is approximated: it blends without Photoshop's dither.	ディザ合成は近似です。Photoshop のディザなしでブレンドします。
+	Distortion	ゆがみ
+	Distribute Heights	高さを分布
+	Distribute horizontally	水平方向に分布
+	Distribute vertically	垂直方向に分布
+	Distribute Widths	幅を分布
+	Distribution	分布
+	Dither	ディザ
+	Divide…	分割…
+	Do not append "copy" to filename when saving a copy	コピーを保存するときにファイル名に「copy」を付けない
+	Do you want to save the changes you made to “{name}” before closing?	閉じる前に、「{name}」への変更を保存しますか?
+	Do you want to save the changes you made to “{name}” before quitting?	終了する前に、「{name}」への変更を保存しますか?
+	Do you want to save you made to “{name}” before quitting?	終了する前に "{name}" への変更を保存しますか?
+	Doc: {flat}/{layered}	ドキュメント: {flat}/{layered}
+	Doc: {w} × {h} px	ドキュメント: {w} × {h} px
+	Document	ドキュメント
+	Document Bounds	ドキュメントの境界
+	Document Dimensions	ドキュメントの寸法
+	Document Profile	ドキュメントのプロファイル
+	Document Size	ドキュメントサイズ
+	Document Sizes	ドキュメントのサイズ
+	Document Title	ドキュメントタイトル
+	Dodge	覆い焼き
+	Dodge Tool	覆い焼きツール
+	Dodge/Burn	覆い焼き/焼き込み
+	Domed	ドーム
+	Domed (Inverted)	ドーム (反転)
+	Don't also tick Mirror Image in Print Settings…: the two flips cancel out.	印刷設定の「鏡像」も有効にしないでください。2回反転すると元に戻ります。
+	Don't Import	読み込まない
+	Don't show again	次回から表示しない
+	Dot	ドット
+	Dots	ドット
+	Double click layer mask launches select and mask	レイヤーマスクのダブルクリックで「選択とマスク」を起動
+	Double Line	二重線
+	Drag (lasso) or click points (polygonal) · {add} add · {sub} subtract	ドラッグ (投げ縄) またはクリックでポイント指定 (多角形) · {add} 追加 · {sub} 除外
+	Drag a box or click four corners · drag the corners onto the edges of a skewed shape · {commit} commits · Esc cancels	ボックスをドラッグするか 4 つの角をクリック · 角を傾いた形の端までドラッグ · {commit} で確定 · Esc でキャンセル
+	Drag a crop box · drag inside to move · edges resize ({ratio} ratio, {centre} center) · Space moves while drawing · arrows nudge · X swaps orientation · {commit} commits · Esc cancels	切り抜きボックスをドラッグ · 内側をドラッグで移動 · 縁でサイズ変更 ({ratio} で比率、{centre} で中心) · 描画中は Space で移動 · 矢印キーで微調整 · X で縦横を切り替え · {commit} で確定 · Esc で取り消し
+	Drag a rectangle around the object	オブジェクトを囲む矩形をドラッグ
+	Drag around the center to rotate the view  ·  Shift constrains to 15°	中心の周りをドラッグして表示を回転  ·  Shift で 15° 単位
+	Drag on the image to add a constraint; Shift for horizontal/vertical; right-click a constraint to change or delete it.	画像上をドラッグして制約を追加。Shift で水平/垂直、制約を右クリックで変更・削除。
+	Drag or click polygon points · hold Alt during lasso for straight segments · {add} add · {sub} before drawing subtracts	ドラッグまたは多角形の点をクリック · なげなわ中に Alt で直線セグメント · {add} 追加 · 描画前の {sub} で削除
+	Drag the arrow to set the angle, the dots to set the roundness	矢印をドラッグして角度、点をドラッグして真円率を設定
+	Drag the handles on the outline to resize and turn it, the square to round its corners, and the dots inside to set where the blur starts.	輪郭上のハンドルをドラッグしてサイズ変更と回転、四角形で角の丸み、内側の点でぼかしの開始位置を設定します。
+	Drag the handles on the outline to resize and turn it; the ring sets the blur angle.	輪郭上のハンドルをドラッグしてサイズ変更と回転を行います。リングでぼかしの角度を設定します。
+	Drag the pin to move the band, or its ring to change its blur. Drag the solid lines to widen the sharp band, the dashed lines to set the transition, and the dots to turn it.	ピンをドラッグして帯を移動し、リングでぼかしを変更します。実線で鮮明な帯の幅、破線で移行範囲、点で回転を調整します。
+	Drag to draw a gradient	ドラッグしてグラデーションを描画
+	Drag to draw the curve · {key}-click draws a straight line	ドラッグしてカーブを描画 · {key}+クリックで直線を描画
+	Drag to move the active layer	ドラッグしてアクティブなレイヤーを移動
+	Drag to move the active shape's path or the Work Path	ドラッグして、アクティブなシェイプのパスまたは作業用パスを移動
+	Drag to move the layer	ドラッグしてレイヤーを移動
+	Drag to move the selected path	ドラッグして選択したパスを移動
+	Drag to pan  ·  hold Space with any tool	ドラッグでパン · どのツールでも Space を押しながら
+	Drag to pan · Scroll to zoom · Double-click to fit	ドラッグで移動 · スクロールでズーム · ダブルクリックで全体表示
+	Drag: draw freehand · {alt}-click: straight segment · Release on the start point: close	ドラッグ: フリーハンドで描画 · {alt}+クリック: 直線セグメント · 始点で離す: 閉じる
+	Draw to modify the curve	描画してカーブを変更
+	Draw with the Pen tool (P) or make a work path from a selection.	ペンツール(P)で描くか、選択範囲から作業用パスを作成します。
+	Drop an image or PSD anywhere to open it.	画像や PSD をここにドロップすると開きます。
+	Drop shadow	ドロップシャドウ
+	Dry Brush	ドライブラシ
+	Dual Axis	二軸
+	Dual Brush	デュアルブラシ
+	Duotone	ダブルトーン
+	Duotone…	ダブルトーン…
+	Duplicate Channel	チャンネルを複製
+	Duplicate Frame	フレームを複製
+	Duplicate Layer Comp	レイヤーカンプを複製
+	Duplicate Layers	レイヤーを複製
+	Duplicate Layers…	レイヤーを複製…
+	Duplicate Layer…	レイヤーを複製…
+	Duplicate Path	パスを複製
+	Duplicate style	スタイルを複製
+	Duplicated selection name	複製した選択範囲の名前
+	Dust & Scratches	ダスト&スクラッチ
+	Dust & Scratches…	ダスト&スクラッチ…
+	DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
+	Dynamic color sliders	カラースライダーを動的に変化
+	East asian	東アジア
+	East Asian Features	東アジア言語の機能
+	Edge Detection	エッジの検出
+	Edge Extension	エッジの拡張
+	Edge Fidelity	エッジの忠実度
+	Edit Brush…	ブラシを編集…
+	Edit Contents	コンテンツを編集
+	Edit in Quick Mask Mode	クイックマスクモードで編集
+	Edit in Quick Mask Mode  (Q)	クイックマスクモードで編集(Q)
+	Edit in Standard Mode  (Q)	標準モードで編集(Q)
+	Edit Pins	ピンを編集
+	Edit Plane	平面を編集
+	Edit points to modify the curve	ポイントを編集してカーブを変更
+	Edit Selected Guides	選択したガイドを編集
+	Edit Toolbar…	ツールバーを編集…
+	Edit Type	文字を編集
+	Edit › Keyboard Shortcuts › Reset All to Defaults undoes an import.	編集 › キーボードショートカット › 「すべて既定に戻す」で読み込みを元に戻せます。
+	Edit › Paste	[編集 › 貼り付け]
+	Edits	編集
+	Edits that change the whole document, such as a layer's blend mode, opacity or visibility, redraw all of it.	レイヤーの描画モード、不透明度、表示/非表示など、ドキュメント全体に関わる編集では全体が再描画されます。
+	Effect cache mb	効果キャッシュ (MB)
+	Efficiency	効率
+	Efficiency: 100%	効率: 100%
+	Eliminate	除去
+	Ellipse	楕円
+	Elliptical Marquee Tool	楕円形選択ツール
+	Email	メール
+	Embed All Linked	すべてのリンクを埋め込む
+	Embed Color Profile	カラープロファイルを埋め込む
+	Embed Linked	リンクを埋め込む
+	Embed profiles	プロファイルを埋め込む
+	Embedded Profile Mismatch	埋め込みプロファイルの不一致
+	Emboss…	エンボス…
+	Emulsion Down	乳剤面を下
+	Enable airbrush-style build-up effects	エアブラシ風の重ね塗り効果を有効にする
+	Enable Crop Shield	切り抜きシールドを有効にする
+	Enable flick panning	フリックによるパンを有効にする
+	Enable floating document window docking	浮動ドキュメントウィンドウのドッキングを有効にする
+	Enable Generator	自動生成を有効にする
+	Enable Layer Mask	レイヤーマスクを有効にする
+	Enable narrow options bar	幅の狭いオプションバーを有効にする
+	Enable Smart Filters	スマートフィルターを有効にする
+	Enable Timeline Quick Config	タイムラインのクイック設定を有効にする
+	Enable Vector Mask	ベクトルマスクを有効にする
+	Enable {name}	{name}を有効にする
+	Enabled	有効
+	End X	終了 X
+	End Y	終了 Y
+	Enhance Edge	エッジを強調
+	Enhanced Controls	拡張コントロール
+	Enhanced Controls…	拡張コントロール…
+	Enter a name for the brush preset	ブラシプリセットの名前を入力してください
+	Enter a name for the crop preset	切り抜きプリセットの名前を入力してください
+	Enter description…	説明を入力…
+	Entire Document	ドキュメント全体
+	Entropy	エントロピー
+	Equalize	平均化
+	Equalize Entire Image Based On Selected Area	選択範囲に基づいて画像全体を平均化
+	Equalize Selected Area Only	選択範囲のみ平均化
+	Error File	エラーファイル
+	Errors	エラー
+	Esc to cancel	Esc キーでキャンセル
+	Essentials	基本
+	Exclude Overlapping Shapes	シェイプの重なりを除外
+	Excluded Area	除外された領域
+	EXIF	EXIF
+	EXIF Version	EXIF バージョン
+	Exit Quick Mask	クイックマスクを終了
+	Expand All Groups	すべてのグループを展開
+	Expand Detection Area	検出領域を拡張
+	Expand group  ({key}-click: all groups)	グループを展開 ({key}+クリック: すべてのグループ)
+	Expand group  (⌥-click: all groups)	グループを展開  (⌥+クリック: すべてのグループ)
+	Expand layer group on click	クリックでレイヤーグループを展開
+	Expand New Effects	新しい効果を展開
+	Expand Panel Group	パネルグループを展開
+	Expand…	拡張…
+	Expansion:	拡張:
+	Export As	書き出し形式を指定
+	Export As…	書き出し形式を指定…
+	Export clipboard	クリップボードを書き出す
+	Export Contents	コンテンツを書き出し
+	Export Contents…	コンテンツを書き出し…
+	Export Preferences	書き出しの環境設定
+	Export Preferences…	書き出しの環境設定…
+	Export Presets	プリセットを書き出し
+	Export selected measurements (CSV)	選択した測定値を書き出し (CSV)
+	Export Selected Styles…	選択したスタイルを書き出し…
+	Export Styles…	スタイルを書き出し…
+	Export Swatches for Exchange…	交換用にスウォッチを書き出し…
+	Export Swatches…	スウォッチを書き出し…
+	Export/Import Presets	プリセットの書き出し/読み込み
+	Export/Import Presets…	プリセットの書き出し/読み込み…
+@plural	Exported {n} style to {file}|Exported {n} styles to {file}	{file} にスタイル {n} 個を書き出しました
+@plural	Exported {n} swatch to {file}|Exported {n} swatches to {file}	スウォッチ {n} 個を {file} に書き出しました
+cameraData	Exposure	露出時間
+	Exposure and Gamma	露光量とガンマ
+	Exposure Program	露出プログラム
+	Exposure:	露光量:
+	Exposure…	露光量…
+	EXR	EXR
+	Extend	拡張
+	Extensions	拡張機能
+	Extra Bold	エクストラボールド
+	Extra Large	特大
+	Extra large	特大
+	Extra Light	エクストラライト
+	ExtraBold	エクストラボールド
+fontWeight	ExtraBold	特太
+	ExtraLight	エクストラライト
+fontWeight	ExtraLight	特細
+	Extras	エクストラ
+	Extrude	押し出し
+	Extrude…	押し出し…
+	Eyedroppers:	スポイト:
+	F	F
+	F cycles the views; hold X to see the image	F で表示を切り替え、X を押している間は画像を表示
+cameraData	F-Stop	絞り値
+	Facet	ファセット
+	Factor:	係数:
+	Fade	フェード
+	Fade steps	フェードのステップ数
+	Fade…	フェード…
+	Faux Bold	疑似ボールド
+	Faux Italic	疑似イタリック
+	Favorite fonts	お気に入りのフォント
+	Feather…	境界をぼかす…
+	Fewer Points	ポイントを減らす
+	Fiber Length	繊維の長さ
+	Fibers	繊維
+	Fibers…	繊維…
+	Field Blur	フィールドぼかし
+	Field Blur…	フィールドぼかし…
+	File Handling…	ファイル管理…
+	File Info	ファイル情報
+	File Naming	ファイル名の付け方
+	File path	ファイルのパス
+	File Settings	ファイル設定
+	Fill color	塗りつぶしカラー
+	Fill Content	塗りの内容
+	Fill Layer	塗りつぶしレイヤー
+	Fill Light	フィルライト
+	Fill new type layers with placeholder	新規文字レイヤーにプレースホルダーを入れる
+	Fill Opacity	塗りの不透明度
+	Fill options	塗りつぶしオプション
+	Fill Path	パスを塗りつぶし
+	Fill path with foreground color	パスを描画色で塗りつぶす
+	Fill Screen	画面いっぱいに表示
+	Fill Settings	塗りつぶし設定
+	Fill the expanded area with your background color or transparent pixels	拡張領域を背景色または透明ピクセルで塗りつぶす
+	Fill with {mode}-neutral color (50% gray)	{mode} の中間色で塗りつぶす (50% グレー)
+	Fill with {mode}-neutral color (black)	{mode} の中間色で塗りつぶす (黒)
+	Fill with {mode}-neutral color (white)	{mode} の中間色で塗りつぶす (白)
+	Fill…	塗りつぶし…
+	Film & Video	フィルム・ビデオ
+	Film Grain	フィルムグレイン
+	Filter for adjustment layers	色調補正レイヤーで絞り込み
+	Filter for pixel layers	ピクセルレイヤーで絞り込み
+	Filter for shape layers	シェイプレイヤーで絞り込み
+	Filter for smart objects	スマートオブジェクトで絞り込み
+	Filter for type layers	文字レイヤーで絞り込み
+	Filter Gallery	フィルターギャラリー
+	Filter Gallery…	フィルターギャラリー…
+	Filter Options	フィルターオプション
+	Filter:	フィルター:
+	Find and Replace Text	テキストを検索して置換
+	Find and Replace Text…	テキストを検索して置換…
+	Find Edges	輪郭検出
+	Find Layers	レイヤーを検索
+	Fine	細かい
+	Fine Dots	細かいドット
+	Finger Painting	指先で描画
+	First Brush	最初のブラシ
+	First Color Readout	最初のカラー読み取り
+	First Line Indent	先頭行の字下げ
+	Fish	魚形
+	Fisheye	魚眼
+	Fit Artboard on Screen	アートボードを画面サイズに合わせる
+	Fit Content to Frame	内容をフレームに合わせる
+	Fit Frame to Content	フレームを内容に合わせる
+	Fit Image	画像を枠に合わせる
+	Fit Image…	画像を枠に合わせる…
+	Fit Layer(s) on Screen	レイヤーを画面サイズに合わせる
+	Fit on Screen	画面サイズに合わせる
+	Fit Screen	画面に合わせる
+	Fix the red plane first: its corners must form a convex quad	先に赤い面を修正してください: 角が凸四角形になる必要があります
+	Fixed Ratio	縦横比を固定
+	Fixed Size	サイズを固定
+	Flag	旗
+	Flame	炎
+	Flame Bottom Alignment	炎の下端の揃え
+	Flame Lines	炎の線
+	Flame Shape	炎の形
+	Flame Style	炎のスタイル
+	Flame Type	炎の種類
+	Flame…	炎…
+	Flat	フラット
+	Flat Shading	フラットシェーディング
+	Flatten All Layer Effects	すべてのレイヤー効果を統合
+	Flatten All Masks	すべてのマスクを統合
+	Flatten Frames Into Clips	フレームをクリップに統合
+	Flatten Frames Into Layers	フレームをレイヤーに統合
+	Flatten Image	画像を統合
+	Flip Canvas Horizontal	カンバスを水平方向に反転
+	Flip Canvas Vertical	カンバスを垂直方向に反転
+	Flip Horizontal	水平方向に反転
+	Flip Vertical	垂直方向に反転
+	Flip X	X 反転
+	Flip X Jitter	X 反転のジッター
+	Flip Y	Y 反転
+	Flip Y Jitter	Y 反転のジッター
+	Float All in Windows	すべてをウィンドウ内に浮動
+	Float in Window	ウィンドウ内に浮動
+	Float Panel	パネルをフロート
+	Floating point	浮動小数点
+	Flow	流量
+	Flow Jitter	流量のジッター
+	Flower Color	花の色
+	Focal Distance	ピント距離
+	Focal Length	焦点距離
+cameraData	Focal Length	焦点距離
+cameraData	Focal Length (35 mm)	焦点距離 (35 mm 換算)
+	Focal Length35mm	35mm 換算焦点距離
+	Focus Area	焦点領域
+	Focus Area…	焦点領域…
+	Follows only edges this close to the pointer ([ and ] change it)	ポインターからこの距離内のエッジだけをたどる ([ と ] で変更)
+	Font preview	フォントのプレビュー
+	Font Preview Size	フォントのプレビューサイズ
+	Font preview:	フォントのプレビュー:
+	Font size presets	フォントサイズのプリセット
+	Foreground	前景
+	Foreground Color	描画色
+	Foreground Level	前景レベル
+	Foreground to Background	描画色から背景色へ
+	Foreground/Background Jitter	描画色/背景色のジッター
+	Format Options	形式オプション
+	Forward Warp	前方ワープ
+	Fragment	フラグメント
+	Frame coordinates must be finite and within 600000 pixels	フレームの座標は有限値で、600000 ピクセル以内である必要があります
+	Frame Duration	フレームの長さ
+	Frame from Layers	レイヤーからフレーム
+	Frame from Layers…	レイヤーからフレーム…
+	Frame Sync	フレーム同期
+	Frame Tool	フレームツール
+	Frame {current} / {total}	フレーム {current} / {total}
+	Free Transform a Copy	コピーを自由変形
+	Free Transform is still being applied; try again when it has finished.	自由変形を適用中です。完了してからもう一度お試しください。
+	Freeform Pen Tool	フリーフォームペンツール
+	Freeze Lasso: drag to freeze an area, Alt-drag to thaw it (L)	投げ縄でマスク操作: ドラッグで範囲をマスク、Alt+ドラッグで消去 (L)
+	Freeze Mask	ブラシでマスクを描画
+	Frequency	頻度
+	Frequency:	線数:
+	Fresco	フレスコ
+	From Center	中心から
+	From Left	左から
+	From Right	右から
+	From Transparency	透明部分から
+	From:	作成元:
+	Front Image	前面の画像
+	Fuchsia	フクシア
+	Full Document	ドキュメント全体
+	Full Screen	Full Screen
+	Full Screen Mode With Menu Bar	メニューバーありのフルスクリーンモード
+	Full size tip	実寸の先端
+	Full Spherical	全球
+	Full-resolution preview unavailable	フル解像度のプレビューを利用できません
+	Fuzziness	あいまいさ
+	Fuzziness:	許容量:
+	Gamma:	ガンマ:
+	Gamut warning color	色域外警告の色
+	Gamut warning opacity	色域外警告の不透明度
+	Gap	間隔
+	Gaussian	ガウス
+	General Blend	一般的な合成
+	General Blending	通常の描画
+	General Brushes	一般のブラシ
+	Generate Mipmaps	ミップマップを生成
+	Generator enabled	自動生成を有効にする
+	Generators	ジェネレーター
+	Generic	汎用
+	Gif	GIF
+	Global	全体
+	Global Light	グローバル光源
+	Global Light…	グローバル光源…
+	Global Refinements	グローバル調整
+	Gloss	光沢
+	Gloss Contour	光沢輪郭
+	Glossy	光沢
+	Glow Amount	光の量
+	Glow Brightness	光の明るさ
+	Glow Color	光彩のカラー
+	Glow Size	光の大きさ
+	Glowing Edges	輪郭の発光
+	Glyph	字形
+	Glyph Scaling	字形のスケーリング
+	Glyphs Panel	字形パネル
+	Go to Layer	レイヤーへ移動
+	Golden Ratio	黄金比
+	Golden Spiral	黄金螺旋
+	Good	良い
+	GPS	GPS
+	GPU	GPU
+	GPU acceleration could not continue. Your documents are unchanged.	GPU アクセラレーションを継続できませんでした。ドキュメントは変更されていません。
+	GPU acceleration resumed.	GPU アクセラレーションを再開しました。
+	GPU adapter	GPU アダプター
+	GPU Backend	GPU バックエンド
+	GPU backend	GPU バックエンド
+	GPU Memory (MB, 0 = Automatic)	GPU メモリ（MB、0 = 自動）
+	GPU memory budget: {budget}	GPU メモリ予算: {budget}
+	GPU Memory Full	GPU メモリ不足
+	Grab bag	一覧
+	Grade Balance	グレーディングのバランス
+	Grade Blending	グレーディングの合成
+	Grade Global	グレーディング (全体)
+	Grade Highlights	グレーディング (ハイライト)
+	Grade Midtones	グレーディング (中間調)
+	Grade Shadows	グレーディング (シャドウ)
+	Gradient Editor	グラデーションエディター
+	Gradient Map	グラデーションマップ
+	Gradient Map…	グラデーションマップ…
+	Gradient Options	グラデーションオプション
+	Gradient Overlay	グラデーションオーバーレイ
+	Gradient Overlay…	グラデーションオーバーレイ…
+	Gradient picker	グラデーションピッカー
+	Gradient Preset Options	グラデーションプリセットのオプション
+	Gradient stops	グラデーション ストップ
+	Gradient-corrected interpolation: sharp and fast, with some color fringing on fine detail.	勾配補正補間：シャープで高速だが、細部に多少の色にじみが出る。
+	Gradient…	グラデーション…
+	Grain	粒子
+	Grain Amount	粒子の量
+	Grain Roughness	粒子の粗さ
+	Grain Size	粒子のサイズ
+	Graininess	粒状感
+	Grainy Dots	粒状ドット
+	Graphic and Web	グラフィックと Web
+	Graphic and web	グラフィックと Web
+	Graphic Pen	グラフィックペン
+	Graphics memory: {size}	グラフィックメモリ: {size}
+	Gray Value (Maximum)	グレー値 (最大)
+	Gray Value (Mean)	グレー値 (平均)
+	Gray Value (Median)	グレー値 (中央値)
+	Gray Value (Minimum)	グレー値 (最小)
+	Gray:	グレー:
+	Grayscale Ramp	グレースケールランプ
+	Grayscale Slider	グレースケールスライダー
+	Greek	ギリシャ文字
+	Green	緑
+	Green Primary	グリーン原色
+	Greens	グリーン系
+	Grid  (⌘')	グリッド  (⌘')
+	Grid color	グリッドの色
+	Grid colors	グリッドの色
+	Grid size	グリッドのサイズ
+	Grid Size:	グリッドサイズ:
+	Grid style	グリッドのスタイル
+	Grid unit	グリッドの単位
+	Grid:	グリッド:
+	Group from Layers	レイヤーからグループ
+	Group from Layers…	レイヤーからグループ…
+	Group Layer	グループレイヤー
+	Group Layers	レイヤーをグループ化
+	Group name	グループ名
+	Group with	グループ化するパネル
+@plural	Group · {n} layer|Group · {n} layers	グループ · {n} レイヤー
+	Group…	グループ…
+	Grow	選択範囲を広げる
+	Guide color	ガイドの色
+	Guide style	ガイドのスタイル
+	Guides, Grid & Slices	ガイド・グリッド・スライス
+	Guides, Grid & Slices…	ガイド・グリッド・スライス…
+	Gutter	余白
+	H	H
+	Half Round	半円
+	Halftone Screen	ハーフトーンスクリーン
+	Handwritten	手書き
+	Hanging Punctuation	ぶら下がり句読点
+	Hardness	硬さ
+	Hardness:	硬さ:
+	HDR Toning	HDR トーン
+	HDR Toning…	HDR トーン…
+	HDTV (Rec. 709)	HDTV (Rec. 709)
+	HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+	Heal	修復
+	Heal Auto	修復 (自動)
+	Heal Color	修復 (カラー)
+	Heal Off	修復オフ
+	Heal On	修復オン
+	Healing	修復
+	Healing Brush	修復ブラシ
+	Healing Brush Tool	修復ブラシツール
+	Hearts	ハート
+	Heptagon	七角形
+	Hidden Layers	非表示のレイヤー
+	Hide	非表示
+	Hide All Effects	すべての効果を非表示
+	Hide Auto Slices	自動スライスを非表示
+	Hide bar	バーを隠す
+	Hide Font Classes	フォントの分類を隠す
+	Hide Layers	レイヤーを非表示
+	Hide Properties	プロパティを隠す
+	Hide Selection	選択範囲を非表示
+	Hide Styles	スタイルを隠す
+	Hide the layer's effects  ({key}-click: all layers)	レイヤーの効果を隠す ({key}+クリック: すべてのレイヤー)
+	Hide the layer's effects  (⌥-click: all layers)	レイヤーの効果を非表示  (⌥+クリック: すべてのレイヤー)
+	Hide the layer's effects and Smart Filters  ({key}-click: all layers)	レイヤー効果とスマートフィルターを非表示  ({key}+クリック: すべてのレイヤー)
+	High Pass…	ハイパス…
+	High Quality Preview	高品質プレビュー
+	Higher values follow only edges that contrast sharply with their surroundings	値を大きくすると、周囲とのコントラストが強いエッジだけをたどる
+	Highlight	ハイライト
+	Highlight Amount	ハイライトの量
+	Highlight Area	ハイライトの範囲
+	Highlight Clipping Warning (O)	ハイライトのクリッピング警告 (O)
+	Highlight Color	ハイライトカラー
+	Highlight Compression	ハイライトの圧縮
+	Highlight Mode	ハイライトモード
+	Highlight Opacity	ハイライト不透明度
+	Highlight Priority	ハイライト優先
+	Highlight Radius	ハイライトの半径
+	Highlight Strength	ハイライトの強さ
+	Highlight Tone	ハイライトのトーン
+	Highlights from:	ハイライトの開始:
+	Hirakawa–Parks: the cleanest edges and the least color fringing, the slowest.	Hirakawa–Parks：エッジが最もきれいで色にじみが最も少ないが、最も遅い。
+	Histories	ヒストリー
+	History	ヒストリー
+	History Brush	ヒストリーブラシ
+	History Brush Tool	ヒストリーブラシツール
+	History Log	ヒストリーログ
+	History Log…	ヒストリーログ…
+	History Options…	ヒストリーオプション…
+	History states	ヒストリーの数
+	Hold Alt while drawing for straight segments	描画中に Alt を押すと直線セグメントになります
+	Horizontal	横書き
+	Horizontal Centers	水平方向の中央
+	Horizontal Distortion	水平方向のゆがみ
+	Horizontal Only	水平のみ
+	Horizontal type	横書き
+	Horizontal Type Mask Tool	横書き文字マスクツール
+	Horizontal Type Tool	横書き文字ツール
+	Hotspot	ホットスポット
+	How expanded crop area gets filled	拡張された切り抜き領域の塗りつぶし方法
+	How often fastening points are placed by themselves	固定ポイントが自動で置かれる頻度
+	How the camera's color filter mosaic is filled in. It is applied when the file opens; the preview shows the method it was opened with.	カメラのカラーフィルター配列をどのように補間するか。ファイルを開くときに適用されます。プレビューは開いたときの方式で表示されます。
+	Hsb	HSB
+	HSB Color	HSB カラー
+	HSB Sliders	HSB スライダー
+	HSB/HSL	HSB/HSL
+	Hsl	HSL
+	Hsl Hue	HSL 色相
+	Hsl Lum	HSL 輝度
+	Hsl Sat	HSL 彩度
+	HSL/Grayscale	HSL/グレースケール
+	Hue Cube	色相キューブ
+	Hue Jitter	色相のジッター
+	Hue/Saturation	色相・彩度
+	Huge	最大
+	Humidity	湿度
+	Hyphenate	ハイフネーション
+	ICO is limited to 256 × 256 pixels	ICO は 256 × 256 ピクセルまでです
+	If you continue, saving over the original may permanently discard unreadable data. Save a copy to keep the original.	続行した場合、元のファイルに上書き保存すると、読み込めなかったデータが完全に失われる可能性があります。元のファイルを残すには、コピーを保存してください。
+	Ignore exif profile tag	EXIF のプロファイルタグを無視
+	Image Assets	画像アセット
+	Image Balance	画像のバランス
+	Image Compression	画像圧縮
+	image file path	画像ファイルのパス
+	Image interpolation	画像の補間方法
+	Image Options	画像オプション
+	Image previews	画像のプレビュー
+	Image Processor	画像プロセッサー
+	Image Processor…	画像プロセッサー…
+	Image Rotation	画像の回転
+	Image Size	画像サイズ
+	Image Size:	画像サイズ:
+	Image Size…	画像サイズ…
+	Import .GRD	.GRD を読み込み
+	Import Brush from Image…	画像からブラシを読み込み…
+	Import Brushes	ブラシを読み込み
+	Import brushes (.abr)	ブラシ (.abr) を読み込み
+	Import Brushes…	ブラシを読み込み…
+	Import Brushes… (.abr or image)	ブラシを読み込み…(.abr または画像)
+	Import Brushes… (.abr)	ブラシを読み込み…(.abr)
+	Import Image…	画像を読み込み…
+	Import keyboard shortcuts?	キーボードショートカットを読み込みますか？
+	Import Presets	プリセットを読み込み
+	Import Shortcuts…	ショートカットを読み込む…
+	Import Styles…	スタイルを読み込み…
+	Import Swatches…	スウォッチを読み込み…
+	Imported	読み込み済み
+@plural	Imported {n} brush from {group}|Imported {n} brushes from {group}	{group} からブラシ {n} 個を読み込みました
+	Imported {n} shortcuts from {file}. Click OK to keep them.	{file} から {n} 個のショートカットを読み込みました。OK をクリックすると保持されます。
+@plural	Imported {n} style from {file}|Imported {n} styles from {file}	{file} からスタイル {n} 個を読み込みました
+@plural	Imported {n} swatch from {file}|Imported {n} swatches from {file}	{file} からスウォッチ {n} 個を読み込みました
+	Impressionist	印象派
+	In	イン
+	In Black	入力の黒
+	In Front	前面
+	In White	入力の白
+	Include All Subfolders	すべてのサブフォルダーを含める
+	Include Color	カラーを含める
+	Include ICC Profile	ICC プロファイルを含める
+	Include in playback	再生に含める
+	Include Tool Settings	ツール設定を含める
+	Including layers will increase file size.	レイヤーを含めるとファイルサイズが大きくなります。
+	Increase Brush Hardness	ブラシの硬さを上げる
+	Increase Brush Size	ブラシサイズを大きく
+	Indent First	先頭行の字下げ
+	Indent first line	先頭行を字下げ
+	Indent Left	左の字下げ
+	Indent left margin	左マージンを字下げ
+	Indent Right	右の字下げ
+	Indent right margin	右マージンを字下げ
+	Indexed	インデックス
+	Indexed Color	インデックスカラー
+	Indexed Color…	インデックスカラー…
+	Indicates	表示対象
+	Indigo	インディゴ
+	Industry Standard	業界標準
+	Infinite	無限
+	Info Options…	情報オプション…
+	Initial Direction	初期の方向
+	Initial Direction of Stroke	ストロークの初期の方向
+	Ink Characteristics	インキの特性
+	Ink Outlines	インクの輪郭線
+	Inner Bevel	内側ベベル
+	Inner Glow	光彩 (内側)
+	Inner Shadow	シャドウ (内側)
+	Inner Shadow…	シャドウ (内側)…
+	Input Mode	入力モード
+	Insert Blank Frame	空白フレームを挿入
+	Insert Stop…	ストップを挿入…
+	Installed RAM: {ram} MB; this limit: {percent}%	搭載 RAM: {ram} MB、この上限: {percent}%
+	Integer	整数
+	Integrated Density	積分濃度
+	Integrations	連携
+	Integrations…	連携…
+	Interface…	インターフェイス…
+	Internet Standard RGB (sRGB)	インターネット標準 RGB (sRGB)
+	Interpolation:	補間方法:
+	Interpret Footage	素材を解釈
+	Interpret Footage…	素材を解釈…
+	Intersect Mask with Selection	選択範囲とマスクの共通範囲
+	Intersect Shape Areas	シェイプの重なりを抽出
+	Intersect with	共通部分
+	Intersect with selection  ({key})	選択範囲との共通部分  ({key})
+	Intersect with selection  (⇧⌥)	選択範囲との共通部分  (⇧⌥)
+	Interval	間隔
+	Invalid delete command	無効な削除コマンドです
+	Invalid frame transform	フレームの変形が無効です
+	Invalid guide layout	ガイドレイアウトが無効です
+	Invalid nested file drop	入れ子のファイルドロップは無効です
+	Invalid numeric entry. An integer between {min}% and {max}% is required. Previous value was inserted.	無効な数値です。{min}% から {max}% までの整数が必要です。以前の値が挿入されました。
+	Invalid {mode} profile	無効な {mode} プロファイル
+	Inverse	選択範囲を反転
+	Invert	階調の反転
+	Invert All	すべて反転
+	Invert has no settings.	階調の反転には設定がありません。
+	Invert…	反転…
+	Iris Blur	虹彩絞りぼかし
+	Iris Blur…	虹彩絞りぼかし…
+	ISO	ISO
+	ISO Speed	ISO 感度
+cameraData	ISO Speed	ISO 感度
+	Isolate Layers	レイヤーを単独表示
+	Italic	イタリック
+fontWeight	Italic	斜体
+	Its layers need {needed} of GPU memory; the budget leaves them {budget}.	レイヤーには {needed} の GPU メモリが必要ですが、予算で使えるのは {budget} です。
+	Ivy	アイビー
+	Jag	ギザギザ
+	JPEG Options	JPEG オプション
+	Jpeg quality	JPEG 品質
+	Jpg	JPG
+	Justification	行揃え
+	Justify	均等配置
+	Justify all	均等配置 (最終行も)
+	Justify last centered	最終行中央揃えの両端揃え
+	Justify last left	最終行左揃えの両端揃え
+	Justify last right	最終行右揃えの両端揃え
+	Keep proportions	縦横比を固定
+	Keep Relative Position During Layer Reordering	レイヤーの並べ替え中も相対位置を保持
+	Keep this tab open to retain your brushes.	ブラシを保持するには、このタブを開いたままにしてください。
+	Keep Using CPU	CPU を使い続ける
+	Keep view in sync	ビューを同期
+	Keeps the current texture when switching presets.	プリセットを切り替えても現在のテクスチャを維持します。
+	Kept {name}: written by another application	{name} はそのままにしました: 別のアプリケーションが書き込んだファイルです
+	Kernel	カーネル
+	Kerning: Metrics, Optical or a value in 1/1000 em (Alt+←/→ at the caret)	カーニング: メトリクス、オプティカル、または 1/1000 em 単位の値 (キャレット位置で Alt+←/→)
+	Keyboard Shortcuts and Menus	キーボードショートカットとメニュー
+	Keyboard shortcuts imported	キーボードショートカットを読み込みました
+	Knockout	ノックアウト
+	Kurtosis	尖度
+	Lab Color	Lab カラー
+	Lab Sliders	Lab スライダー
+	Label Size	ラベルのサイズ
+	Lanczos (sharp)	ランチョス (シャープ)
+	Landscape	横向き
+	Landscape, 10 x 8	横向き、10 x 8
+	Landscape, 6 x 4	横向き、6 x 4
+	Landscape, 7 x 5	横向き、7 x 5
+	Large document: redrawing on the CPU	大きなドキュメント: CPU で再描画しています
+	Large tabs	大きなタブ
+	Large Thumbnails	大きいサムネール
+	Lasso around an area, then drag the selection	投げ縄で範囲を囲み、選択範囲をドラッグします
+	Lasso Tool	投げ縄ツール
+	Last Brush	最後のブラシ
+	Last Document State	ドキュメントの最後の状態
+	Last Filter	直前のフィルター
+	Last Modified	最終更新
+	Latin 1	ラテン 1
+	Latin Extended-A	ラテン拡張 A
+	Latin Extended-B	ラテン拡張 B
+	Layer Bounds	レイヤーの境界
+	Layer Comp	レイヤーカンプ
+	Layer Comps	レイヤーカンプ
+	Layer Comps to Files	レイヤーカンプをファイルへ
+	Layer Comps to Files…	レイヤーカンプをファイルへ…
+	Layer Content Options	レイヤーコンテンツのオプション
+	Layer Content Options…	レイヤーコンテンツのオプション…
+	Layer Count	レイヤー数
+	Layer deleted, but confirmation preference could not be saved: {error}	レイヤーは削除されましたが、確認設定を保存できませんでした: {error}
+	Layer Edges	レイヤーの端
+	Layer From Background	背景からレイヤーへ
+	Layer from Background	背景からレイヤーへ
+	Layer From Background…	背景からレイヤーへ…
+	Layer from Background…	背景からレイヤーへ…
+	Layer Knocks Out Drop Shadow	レイヤーでドロップシャドウを抜く
+	Layer Mask	レイヤーマスク
+	Layer Mask Display Options…	レイヤーマスクの表示オプション…
+	Layer Mask Hides Effects	レイヤーマスクで効果を隠す
+	Layer Properties	レイヤープロパティ
+	Layer Style	レイヤースタイル
+	Layer Via Copy	コピーしたレイヤー
+	Layer Via Cut	切り取ったレイヤー
+	Layers Panel Options	レイヤーパネルオプション
+	Layers to Files	レイヤーをファイルへ
+	Layers to Files…	レイヤーをファイルへ…
+	Layer…	レイヤー…
+	Leading (set to the font size × auto-leading when Auto)	行送り (自動のときはフォントサイズ × 自動行送り)
+	Leading presets	行送りのプリセット
+	Leaf Color	葉の色
+	Learn	学ぶ
+	Leave as is (don't color manage)	そのまま (カラーマネジメントしない)
+	Leave empty for automatic size	自動サイズにするには空欄にします
+	Leaves Amount	葉の量
+	Leaves Color	葉の色
+	Leaves Size	葉の大きさ
+	Left align text	左揃え
+	Left Edges	左端
+	Left-to-right paragraph direction	左から右への段落方向
+	Legacy	従来
+	Legacy compositing	従来の合成方式
+	Legacy Macintosh RGB (Gamma 1.8)	旧 Macintosh RGB (Gamma 1.8)
+	Lens	レンズ
+cameraData	Lens	レンズ
+	Lens Blur	ぼかし (レンズ)
+	Lens Blur…	ぼかし (レンズ)…
+	Lens Correction	レンズ補正
+	Lens Corrections	レンズ補正
+	Lens Correction…	レンズ補正…
+	Lens Flare…	レンズフレア…
+	Lens Info	レンズ情報
+	Letter Spacing	文字間隔
+	Level Based	レベル基準
+	Levels	レベル補正
+	Ligature	合字
+cameraRaw	Light	ライト
+fontWeight	Light	細字
+	Light Dark Balance	明暗のバランス
+	Light Direction	光の方向
+	Light Red	ライトレッド
+	Light Rough	明るく粗い
+	Light Source	光源
+	Light X	光源 X
+	Light Y	光源 Y
+	Light Z	光源 Z
+	Lighten Grout	目地を明るく
+	Lighten Interface	インターフェイスを明るくする
+	Lighten Only	明るくのみ
+	Lighting	ライティング
+	Lighting Effects…	照明効果…
+	Lights	ライト
+cameraRaw	Lights	明部
+	Limit Playback	再生を制限
+	Limits each open document's pixels plus History. Oldest undo states are discarded when the limit is exceeded.	開いている各ドキュメントのピクセルと履歴を制限します。上限を超えると最も古い取り消し状態が破棄されます。
+	Limits:	制限:
+	Line	線
+	Line Tool	直線ツール
+	Linear	線形
+	Linear Dodge (Add)	覆い焼き (リニア)- 加算
+	Linear Height	線形の高さ
+	Lines added	追加行数
+	Lines deleted	削除行数
+	Lines/Centimeter	線/センチメートル
+	Lines/Inch	線/インチ
+	Link	Link
+	Link Layer Mask	レイヤーマスクをリンク
+	Link Layers	レイヤーをリンク
+	Link layers	レイヤーをリンク
+	Link radii	半径をリンク
+	Link the mask to the layer	マスクをレイヤーにリンク
+	Link Vector Mask	ベクトルマスクをリンク
+	Link width and height	幅と高さをリンク
+	Link with Layer	レイヤーとリンク
+	Linux display server	Linux ディスプレイサーバー
+	Liquify	ゆがみ
+	Liquify is not open	ゆがみは開いていません
+	Liquify…	ゆがみ…
+	Load	読み込み
+	Load 3D LUT	3D LUT を読み込み
+	Load 3D LUT…	3D LUT を読み込み…
+	Load a keyboard shortcut set saved as .kys	.kys として保存されたキーボードショートカットセットを読み込みます
+	Load Actions…	アクションを読み込み…
+	Load Brush	ブラシに補充
+	Load channel as selection	チャンネルを選択範囲として読み込み
+	Load Contours…	カーブを読み込み…
+	Load Default Type Styles	既定の文字スタイルを読み込み
+	Load Files into Stack	ファイルをスタックに読み込み
+	Load Files into Stack…	ファイルをスタックに読み込み…
+	Load path as a selection	パスを選択範囲として読み込む
+	Load Selection	選択範囲を読み込む
+	Load Selection…	選択範囲を読み込む…
+	Load settings from a Camera Raw .xmp file	Camera Raw の .xmp ファイルから設定を読み込む
+	Load Settings…	設定を読み込み…
+	Load the brush after each stroke	ストロークごとにブラシに補充
+	Loaded contours from {file}	{file} からカーブを読み込みました
+	Loaded RAW Develop settings from {file}	{file} から RAW現像 の設定を読み込みました
+	Loaded RAW Develop settings from {file} ({n} not supported)	{file} から RAW現像 の設定を読み込みました（未対応: {n}）
+@plural	Loaded {n} action from {file}|Loaded {n} actions from {file}	{file} からアクション {n} 個を読み込みました
+	Loading fonts…	フォントを読み込み中…
+	Load…	読み込み…
+	Localize Color Clusters	カラークラスターをローカライズ
+	Localized Color Clusters	近似色のクラスター化
+	Lock all	すべてをロック
+	Lock image pixels	画像ピクセルをロック
+	Lock layer	レイヤーをロック
+	Lock Layers	レイヤーをロック
+	Lock Layers…	レイヤーをロック…
+	Lock position	位置をロック
+	Lock transparent pixels	透明ピクセルをロック
+	Lock Workspace	ワークスペースをロック
+	Lock:	ロック:
+	Lock: keep these settings when picking another preset	ロック: 別のプリセットを選んでもこの設定を保持します
+	Locked	Locked
+	Log Errors To File	エラーをファイルに記録
+	Logical Length:	論理的な長さ:
+	Logical Units:	論理単位:
+	Loop	ループ
+	Loose Curl	ルーズカール
+	Loose Long	ルーズ・ロング
+	Loose Medium	ルーズ・ミディアム
+	Lorem Ipsum	ダミーテキスト
+	Lossless	可逆圧縮
+	Low resolution previews	低解像度プレビュー
+	Low-Latency Drawing (vsync off, applies at next launch)	低遅延描画（垂直同期オフ、次回起動時に適用）
+	Lower	下
+	Lowercase extension	拡張子を小文字にする
+	Lum	輝度
+	Luminance Detail	輝度のディテール
+	Luminance Smoothness	輝度の滑らかさ
+	Lut	LUT
+	LUT folder	LUT フォルダー
+	LZW	LZW
+	Mac Crisp	Mac クリスプ
+	Mac LCD	Mac LCD
+	Mac OS	Mac OS
+	Mac Sharp	Mac シャープ
+	Mac Smooth	Mac スムーズ
+	Mac Strong	Mac ストロング
+	Magenta  ·  Green	マゼンタ · 緑
+	Magentas	マゼンタ系
+	Magic Eraser Tool	背景消しゴム (自動) ツール
+	Magnetic Lasso	マグネット投げ縄
+	Magnetic Lasso Tool	マグネット選択ツール
+	Maintain aspect ratio	縦横比を維持
+	Make	作成
+cameraData	Make	メーカー
+	Make Default	既定に設定
+	Make Landscape	横向きにする
+	Make Layer Visibility Changes Undoable	レイヤーの表示/非表示の変更を取り消し可能にする
+	Make Portrait	縦向きにする
+	Make Ramp Web Safe	ランプを Web セーフにする
+	Make Selection	選択範囲を作成
+	Make Shape	シェイプを作成
+	Make Work Path	作業用パスを作成
+	Make work path from selection	選択範囲から作業用パスを作成
+	Malvar–He–Cutler	Malvar–He–Cutler
+	Manage submitted jobs in the system print queue	送信済みのジョブはシステムの印刷キューで管理してください
+	Map Document	マップのドキュメント
+	Map Layer	マップレイヤー
+	Map Path	マップのパス
+	Marching Ants	点線の境界
+	Margin	余白
+	Marker Size	マーカーのサイズ
+	Marquee	選択
+	Mask All	すべてマスク
+	Mask All Objects	すべてのオブジェクトをマスク
+	Mask Channel	マスクのチャンネル
+	Mask Incomplete Blocks	不完全なブロックをマスク
+	Mask Options	マスクオプション
+	Mask Options…	マスクオプション…
+	Masked Areas	マスクされた領域
+	Masking	マスク処理
+	Master	マスター
+	Match All	すべて一致
+	Match Canvas	カンバスに合わせる
+	Match Color	カラーを一致
+	Match Color…	カラーを一致…
+	Match Location	位置を一致
+	Match Rotation	回転を一致
+	Match Zoom	ズームを一致
+	Math Symbols	数学記号
+	Matting	マット処理
+	Max Offset	最大オフセット
+	Max Radius	最大半径
+	Maximize psd compatibility	PSD の互換性を最大にする
+	Maximum	最大値
+	Maximum…	最大値…
+	Mean	平均
+	Mean:	平均:
+	Measurement Log	測定ログ
+	Measurement Scale	測定スケール
+	Measurement Scale Marker	測定スケールマーカー
+	Median:	中央値:
+	Median…	明るさの中間値…
+fontWeight	Medium	中間
+	Medium Blue	ミディアムブルー
+	Medium Dots	中くらいのドット
+	Medium gray	中間グレー
+	Medium Lines	中くらいの線
+	Medium Strokes	中くらいのストローク
+	Medium Thumbnails	中サイズのサムネール
+	Memory Usage	メモリ使用量
+	Memory usage mb	メモリ使用量 (MB)
+	Memory usage percent	メモリ使用率 (%)
+	Menus	メニュー
+	Menus…	メニュー…
+	Merge Channels…	チャンネルを結合…
+	Merge Down	下のレイヤーと結合
+	Merge Group	グループを結合
+	Merge Layers	レイヤーを結合
+	Merge Shape Components	シェイプの構成要素を結合
+	Merge Spot Channel	スポットチャンネルを結合
+	Merge to HDR Pro	HDR 合成(Pro)
+	Merge to HDR Pro…	HDR 合成(Pro)…
+	Merge Visible	表示レイヤーを結合
+	Merged Layers	結合されたレイヤー
+	Merged PRs	マージされた PR
+	Mesh Size	メッシュのサイズ
+	Message	メッセージ
+	Metal	Metal
+	Metallic	メタリック
+	Metering Mode	測光モード
+	Metrics	メトリクス
+	Middle Eastern & South Asian Composer	中東・南アジア言語の組版エンジン
+	Middle Eastern Features	中東言語の機能
+	Midtone	中間調
+	Midtones from:	中間調の開始:
+	Midtones to:	中間調の終了:
+	Migrate Presets	プリセットを移行
+	Minimalistic	ミニマル
+	Minimum Depth	最小の深さ
+	Minimum Diameter	最小の直径
+	Minimum Roundness	最小の真円率
+	Minimum…	最小値…
+	Missing delete command	削除コマンドがありません
+	Missing glyph protection	字形欠落の保護
+	Missing Profiles: Ask When Opening	プロファイルなし: 開くときに確認
+	Miter	マイター
+	Miter limit	マイター制限
+	Mix	混合
+	Mix Jitter	混合のジッター
+	Mixer Brush	混合ブラシ
+	Mixer Brush Tool	混合ブラシツール
+cameraData	Model	モデル
+	modified	変更あり
+	Modifier Keys	修飾キー
+	Modify	選択範囲を修正
+	Modify Date	更新日
+	Mono Contrast	モノコントラスト
+	Monochromatic	モノクロ
+	Monospace	等幅
+	More documents	その他のドキュメント
+	More options	その他のオプション
+	More panels	その他のパネル
+	More Points	ポイントを増やす
+	Mosaic…	モザイク…
+	Motion Blur	ぼかし(移動)
+	Motion Blur…	ぼかし (移動)…
+	Mouse Controls	マウス操作
+	Mouse Coordinates	マウス座標
+	Move bar	バーを移動
+	Move effect down	効果を下へ移動
+	Move effect layer down	効果レイヤーを下へ移動
+	Move effect layer up	効果レイヤーを上へ移動
+	Move effect up	効果を上へ移動
+	Move Group Down	グループを下へ移動
+	Move Group Up	グループを上へ移動
+	Move Layer	レイヤーを移動
+	Move to	移動先
+	Move to New Window	新規ウィンドウに移動
+	Move Tool	移動ツール
+	Move Toolbar to the Left	ツールバーを左へ移動
+	Move Toolbar to the Right	ツールバーを右へ移動
+	Movie Prime	ムービープライム
+	Multichannel	マルチチャンネル
+	Multiple Flames Along Path	パスに沿った複数の炎
+	Multiple Flames One Direction	一方向の複数の炎
+	Multiple Flames Path Directions	パス方向の複数の炎
+	Multiple Flames Various Length	長さの異なる複数の炎
+	My Brushes	マイブラシ
+	name	名前
+	Name (A–Z)	名前 (A–Z)
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or copy the image in your file manager and paste it with {paste}.	Wayland ではネイティブのファイルドラッグ＆ドロップはまだ利用できません。[ファイル › 開く] を使うか、ファイルマネージャーで画像をコピーして {paste} で貼り付けてください。
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or run PhotoCraft under XWayland with `WAYLAND_DISPLAY= photocraft`.	Wayland ではネイティブのファイルのドラッグ&ドロップにまだ対応していません。ファイル › 開く を使うか、XWayland 上で `WAYLAND_DISPLAY= photocraft` として PhotoCraft を実行してください。
+	Native file drag-and-drop is unavailable	Wayland ではネイティブのファイルドラッグ＆ドロップを利用できません
+	Nearest Neighbor	ニアレストネイバー
+	Nearest neighbor	ニアレストネイバー
+	Nearest Neighbor (hard edges)	ニアレストネイバー (ハードエッジ)
+	Negation	否定
+	Neon Glow	ネオン光彩
+	Netscape Gray	Netscape グレー
+	Neutralize	中和
+	Neutrals	中間色系
+	Never Show Overlay	オーバーレイを表示しない
+	new	新規
+	New Action…	新規アクション…
+	New Adjustment Layer	新規色調補正レイヤー
+	New Artboard…	新規アートボード…
+	New Blank Video Layer	新規空白ビデオレイヤー
+	New Brush	新規ブラシ
+	New Brush Preset…	新規ブラシプリセット…
+	New Channel	新規チャンネル
+	New channel only	新規チャンネルのみ
+	New Channel…	新規チャンネル…
+	New Crop Preset…	新規切り抜きプリセット…
+	New Document With Mask	新規ドキュメント (マスク付き)
+	New Document…	新規ドキュメント…
+	New document…	新規ドキュメント…
+	New document…     ⌘N	新規ドキュメント…     ⌘N
+	New effect layer	新規効果レイヤー
+	New file	新規ファイル
+	New Fill Layer	新規塗りつぶしレイヤー
+	New Frame	新規フレーム
+	New from Clipboard	クリップボードから新規作成
+	New Group from Layers…	レイヤーから新規グループ…
+	New Group…	新規グループ…
+	New Guide Layout	新規ガイドレイアウト
+	New Guide Layout…	新規ガイドレイアウト…
+	New Guides From Shape	シェイプから新規ガイド
+	New Guide…	新規ガイド…
+	New Layer Based Slice	レイヤーに基づく新規スライス
+	New Layer Comp	新規レイヤーカンプ
+	New Layer from Brush	ブラシから新規レイヤー
+	New Layer With Mask	新規レイヤー (マスク付き)
+	New Path	新規パス
+	New Selection	新規選択範囲
+	New selection	新規選択
+	New Set…	新規セット…
+	New Shape Layer	新規シェイプレイヤー
+	New Size	新しいサイズ
+	New Smart Object via Copy	コピーしたスマートオブジェクト
+	New Snapshot	新規スナップショット
+	New Snapshot…	新規スナップショット…
+	New Spot Channel…	新規スポットチャンネル…
+	New Swatch Group…	新規スウォッチグループ…
+	New Tool Preset	新規ツールプリセット
+	New Type Layer	新規文字レイヤー
+	New Video Group	新規ビデオグループ
+	New Video Layer	新規ビデオレイヤー
+	New Video Layer from File	ファイルから新規ビデオレイヤー
+	New Video Layer from File…	ファイルから新規ビデオレイヤー…
+	Newspaper	新聞
+	Next Brush	次のブラシ
+	Next Document	次のドキュメント
+	Next frame	次のフレーム
+	Next note	次の注釈
+	Next Theme	次のテーマ
+	No author	作成者なし
+	No brush presets	ブラシプリセットがありません
+	No character style	文字スタイルなし
+	No Color Management	カラーマネジメントなし
+	No contributor data was built into this copy.	このコピーにはコントリビューターのデータが含まれていません。
+	No document	ドキュメントなし
+	No favorite fonts yet: click the star beside a font to add it.	お気に入りのフォントはまだありません。フォントの横の星をクリックして追加してください。
+	No fonts match these filters.	このフィルターに一致するフォントはありません。
+	No Layer Comps	レイヤーカンプなし
+	No matching settings	一致する設定はありません
+	No model credits were built into this copy.	このコピーにはモデルのクレジットが含まれていません。
+	No object found there — drag a rectangle around it	そこにオブジェクトが見つかりません — 周囲に矩形をドラッグしてください
+	No path to make a selection from: draw one with the Pen tool or select one in the Paths panel.	選択範囲を作成するパスがありません。ペンツールで描くか、パスパネルでパスを選択してください。
+	No patterns	パターンなし
+	No pin selected	ピンが選択されていません
+	No presets for the current tool.	現在のツールのプリセットはありません。
+	No presets of this type.	この種類のプリセットはありません。
+	No properties	プロパティなし
+	No recent files	最近使ったファイルはありません
+	No saved presets yet.	保存済みのプリセットはありません。
+	No settings saved: these raws can't keep a sidecar here	保存されませんでした：これらの Raw にはここでサイドカーファイルを作成できません
+	No similar fonts: the current font doesn't say what it looks like.	類似フォントはありません。現在のフォントは外観の情報を持っていません。
+	No Spelling Suggestions	スペルの候補はありません
+	No subject found — try a rectangle around the object	被写体が見つかりません — オブジェクトを囲む長方形を試してください
+	No subject found — try Object Selection or the Lasso	被写体が見つかりません — オブジェクト選択ツールまたはなげなわツールを試してください
+	No Thumbnails	サムネールなし
+	No tool presets.	ツールプリセットはありません。
+	Noise Color	ノイズ (カラー)
+	Noise Color Detail	ノイズ (カラーのディテール)
+	Noise Luminance	ノイズ (輝度)
+	Noise Luminance Detail	ノイズ (輝度のディテール)
+	Noise Reduction	ノイズ軽減
+	Nonlinear History	非線形ヒストリー
+	Normal tip	通常の先端
+	Not a web color: click for the nearest web color	Web カラーではありません: クリックすると最も近い Web カラーになります
+	Not enough grayscale documents for this mode.	このモードに必要なグレースケールのドキュメントが足りません。
+	Not in Dictionary:	辞書にない語:
+	Not rendered: this adjustment ({key}) is kept as imported.	レンダリングされません: この調整（{key}）はインポートされたまま保持されます。
+	Note Paper	ノート用紙
+	Note Tool	注釈ツール
+	Note tool	注釈ツール
+	Notes	注釈
+	Notes…	注釈…
+	Nothing to paste: PhotoCraft can't read the system clipboard here	貼り付けるものがありません: ここでは PhotoCraft がシステムのクリップボードを読み取れません
+	Nothing to save: these raws are at their default settings	保存するものはありません：これらの Raw は初期設定のままです
+	Notification Duration (seconds)	通知の表示時間 (秒)
+	Now drag the selection onto another area	選択範囲を別の場所へドラッグします
+	NTSC (1953)	NTSC (1953)
+	Nudge Bundle Pause (ms)	移動をまとめる間隔（ms）
+	Number Of Levels	レベル数
+	Numbers	数字
+	Object Aware	オブジェクト認識
+	Object Aware needs a segmentation model, which isn't available yet	オブジェクト認識にはセグメンテーションモデルが必要ですが、まだ利用できません
+	Object Finder	オブジェクトファインダー
+	Object Name / Title	オブジェクト名 / タイトル
+	Object Selection found nothing there — try a tighter rectangle	オブジェクト選択ではそこに何も見つかりませんでした — より狭い長方形で試してください
+	Object Selection Tool	オブジェクト選択ツール
+	Ocean Ripple	海の波紋
+	Off: the speed of the pointer sets the spacing	オフ: ポインターの速度で間隔が決まります
+	Offset…	オフセット…
+	Oil Paint	油彩画
+	Oil Paint…	油彩画…
+	Oldstyle	オールドスタイル数字
+	On Black	黒地
+	On Layers	レイヤー上
+	On White	白地
+	On your computer	このコンピューター上
+	One Flame Along Path	パスに沿った 1 つの炎
+	Onion Skin	オニオンスキン
+	Only Web Colors	Web セーフカラーのみ
+	Opacity Jitter	不透明度のジッター
+	Opacity Mask	不透明マスク
+	Opacity must be between 0% and 100%.	不透明度は0%から100%の範囲で指定してください。
+	Opacity Threshold	不透明度のしきい値
+	Open a document to define variables.	変数を定義するには、ドキュメントを開いてください。
+	Open a document to select a color range.	色域を指定するには、ドキュメントを開いてください。
+	Open a document to use the timeline.	タイムラインを使うには、ドキュメントを開いてください。
+	Open As	形式を指定して開く
+	Open as smart object	スマートオブジェクトとして開く
+	Open As…	形式を指定して開く…
+	Open color-less EXR as ACEScg	色空間のないEXRをACEScgとして開く
+	Open documents as tabs	ドキュメントをタブで開く
+	Open Document…	開く…
+	Open EXR Parts…	EXRパートを開く…
+	Open paths use centered strokes	開いたパスの線は中央に配置されます
+	open source	オープンソース
+	Open the release page to choose an installer for your system.	リリースページでお使いのシステム用のインストーラーを選択してください。
+	Opened {name}	{name} を開きました
+	OpenGL	OpenGL
+	Opening	開く
+	Opening {name}	{name} を開いています
+	Opening {name}…	{name} を開いています…
+	Opening…	開いています…
+	OpenType font	OpenType フォント
+	Open…     ⌘O	開く…     ⌘O
+	Operation	操作
+	Optical	オプティカル
+	Option-click to define a source point to clone from	Option+クリックでコピー元を指定
+	Or set Preferences › Performance › Linux display server to X11: PhotoCraft then always starts under XWayland.	または 環境設定 › パフォーマンス › Linux ディスプレイサーバー を X11 にすると、PhotoCraft は常に XWayland 上で起動します。
+	Original Ratio	元の縦横比
+	Ornaments	装飾記号
+	Other…	その他…
+	Out	アウト
+	Out Black	出力の黒
+	Out From Center	中心から外へ
+	Out Of Gamut	色域外
+	Out of gamut for printing: click for the nearest printable color	印刷の色域外: クリックすると最も近い印刷可能な色になります
+	Out White	出力の白
+	Outer Bevel	外側ベベル
+	Outer Glow	光彩 (外側)
+	Output Channel:	出力チャンネル:
+	Output Levels:	出力レベル:
+	Output Settings	出力設定
+	Output To	出力先
+	Overlay Color	オーバーレイカラー
+	Overlay Edge	エッジをオーバーレイ
+	Overlay Opacity	オーバーレイの不透明度
+	Overlay: Rule of Thirds	オーバーレイ: 三分割法
+	Overprint	オーバープリント
+	Override Action "Save" Commands	アクションの "保存" コマンドを上書き
+	Override Pressure	筆圧を上書き
+	Override Rotation	回転を上書き
+	Override Tilt	傾きを上書き
+	Override Tilt X	傾き X を上書き
+	Override Tilt Y	傾き Y を上書き
+	Overscroll	オーバースクロール
+	Package	パッケージ化
+	Package…	パッケージ化…
+	Paint Bucket Tool	塗りつぶしツール
+	Paint Daubs	絵の具のなすり付け
+	Paint over hair or fur on the image; Alt paints the other mode	画像の髪や毛の上をペイントします。Alt で反対のモードでペイント
+	Paint Overlay	ペイントオーバーレイ
+	Paints from the document's opening state	ドキュメントを開いた時点の状態から描画します
+	Paints from the History panel's source state	ヒストリーパネルのソース状態からペイントします
+	PAL/SECAM	PAL/SECAM
+	Palette Knife	パレットナイフ
+	Panel locations are saved in the workspace. Keyboard shortcuts, menus and toolbar are optional.	パネルの位置はワークスペースに保存されます。キーボードショートカット、メニュー、ツールバーは任意です。
+	Paper Brightness	紙の明るさ
+	Paper Height	用紙の高さ
+	Paper Width	用紙の幅
+	Paragraph Panel	段落パネル
+	Paragraph Styles Panel	段落スタイルパネル
+	Parallel	平行
+	Pass Through	通過
+	Paste in Place	同じ位置に貼り付け
+	Paste Into	選択範囲内に貼り付け
+	Paste Layer Style	レイヤースタイルを貼り付け
+	Paste Lorem Ipsum	ダミーテキストを貼り付け
+	Paste Outside	選択範囲外に貼り付け
+	Pasting from other apps is unavailable	他のアプリからの貼り付けは利用できません
+	Patch	パッチ
+	Patch Tool	パッチツール
+	Patch:	パッチ:
+	Path Blur	パスぼかし
+	Path Blur…	パスぼかし…
+	Path operations	パスの操作
+	Path Selection Tool	パスコンポーネント選択ツール
+	Path to Illustrator…	パスを Illustrator へ…
+	Paths to Illustrator	パスをベクター形式へ
+	Paths to Illustrator…	パスをベクター形式へ…
+	Pattern Dither	パターンディザ
+	Pattern Overlay	パターンオーバーレイ
+	Pattern Overlay…	パターンオーバーレイ…
+	Pattern Preview	パターンプレビュー
+	Pattern Size	パターンのサイズ
+	Pattern Stamp	パターンスタンプ
+	Pattern Stamp Tool	パターンスタンプツール
+	Pattern Type	パターンの種類
+	Patterns	パターン
+	Pattern…	パターン…
+	Pause For	一時停止
+	Pause For:	一時停止：
+	PDF Presentation…	PDF プレゼンテーション…
+	Pen Pressure	ペンの筆圧
+	Pen Tilt	ペンの傾き
+	Pencil Width	鉛筆の幅
+	Per-document RAM limit (MB)	ドキュメントあたりの RAM 上限 (MB)
+	Perceptual	知覚的
+	Performance…	パフォーマンス…
+	Perspective	遠近法
+	Perspective Crop	遠近法の切り抜き
+	Perspective Crop Tool	遠近法の切り抜きツール
+	Perspective Warp	遠近法ワープ
+	Perspective Warp is not active	遠近法ワープは有効ではありません
+	Perspective Warp: draw planes along the image's perspective, then switch to Warp	遠近法ワープ: 画像の遠近に沿って面を描き、ワープに切り替えます
+	Phone	電話
+	Photo (2 × 3 in)	写真 (2 × 3 in)
+	Photo (4 × 6 in)	写真 (4 × 6 in)
+	Photo (5 × 7 in)	写真 (5 × 7 in)
+	Photo (8 × 10 in)	写真 (8 × 10 in)
+	Photo Filter	写真フィルター
+	Photo Filter…	写真フィルター…
+	PhotoCraft	PhotoCraft
+	PhotoCraft can't reach the system clipboard in this session. On Wayland, a Flatpak sandbox hides the protocol that images from other apps are read through.	このセッションでは PhotoCraft がシステムのクリップボードにアクセスできません。Wayland では、Flatpak のサンドボックスが他のアプリの画像を読み取るためのプロトコルを隠します。
+	PhotoCraft Defaults	PhotoCraft 初期設定
+	PhotoCraft found your keyboard shortcut set {set} from another image editor on this computer: {n} of its shortcuts differ from PhotoCraft's. Import it?	このコンピューターで、別の画像編集アプリのキーボードショートカットセット {set} が見つかりました。{n} 個のショートカットが PhotoCraft と異なります。読み込みますか？
+	PhotoCraft is using the CPU image compositor. The window may still use your graphics adapter.	PhotoCraft は CPU で画像を合成しています。ウィンドウは引き続きグラフィックスアダプターを使用する場合があります。
+	PhotoCraft Manages Colors	PhotoCraft でカラーを管理
+	PhotoCraft on GitHub	GitHub 上の PhotoCraft
+	PhotoCraft Website	PhotoCraft の Web サイト
+	PhotoCraft website	PhotoCraft の Web サイト
+	PhotoCraft — an open-source, native image editor written in Rust.	PhotoCraft — Rust で書かれた、オープンソースのネイティブ画像エディター。
+	PhotoCraft — Screen Color Picker	PhotoCraft — スクリーンカラーピッカー
+	Photography	写真
+	Photomerge	写真を貼り合わせ
+	Photomerge…	写真を貼り合わせ…
+	Pick a different document for each channel.	チャンネルごとに別のドキュメントを選択してください。
+	Pick a screen pixel or press Esc to cancel	画面のピクセルを選択するか、Escでキャンセル
+	Pick screen color	画面の色を選択
+	Picture Frame	ピクチャフレーム
+	Picture Frame…	フレーム…
+	Picture Package…	ピクチャパッケージ…
+	Pillow Emboss	ピローエンボス
+	Pin bar position	バーの位置を固定
+	Pin Depth:	ピンの深さ:
+	Pinch	つまむ
+	Pinch…	つまむ…
+	Pins	ピン
+	Pixel Art	ピクセルアート
+	Pixel Art Preview	ピクセルアートのプレビュー
+	Pixel Aspect Ratio	ピクセル縦横比
+	Pixel Aspect Ratio Correction	ピクセル縦横比を補正
+	Pixel Grid	ピクセルグリッド
+	Pixel Layer	ピクセルレイヤー
+	Pixel Length:	ピクセル長:
+	Pixel Replacement	ピクセルの置き換え
+	Pixels/Centimeter	ピクセル/センチメートル
+	Pixels/Inch	ピクセル/インチ
+	Pixels:	ピクセル:
+	Place Embedded	埋め込みで配置
+	Place Embedded…	埋め込みで配置…
+	Place Linked	リンクで配置
+	Place Linked…	リンクで配置…
+	Place Scale Marker	スケールマーカーを配置
+	Place Scale Marker…	スケールマーカーを配置…
+	Plane	平面
+	Planes	平面
+	Plaster	石膏
+	Plastic Wrap	ラップ
+	Play Once	1 回再生
+	Play selection	選択範囲を再生
+	Playback Options	再生オプション
+	Playback Options…	再生オプション…
+@plural	Played {n} step|Played {n} steps	{n} ステップを再生しました
+	Plug-ins…	プラグイン…
+	Plugins	プラグイン
+	Plugins…	プラグイン…
+	Png	PNG
+	Point Curve	ポイントカーブ
+	Point Curve Blue	ポイントカーブ (青)
+	Point Curve Green	ポイントカーブ (緑)
+	Point Curve Red	ポイントカーブ (赤)
+	Point Sample	ポイントサンプル
+	Point size	ポイントサイズ
+	Pointed	とがった
+	Polar Coordinates	極座標
+	Polar Coordinates…	極座標…
+	Polar To Rectangular	極座標から直交座標へ
+	Polygonal Lasso Tool	多角形選択ツール
+	Pond Ripples	池の波紋
+	Portrait	縦向き
+	Portrait, 4 x 6	縦向き、4 x 6
+	Portrait, 5 x 7	縦向き、5 x 7
+	Position and Size	位置とサイズ
+	Postcard	はがき
+	Posterize…	ポスタリゼーション…
+	PostScript (72 points/inch)	PostScript (72 ポイント/インチ)
+	Precise	精密
+	Presentation	プレゼンテーション
+	Preserve Details	ディテールを保持
+	Preserve details	ディテールを保持
+	Preserve Transparency	透明部分を保持
+	PRESET DETAILS	プリセットの詳細
+	Preset Manager…	プリセットマネージャー…
+	Preset Name	プリセット名
+	Preset Name:	プリセット名:
+	Preset Type	プリセットの種類
+	Press keys	キーを押してください
+	Pressure curve	筆圧カーブ
+	Pressure for Opacity	不透明度に筆圧を使用
+	Pressure for Size	サイズに筆圧を使用
+	Prevent Auto-Nesting	自動的な入れ子を防ぐ
+	Prevent auto-nesting in and out of Artboards and Frames	アートボードやフレームへの自動入れ子を防ぐ
+	Preview on canvas when reordering layers	レイヤーの並べ替え時にカンバスでプレビュー
+	Preview size	Preview size
+	Previous Brush	前のブラシ
+	Previous Document	前のドキュメント
+	Previous frame	前のフレーム
+	Previous note	前の注釈
+	Prime105	プライム 105mm
+	Prime35	プライム 35mm
+	Print	プリント
+	Print One Copy	1 部プリント
+	Print preview image	Print preview image
+	Print resolution	印刷解像度
+	Print Resolution:	プリント解像度:
+	Print Settings…	印刷設定…
+	Print Size	印刷サイズ
+	Printer Manages Colors	プリンターでカラーを管理
+	Printer Setup	プリンター設定
+	Printing Marks	印刷用マーク
+	Print…	プリント…
+	Pro	プロ
+	Pro (Dark)	プロ (ダーク)
+	Pro (Light Gray)	プロ (ライトグレー)
+	Pro (Light)	プロ (ライト)
+	Pro (Medium Gray)	プロ (中間グレー)
+	Pro Light	プロ(ライト)
+	Pro light	プロ (ライト)
+	Pro Light Gray	プロ(ライトグレー)
+	Pro light gray	プロ (ライトグレー)
+	Pro Light Gray Theme	プロ (ライトグレー) テーマ
+	Pro Light Theme	プロ (ライト) テーマ
+	Pro Medium	Pro Medium
+	Pro medium	プロ (中間)
+	Pro Medium Gray	プロ(中間グレー)
+	Pro Medium Gray Theme	プロ (中間グレー) テーマ
+	Pro photo	ProPhoto
+	Pro Theme	プロテーマ
+	Profile Mismatches: Ask When Opening	プロファイルの不一致: 開くときに確認
+	Promote	昇格
+	Proof Colors	色の校正
+	ProPhoto	ProPhoto
+	ProPhoto RGB	ProPhoto RGB
+	Protect Detail	ディテールを保護
+	Protect Foreground Color	描画色を保護
+	Protect skin tones	肌色を保護
+	Protect Texture	テクスチャを保護
+	Protect Tones	階調を保護
+	Protect:	保護:
+	Province / State	都道府県 / 州
+	Proximity Match	近接一致
+	PSD	PSD
+	Pucker	収縮
+	Pulled String Mode	引き紐モード
+	Pupil Size	瞳のサイズ
+	Puppet Warp	パペットワープ
+	Puppet Warp is not active	パペットワープは有効ではありません
+	Purge	メモリを解放
+	Purity	純度
+	Push Left	ピクセル移動
+	Put this command's shortcuts back as they were	このコマンドのショートカットを元に戻す
+	Pyramids	ピラミッド
+	Quick Export as PNG	PNG としてクイック書き出し
+	Quick export format	クイック書き出しの形式
+	Quick export location	クイック書き出しの保存先
+	Quick Mask	クイックマスク
+	Quick Selection	クイック選択
+	Quick Selection found nothing there	クイック選択ではそこに何も見つかりませんでした
+	Quick Selection Tool	クイック選択ツール
+	Quick Sync	Quick Sync
+	R g b	RGB
+	Radial Blur	ぼかし (円形)
+	Radial Blur…	ぼかし (円形)…
+	Radius X	半径 X
+	Radius Y	半径 Y
+	Randomize Length	長さをランダム化
+	Randomize Shapes	形をランダム化
+	Rasterize Fill Content	塗りの内容をラスタライズ
+	Rasterize Layer	レイヤーをラスタライズ
+	Rasterize Layer Style	レイヤースタイルをラスタライズ
+	Rasterize Layers	レイヤーをラスタライズ
+	Rasterize Shape	シェイプをラスタライズ
+	Rasterize Smart Object	スマートオブジェクトをラスタライズ
+	Rasterize svg groups deeper than	この深さを超える SVG グループをラスタライズ
+	Rasterize Type	文字をラスタライズ
+	Rasterize Type Layer	文字レイヤーをラスタライズ
+	Rate	速度
+	Ratio	縦横比
+	Raw Data	Raw データ
+	RAW Defaults	RAWの既定値
+	Raw Defaults	RAW の既定値
+	RAW Defaults…	RAWの既定値…
+	Raw Defaults…	RAW の既定値…
+	RAW Develop	RAW現像
+	RAW Develop ({name})	RAW現像 ({name})
+	RAW Develop Filter	RAW現像 フィルター
+	RAW Develop Filter ({layer})	RAW現像 フィルター ({layer})
+	RAW Develop Filter…	RAW現像 フィルター…
+	RAW Develop isn't open	RAW現像 は開いていません
+	Reading	読み取り
+	Reading…	読み込み中…
+	Real-Time Refinement	リアルタイム調整
+	Recent	最近
+	Recent file count	最近使ったファイルの数
+	Recent files	最近使ったファイル
+	Recent fonts	最近使ったフォント
+	Recent Items	最近使用した項目
+	Recently Used	最近使用したもの
+	Recently Used Colors	最近使用したカラー
+	Reconstruct	再構築
+	Record Measurements	測定値を記録
+	Record ● a sequence of edits, then play ▶ it on any document.	一連の編集を記録 ● し、任意のドキュメントで再生 ▶ できます。
+	Recover on launch	起動時に復元
+	Recovery	リカバリー
+	Rectangular Marquee Tool	長方形選択ツール
+	Rectangular Selection	矩形選択
+	Rectangular To Polar	直交座標から極座標へ
+	Red	赤
+	Red Cyan	赤とシアン
+	Red Eye	赤目
+	Red Eye Tool	赤目ツール
+	Red Primary	レッド原色
+	Redefine style by current selection	現在の選択でスタイルを再定義
+	Redrawing	再描画中
+	Reds	レッド系
+	Reduce Color Noise	カラーノイズを軽減
+	Reduce Noise…	ノイズを軽減…
+	Reference point location	基準点の位置
+	Refine Edge	境界線を調整
+	Refine Edge Brush (R)	境界線調整ブラシ (R)
+	Refine Edge Brush Tool	境界線調整ブラシツール
+	Refine Hair	髪の毛を調整
+	Refine Hair needs hair detection, which isn't available yet	髪の毛を調整には髪の毛の検出が必要ですが、まだ利用できません
+	Refine Mode	調整モード
+	Refine Strokes	調整ストローク
+	Reflect	反射
+	Reflected Gradient	反射形グラデーション
+	Registration Marks	見当合わせマーク
+	Regular	レギュラー
+fontWeight	Regular	標準
+	Release Clipping Mask	クリッピングマスクを解除
+	Relight…	再照明…
+	Relink to File	ファイルに再リンク
+	Relink to File…	ファイルに再リンク…
+	Reload Frame	フレームを再読み込み
+	Remember Settings	設定を保存
+	Remember this choice for future images	今後の画像でもこの選択を使用
+	Remember to turn off the printer's own color management in Print Settings…	印刷設定でプリンター独自のカラーマネジメントを無効にしてください…
+	Remember workspace changes	ワークスペースの変更を記憶
+	Remove after each stroke	ストロークごとに削除
+	Remove All Pins	すべてのピンを削除
+	Remove Black Matte	黒マットを削除
+	Remove from Favorites	お気に入りから削除
+	Remove from Recent	最近使ったファイルから削除
+	Remove Jpeg Artifact	JPEG アーティファクトを除去
+	Remove pair	組を削除
+	Remove Planes	面を削除
+	Remove stop	分岐点を削除
+	Remove Tool	削除ツール
+	Remove variable	変数を削除
+	Remove Warp Split	ワープ分割を削除
+	Remove White Matte	白マットを削除
+	Remove {name} from Recent	{name} を最近使ったファイルから削除
+	Rename Brush	ブラシの名前を変更
+	Rename Brush…	ブラシの名前を変更…
+	Rename Channel…	チャンネル名を変更…
+	Rename Group	グループ名を変更
+	Rename Layer	レイヤー名を変更
+	Rename Layer Comp	レイヤーカンプの名前を変更
+	Rename Layer…	レイヤー名を変更…
+	Rename Path…	パス名を変更…
+	Rename Tool Preset	ツールプリセット名を変更
+	Rename Tool Preset…	ツールプリセット名を変更…
+	Render	描画
+	Render Video	ビデオを書き出し
+	Render Video…	ビデオを書き出し…
+	Rendering Mode	レンダリングモード
+	Rendering mode	レンダリングモード
+	Reorder Layer	レイヤーを並べ替え
+	Replace	置き換え
+	Replace All Missing Fonts	不足しているフォントをすべて置き換え
+	Replace Color	色を置き換え
+	Replace Color…	色を置き換え…
+	Replace Contents	コンテンツを置き換え
+	Replace Contents…	コンテンツを置き換え…
+	Replace Contours…	カーブを置き換え…
+	Replace Footage	素材を置き換え
+	Replace Footage…	素材を置き換え…
+	Replace Image…	画像を置き換え…
+	Replace it with this document, or cancel and use File › Save As to keep both.	この書類で置き換えるか、キャンセルしてファイル › 名前を付けて保存で両方を残してください。
+	Replace Swatches…	スウォッチを置き換え…
+	Report an Issue	問題を報告
+	Resample	再サンプル
+	Reset	初期化
+	Reset Alignment	位置をリセット
+	Reset All Locked Settings	ロックされた設定をすべて初期化
+	Reset All to Defaults	すべて既定に戻す
+	Reset All Tools	すべてのツールをリセット
+	Reset all tools to their default settings?	すべてのツールを初期設定に戻しますか？
+	Reset bar position	バーの位置をリセット
+	Reset GPU Backend	GPU バックエンドをリセット
+	Reset Section	セクションをリセット
+	Reset Swatches	スウォッチを初期化
+	Reset the brush to the defaults	ブラシを既定に戻す
+	Reset the crop box, image rotation, and aspect ratio settings	切り抜き枠、画像の回転、アスペクト比をリセット
+	Reset to Default	既定値に戻す
+	Reset to defaults	既定に戻す
+	Reset Tool	ツールをリセット
+	Reset Transform	変形をリセット
+	Reset View	表示をリセット
+	Reset Workspace	ワークスペースをリセット
+	Resize image during place	配置時に画像をリサイズ
+	Resize Windows to Fit	ウィンドウサイズを合わせる
+	Resolution: {dpi} pixels/inch	解像度: {dpi} ピクセル/インチ
+	Resolve Missing Fonts	不足しているフォントを解決
+	Resolve Missing Fonts…	不足しているフォントを解決…
+	Response curve	応答カーブ
+	Restore	元に戻す (縮小)
+	Restore All	すべて復元
+	Restore All Frames	すべてのフレームを復元
+	Restore Defaults	既定に戻す
+	Restore Frame	フレームを復元
+	Restore last viewed comp	最後に表示したカンプを復元
+	Restore Original Edge	元のエッジを復元
+	Restore original size	元のサイズに戻す
+	Restrictive (Web)	制限 (Web)
+	Reticulation	粒状化
+	Retry GPU	GPU を再試行
+	Retry GPU requires a restart. Save your work first.	GPU の再試行には再起動が必要です。先に作業を保存してください。
+	Retry GPU tries the graphics processor again now.	GPU を再試行すると、すぐにグラフィックプロセッサーをもう一度試します。
+	Retry saving presets	プリセットの保存を再試行
+	Reveal All	すべてのコンテンツを表示
+	Reveal in Explorer	エクスプローラーで表示
+	Reveal Selection	選択範囲を表示
+	Reverse the order	順序を反転
+	Revert	復帰
+	Revert “{name}” to the last saved version? Your changes will be lost.	「{name}」を最後に保存した状態に戻しますか? 変更は失われます。
+	Rgb	RGB
+	RGB Sliders	RGB スライダー
+	RGB Spectrum	RGB スペクトル
+	Ridges	尾根
+	Right align text	右揃え
+	Right click with painting tools	描画ツールで右クリック
+	Right Edges	右端
+	Right-to-left paragraph direction	右から左への段落方向
+	Rigid	剛体
+	Ring	リング
+	Ring - Double	リング - ダブル
+	Ripple	波紋
+	Ripple Magnitude	波紋の振幅
+	Ripple Size	波紋のサイズ
+	Ripple…	波紋…
+	Rise	上昇
+	Rolling Slope - Descending	ローリングスロープ - 下降
+	Roman	ローマン
+	Roman Hanging Punctuation	欧文ぶら下がり句読点
+	Rope	ロープ
+	Roses	バラ
+	Rotate 180°	180°回転
+	Rotate 90° Clockwise	時計回りに 90°回転
+	Rotate 90° Counter Clockwise	反時計回りに 90°回転
+	Rotate Auto	回転 (自動)
+	Rotate Fixed	回転 (固定)
+	Rotate View	表示を回転
+	Rotate View Left	表示を左に回転
+	Rotate View Right	表示を右に回転
+	Rotate View Tool	表示回転ツール
+	Rotate view with trackpad	トラックパッドでビューを回転
+	Rotation Adaptation	回転への適応
+	Rough Pastels	粗いパステル
+	Roughness	粗さ
+	Round	丸型
+	Rounded Steps	丸い階段
+	Roundness Jitter	真円率のジッター
+	Row Order	行の順序
+	Rule of Thirds	三分割法
+	Ruler Tool	定規ツール
+	Ruler Units	定規の単位
+	Rulers  (⌘R)	定規  (⌘R)
+	Same folder	同じフォルダー
+	Sample a pixel anywhere on the screen	画面上の任意のピクセルから色を取得
+	Sample All Layers	すべてのレイヤーをサンプル
+	Sample content from part of the image and use it to fill a small area	画像の一部から内容をサンプリングして小さな領域を塗りつぶす
+	Sample Size:	サンプルサイズ:
+	Sample:	サンプル:
+	Sample: foreground color	サンプル: 描画色
+	Sampled Colors	サンプルしたカラー
+	Sampler	サンプラー
+	Sampling Area	サンプリング領域
+	Sampling Area Options	サンプリング領域オプション
+	Sampling Area Overlay	サンプリング領域のオーバーレイ
+	Sampling Brush Tool	サンプリングブラシツール
+	Sampling: Background Swatch	サンプリング: 背景スウォッチ
+	Sampling: Continuous	サンプリング: 連続
+	Sampling: Once	サンプリング: 1 回
+	Sans Serif	サンセリフ
+	Sat	彩度
+	Satin	サテン
+	Satin…	サテン…
+	Saturate	彩度を上げる
+	Saturation Jitter	彩度のジッター
+	Save a list of these shortcuts as a web page	これらのショートカットの一覧を Web ページとして保存
+	Save Actions…	アクションを保存…
+	Save As Preset	プリセットとして保存
+	Save As…	名前を付けて保存…
+	Save canceled	保存をキャンセルしました
+	Save Contours…	カーブを保存…
+	Save Default Type Styles	既定の文字スタイルを保存
+	Save failed: {error}	保存に失敗しました: {error}
+	Save for Web (Legacy)	Web 用に保存 (従来方式)
+	Save for Web (Legacy)…	Web 用に保存 (従来方式)…
+	Save Full-Size Composite in .pcraft Files	.pcraftファイルにフルサイズの合成画像を保存
+	Save HTML and Images	HTML と画像を保存
+	Save Image Pyramid	画像ピラミッドを保存
+	Save in background	バックグラウンドで保存
+	Save Path	パスを保存
+	Save Pixel Aspect Ratio	ピクセル縦横比を保存
+	Save selection as channel	選択範囲をチャンネルとして保存
+	Save Settings…	設定を保存…
+	Save Set…	セットを保存…
+	Save the changes to this set	このセットへの変更を保存
+	Save the settings to each raw's sidecar without opening it	各 Raw のサイドカーファイルに設定を保存し、開かずに閉じます
+	Save these settings as a Camera Raw .xmp file	この設定を Camera Raw の .xmp ファイルとして保存
+	Save these shortcuts as a .kys file	これらのショートカットを .kys ファイルとして保存
+	Save these shortcuts as a new set	これらのショートカットを新規セットとして保存
+	Save Transparency	透明部分を保存
+	Saved contours to {file}	カーブを {file} に保存しました
+@plural	Saved for Web: {n} file|Saved for Web: {n} files	Web 用に保存: {n} ファイル
+	Saved Multichannel	保存済みマルチチャンネル
+	Saved RAW Develop settings to {file}	RAW現像 の設定を {file} に保存しました
+	Saved {name}	{name} を保存しました
+@plural	Saved {n} action to {file}|Saved {n} actions to {file}	{file} にアクション {n} 個を保存しました
+@plural	Saved {n} color to {file}|Saved {n} colors to {file}	{file} に {n} 色を保存しました
+	Saving brush presets… Keep this tab open until saving finishes.	ブラシプリセットを保存中… 保存が完了するまでこのタブを開いたままにしてください。
+	Saving {name}	{name} を保存しています
+	Saving {percent}	保存中 {percent}
+	Sawtooth 1	のこぎり波 1
+	Scale Effects	効果を拡大・縮小
+	Scale Effects…	効果を拡大・縮小…
+	Scale Factor	拡大・縮小の倍率
+	Scale Horizontally	水平方向に拡大・縮小
+	Scale or rotate the moved area, then press {key}	移動した範囲を拡大・縮小または回転し、{key} を押します
+	Scale to Fit Media	メディアに合わせて拡大・縮小
+	Scale Units	スケール単位
+	Scale Vertically	垂直方向に拡大・縮小
+	Scale:	比率:
+	Scaling	拡大率
+	Scallops	スカラップ
+	Scatter	散布
+	Scattering	散布
+	Scope	範囲
+	Scratch disks	スクラッチディスク
+	Scratch Size Limit (MB, 0 = No Limit)	仮想記憶ディスクのサイズ上限（MB、0 = 上限なし）
+	Scratch Sizes	スクラッチサイズ
+	Scratch: {size}	スクラッチ: {size}
+	Screen resolution	画面解像度
+	Script	スクリプト
+	Script Events Manager	スクリプトイベント管理
+	Script Events Manager…	スクリプトイベント管理…
+	Scroll All Windows	すべてのウィンドウをスクロール
+	Scroll to zoom	スクロールしてズーム
+	Scrubby slider acceleration	スクラブスライダーの加速
+	Scrubby Zoom	スクラブズーム
+	Seafoam	シーフォーム
+	Search Brushes	ブラシを検索
+	Search commands	コマンドを検索
+	Search commands (⌘K)	コマンドを検索 (⌘K)
+	Search commands, tools and panels	コマンド、ツール、パネルを検索
+	Search commands, tools and panels…	コマンド、ツール、パネルを検索…
+	Search fonts	フォントを検索
+	Search menus	メニューを検索
+	Search settings…	設定を検索…
+	Search…	検索…
+	Second Color Readout	2 番目のカラー読み取り
+	seconds	秒
+	Seed	シード
+	Select a preset aspect ratio or crop size	プリセットのアスペクト比または切り抜きサイズを選択
+	Select a type layer or click into text to insert glyphs	文字レイヤーを選択するか、テキスト内をクリックして字形を挿入します
+	Select a type layer to edit its character and paragraph settings.	文字レイヤーを選択すると、文字と段落の設定を編集できます。
+	Select All	すべてを選択
+	Select All Layers	すべてのレイヤーを選択
+	Select an action first	先にアクションを選択してください
+	Select and Mask	選択とマスク
+	Select and Mask was closed: another layer was selected	「選択とマスク」を閉じました: 別のレイヤーが選択されました
+	Select and Mask was closed: its document is no longer the active one	「選択とマスク」を閉じました: 対象のドキュメントがアクティブではなくなりました
+	Select and Mask…	選択とマスク…
+	Select Bottom Layer	最下位のレイヤーを選択
+	Select Custom Color…	カスタムカラーを選択…
+	Select Data Points	データポイントを選択
+	Select Data Points…	データポイントを選択…
+	Select Folder…	フォルダーを選択…
+	Select Layer	レイヤーを選択
+	Select Layer Above	上のレイヤーを選択
+	Select Layer Below	下のレイヤーを選択
+	Select Linked Layers	リンクしたレイヤーを選択
+	Select Plane	平面を選択
+	Select Similar Colors	近似色を選択
+	Select Subject	被写体を選択
+	Select text to apply a character style	文字スタイルを適用するテキストを選択してください
+	Select the crop presets to delete	削除する切り抜きプリセットを選択してください
+	Select the crop presets to delete:	削除する切り抜きプリセットを選択してください:
+	Select Top Layer	最上位のレイヤーを選択
+@id	select.all	すべてを選択
+	Selected	選択済み
+	Selected Areas	選択された領域
+	Selected Artboards	選択したアートボード
+	Selection Edges	選択範囲の境界線
+	Selection Preview:	選択範囲のプレビュー:
+	Selections	選択範囲
+	Selective Color	特定色域の選択
+	Selective Color…	特定色域の選択…
+	Semi Bold	セミボールド
+	SemiBold	セミボールド
+fontWeight	SemiBold	中太
+	Send the selected pin backward	選択したピンを背面へ
+	Sepia	セピア
+	Serif	セリフ
+	Sessions only	セッションのみ
+	Set additional Crop options	切り抜きの追加オプションを設定
+	Set additional smoothing options	滑らかさの追加オプションを設定
+	Set background color	背景色を設定
+	Set Black Point	黒点を設定
+	Set Colors	カラーを設定
+	Set deleted.	セットを削除しました。
+	Set foreground color	描画色を設定
+	Set GPU Memory in Preferences › Performance to what your graphics card can hold, at most 3/8 of its memory. Automatic follows Memory Usage, within a quarter of this computer's memory and 3/8 of the card's, and doesn't count the document against a card whose memory is known. The status bar shows GPU Memory Full while they don't fit.	環境設定 › パフォーマンスの GPU メモリを、グラフィックカードが保持できる量（最大でメモリの 3/8）に設定してください。自動はメモリ使用量に従い、このコンピューターのメモリの4分の1とカードの 3/8 の範囲内で、メモリ量がわかるカードではドキュメント分を差し引きません。収まらない間、ステータスバーに「GPU メモリ不足」と表示されます。
+	Set horizontal skew	水平方向の斜体を設定
+	set in Print Settings…	印刷設定で指定…
+	Set Measurement Scale	測定スケールを設定
+	Set Measurement Scale…	測定スケールを設定…
+	set name	セット名
+	Set Neutral Gray Point	中間調のグレーポイントを設定
+	Set New Snapshot as Default	新規スナップショットを既定に設定
+	Set painting symmetry options	対称描画のオプションを設定
+	Set saved.	セットを保存しました。
+	Set shape fill type	シェイプの塗りの種類を設定
+	Set shape stroke type	シェイプの線の種類を設定
+	Set Start Timecode…	開始タイムコードを設定…
+	Set the aspect ratio for the crop box	切り抜き枠のアスペクト比を設定
+	Set the overlay options for the Crop Tool	切り抜きオーバーレイのオプションを設定
+	Set the overlay options for the Crop tool	切り抜きツールのオーバーレイオプションを設定
+	Set the text color	文字色を設定
+	Set the tone sliders from the image	画像からトーンスライダーを設定
+	Set vertical skew	垂直方向の斜体を設定
+	Set White Point	白色点を設定
+	Sets the source for the history brush	ヒストリーブラシのソースを設定します
+	Settings from {name}	{name} の設定
+	Settings from {name}; {count} not supported: {names}	{name} の設定; {count} 件は未対応: {names}
+	Shadow Amount	シャドウの量
+	Shadow Clipping Warning (U)	シャドウのクリッピング警告 (U)
+	Shadow Color	シャドウカラー
+	Shadow Intensity	シャドウの強さ
+	Shadow Mode	シャドウモード
+	Shadow Opacity	シャドウ不透明度
+	Shadow Radius	シャドウの半径
+	Shadow Tint	シャドウの色かぶり補正
+	Shadow Tone	シャドウのトーン
+	Shadows up to:	シャドウの終了:
+	Shadows/Highlights	シャドウ・ハイライト
+	Shadows/Highlights…	シャドウ・ハイライト…
+	Shape Blur	ぼかし (シェイプ)
+	Shape Blur…	ぼかし (シェイプ)…
+	Shape Dynamics	シェイプの変化
+	Shape Layer	シェイプレイヤー
+	Shape:	シェイプ:
+	Shapes can't use patterns yet	シェイプではまだパターンを使用できません
+	Sharp	シャープ
+	Sharpen Amount	シャープの量
+	Sharpen Detail	シャープのディテール
+	Sharpen Details	ディテールをシャープに
+	Sharpen Edges	輪郭のみシャープ
+	Sharpen for	シャープの対象
+	Sharpen Masking	シャープのマスク
+	Sharpen More	シャープ (強)
+	Sharpen Radius	シャープの半径
+	Sharpen Tool	シャープツール
+	Sharpening	シャープ
+	Sharpness	シャープネス
+	Shear	シアー
+	Shear…	シアー…
+	Shell Lower	シェル (下)
+	Shell Upper	シェル (上)
+	Shift Edge	エッジをシフト
+	Shine	輝き
+	shortcut	ショートカット
+	Shortcut removed.	ショートカットを削除しました。
+	Show	表示する項目
+	Show All Fonts	すべてのフォントを表示
+	Show All Menu Items	すべてのメニュー項目を表示
+	Show Altered Video	変更されたビデオを表示
+	Show Backdrop	背景を表示
+	Show bounding box when dragging layer	レイヤーのドラッグ中にバウンディングボックスを表示
+	Show canvas dots	カンバスのドットを表示
+	Show channels in color	チャンネルをカラーで表示
+	Show Cropped Area	切り抜かれた領域を表示
+	Show crosshair in brush tip	ブラシ先端に十字線を表示
+	Show dialog during playback	再生中にダイアログを表示
+	Show Edge	エッジを表示
+	Show extension panels	拡張パネルを表示
+	Show Extras Options	エクストラの表示オプション
+	Show Extras Options…	エクストラの表示オプション…
+	Show Favorite Fonts	お気に入りのフォントを表示
+	Show file name in title	タイトルにファイル名を表示
+	Show Font Classes	フォントの分類を表示
+	Show font names in english	フォント名を英語で表示
+	Show Guides  (⌘;)	ガイドを表示  (⌘;)
+	Show highlight on rollover	ロールオーバー時にハイライトを表示
+	Show home recent files	ホーム画面に最近使ったファイルを表示
+	Show hover bounds from Layers	レイヤーパネルからのホバー境界を表示
+	Show in Explorer	エクスプローラーで表示
+	Show in Folder	フォルダーで表示
+	Show Lab Color Readouts	Lab カラー値を表示
+	Show layer bounds on hover	ホバー時にレイヤーの境界を表示
+	Show layer mask badges	レイヤーマスクのバッジを表示
+	Show Layers	レイヤーを表示
+	Show menu colors	メニューの色を表示
+	Show New Snapshot Dialog by Default	既定で新規スナップショットのダイアログを表示
+	Show only crosshair while painting	描画中は十字線のみ表示
+	Show or hide the Notes panel	注釈パネルを表示/非表示
+	Show Original	元の状態を表示
+	Show Overlay	オーバーレイを表示
+	Show Red at 3 o'clock	赤を3時の位置に表示
+	Show Sampling Area	サンプリング領域を表示
+	Show Sampling Ring	サンプリングリングを表示
+	Show Selected Region	選択範囲を表示
+	Show Similar Fonts	類似フォントを表示
+	Show Skin Tone Indicator	スキントーン指標を表示
+	Show slice numbers	スライス番号を表示
+	Show Styles	スタイルを表示
+	Show the layer mask as an overlay	レイヤーマスクをオーバーレイで表示
+	Show the layer's effects  ({key}-click: all layers)	レイヤーの効果を表示 ({key}+クリック: すべてのレイヤー)
+	Show the layer's effects  (⌥-click: all layers)	レイヤーの効果を表示  (⌥+クリック: すべてのレイヤー)
+	Show the layer's effects and Smart Filters  ({key}-click: all layers)	レイヤー効果とスマートフィルターを表示  ({key}+クリック: すべてのレイヤー)
+	Show tooltips	ツールチップを表示
+	Show Transform Controls	バウンディングボックスを表示
+	Show transformation values	変形値を表示
+	Show Variable Fonts	バリアブルフォントを表示
+	Show Vectorscope	ベクトルスコープを表示
+	Show/Hide All Panels	すべてのパネルを表示/非表示
+	Show/Hide Panels	パネルを表示/非表示
+	Shrinkwrap Canvas on Save	保存時にカンバスを内容に合わせて縮小
+	Shutter Speed	シャッタースピード
+	Sides	辺の数
+	Similar	近似色を選択
+	Simple	シンプル
+	Simulate Pressure	筆圧をシミュレート
+	Sine	正弦波
+	Single Column Marquee Tool	一列選択ツール
+	Single Row Marquee Tool	一行選択ツール
+	Single Word Justification	単語単位の行揃え
+	Size Jitter	サイズのジッター
+	Skew	斜体
+	Skewness	歪度
+	Skip transform when placing	配置時に変形をスキップ
+	Sky	空
+	Slab Serif	スラブセリフ
+	Slant	傾斜
+	Slice color	スライスの色
+	Slice Select Tool	スライス選択ツール
+	Slices are locked (View › Lock Slices)	スライスはロックされています (表示 › スライスをロック)
+	Slices From Guides	ガイドからスライス
+	Small Thumbnails	小さいサムネール
+	Smart Filter	スマートフィルター
+	Smart Filters	スマートフィルター
+	Smart guide color	スマートガイドの色
+	Smart Object	スマートオブジェクト
+	Smart Object Layer	スマートオブジェクトレイヤー
+	Smart Objects	スマートオブジェクト
+	Smart Radius	スマート半径
+	Smart Sharpen	スマートシャープ
+	Smart Sharpen…	スマートシャープ…
+	Smooth	滑らか
+curves	Smooth	スムーズ
+	Smooth the curve values	カーブの値を滑らかにする
+	Smoothing	スムージング
+	Smooth…	滑らかに…
+	SMPTE C	SMPTE C
+	Smudge	指先
+	Smudge Stick	スマッジスティック
+	Smudge Tool	指先ツール
+	Snap	スナップ
+	Snap To	スナップ先
+	Snap to Origin	原点にスナップ
+	Snap vector tools and transforms to pixel grid	ベクトルツールと変形をピクセルグリッドにスナップ
+	Snapshot 1	スナップショット 1
+	Snapshots	スナップショット
+	Snowflakes	雪の結晶
+	Soft dark	ソフトダーク
+	Soft Dark Theme	ソフトダークテーマ
+	Soft light	ソフトライト
+	Soft Light Theme	ソフトライトテーマ
+	Software	ソフトウェア
+	Solarized	Solarized
+	Solarized dark	Solarized ダーク
+	Solarized Dark Theme	Solarized ダークテーマ
+	Solid	実線
+	Solid Color	べた塗り
+	Solid Color…	べた塗り…
+	Solid Front Faces	前面を塗りつぶし
+	Solidity:	濃度:
+	Some brush presets could not be loaded	一部のブラシプリセットを読み込めませんでした
+	Some layers, pixels or masks could not be read. Do you want to continue opening it?	一部のレイヤー、ピクセル、またはマスクを読み込めませんでした。開く処理を続行しますか？
+	Some settings could not be saved; the raws stay open	一部の設定を保存できませんでした。Raw は開いたままです
+	Sort By Name	名前順に並べ替え
+	Source Channel	ソースのチャンネル
+	Source Files	ソースファイル
+	Source Invert	ソースを反転
+	Source Layer	ソースレイヤー
+	Source1 Channel	ソース 1 のチャンネル
+	Source1 Invert	ソース 1 を反転
+	Source2 Channel	ソース 2 のチャンネル
+	Source2 Invert	ソース 2 を反転
+	Source: not set ({key}-click with Clone Stamp)	ソース: 未設定 ({key}+クリックでコピースタンプ)
+	Source: set	ソース: 設定済み
+	Source: {name}	ソース: {name}
+	Space After	後ろのスペース
+	Space Before	前のスペース
+	Sparkle	きらめき
+	Spatter	飛沫
+	Specify Channels:	チャンネルを指定:
+	Spell check complete.	スペルチェックが完了しました。
+	Spherize…	球面…
+	Spin	回転
+	Spin Blur	回転ぼかし
+	Spin Blur…	回転ぼかし…
+	Split at Playhead	再生ヘッドで分割
+	Split Channels	チャンネルを分割
+	Split Toning	スプリットトーニング
+	Split Warp Crosswise	ワープを十字に分割
+	Split Warp Horizontally	ワープを水平方向に分割
+	Split Warp Vertically	ワープを垂直方向に分割
+	Split:	分割:
+	Sponge	スポンジ
+	Sponge Tool	スポンジツール
+	Spot	スポット
+	Spot Channel	スポットチャンネル
+	Spot Healing	スポット修復
+	Spot Healing Brush	スポット修復ブラシ
+	Spot Healing Brush Tool	スポット修復ブラシツール
+	Spot:	スポット:
+	Sprayed Strokes	スプレーストローク
+	Spread	スプレッド
+	Sprinkles	散らし
+	Square	正方形ピクセル
+	Square, 12 x 12	正方形、12 x 12
+	Square, 5 x 5	正方形、5 x 5
+	Squareness	四角さ
+	Squeeze	絞り込み
+	Srgb	sRGB
+	sRGB	sRGB
+	Stack Mode	スタックモード
+	Stagger	互い違い
+	Stamp Down	下のレイヤーにスタンプ
+	Stamp Visible	表示レイヤーをスタンプ
+	Standard Deviation	標準偏差
+	Standard Screen Mode	標準スクリーンモード
+	Star	星
+	Star ratio	星の比率
+	Star Ratio:	星の比率:
+	Stars	星
+	Start Recording	記録を開始
+	Start X	開始 X
+	Start Y	開始 Y
+	Starting serial	開始番号
+	Statistics…	統計情報…
+	Status Information	ステータス情報
+	Std Dev:	標準偏差:
+	Step Backward	1 つ戻る
+	Step by Step	ステップ単位
+	Step Forward	1 つ進む
+	Step {step} is waiting for its dialog	ステップ {step} はダイアログを待っています
+	Stippled	点描
+	Stop Color	分岐点のカラー
+	Stop For Errors	エラーで停止
+	Stop playing/recording	再生/記録を停止
+	Stop Recording	記録を停止
+	Stops	ストップ
+	Straighten	角度補正
+	Straighten Layer	レイヤーの角度補正
+	Straighten the image by drawing a line on it	画像上に線を描いて角度を補正
+	Strength:	強さ:
+	Stroke	境界線
+	Stroke Catch-up	ストロークの追従
+	Stroke Color	Stroke Color
+	Stroke color	線のカラー
+	Stroke Detail	ストロークのディテール
+	Stroke Direction	ストロークの方向
+	Stroke Options	線のオプション
+	Stroke Path	パスのストローク
+	Stroke path with brush	ブラシでパスの境界線を描く
+	Stroke Path…	パスのストローク…
+	Stroke Pressure	ストロークの筆圧
+	Stroke Size	ストロークのサイズ
+	Stroke Width	ストロークの幅
+	Strokes	ストローク
+	Strokes to remove: {n} (Enter applies, Esc cancels)	削除するストローク: {n}（Enter で適用、Esc で取り消し）
+	Stroke…	境界線を描く…
+	Strong	強く
+	Structure:	構造:
+	Studio (Dark)	スタジオ (ダーク)
+	Studio (Light)	スタジオ (ライト)
+	Studio Light	Studio Light
+	Studio light	スタジオ (ライト)
+	Studio Light Theme	スタジオ (ライト) テーマ
+	Studio Theme	スタジオテーマ
+	Style Options	スタイルオプション
+	Style Options…	スタイルオプション…
+	Style {name} saved	スタイル {name} を保存しました
+	Style: Normal	スタイル: 通常
+	Stylistic Alternates	スタイル代替字形
+	Stylization	スタイル化
+	Stylize	表現手法
+	Stylized dabs from a history state	履歴状態から様式化したダブを描きます
+	Stylus Wheel	スタイラスホイール
+	Subject	被写体
+	Subject Distance	被写体距離
+	Subtract from	除外
+	Subtract from Sample	サンプルから削除
+	Subtract from selection  ({key})	選択範囲から削除 ({key})
+	Subtract from selection  (⌥)	選択範囲から除外  (⌥)
+	Subtract Front Shape	前面シェイプで型抜き
+	Subtract Mask from Selection	選択範囲からマスクを削除
+	Subtract Shapes at Overlap	シェイプの重なりを除外
+	Suggestions:	候補:
+	Summarize…	概要…
+	Summation	総和
+	Supplemental Categories	補足カテゴリー
+	Surface Blur	ぼかし (表面)
+	Surface Blur…	ぼかし (表面)…
+	Swaps height and width	高さと幅を入れ替えます
+	Swash	スワッシュ
+	Switch between free transform and warp modes	自由変形とワープのモードを切り替え
+	Switch Foreground and Background Colors	前景色と背景色を入れ替え
+	Switch Foreground and Background Colors (X)	前景色と背景色を入れ替え (X)
+	Switch theme	テーマを切り替え
+	Switched to CPU rendering	CPU 描画に切り替えました
+	Symbols	記号
+	Symmetry Off	対称オフ
+	System Info	システム情報
+	System Info…	システム情報…
+	System title bar	システムのタイトルバー
+	Take the shortcut from the other command and select it	もう一方のコマンドからショートカットを外して選択
+	Taper	先細り
+	Targa Options	Targa オプション
+	Target Path	ターゲットパス
+	Target X	ターゲット X
+	Target Y	ターゲット Y
+	Target:	対象:
+	Teal Orange	ティールとオレンジ
+	Technique	テクニック
+	Technology Previews	テクノロジープレビュー
+	Technology Previews…	テクノロジープレビュー…
+	Tetrahedral	四面体
+	Text engine	テキストエンジン
+	Text file	テキストファイル
+	Text Position:	テキストの位置:
+	Text Replacement	テキストの置き換え
+	Texture Coverage	テクスチャの適用範囲
+	Texture Each Tip	先端ごとにテクスチャ
+	Texturizer	テクスチャ化
+	Thaw Mask	ブラシでマスクを消去
+	The active layer has no pixels here — turn on Sample All Layers or select a layer with pixels	アクティブなレイヤーのここにはピクセルがありません — 「すべてのレイヤーをサンプル」をオンにするか、ピクセルのあるレイヤーを選択してください
+	The document is closed	ドキュメントは閉じられています
+	The document or selected layers changed. Please request deletion again.	ドキュメントまたは選択したレイヤーが変更されました。もう一度削除してください。
+	The document or Smart Filter changed. Reopen its dialog.	ドキュメントまたはスマートフィルターが変更されました。ダイアログを開き直してください。
+	The document “{name}” does not have an embedded {mode} profile.	ドキュメント「{name}」には埋め込み {mode} プロファイルがありません。
+	The document “{name}” has an embedded color profile that does not match the current {mode} working space.	ドキュメント「{name}」の埋め込みカラープロファイルは、現在の {mode} 作業用スペースと一致しません。
+	The document “{name}” may be damaged.	ドキュメント「{name}」は破損している可能性があります。
+	The fastest and the softest, with color fringing on fine detail.	最も高速で最も柔らかく、細部に色にじみが出る。
+	The frame is locked	フレームはロックされています
+	The frame is unavailable	フレームを利用できません
+	The GPU compositor is still being prepared	The GPU compositor is still being prepared
+	The GPU compositor wasn't used: {reason}	GPU コンポジターは使用されませんでした: {reason}
+	The gradient the Gradient tool paints with	グラデーションツールで描画されるグラデーション
+	The History Brush source was deleted: set a new source in the History panel	ヒストリーブラシのソースが削除されました: ヒストリーパネルで新しいソースを設定してください
+	The keyboard shortcut set was not imported: {error}	キーボードショートカットセットは読み込まれませんでした: {error}
+	The layer or its mask changed. Drag the mask onto the Trash again.	レイヤーまたはそのマスクが変更されました。もう一度マスクをゴミ箱にドラッグしてください。
+	The layers need {needed} of GPU memory and may hold {budget}, so edits that redraw the whole document do it on the CPU. Click to set GPU Memory.	レイヤーには {needed} の GPU メモリが必要ですが、使えるのは {budget} のため、ドキュメント全体を再描画する編集は CPU で行われます。クリックして GPU メモリを設定します。
+	The name in the save dialog was “{name}”.	保存ダイアログで指定した名前は「{name}」でした。
+	The path was discarded	パスは破棄されました
+	The path was kept as the Work Path	パスは作業用パスとして保持されました
+	The transform couldn't be applied.	変形を適用できませんでした。
+	There are too many sets: delete one first.	セットが多すぎます。先に 1 つ削除してください。
+	There is no color table to save.	保存するカラーテーブルがありません。
+	There is no crop size or ratio to save	保存する切り抜きのサイズまたは比率がありません
+	These settings aren't available in PhotoCraft yet.	これらの設定は PhotoCraft ではまだ使用できません。
+	Thin	シン
+fontWeight	Thin	極細
+	This document's layers need {needed} but may hold {budget}: whole-document redraws use the CPU	このドキュメントのレイヤーには {needed} が必要ですが、使えるのは {budget} です: ドキュメント全体の再描画は CPU で行われます
+	This document's layers: {needed} of {budget} for layers	このドキュメントのレイヤー: レイヤー用 {budget} のうち {needed}
+	This Layer:	現在のレイヤー:
+	This redraw took {seconds} s on the CPU.	この再描画は CPU で {seconds} 秒かかりました。
+	Threshold Level	しきい値レベル
+	Threshold…	2 階調化…
+	Thumbnail Contents	サムネールの内容
+	Thumbnail Size	サムネールのサイズ
+	Thumbnail size (smallest: list)	サムネールのサイズ (最小: リスト)
+	TIFF Options	TIFF オプション
+	Tight Curl	タイトカール
+	Tight Long	タイト・ロング
+	Tight Medium	タイト・ミディアム
+	Tight Short	タイト・ショート
+	Tile All Horizontally	すべてを横に並べる
+	Tile All Vertically	すべてを縦に並べる
+	Tiles	タイル
+	Tiles…	タイル…
+	Tilt Scale	傾きの比率
+	Tilt X	傾き X
+	Tilt Y	傾き Y
+	Tilt-Shift	チルトシフト
+	Tilt-Shift…	チルトシフト…
+	Timing	タイミング
+	Tint	色かぶり補正
+	Tiny	極小
+	Tiny Lens	小さなレンズ
+	Titling Alternates	タイトル用代替字形
+	To Center	中心へ
+	To drop files, start PhotoCraft under XWayland: `{command}`	ファイルをドロップするには、XWayland 上で PhotoCraft を起動してください: `{command}`
+	To paste from other apps, start PhotoCraft under XWayland: `{command}`	他のアプリから貼り付けるには、XWayland 上で PhotoCraft を起動してください: `{command}`
+	Toggle count group visibility	カウントグループの表示を切り替え
+	Toggle Last State	直前の状態と切り替え
+	Toggle reference point	基準点を切り替え
+	Toggle text orientation	文字の方向を切り替え
+	Toggle the Brush Settings panel  (F5)	ブラシ設定パネルの表示を切り替え(F5)
+	Toggle visibility	表示/非表示を切り替え
+	Tone Curve	トーンカーブ
+	Tone Histogram	階調ヒストグラム
+	Tone:	トーン:
+	Too many clone strokes: apply Vanishing Point first	コピースタンプのストロークが多すぎます：先に消点を適用してください
+	Tool Presets	ツールプリセット
+	Toolbar	ツールバー
+	Toolbar…	ツールバー…
+	Tools…	ツール…
+	Top Edges	上端
+	Torn Edges	破れたエッジ
+	Total Ink	インク総量
+	Touch gestures	タッチジェスチャ
+	Trace Contour	輪郭のトレース
+	Trace Contour…	輪郭のトレース…
+	Tracking (1/1000 em)	トラッキング (1/1000 em)
+	Tracking presets	トラッキングのプリセット
+	Traditional (72.27 points/inch)	従来方式 (72.27 ポイント/インチ)
+	Transfer	伝達
+	Transform Again on a Copy	複製してもう一度変形
+	Transform On Drop	ドロップ時に変形
+	Transform Selection	選択範囲を変形
+	Transform Symmetry	対称軸を変形
+	Transition	遷移
+	Transmission Reference	送信リファレンス
+	Transparency & Gamut	透明部分・色域
+	Transparency & Gamut…	透明部分・色域…
+	Transparency Shapes Layer	透明シェイプレイヤー
+	Transparency Threshold	透明のしきい値
+	Transparent (default)	透明（既定）
+	Trap	トラップ
+	Tree	樹木
+	Tree…	木…
+	Triangle Tool	三角形ツール
+	Trilinear	トライリニア
+	Trim	トリミング
+	Trim…	トリミング…
+	TrueType font	TrueType フォント
+	Turn the prompt back on with Ask On Mismatch in Edit › Color Settings.	確認を再び表示するには、編集 › カラー設定 の Ask On Mismatch をオンにします。
+	Twirl Clockwise	時計回りに渦巻き
+	Twirl Counterclockwise	反時計回りに渦巻き
+	Twirl…	渦巻き…
+	Type	文字
+	Type Layer	文字レイヤー
+	Type Options	文字オプション
+	Type Styles	文字スタイル
+	Type units	文字の単位
+	Type…	文字…
+	UI font size	UI のフォントサイズ
+	UI scale	UI の拡大率
+	Ultra Bold	ウルトラボールド
+	Ultra Light	ウルトラライト
+	Unaltered	変更なし
+	Unavailable in this color mode	このカラーモードでは使用できません
+	Uncoated CMYK	非コート紙 CMYK
+	Undefined Areas	未定義の領域
+	Underlying Layer:	下のレイヤー:
+	Underpainting	下塗り
+	Underwater	水中
+	Undo Changes	変更を取り消し
+	Ungroup	Ungroup
+	Ungroup Layers	レイヤーのグループ化を解除
+	Uniform	均一
+	Unite Shapes	シェイプを結合
+	Unite Shapes at Overlap	シェイプの重なりを抽出
+	Units & Rulers	単位・定規
+	Units & Rulers…	単位・定規…
+	Unix	Unix
+	Unlink Layer Mask	レイヤーマスクのリンクを解除
+	Unlink the mask from the layer	マスクとレイヤーのリンクを解除
+	Unlock: picking a preset replaces these settings	ロック解除: プリセットを選ぶとこの設定は置き換わります
+	Unnamed {mode} profile	名前のない {mode} プロファイル
+	Unsharp Mask…	アンシャープマスク…
+	Untagged {mode}	タグなし {mode}
+	Untitled-1	名称未設定-1
+	Up	Up
+	Update All Modified Content	変更されたコンテンツをすべて更新
+	Update All Text Layers	すべての文字レイヤーを更新
+	Update Layer Comp	レイヤーカンプを更新
+	Update layer comp (visibility, position and appearance)	レイヤーカンプを更新 (表示状態・位置・外観)
+	Update Modified Content	変更されたコンテンツを更新
+	Update the current brush with these settings	この設定で現在のブラシを更新
+@plural	Updated {n} linked smart object changed on disk|Updated {n} linked smart objects changed on disk	ディスク上で変更されたリンクされたスマートオブジェクト {n} 個を更新しました
+	Upper	上
+	Urgency	緊急度
+	URLs	URL
+	Use	使用
+	Use additional plugins folder	追加のプラグインフォルダーを使う
+	Use Classic Mode	クラシックモードを使用
+	Use Custom Color	カスタムカラーを使用
+	Use Default Masks on Fill Layers	塗りつぶしレイヤーにデフォルトのマスクを使用
+	Use esc to commit	Esc キーで確定
+	Use File › Open to open an image.	ファイル › 開く で画像を開いてください。
+	Use File › Open, or paste a copied image with {paste}.	[ファイル › 開く] を使うか、コピーした画像を {paste} で貼り付けてください。
+	Use finite lengths and a positive pattern total	有限の長さと正のパターン合計を使用してください
+	Use Global Light	グローバルライトを使用
+	Use gpu	GPU を使用
+	Use Legacy	従来方式を使用
+	Use legacy free transform	従来の自由変形を使用
+	Use Measurement Scale	測定スケールを使用
+	Use Previous Layer to Create Clipping Mask	下のレイヤーを使用してクリッピングマスクを作成
+	Use Selection In Source	ソースの選択範囲を使用
+	Use Selection In Target	ターゲットの選択範囲を使用
+	Use shift key for tool switch	Shift キーでツールを切り替え
+	Use tablet pressure	タブレットの筆圧を使用
+	Use tablet pressure to change pen width	タブレットの筆圧を使用してペンの幅を変更
+	Use the embedded profile ({profile})	埋め込みプロファイルを使用 ({profile})
+	Use:	使用:
+	Uses the foreground and background colors.	前景色と背景色を使用します。
+	Vanishing Point	消点
+	Vanishing Point is not active	消点はアクティブではありません
+	Vanishing Point: click four corners to create a plane	消点: 4 つの角をクリックして面を作成します
+	Vanishing Point…	消点…
+	Variable Data Sets	変数データセット
+	Variable Data Sets…	変数データセット…
+	Variable font	バリアブルフォント
+	Variables bind a layer's visibility, text or pixels to a named data slot.	変数は、レイヤーの表示状態・テキスト・ピクセルを、名前付きのデータ枠に結び付けます。
+	Variance	分散
+	Vary round brush hardness on hud	HUD で丸ブラシの硬さを変更
+	Vector Mask	ベクトルマスク
+	Vector Mask from Current Path	現在のパスからベクトルマスク
+	Vector Mask Hides Effects	ベクトルマスクで効果を隠す
+	Vertical	縦書き
+	Vertical Centers	垂直方向の中央
+	Vertical Distortion	垂直方向のゆがみ
+	Vertical Only	垂直のみ
+	Vertical scale	垂直比率
+	Vertical type	縦書き
+	Vertical Type Mask Tool	縦書き文字マスクツール
+	Very High	非常に高い
+	Vibrance…	自然な彩度…
+	Video Cache	ビデオキャッシュ
+	Video Frames to Layers	ビデオフレームをレイヤーへ
+	Video Frames to Layers…	ビデオフレームをレイヤーへ…
+	Video Layers	ビデオレイヤー
+	View menu	表示メニュー
+	View Mode	表示モード
+	View Options	表示オプション
+	Vignette Amount	周辺光量の量
+	Vignette Feather	周辺光量のぼかし
+	Vignette Highlights	周辺光量のハイライト
+	Vignette Midpoint	周辺光量の中心点
+	Vignette Roundness	周辺光量の丸み
+	Vignette Style	周辺光量のスタイル
+	Vignetting	周辺光量
+	Vine Color	つるの色
+	Vine With Flowers	花つきのつる
+	Vine With Leaves	葉つきのつる
+	Violent	激しい
+	Violet	紫
+	Violet, Orange	紫、オレンジ
+	Visible	表示
+	Vulkan	Vulkan
+	W	W
+	W x H x Resolution	幅 x 高さ x 解像度
+	Wait for the current job to finish.	現在の処理が完了するまでお待ちください。
+	Wand	自動選択
+	Warm	ウォーム
+	Warming L B A	暖色フィルター (LBA)
+	Warming81	暖色フィルター (81)
+	Warming85	暖色フィルター (85)
+	Warmth	暖かさ
+	Warp Text	文字ワープ
+	Warp Text…	文字ワープ…
+	Warp:	ワープ:
+	Water Paper	ウォーターペーパー
+	Watercolor	水彩画
+	Watercolour look: lighter interior, darker rims.	水彩画風: 内側は明るく、縁は暗く。
+	Wavelength Max	波長 (最大)
+	Wavelength Min	波長 (最小)
+	Waves	波
+	Web Color	Web カラー
+	Web Color Sliders	Web カラースライダー
+	Web Large	Web (大)
+	Web Minimum	Web (最小)
+	Web Most Common	Web (標準)
+	Web Photo Gallery…	Web フォトギャラリー…
+	Web Snap	Web スナップ
+	Webp	WebP
+	WebP (lossless)	WebP (可逆)
+	Weight	ウェイト
+	Weight:	ウェイト:
+	Wet Edges	ウェットエッジ
+	Wetness	湿り気
+	Wetness Jitter	ウェットのジッター
+	White Balance: As Shot	ホワイトバランス: 撮影時の設定
+	White Clip	白のクリップ
+	White Matte	白の背景
+	WIA Support	WIA サポート
+	WIA Support…	WIA サポート…
+	Wide Blurry	広くぼやけた
+	Wide Gamut RGB	Wide Gamut RGB
+	Wide Sharp	広くシャープ
+	Wind	風
+	Windows LCD	Windows LCD
+	Wind…	風…
+	With GPU Memory set to Automatic, this also limits the GPU layer budget. That budget is capped at one quarter of installed RAM and, when known, three eighths of the graphics card's memory, with a 512 MB minimum. Raising this limit beyond those caps does not increase the GPU budget.	GPU メモリが自動のとき、GPU レイヤー予算も制限します。上限は搭載 RAM の 1/4、判明していればグラフィックメモリの 3/8、最低 512 MB です。これ以上に上げても GPU 予算は増えません。
+	Word Spacing	単語間隔
+	Work Path	作業用パス
+	Working	作業用
+	Working Black Plate	作業用ブラック版
+	Working CMY Plates	作業用 CMY 版
+	Working Cyan Plate	作業用シアン版
+	Working Gray Plate	作業用グレープレート
+	Working Magenta Plate	作業用マゼンタ版
+	Working Space	作業用スペース
+	Working Spaces	作業用スペース
+	Working Yellow Plate	作業用イエロー版
+	Working: {working}	作業用スペース: {working}
+	Working…	処理中…
+	Workspace…	ワークスペース…
+	World ready	多言語対応
+	Wrap	折り返し
+	Write xmp sidecars	XMP サイドカーファイルを書き込む
+	X11	X11
+	XOR	XOR
+	Yellow  ·  Blue	黄 · 青
+	Yellows	イエロー系
+	Your keyboard shortcut set {set} is in use here: {n} shortcuts differ from the defaults. Edit › Keyboard Shortcuts shows them; Reset All to Defaults undoes this.	キーボードショートカットセット {set} をここで使用しています。{n} 個のショートカットが既定と異なります。編集 › キーボードショートカットで確認でき、「すべて既定に戻す」で元に戻せます。
+	ZigZag	ジグザグ
+	Zigzag	ジグザグ
+	ZigZag…	ジグザグ…
+	ZIP	ZIP
+	Zoom clicked point to center	クリックした位置を中央にズーム
+	Zoom In	拡大
+	Zoom Out	縮小
+	Zoom resizes windows	ズームでウィンドウをリサイズ
+	Zoom with scroll wheel	スクロールホイールでズーム
+	Zoom with trackpad pinch	トラックパッドのピンチでズーム
+	{added}, {removed} subtracted	{added}、除外 {removed} 個
+	{file} is not a style library (.asl)	{file} はスタイルライブラリ (.asl) ではありません
+	{key} to subtract	{key} で削除
+	{key}-click to set the source	{key}+クリックでソースを設定
+	{label} is writing the file and can no longer be canceled	{label} はファイルを書き込み中のため、キャンセルできません
+	{message} ({note})	{message}（{note}）
+	{mode} Color · {bits} bit	{mode} カラー · {bits} ビット
+	{name} (Photoshop)	{name}（Photoshop）
+	{name} can't keep everything in this document	{name} にはこのドキュメントの内容をすべて保存できません
+	{name} options	{name} のオプション
+	{name} Properties	{name} のプロパティ
+	{name} was changed by another app after it was opened or saved here.	{name} は、ここで開くか保存した後に別のアプリで変更されました。
+@plural	{n} action file loaded|{n} action files loaded	アクションファイル {n} 個を読み込みました
+@plural	{n} action|{n} actions	アクション {n} 個
+	{n} commands are not in PhotoCraft.	{n} 個のコマンドは PhotoCraft にありません。
+@plural	{n} file could not be loaded: {errors}|{n} files could not be loaded: {errors}	{n} 個のファイルを読み込めませんでした: {errors}
+@plural	{n} item|{n} items	{n} 件
+@plural	{n} layer recorded by this comp was deleted. Update the comp, or clear the warning.|{n} layers recorded by this comp were deleted. Update the comp, or clear the warning.	このカンプに記録されたレイヤー {n} 個が削除されました。カンプを更新するか、警告を消去してください。
+@plural	{n} layer|{n} layers	{n} レイヤー
+	{n} of {max} sample points	{max} 個中 {n} 個のサンプルポイント
+@plural	{n} plane|{n} planes	{n} 個の平面
+@plural	{n} preset|{n} presets	{n} 個のプリセット
+@plural	{n} sample point removed|{n} sample points removed	サンプルポイント {n} 個を削除しました
+@plural	{n} sample|{n} samples	サンプル {n} 個
+@plural	{n} slice|{n} slices	{n} 個のスライス
+@plural	{n} step has no PhotoCraft equivalent yet|{n} steps have no PhotoCraft equivalent yet	{n} 個のステップにはまだ PhotoCraft の対応機能がありません
+@plural	{n} step with no Photoshop equivalent left out|{n} steps with no Photoshop equivalent left out	Photoshop に対応するもののない {n} 個のステップを省きました
+	{path}: the path is not valid Unicode; rename the file and open it again.	{path}: パスが有効な Unicode ではありません。ファイル名を変更してから開き直してください。
+	{path}: the path is not valid Unicode; save under another name.	{path}: パスが有効な Unicode ではありません。別の名前で保存してください。
+	{set} (modified)	{set}（変更あり）
+	{set} from {file} replaced the one from {earlier}	{file} のセット {set} が {earlier} のセットを置き換えました
+	{shortcut} is reserved by the system and can't be assigned.	{shortcut} はシステムで予約されているため割り当てられません。
+	{size} (was {old})	{size} (変更前 {old})
+@plural	{warning} (+{n} more brush preset warning)|{warning} (+{n} more brush preset warnings)	{warning} (ほかにブラシプリセットの警告 {n} 件)
+@plural	{what} with {n} warning|{what} with {n} warnings	{what} (警告 {n} 件)
+	{w} px x {h} px ({ppi} ppi)	{w} px × {h} px ({ppi} ppi)
+	{w} {unit} x {h} {unit} ({ppi} ppi)	{w} {unit} × {h} {unit} ({ppi} ppi)
+	{zoom}%	{zoom}%
+	“{name}” already exists. Replace it?	「{name}」は既に存在します。置き換えますか？
+	…and {n} more	…ほか {n} 件
+	↑↓ navigate   {key} run   esc close	↑↓ 移動   {key} 実行   esc 閉じる
+	↑↓ navigate   ↵ run   esc close	↑↓ 移動   ↵ 実行   esc 閉じる

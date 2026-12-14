@@ -1,0 +1,3428 @@
+# Українська (uk) interface catalog for PhotoCraft.
+# Columns, separated by a TAB:  context <TAB> English source text <TAB> translation
+#   context  usually empty. `@plural`, `@id` and `@msg` mean something to the apps; any other
+#            word is a label that tells apart two meanings of the same English.
+#   escapes  \n  \t  \\  inside a column. `{name}` placeholders must appear in both columns (in any
+#            order), and a trailing "…" in one needs one in the other.
+#   @plural  English `one|other`; the translation lists this language's plural forms, `|`-separated.
+#   Lines starting with # and blank lines are ignored. A missing entry shows in English.
+#
+# Clean room: every entry was written from the plain meaning of the English text in ordinary
+# computing vocabulary. No other product's localisation, string table or translated UI was
+# consulted or copied; add entries the same way.
+
+	(coming soon)	(незабаром)
+	(No neutral color exists for {mode} mode.)	(Для режиму «{mode}» немає нейтрального кольору.)
+	(none)	(none)
+	(print to the printer)	(друк на принтері)
+	+ Add variable	+ Додати змінну
+	0 turns this threshold off; SVG groups nested deeper than 100 levels are always rasterized.	0 вимикає цей поріг; групи SVG із вкладеністю понад 100 рівнів завжди растеризуються.
+	10 fps	10 кадрів/с
+	100%	100%
+	101 by 101 Average	Середнє 101 × 101
+	105%	105%
+	11 by 11 Average	Середнє 11 × 11
+	110%	110%
+	115%	115%
+	12 Columns	12 стовпців
+	120%	120%
+	125%	125%
+	15 fps	15 кадрів/с
+	150%	150%
+	16 Bits/Channel	16 біт/канал
+	175%	175%
+	180°	180°
+	2-up Horizontal	2 по горизонталі
+	2-up Vertical	2 по вертикалі
+	200%	200%
+	24 fps	24 кадри/с
+	25 fps	25 кадрів/с
+	250%	250%
+	3 by 3 Average	Середнє 3 × 3
+	3 x 3	3 x 3
+	3-up Horizontal	3 по горизонталі
+	3-up Stacked	3 стосом
+	3-up Vertical	3 по вертикалі
+	30 fps	30 кадрів/с
+	30 frames @ 30 fps	30 кадрів із частотою 30 кадрів/с
+	300%	300%
+	31 by 31 Average	Середнє 31 × 31
+	32 bit (float)	32 біти (рухома кома)
+	32 Bits/Channel	32 біти/канал
+	32-bit Preview Options	Параметри 32-бітного перегляду
+	32-bit Preview Options…	Параметри 32-бітного перегляду…
+	3D	3D
+	3D LUT File	Файл 3D LUT
+	3D…	3D…
+	4 x 4	4 x 4
+	4-up	4 вікна
+	5 by 5 Average	Середнє 5 × 5
+	5 Columns, 3 Rows	5 стовпців, 3 рядки
+	5 x 5	5 x 5
+	50% Gray	50% сірого
+	50% Threshold	Поріг 50%
+	51 by 51 Average	Середнє 51 × 51
+	6-up	6 вікон
+	75%	75%
+	8 Bits/Channel	8 біт/канал
+	8 Columns	8 стовпців
+	80%	80%
+	85%	85%
+	90%	90%
+	90° Clockwise	90° за годинниковою стрілкою
+	90° Counter Clockwise	90° проти годинникової стрілки
+	95%	95%
+	@{login}: {prs} PRs, {commits} commits, +{added} / −{deleted} lines (Δ {delta}), +{binAdded} / −{binDeleted} binary assets, {first} – {last}	@{login}: {prs} PR, {commits} комітів, +{added} / −{deleted} рядків (Δ {delta}), +{binAdded} / −{binDeleted} бінарних ресурсів, {first} – {last}
+	A brush preset with this name already exists	Набір пензля з такою назвою вже існує
+	A frame supports affine transforms; select its image for perspective transforms	Рамка підтримує афінні перетворення; для перспективних перетворень виберіть її зображення
+	A frame supports affine transforms; select its image to warp it	Рамка підтримує афінні перетворення; для деформації виберіть її зображення
+	A picked document is no longer a grayscale document of the same size.	Один із вибраних документів більше не є документом у градаціях сірого того самого розміру.
+	A picked document is no longer open.	Один із вибраних документів більше не відкрито.
+	A save to {name} is still running; try again when it finishes	Збереження в {name} ще триває; спробуйте ще раз, коли воно завершиться
+	About	Про програму
+	About PhotoCraft	Про PhotoCraft
+	About {app}	Про {app}
+	Absolute	Абсолютний
+	Accelerated	Прискорене
+	Accented Edges	Акцентовані краї
+	Accept and Go to Conflict	Прийняти й перейти до конфлікту
+	Accurate	Точно
+	ACES	ACES
+	Action	Дія
+	Action playback stopped	Відтворення операції зупинено
+	Actual Color	Фактичний колір
+	Adaptive Wide Angle	Адаптивний широкий кут
+	Adaptive Wide Angle isn't open	Адаптивний широкий кут не відкрито
+	Adaptive Wide Angle…	Адаптивний широкий кут…
+	Add a layer style	Додати стиль шару
+	Add a mask  (from the selection; {key} inverts)	Додати маску  (із виділення; {key} інвертує)
+	Add a mask  (from the selection; ⌥ inverts)	Додати маску  (із виділення; ⌥ інвертує)
+	Add an adjustment	Додати корекцію
+	Add Anchor Point Tool	Інструмент «Додати вузол»
+	Add beauty precomp from the AOVs	Додати попередню композицію краси з AOV
+	Add disk	Додати диск
+	Add Layer Above to Selection	Додати шар вище до виділення
+	Add Layer Below to Selection	Додати шар нижче до виділення
+	Add Layer Mask	Додати маску шару
+	Add Mask to Selection	Додати маску до виділення
+	Add New Artboard	Додати монтажну область
+	Add Noise	Додати шум
+	Add Noise…	Додати шум…
+	Add Open Files	Додати відкриті файли
+	Add pair	Додати пару
+	Add Pins	Додати шпильки
+	Add Shortcut	Додати клавіатурне скорочення
+	Add space after paragraph	Додати інтервал після абзацу
+	Add space before paragraph	Додати інтервал перед абзацом
+	Add Stop	Додати колірну точку
+	Add to	Додати до
+	Add to Favorites	Додати до вибраного
+	Add to Sample	Додати до зразка
+	Add to selection  ({key})	Додати до виділення  ({key})
+	Add to selection  (⇧)	Додати до виділення  (⇧)
+	Add to Swatches	Додати до зразків кольорів
+	Add Vector Mask	Додати векторну маску
+	Add vector mask	Додати векторну маску
+	Add “copy” to Copied Layers and Groups	Додавати «копія» до скопійованих шарів і груп
+	Additional plugins folder	Додаткова тека плагінів
+	Adds grain to the soft edges of the brush tip.	Додає зерно до м'яких країв кінчика пензля.
+	Adds the current gradient to the Gradients panel	Додає поточний градієнт на панель «Градіенти»
+	Adjust for Zoom	Ураховувати масштаб
+	Adjust Interval For Loops	Коригувати інтервал для петель
+	Adjustment	Корекція
+	Adjustment Layer	Коригувальний шар
+	Adjustment layers have nothing to transform	У коригувальних шарах немає чого трансформувати
+	Adjustment Preview	Перегляд корекції
+	Adjustment visible	Корекція видима
+	Adobe	Adobe
+	Adobe rgb	Adobe RGB
+	Adobe RGB (1998)	Adobe RGB (1998)
+	Adobe RGB (1998) compatible	Сумісний з Adobe RGB (1998)
+	Advanced	Розширені
+	Advanced Blending	Розширене накладання
+	Advanced Controls	Розширені параметри
+	Adwaita	Adwaita
+	Adwaita dark	Adwaita темна
+	Adwaita Dark Theme	Темна тема Adwaita
+	Adwaita Light Theme	Світла тема Adwaita
+	After (X)	Після (X)
+	Again	Повторити
+	AHD (adaptive homogeneity)	AHD (адаптивна однорідність)
+	AI Integrations	Інтеграції ШІ
+	AI Integrations…	Інтеграції ШІ…
+smartSvg	AI/PDF/EPS contents will be edited as SVG. Saving replaces the embedded source; format-specific features may change.	Вміст AI/PDF/EPS редагуватиметься як SVG. Збереження замінить вбудоване джерело; властивості початкового формату можуть змінитися.
+	Airbrush: keeps depositing paint while the pointer rests.	Аерограф: продовжує наносити фарбу, коли вказівник нерухомий.
+	Airbrush: keeps painting while the pointer rests.	Аерограф: продовжує малювати, коли вказівник нерухомий.
+	Align and Distribute	Вирівняти та розподілити
+	Align and distribute	Вирівняти та розподілити
+	Align bottom edges	Вирівняти нижні краї
+	Align horizontal centers	Вирівняти горизонтальні центри
+	Align left edges	Вирівняти ліві краї
+	Align right edges	Вирівняти праві краї
+	Align top edges	Вирівняти верхні краї
+	Align vertical centers	Вирівняти центри по вертикалі
+	Align with layer	Вирівняти за шаром
+	Align {what}	Вирівняти: {what}
+	Aligned	Вирівняно
+	All	Усе
+	All Caps	Усі великі
+	All Classes	Усі класи
+	All Layers No Adjustments	Усі шари без коригувань
+	All shortcuts reset to PhotoCraft defaults.	Усі клавіатурні скорочення скинуто до типових значень PhotoCraft.
+	All User Slices	Усі користувацькі фрагменти
+	Allow agent control	Дозволити керування агентом
+	Allow Continue	Дозволити продовження
+	Allow Non-Linear History	Дозволити нелінійну історію
+	Allow scripts to connect	Дозволити підключення скриптів
+	Alt-click a plane to set the clone source	Клацніть площину з Alt, щоб задати джерело клонування
+	Alt-click to define a source point to clone from	Alt+клацання, щоб визначити точку джерела клонування
+	Alt-click went to the desktop, which moves windows with Alt-drag. Set its window-move key to Super, or latch Alt in Window › Modifier Keys.	Alt-клік перехопило робоче середовище, яке переміщує вікна через Alt-перетягування. Призначте для переміщення вікон клавішу Super або зафіксуйте Alt у меню Вікно › Клавіші-модифікатори.
+	Alternates for Current Selection	Альтернативи для поточного виділення
+	Alternative	Альтернативний
+	Altitude	Висота освітлення
+	Always create smart objects when placing	Завжди створювати смартоб'єкти під час розміщення
+	Always Show Overlay	Завжди показувати накладання
+	Always use pressure for opacity	Завжди використовувати натиск для непрозорості
+	Always use pressure for size	Завжди використовувати натиск для розміру
+	Ambience	Атмосфера
+	Ambient	Навколишнє освітлення
+	Amount	Величина
+cameraRaw	Amount	Величина
+	Amount:	Величина:
+	Amplitude Max	Максимальна амплітуда
+	Amplitude Min	Мінімальна амплітуда
+	Analysis	Аналіз
+	Anamorphic 2:1 (2)	Анаморфний 2:1 (2)
+	Anchor:	Прив'язка:
+	Android 1080p	Android 1080p
+	Angle Gradient	Кутовий градієнт
+	Angle Jitter	Коливання кута
+	Angled Strokes	Похилі мазки
+	Animated zoom	Анімоване масштабування
+	Animation Options	Параметри анімації
+	Anisotropic	Анізотропний
+	Answer the unsaved-changes prompt first	Спочатку дайте відповідь у діалозі незбережених змін
+	Anti-Alias	Згладжування країв
+	Anti-alias	Згладжування країв
+	Anti-aliased	Згладжування
+	Anti-aliasing method	Метод згладжування країв
+	Aperture	Діафрагма
+	Appearance (Layer Style)	Вигляд (стиль шару)
+	Appearance Mode	Режим вигляду
+	Apple RGB	Apple RGB
+	Apple Watch 45mm	Apple Watch 45 мм
+	Applies at next launch.	Набуде чинності після перезапуску.
+	Applies immediately when saved. Memory is not reserved in advance.	Застосовується одразу після збереження. Пам’ять заздалегідь не резервується.
+	Apply At Canvas Bounds	Застосувати на межах полотна
+	Apply auto tone	Застосовувати автоматичну тонову корекцію
+	Apply Data Set…	Застосувати набір даних…
+	Apply Image	Застосувати зображення
+	Apply Image…	Застосувати зображення…
+	Apply Layer Comp	Застосувати композицію шарів
+	Apply Layer Mask	Застосувати маску шару
+	Apply mask to layer before removing?	Застосувати маску до шару перед видаленням?
+	Apply next selected layer comp	Застосувати наступну вибрану композицію шарів
+	Apply Per Tip	Застосовувати до кожного кінчика
+	Apply previous selected layer comp	Застосувати попередню вибрану композицію шарів
+	Apply the pen's tilt and rotation to the tip shape	Застосувати нахил і обертання пера до форми кінчика
+	Apply the removal ({key})	Застосувати видалення ({key})
+	Apply Vanishing Point ({key})	Застосувати точку сходження ({key})
+	Aqua	Аквамариновий
+cameraRaw	Aqua	Аквамариновий
+	Arbitrary	Довільний
+	Arbitrary…	Довільний…
+	Arch	Арка
+	Around Center	Навколо центру
+	Arrangement	Розташування
+	Art & Illustration	Мистецтво та ілюстрація
+	Art History Brush	Художній пензель історії
+	Art History Brush Tool	Інструмент «Художній пензель історії»
+	Artboard Background Color	Колір фону монтажної області
+	Artboard from Group	Монтажна область із групи
+	Artboard from Group…	Монтажна область із групи…
+	Artboard from Layers	Монтажна область із шарів
+	Artboard from Layers…	Монтажна область із шарів…
+	Artboard Guides	Напрямні монтажної області
+	Artboard Tool	Інструмент «Монтажна область»
+	Artboards to Files	Монтажні області у файли
+	Artboards to Files…	Монтажні області у файли…
+	Artboards to PDF	Монтажні області в PDF
+	Artboards to PDF…	Монтажні області в PDF…
+	Artboard…	Монтажна область…
+	Artist	Автор
+	Ask	Запитувати
+	Ask before saving layered tiff	Запитувати перед збереженням багатошарового TIFF
+	Ask Before Saving Saved Embedded	Запитувати перед збереженням вбудованого профілю
+	Ask When Pasting	Запитувати під час вставлення
+	Assign Profile	Призначити профіль
+	Assign working space	Призначити робочий простір
+	At	У точці
+	Attempt to Automatically Align Source Images	Спробувати автоматично вирівняти вихідні зображення
+	Auto	Авто
+	Auto Add/Delete	Автододавання/видалення
+	Auto Adjust Opacity	Автоматично налаштовувати непрозорість
+	Auto Center Preview	Автоматично центрувати перегляд
+	Auto Clean Brush	Автоматично очищувати пензель
+	Auto collapse icon panels	Автоматично згортати панелі піктограм
+	Auto Color	Автоматична корекція кольору
+	Auto Contrast	Автоматична контрастність
+	Auto Erase	Автоматичне стирання
+	Auto Hide	Автоматично приховувати
+	Auto Hide Notifications	Автоматично приховувати сповіщення
+	Auto Scale	Автоматичний масштаб
+	Auto show hidden panels	Автоматично показувати приховані панелі
+	Auto show home screen	Автоматично показувати початковий екран
+	Auto Show Overlay	Показувати накладання автоматично
+	Auto Tone	Автоматична тонова корекція
+	Auto-Align Layers	Автоматично вирівняти шари
+	Auto-Align Layers…	Автоматично вирівняти шари…
+	Auto-Blend Layers	Автоматично змішати шари
+	Auto-Blend Layers…	Автоматично змішати шари…
+	Auto-Hide	Автоматично приховувати
+	Auto-Leading	Автоматичний інтерліньяж
+	Auto-leading %	Автоматичний інтерліньяж, %
+	Auto-nest Layers	Автоматично вкладати шари
+	Auto-Select:	Автоматичний вибір:
+	Auto-size Canvas	Автоматично змінювати розмір полотна
+	Automatic (recommended)	Автоматичний (рекомендовано)
+	Automatic paragraph direction	Автоматичний напрямок абзацу
+	Automatic uses GPU acceleration when available and falls back to CPU rendering on errors.	Автоматичний режим використовує прискорення GPU, коли воно доступне, та переходить на рендеринг CPU в разі помилок.
+	Automatically Check for Updates	Автоматично перевіряти оновлення
+	Automatically Create First Snapshot	Автоматично створювати перший знімок стану
+	Automatically Create New Snapshot When Saving	Автоматично створювати знімок стану під час збереження
+	Automatically level near-horizontal line segments	Автоматично вирівнювати майже горизонтальні відрізки
+	Automatically straighten and level	Автоматично випрямляти та вирівнювати
+	Automatically straighten near-vertical line segments	Автоматично випрямляти майже вертикальні відрізки
+	Autosave	Автозбереження
+	Autosave minutes	Інтервал автозбереження, хв
+	Average	Середнє
+	Avoid Widows/Orphans	Уникати висячих рядків
+	Background (Default)	Фон (типовий)
+	Background (default)	Фон (типовий)
+	Background (default):	Фон (типово):
+	Background Eraser	Фонова гумка
+	Background Eraser Tool	Інструмент «Фонова гумка»
+	Background From Layer	Фон із шару
+	Background from Layer	Фон із шару
+	Background Level	Рівень фону
+	Bamboo	Бамбук
+	Bas Relief	Барельєф
+	Base Tree Type	Базовий тип дерева
+	Baseline ("Standard")	Базовий («Стандартний»)
+	Baseline Optimized	Базовий оптимізований
+	Baseline Shift	Зсув базової лінії
+	Baseline shift	Зсув базової лінії
+	Basic	Основні
+	Batch	Пакетна обробка
+	Beep when done	Звуковий сигнал після завершення
+	Before (Y)	До (Y)
+	Begin recording	Почати запис
+	Behind	Ззаду
+	Berries	Ягоди
+	Best	Найкраща
+	Bevel	Скошені
+	Bevel & Emboss	Фаска та рельєф
+	Bevel & Emboss…	Фаска та рельєф…
+	Bicubic (smooth gradients)	Бікубічна (плавні градієнти)
+	Bicubic Automatic	Бікубічна, автоматично
+	Bicubic automatic	Бікубічна автоматична
+	Bicubic Sharper	Бікубічна, чіткіша
+	Bicubic sharper	Бікубічна різкіша
+	Bicubic Sharper (reduction)	Бікубічна, чіткіша (зменшення)
+	Bicubic Smoother	Бікубічна, гладкіша
+	Bicubic smoother	Бікубічна плавніша
+	Bicubic Smoother (enlargement)	Бікубічна, гладкіша (збільшення)
+	Bilinear	Білінійна
+	Binary assets added	Додані бінарні ресурси
+	Binary assets removed	Вилучені бінарні ресурси
+	Bit depth	Бітова глибина
+	Bitmap	Бітова карта
+	Bitmap…	Бітова карта…
+	Black	Наджирний
+fontWeight	Black	Наджирний
+	Black & White…	Чорно-біле…
+	Black Clip	Відсікання чорного
+	Black Matte	Чорна підкладка
+	Black Point Compensation	Компенсація точки чорного
+	Black, White	Чорний, білий
+	Blackletter	Готичні
+cameraRaw	Blacks	Чорні тони
+	Blade Curvature	Кривина пелюсток діафрагми
+	BLANK DOCUMENT PRESETS ({n})	НАБОРИ ПОРОЖНІХ ДОКУМЕНТІВ ({n})
+	Blast	Вибух
+	Bleach Bypass	Пропуск відбілювання
+	Blend	Змішування
+	Blend If	Накладати, якщо
+	Blend If:	Накладати, якщо:
+	Blend RGB Colors Using Gamma 1.0	Змішувати кольори RGB із гамою 1.0
+	Blending	Накладання
+cameraRaw	Blending	Накладання
+	Blending Options	Параметри накладання
+	Blending Options ({filter})	Параметри накладання ({filter})
+	Blending Options…	Параметри накладання…
+cameraRaw	Blue	Синій
+	Blue Primary	Синій основний
+	Blue Yellow	Синій–жовтий
+	Blue, Red, Yellow	Синій, червоний, жовтий
+	Blues	Сині тони
+	Blur Gallery	Галерея розмиття
+	Blur More	Посилити розмиття
+	Blur Tool	Інструмент «Розмиття»
+	Bold	Жирний
+fontWeight	Bold	Жирний
+	Bold Italic	Жирний курсивний
+	Border Thickness	Товщина межі
+	Border…	Межа…
+	Both Axes	Обидві осі
+	Bottom	Низ
+	Bottom Edges	Нижні краї
+	Box Blur	Прямокутне розмиття
+	Box Blur…	Прямокутне розмиття…
+	Branches Color	Колір гілок
+	Branches Height	Висота гілок
+	Branches Thickness	Товщина гілок
+	Breeze	Breeze
+	Breeze dark	Breeze темна
+	Breeze Dark Theme	Темна тема Breeze
+	Breeze light	Breeze світла
+	Breeze Light Theme	Світла тема Breeze
+	Brightness Cube	Куб яскравості
+	Brightness Jitter	Коливання яскравості
+	Brightness/Contrast	Яскравість/контрастність
+	Brightness/Contrast…	Яскравість/контрастність…
+	Bring the selected pin forward	Перемістити вибрану шпильку вперед
+	Bristle Detail	Деталі щетини
+	Browser storage is unavailable; brushes are session-only. Keep this tab open to retain them.	Сховище браузера недоступне; пензлі діють лише в цьому сеансі. Не закривайте цю вкладку, щоб зберегти їх.
+	Brush	Пензель
+	Brush Detail	Деталі пензля
+	Brush Name	Назва пензля
+	Brush name	Назва пензля
+	Brush picker	Вибір пензля
+	Brush Pose	Положення пензля
+	Brush preset changes are not saved: {error}	Зміни наборів пензлів не збережено: {error}
+	Brush Preset Options	Параметри набору пензля
+	Brush Preset picker	Вибір набору пензля
+	Brush Preview	Перегляд пензля
+	Brush preview color	Колір перегляду пензля
+	Brush Projection	Проєкція пензля
+	Brush Reconstruct Options	Параметри пензля реконструкції
+	Brush Settings	Налаштування пензля
+	Brush Settings…  (F5): every option of this brush	Налаштування пензля…  (F5): усі параметри цього пензля
+	Brush Stroke	Мазок пензля
+	Brush Tip	Кінчик пензля
+	Brush Tip Shape	Форма кінчика пензля
+	Brush Tool	Інструмент «Пензель»
+	Brush Tool Options	Параметри пензля
+	Brush Type	Тип пензля
+	Build-up	Накопичення
+	Bundle Arrow-Key Nudges	Поєднувати зсуви стрілками
+	Burn	Затемнення
+	Burn Tool	Інструмент «Затемнення»
+	Butt / Flat	Пласкі
+	Button Mode	Режим кнопок
+	Button Mode On	Режим кнопок увімкнено
+	Byline	Ім'я автора
+	Byline Title	Посада автора
+	Cache Level:	Рівень кешу:
+	Cache levels	Рівні кешу
+	Cache tile size	Розмір плитки кешу
+	Calculations	Обчислення
+	Calculations…	Обчислення…
+	Calibration	Калібрування
+	Camera Calibration	Калібрування камери
+	Camera Data	Дані камери
+	Camera Make	Виробник камери
+	Camera Model	Модель камери
+	Cancel (Esc)	Скасувати (Esc)
+	Cancel any current edits (Esc)	Скасувати поточні зміни (Esc)
+	Cancel current crop operation  (Esc)	Скасувати поточне кадрування  (Esc)
+	Cancel opening	Скасувати відкриття
+	Cancel transform (Esc)	Скасувати трансформацію (Esc)
+	Cancel warp (Esc)	Скасувати деформацію (Esc)
+	Canceled opening {name}	Відкриття {name} скасовано
+	Canceled {label}	Скасовано: {label}
+	Candle Light	Світло свічки
+	Canvas border	Межа полотна
+	Canvas color	Колір полотна
+	Canvas custom color	Довільний колір полотна
+	Canvas extension color:	Колір розширення полотна:
+	Canvas Guides	Напрямні полотна
+	Canvas rotation	Поворот полотна
+	Canvas Size	Розмір полотна
+	Canvas Size…	Розмір полотна…
+	Caps	Кінці
+	Caption Credits	Авторство підпису
+	Capture	Зберегти стан
+	Capture Brush Size in Preset	Зберегти розмір пензля в наборі
+	Capture Comp	Зберегти композицію
+	Capture the visibility, position and style of every layer with + below, then switch between versions.	Збережіть видимість, положення та стиль кожного шару кнопкою + внизу, а потім перемикайтеся між версіями.
+	Cascade	Каскадом
+	Catch-up on Stroke End	Наздоганяти в кінці мазка
+	Center Columns	Центрувати стовпці
+	Center Crop Marks	Центральні мітки обрізання
+	Center text	Вирівняти текст по центру
+	Center the gradient (offset 0, 0)	Центрувати градієнт (зсув 0, 0)
+	Chalk & Charcoal	Крейда та вугілля
+	Chalk Area	Область крейди
+	Change Panel Group	Змінити групу панелей
+	Change Screen Mode  (F)	Змінити режим екрана  (F)
+	Change To:	Змінити на:
+	Changes undone.	Зміни скасовано.
+	Channel Color	Колір каналу
+	Channel Mixer…	Змішувач каналів…
+	Channel Options…	Параметри каналу…
+	Channel1	Канал 1
+	Channel2	Канал 2
+	Channel3	Канал 3
+	Channel4	Канал 4
+	Channel:	Канал:
+	Channels:	Канали:
+	Character Panel	Панель символів
+	Character Styles Panel	Панель стилів символів
+	Charcoal	Вугілля
+	Charcoal Area	Область вугілля
+	Charcoal Thickness	Товщина вугілля
+	Check All Layers	Перевіряти всі шари
+	Check for Updates…	Перевірити оновлення…
+	Check Spelling	Перевірити правопис
+	Check Spelling…	Перевірити правопис…
+	Chisel Hard	Жорстке різьблення
+	Chisel Soft	М'яке різьблення
+	Choke	Стиснення
+	Choose a format that keeps it, such as Photoshop (PSD), or save a copy.	Виберіть формат, який збереже все, наприклад Photoshop (PSD), або збережіть копію.
+	Choose a gradient file (.grd).	Виберіть файл градієнтів (.grd).
+	Choose a new shortcut for this command, or leave it without one.	Виберіть нове клавіатурне скорочення для цієї команди або залиште її без нього.
+	Choose Stack Mode:	Виберіть режим стосу:
+	Chrome	Хром
+	CIE RGB	CIE RGB
+	Circularity	Круглість
+	Classic	Класична
+	Classic Theme	Класична тема
+	Clean Brush	Очистити пензель
+	Clean the brush after each stroke	Очищати пензель після кожного штриха
+	Cleanliness	Чистота
+	Clear Amount	Величина очищення
+	Clear aspect ratio values	Очистити значення співвідношення сторін
+	Clear Brush Controls	Очистити параметри пензля
+	Clear Brush Strokes	Очистити мазки пензля
+	Clear Canvas Guides	Очистити напрямні полотна
+	Clear Existing Guides	Видалити наявні напрямні
+	Clear Guides	Очистити напрямні
+	Clear Layer Style	Очистити стиль шару
+	Clear Override	Очистити перевизначення
+	Clear Recent File List	Очистити список нещодавніх файлів
+	Clear Samples	Очистити зразки
+	Clear Selected Artboard Guides	Очистити напрямні вибраної монтажної області
+	Clear Selected Guides	Очистити вибрані напрямні
+	Clear Selection	Очистити виділення
+	Clear Slices	Очистити фрагменти
+	Clear Smart Filters	Очистити смартфільтри
+	Click a red pupil to neutralize it	Клацніть червону зіницю, щоб усунути ефект
+	Click a segment to add an anchor point · {alt}-click an anchor to delete it	Клацніть сегмент, щоб додати вузол · {alt}+клацання по вузлу видаляє його
+	Click an anchor point to delete it · {alt}-click a segment to add one	Клацніть вузол, щоб видалити його · {alt}+клацання по сегменту додає вузол
+	Click sets foreground · right-click sets background	Клацання задає передній план · праве клацання задає фон
+	Click the first point or press {key} to close · Esc cancels	Клацніть першу точку або натисніть {key}, щоб замкнути · Esc скасовує
+	Click the first point or press {key} to close · {del} removes a point · Esc cancels	Клацніть першу точку або натисніть {key}, щоб замкнути · {del} видаляє точку · Esc скасовує
+	Click the first point or press ↵ to close · Esc cancels	Клацніть першу точку або натисніть ↵, щоб замкнути · Esc скасовує
+	Click the image to add a pin; drag a pin to move it, or its ring to change its blur. Delete removes the selected pin.	Клацніть зображення, щоб додати шпильку; перетягніть шпильку, щоб перемістити її, або її кільце, щоб змінити розмиття. Delete видаляє вибрану шпильку.
+	Click to add a point · drag off or {key}-click or Delete to remove	Клацніть, щоб додати точку · перетягніть за межі, натисніть {key} і клацніть або натисніть Delete, щоб вилучити
+	Click to add a point · drag off or ⌘/Ctrl-click or Delete to remove	Клацніть, щоб додати точку · перетягніть за межі, натисніть ⌘/Ctrl і клацніть або натисніть Delete, щоб вилучити
+	Click to add a point, right-click to remove	Клацніть, щоб додати точку; клацання правою кнопкою вилучає її
+	Click to add text	Клацніть, щоб додати текст
+	Click to apply, {key}-click to clear overrides, double-click for Style Options	Клацніть, щоб застосувати, {key}+клацання, щоб очистити перевизначення, подвійне клацання для параметрів стилю
+	Click to apply, ⌥-click to clear overrides, double-click for Style Options	Клацніть, щоб застосувати, ⌥+клацання, щоб очистити перевизначення, подвійне клацання для параметрів стилю
+	Click to edit the gradient	Клацніть, щоб редагувати градієнт
+	Click to fill similar colors	Клацніть, щоб залити подібні кольори
+	Click to pick · Esc to cancel	Клацніть для вибору · Esc для скасування
+	Click to place · Alt-click or drag off-canvas to remove	Клацніть, щоб розмістити · Alt-клацання або перетягування за межі полотна для видалення
+	Click to restore the current color	Клацніть, щоб відновити поточний колір
+	Click to sample the foreground color  ·  {key}-click for background	Клацання бере зразок переднього плану  ·  {key}+клацання для фону
+	Click to zoom in  ·  {key}-click to zoom out  ·  drag right/left to zoom in/out	Клацання збільшує  ·  {key}+клацання зменшує  ·  перетягування вправо/вліво збільшує/зменшує
+	Click to zoom in  ·  ⌥-click to zoom out	Клацання збільшує  ·  ⌥+клацання зменшує
+	Click with the Note tool to add a note.	Клацніть інструментом «Нотатка», щоб додати нотатку.
+	Click, then move along an edge · click to fasten a point · {alt}-click for a straight segment · double-click to close	Клацніть і ведіть уздовж краю · клацання закріплює точку · {alt}-клацання — прямий відрізок · подвійне клацання замикає
+	Click: corner · Drag: smooth · Click first point: close · {key} finish · Esc cancel	Клацання: кут · Перетягування: плавна точка · Клацання першої точки: замкнути · {key}: завершити · Esc: скасувати
+	Click: corner · Drag: smooth · Click first point: close · ↩ finish · Esc cancel	Клацання: кут · Перетягування: плавна точка · Клацання першої точки: замкнути · ↩: завершити · Esc: скасувати
+	Click: corner · Drag: smooth · {alt}-drag: break handle · Click or drag first point: close · {key} finish · Esc cancel	Клацання: кут · Перетягування: плавна точка · {alt}+перетягування: розбити маркер · Клацання або перетягування першої точки: замкнути · {key}: завершити · Esc: скасувати
+	Click: select anchor · Drag: move anchor, handle or segment · {shift}-click: add · {alt}-click: whole subpath	Клацання: вибрати вузол · Перетягування: перемістити вузол, ручку або сегмент · {shift}+клацання: додати · {alt}+клацання: увесь підконтур
+	Click: smooth point · Double-click: corner · Drag a point: move · Click first point: close · {key} finish	Клацання: плавна точка · Подвійне клацання: кут · Перетягування точки: перемістити · Клацання першої точки: замкнути · {key}: завершити
+	Clip Thumbnails to Document Bounds	Обрізати мініатюри до меж документа
+	Clip Thumbnails to Layer Bounds	Обрізати мініатюри до меж шару
+	Clip thumbnails to layer bounds	Обрізати мініатюри до меж шару
+	Clip to layer below	Відсікти за нижнім шаром
+	Clipped	З відсіченням
+	Clipping Path	Відсічний контур
+	Clone Source	Джерело клонування
+	Clone source {n} ({key}-click with Clone Stamp to set)	Джерело клонування {n} ({key}+клацання клонувальним штампом для встановлення)
+	Clone Stamp	Клонувальний штамп
+	Clone Stamp Tool	Інструмент «Клонувальний штамп»
+	Close Others	Закрити інші
+	Close Style Options	Закрити параметри стилю
+	Close Tab Group	Закрити групу вкладок
+	Clouds	Хмари
+	Clumped	Згруповані
+	CMYK Sliders	Повзунки CMYK
+	CMYK Spectrum	Спектр CMYK
+	Coarse Dots	Грубі точки
+	Coated CMYK	CMYK для крейдованого паперу
+	Coerce to sRGB	Примусово перетворювати на sRGB
+	Collapse All Groups	Згорнути всі групи
+	Collapse group  ({key}-click: all groups)	Згорнути групу  ({key}+клацання: усі групи)
+	Collapse group  (⌥-click: all groups)	Згорнути групу  (⌥+клацання: усі групи)
+	Collapse Panel Group	Згорнути групу панелей
+cameraRaw	Color	Колір
+	Color & Swatches	Колір і зразки кольорів
+	Color Adaptation	Адаптація кольору
+	Color Aware	З урахуванням кольору
+	Color Balance…	Колірний баланс…
+	Color Blindness - Deuteranopia-type	Порушення сприйняття кольору - дейтеранопія
+	Color Blindness - Protanopia-type	Порушення сприйняття кольору - протанопія
+	Color Burn (Paint.NET)	Затемнення основи (Paint.NET)
+	Color Decontaminate	Очистити кольори
+	Color Decontaminate…	Очистити кольори…
+	Color Detail	Колірні деталі
+cameraRaw	Color Detail	Колірні деталі
+	Color Dodge (Paint.NET)	Освітлення основи (Paint.NET)
+	Color Dynamics	Динаміка кольору
+	Color Grading	Колірне тонування
+cameraRaw	Color Grading	Колірне тонування
+	Color Halftone	Колірний растр
+	Color Halftone…	Колірний растр…
+	Color indicates	Колір позначає
+	Color Indicates:	Кольором позначено:
+	Color Lookup	Таблиця кольорів
+	Color Lookup Tables	Таблиці перетворення кольорів
+	Color Lookup Tables…	Таблиці перетворення кольорів…
+	Color Lookup…	Таблиця кольорів…
+	Color Management Policies	Політики керування кольором
+	Color Mixer	Змішувач кольорів
+	Color Noise Reduction	Зменшення колірного шуму
+	Color Overlay	Накладання кольору
+	Color Overlay…	Накладання кольору…
+	Color Picker	Вибір кольору
+	Color picker	Вибір кольору
+	Color Picker (Background Color)	Вибір кольору (колір тла)
+	Color Picker (Crop Shield Color)	Вибір кольору (колір екрана кадрування)
+	Color Picker (Custom Canvas Color)	Вибір кольору (власний колір полотна)
+	Color Picker (Fill Color)	Вибір кольору (колір заливки)
+	Color Picker (Foreground Color)	Вибір кольору (основний колір)
+	Color Picker (Layer Style Color)	Палітра кольорів (колір стилю шару)
+	Color Picker (Solid Color)	Вибір кольору (суцільний колір)
+	Color Picker (Stroke Color)	Вибір кольору (колір обведення)
+	Color Picker (Text Color)	Вибір кольору (колір тексту)
+	Color Picker ({name})	Вибір кольору ({name})
+	Color Priority	Пріоритет кольору
+	Color Profile	Колірний профіль
+	Color Range	Колірний діапазон
+	Color Range preview	Перегляд колірного діапазону
+	Color Range…	Колірний діапазон…
+	Color Replacement	Заміна кольору
+	Color Replacement Tool	Інструмент «Заміна кольору»
+	Color space	Колірний простір
+	Color Table	Таблиця кольорів
+	Color Table…	Таблиця кольорів…
+	Color to Alpha…	Колір у прозорість…
+	Color Wheel	Колірне коло
+	Colored Pencil	Кольоровий олівець
+	ColorMatch RGB	ColorMatch RGB
+	ColorSync	ColorSync
+	Combine Shapes	Об'єднати фігури
+	Comic Book	Комікс
+	command or shortcut	команда або клавіатурне скорочення
+	Commit any current edits ({key})	Підтвердити поточні зміни ({key})
+	Commit any current edits (⌘↩)	Підтвердити поточні зміни (⌘↩)
+	Commit current crop operation  ({key})	Підтвердити поточне кадрування  ({key})
+	Commit current crop operation  (↵)	Підтвердити поточне кадрування  (↵)
+	Commit Perspective Warp ({key})	Підтвердити перспективну деформацію ({key})
+	Commit Perspective Warp (↩)	Підтвердити перспективну деформацію (↩)
+	Commit Puppet Warp ({key})	Підтвердити маріонеткову деформацію ({key})
+	Commit Puppet Warp (↩)	Підтвердити маріонеткову деформацію (↩)
+	Commit transform ({key})	Підтвердити трансформацію ({key})
+	Commit transform (↩)	Підтвердити трансформацію (↩)
+	Commit warp ({key})	Підтвердити деформацію ({key})
+	Commit warp (↩)	Підтвердити деформацію (↩)
+	Compare	Compare
+	Compose	Компонування
+	Concise	Стислий
+	Condensed	Вузький
+	Conditional Mode Change	Умовна зміна режиму
+	Conditional Mode Change…	Умовна зміна режиму…
+	Cone (Inverted)	Конус (інвертований)
+	Cone - Inverted	Конус - інвертований
+	Confirm or cancel the open action step dialog first	Спочатку підтвердьте або скасуйте відкритий діалог кроку операції
+	Conform	Узгодити
+	Consolidate All to Here	Об'єднати все тут
+	Consolidate All to Tabs	Об'єднати все у вкладки
+	Constant	Сталий
+	Constrain proportions	Зберігати пропорції
+	Constraints	Обмеження
+	Constraints ({n})	Обмеження ({n})
+	Contact Sheet II	Контактний аркуш II
+	Contact Sheet II…	Контактний аркуш II…
+	Content-Aware	З урахуванням вмісту
+	Content-Aware Fill	Заливка з урахуванням вмісту
+	Content-aware fill	Заповнення за вмістом
+	Content-Aware Fill needs a selection on a pixel layer	Заливка з урахуванням вмісту потребує виділення на піксельному шарі
+	Content-Aware Fill…	Заливка з урахуванням вмісту…
+	Content-Aware Move	Переміщення з урахуванням вмісту
+	Content-Aware Move Tool	Інструмент «Переміщення з урахуванням вмісту»
+	Content-Aware Scale	Масштабування з урахуванням вмісту
+	Contents:	Вміст:
+	Contextual Alternates	Контекстні альтернативи
+	Contextual Task Bar	Контекстна панель завдань
+	Contiguous	Суміжні
+	Contour	Контур
+	Contour Editor	Редактор контуру
+	Contract	Стиснути
+	Contract…	Стиснути…
+	Contrast	Контрастність
+	Contrasty	Контрастний
+	Contributors: {contributors} · Commits: {commits}	Учасники: {contributors} · Коміти: {commits}
+	Control port	Порт керування
+	Control:	Керування:
+	Conté Crayon	Олівець Конте
+	Convert	Convert
+	Convert for Smart Filters	Перетворити для смартфільтрів
+	Convert Frames > Video Layers	Перетворити кадри > Відеошари
+	Convert Point Tool	Інструмент «Перетворення вузла»
+	Convert to Embedded	Перетворити на вбудований
+	Convert to Frame…	Перетворити на рамку…
+	Convert to Grayscale	Перетворити на градації сірого
+	Convert to Layers	Перетворити на шари
+	Convert to Linked	Перетворити на пов'язаний
+	Convert to Linked…	Перетворити на пов'язаний…
+	Convert to Paragraph Text	Перетворити на абзацний текст
+	Convert to Point Text	Перетворити на точковий текст
+	Convert to Profile	Перетворити на профіль
+	Convert to Profile…	Перетворити на профіль…
+	Convert to Smart Object	Перетворити на смартоб'єкт
+	Convert to srgb	Перетворювати на sRGB
+	Convert to the working space ({profile})	Перетворити в робочий простір ({profile})
+	Cool	Холодний
+	Cooling L B B	Охолоджувальний LBB
+	Cooling80	Охолоджувальний 80
+	Cooling82	Охолоджувальний 82
+	Copper	Мідь
+	Copy Color as HTML	Копіювати колір як HTML
+	Copy Color's Hex Code	Копіювати шістнадцятковий код кольору
+	Copy Layer Style	Копіювати стиль шару
+	Copy Merged	Копіювати об'єднане
+	Copy Texture to Other Tools	Скопіювати текстуру в інші інструменти
+	Copyright	Авторське право
+	Copyright and Contact Info	Авторське право та контактні дані
+	Copyright Info URL	URL інформації про авторське право
+	Copyright Notice	Застереження про авторські права
+	Copyright Status	Статус авторського права
+	Corner Crop Marks	Кутові мітки обрізання
+	Corner radius	Радіус кута
+	Correct C A	Виправляти хроматичні аберації
+	Correct Distortion	Виправляти спотворення
+	Correct Vignette	Виправляти віньєтування
+	Could not complete the Free Transform command because the layer is locked.	Не вдалося виконати команду «Вільна трансформація», бо шар заблоковано.
+	Could not open	Не вдалося відкрити
+	Could not transform because the layer is locked.	Не вдалося трансформувати, бо шар заблоковано.
+	Could not transform: the layer is empty	Не вдалося трансформувати: шар порожній
+	Could not use Perspective Warp: the layer is empty	Не вдалося застосувати перспективну деформацію: шар порожній
+	Could not use Puppet Warp: no opaque pixels	Не вдалося застосувати маріонеткову деформацію: немає непрозорих пікселів
+	Could not use Puppet Warp: the layer is empty	Не вдалося застосувати маріонеткову деформацію: шар порожній
+	Could not use the move tool because the layer is locked.	Не вдалося використати інструмент «Переміщення», бо шар заблоковано.
+	Could not write {name}: {error}	Не вдалося записати {name}: {error}
+	Couldn't place {name}: {error}	Не вдалося розмістити {name}: {error}
+	Count	Підрахунок
+	Count Jitter	Коливання кількості
+	Count Tool	Лічильник
+	Count: {n}	Кількість: {n}
+	Cove - Deep	Бухта - глибока
+	Cove - Shallow	Бухта - мілка
+	CPU (no GPU acceleration)	CPU (без прискорення GPU)
+	CPU / Compatibility	CPU / сумісність
+	Craquelure	Кракелюр
+	Create a new count group	Створити нову групу підрахунку
+	Create a new custom frame	Створити нову довільну рамку
+	Create a new document or open an existing file.	Створіть новий документ або відкрийте наявний файл.
+	Create a new elliptical frame	Створити еліптичну рамку
+	Create a new group	Створити нову групу
+	Create a new layer	Створити новий шар
+	Create a new layer  (⇧⌘N)	Створити новий шар  (⇧⌘N)
+	Create a new polygonal frame	Створити нову багатокутну рамку
+	Create a new rectangular frame	Створити прямокутну рамку
+	Create a new triangular frame	Створити нову трикутну рамку
+	Create a single history state	Створювати один стан історії
+	Create By	Створити за
+	Create Date	Дата створення
+	Create Droplet	Створити дроплет
+	Create Droplet…	Створити дроплет…
+	Create Ellipse	Створити еліпс
+	Create Layer	Створити шар
+	Create Multiple Picture Packages	Створити кілька пакетів фотографій
+	Create new action	Створити нову дію
+	Create new brush from the current settings	Створити новий пензель із поточних параметрів
+	Create new brush from these settings	Створити новий пензель із цими параметрами
+	Create new brush preset from the current settings	Створити новий набір пензля з поточних параметрів
+	Create new channel	Створити новий канал
+	Create new count group	Створити нову групу підрахунку
+	Create new document from current state	Створити новий документ із поточного стану
+	Create new fill or adjustment layer	Створити новий шар заливки або корекції
+	Create new gradient	Створити новий градієнт
+	Create new group	Створити нову групу
+	Create new layer	Створити новий шар
+	Create new layer comp	Створити нову композицію шарів
+	Create new path	Створити новий контур
+	Create new pattern from the selection	Створити новий візерунок із виділення
+	Create new set	Створити новий набір
+	Create new shape from the current path	Створити нову фігуру з поточного контуру
+	Create new snapshot	Створити новий знімок стану
+	Create new style (from the selected type)	Створити новий стиль (із вибраного тексту)
+	Create new style from the selected layer	Створити новий стиль із вибраного шару
+	Create new swatch	Створити новий зразок кольору
+	Create new tool preset	Створити новий набір інструмента
+	Create Plane	Створити площину
+	Create Polygon	Створити багатокутник
+	Create Rectangle	Створити прямокутник
+	Create Smart Object after Loading Layers	Створити смартоб'єкт після завантаження шарів
+	Create Snapshot	Створити знімок стану
+	Create Texture	Створити текстуру
+	Create Triangle	Створити трикутник
+	Create Video Timeline	Створити відеошкалу часу
+	Create Warped Text	Створити деформований текст
+	Create warped text	Створити деформований текст
+	Create Work Path	Створити робочий контур
+	Credit	Подяка
+	Crisp	Чітке
+	Crop	Кадрувати
+	Crop and Straighten Photos	Кадрувати та вирівняти фотографії
+	Crop Factor	Кроп-фактор
+	Crop Shield color	Колір екрана кадрування
+	Crop Tool	Інструмент «Кадрування»
+	Cross Process	Кроспроцес
+	Crosswise	Хрестоподібно
+	current	поточний
+	Current & Below	Поточний і нижчі
+	Current & Below No Adjustments	Поточний і нижчі без коригувань
+	Current Brush Load	Поточне завантаження пензля
+	Current Colors	Поточні кольори
+	Current Layer	Поточний шар
+	Current Layer:	Поточний шар:
+	Current Path	Поточний контур
+	Current Size	Поточний розмір
+	Current Tool	Поточний інструмент
+	Current Tool Only	Лише поточний інструмент
+	Cursors	Курсори
+	Cursors…	Курсори…
+	Curvature Pen Tool	Інструмент «Перо кривизни»
+	Curve Darks	Крива темних тонів
+	Curve Fit:	Точність кривої:
+	Curve Highlights	Крива світлих ділянок
+	Curve Lights	Крива світлих тонів
+	Curve Shadows	Крива тіней
+	Curve Splits	Поділ кривої
+	Custom	Довільний
+	Custom background color	Довільний колір фону
+	Custom Branch Color	Довільний колір гілок
+	Custom dark	Довільний темний
+	Custom light	Довільний світлий
+	Custom Pattern	Довільний візерунок
+	Custom pattern	Довільний візерунок
+	Custom Pattern:	Довільний візерунок:
+	Custom Pixel Aspect Ratio	Довільне співвідношення сторін пікселя
+	Custom Pixel Aspect Ratio…	Довільне співвідношення сторін пікселя…
+	Custom Shape Tool	Інструмент «Довільна фігура»
+	Custom Shapes	Довільні фігури
+	Custom…	Довільний…
+	Cutout	Аплікація
+	Cyan  ·  Red	Блакитний  ·  Червоний
+	Cyans	Блакитні тони
+	Cycle Orientation	Змінити орієнтацію
+	Cycle Overlay	Змінити накладання
+	Cycle Screen Mode	Перемкнути режим екрана
+	D1/DV NTSC (0.91)	D1/DV NTSC (0.91)
+	D1/DV NTSC Widescreen (1.21)	D1/DV NTSC широкоформатний (1.21)
+	D1/DV PAL (1.09)	D1/DV PAL (1.09)
+	D1/DV PAL Widescreen (1.46)	D1/DV PAL широкоформатний (1.46)
+	Dab	Мазок
+	Daisies	Ромашки
+	Damaged Photoshop document	Пошкоджений документ Photoshop
+	Dark Intensity	Інтенсивність темних тонів
+	Dark Rough	Темний шорсткий
+	Darken Amount	Величина затемнення
+	Darken Interface	Зробити інтерфейс темнішим
+	Darken Only	Лише затемнення
+	Darker Color	Темніший колір
+	Darkness	Темрява
+	Darks	Темні тони
+cameraRaw	Darks	Темні тони
+	Dash	Штрих
+	Dash / gap lengths × stroke width	Довжини штриха / проміжку × ширина обведення
+	Dash offset	Зсув штрихів
+	Dashed	Штрихове
+	Dashed line	Штрихова лінія
+	Dashed lines	Штрихові лінії
+	Data Sets as Files	Набори даних як файли
+	Data Sets as Files…	Набори даних як файли…
+	Data Sets…	Набори даних…
+cameraData	Date Taken	Дата зйомки
+	DateTime Original	Дата й час знімання
+	Day For Night	День замість ночі
+	DDS Options	Параметри DDS
+	De-Interlace	Усунути черезрядковість
+	De-Interlace…	Усунути черезрядковість…
+	Decontaminate	Очистити
+	Decontaminate Colors	Очистити кольори
+	Decorative	Декоративні
+	Decrease Brush Hardness	Зменшити жорсткість пензля
+	Decrease Brush Size	Зменшити розмір пензля
+	Deep Blue	Глибокий синій
+	Deep Emerald	Глибокий смарагдовий
+	Deep Red	Глибокий червоний
+	Deep Yellow	Глибокий жовтий
+	Default	Типовий
+	Default Features	Типові можливості
+	Default Foreground and Background Colors (D)	Типові кольори (D)
+	Default Leaves	Типове листя
+	Default PhotoCraft Size	Типовий розмір PhotoCraft
+	Default printer	Типовий принтер
+	Default restored.	Типове значення відновлено.
+	Defaults restored.	Типові значення відновлено.
+	Define	Визначити
+	Define at least one variable first.	Спочатку визначте хоча б одну змінну.
+	Define Brush Preset	Визначити набір пензля
+	Define Brush Preset…	Визначити набір пензля…
+	Define Custom Shape	Визначити довільну фігуру
+	Define Custom Shape…	Визначити довільну фігуру…
+	Define Pattern	Визначити візерунок
+	Define Pattern…	Визначити візерунок…
+	Define…	Визначити…
+	Definition	Чіткість
+	Defringe	Прибрати облямівку
+	Defringe…	Прибрати облямівку…
+	Dehaze	Усунення серпанку
+	Delete All Empty Layers	Видалити всі порожні шари
+	Delete Anchor Point Tool	Інструмент «Видалити вузол»
+	Delete and Fill Selection	Видалити та заповнити виділення
+	Delete brush	Видалити пензель
+	Delete Channel	Видалити канал
+	Delete Contour	Видалити контур
+	Delete count group	Видалити групу підрахунку
+	Delete Crop Preset…	Видалити набір параметрів кадрування…
+	Delete Cropped Pixels	Видаляти обрізані пікселі
+	Delete current channel	Видалити поточний канал
+	Delete current state	Видалити поточний стан
+	Delete effect	Видалити ефект
+	Delete effect layer	Видалити шар ефекту
+	Delete Filter Mask	Видалити маску фільтра
+	Delete Frame	Видалити кадр
+	Delete layer	Видалити шар
+	Delete layer comp	Видалити композицію шарів
+	Delete Layer Mask	Видалити маску шару
+	Delete layer ‘{name}’?	Видалити шар «{name}»?
+	Delete layer?	Видалити шар?
+	Delete Layers	Видалити шари
+	Delete Layer…	Видалити шар…
+	Delete note	Видалити нотатку
+	Delete Path	Видалити контур
+	Delete path	Видалити контур
+	Delete Pins	Видалити шпильки
+	Delete Preset…	Видалити набір…
+	Delete selected measurements	Видалити вибрані вимірювання
+	Delete Shortcut	Видалити клавіатурне скорочення
+	Delete Smart Filters	Видалити смартфільтри
+	Delete Snapshot	Видалити знімок стану
+	Delete style	Видалити стиль
+	Delete the vector mask?	Видалити векторну маску?
+	Delete this set	Видалити цей набір
+	Delete Timeline	Видалити шкалу часу
+	Delete Tool Preset	Видалити набір інструмента
+	Delete tool preset	Видалити набір інструмента
+	Delete Vector Mask	Видалити векторну маску
+	Delete vector mask	Видалити векторну маску
+	Delete Workspace	Видалити робочий простір
+	Delete Workspace…	Видалити робочий простір…
+	Delete {count} layers? {names}	Видалити шари ({count})? {names}
+	Demosaic	Демозаїк
+	Density	Щільність
+	Density:	Щільність:
+	Depth Jitter	Коливання глибини
+	Depth Map	Карта глибини
+	Depth Mode	Режим глибини
+	Desaturate Monitor Colors By	Зменшити насиченість кольорів монітора на
+	Deselect	Зняти виділення
+	Deselect Layers	Зняти виділення шарів
+	Despeckle	Прибрати дрібні плями
+	Detail	Деталі
+	Detailed	Докладний
+	Detect Faces	Виявляти обличчя
+	Determines if pixel data outside the crop box is retained or deleted	Визначає, чи зберігаються або видаляються пікселі за межами рамки обрізання
+	Developing {name}	Обробка {name}
+	Diagonal (Descending)	Діагональ (спадна)
+	Diamond Gradient	Ромбічний градієнт
+	Difference Clouds	Різницеві хмари
+	Diffuse	Дифузія
+	Diffuse…	Дифузія…
+	Diffusion Dither	Дифузійний дизеринг
+	Dimensions:	Розміри:
+	Direction Balance	Баланс напрямків
+	Direction of Stroke	Напрямок мазка
+	DirectX 12	DirectX 12
+	Disable Filter Mask	Вимкнути маску фільтра
+	Disable Layer Mask	Вимкнути маску шару
+	Disable Smart Filters	Вимкнути смартфільтри
+	Discard Layers and Save a Copy	Відкинути шари та зберегти копію
+	Discard the embedded profile (don't color manage)	Відкинути вбудований профіль (без керування кольором)
+	Discontiguous	Несуміжні
+	Discretionary Ligatures	Додаткові лігатури
+	Disks	Диски
+	Displace	Зміщення
+	Displace…	Зміщення…
+	Display	Display
+	Display name	Відображуване ім'я
+	Display P3	Display P3
+	Display p3	Display P3
+	Display Text	Показувати текст
+	Displays pop-up help for the fill methods	Показує спливаючу довідку про методи заповнення
+	Dissolve	Розчинення
+	Dissolve is approximated: it blends without Photoshop's dither.	Розчинення наближене: змішування без дизерингу Photoshop.
+	Distribute Heights	Розподілити висоту
+	Distribute horizontally	Розподілити по горизонталі
+	Distribute vertically	Розподілити по вертикалі
+	Distribute Widths	Розподілити ширину
+	Distribution	Розподіл
+	Dither	Дизеринг
+	Divide	Ділення
+	Divide…	Розділити…
+	Do not append "copy" to filename when saving a copy	Не додавати «copy» до імені файлу під час збереження копії
+	Do you want to save the changes you made to “{name}” before closing?	Зберегти зміни в «{name}» перед закриттям?
+	Do you want to save the changes you made to “{name}” before quitting?	Зберегти зміни в «{name}» перед виходом?
+	Doc: {flat}/{layered}	Документ: {flat}/{layered}
+	Doc: {w} × {h} px	Документ: {w} × {h} пкс
+	Dock Panel	Закріпити панель
+	Document Bounds	Межі документа
+	Document Dimensions	Розміри документа
+	Document Profile	Профіль документа
+	Document Size	Розмір документа
+	Document Sizes	Розміри документів
+	Document Title	Назва документа
+	Dodge	Освітлення
+	Dodge Tool	Інструмент «Освітлення»
+	Dodge/Burn	Освітлення/затемнення
+	Domed	Купол
+	Domed (Inverted)	Купол (інвертований)
+	Don't also tick Mirror Image in Print Settings…: the two flips cancel out.	Не вмикайте також дзеркальне відображення в параметрах друку: два відображення скасовують одне одного.
+	Don't Import	Не імпортувати
+	Don't show again	Більше не показувати
+	Dot	Точка
+	Double click layer mask launches select and mask	Подвійне клацання маски шару відкриває «Виділити та маскувати»
+	Double Line	Подвійна лінія
+	Drag (lasso) or click points (polygonal) · {add} add · {sub} subtract	Перетягування (ласо) або клацання точок (багатокутне) · {add} додати · {sub} відняти
+	Drag a box or click four corners · drag the corners onto the edges of a skewed shape · {commit} commits · Esc cancels	Розтягніть рамку або клацніть чотири кути · перетягніть кути на краї похилої фігури · {commit} застосовує · Esc скасовує
+	Drag a crop box · drag inside to move · edges resize ({ratio} ratio, {centre} center) · Space moves while drawing · arrows nudge · X swaps orientation · {commit} commits · Esc cancels	Намалюйте рамку кадрування · перетягування всередині переміщує · краї змінюють розмір ({ratio} пропорції, {centre} центр) · пробіл переміщує під час малювання · стрілки зсувають · X змінює орієнтацію · {commit} підтверджує · Esc скасовує
+	Drag a rectangle around the object	Намалюйте прямокутник навколо об'єкта
+	Drag around the center to rotate the view  ·  Shift constrains to 15°	Перетягніть навколо центру, щоб повернути перегляд  ·  Shift обмежує крок до 15°
+	Drag on the image to add a constraint; Shift for horizontal/vertical; right-click a constraint to change or delete it.	Перетягніть на зображенні, щоб додати обмеження; Shift для горизонталі/вертикалі; клацніть правою кнопкою на обмеженні, щоб змінити або видалити його.
+	Drag or click polygon points · hold Alt during lasso for straight segments · {add} add · {sub} before drawing subtracts	Перетягніть або клацайте точки багатокутника · утримуйте Alt у ласо для прямих відрізків · {add} додати · {sub} перед малюванням віднімає
+	Drag the arrow to set the angle, the dots to set the roundness	Перетягніть стрілку, щоб установити кут, а точки — округлість
+	Drag the handles on the outline to resize and turn it, the square to round its corners, and the dots inside to set where the blur starts.	Перетягуйте маркери на контурі, щоб змінити розмір і повернути його, квадрат — щоб заокруглити кути, а точки всередині — щоб задати, де починається розмиття.
+	Drag the handles on the outline to resize and turn it; the ring sets the blur angle.	Перетягуйте маркери на контурі, щоб змінити розмір і повернути його; кільце задає кут розмиття.
+	Drag the pin to move the band, or its ring to change its blur. Drag the solid lines to widen the sharp band, the dashed lines to set the transition, and the dots to turn it.	Перетягніть шпильку, щоб зсунути смугу, або її кільце, щоб змінити розмиття. Суцільні лінії розширюють різку смугу, пунктирні задають перехід, а точки повертають її.
+	Drag to draw a gradient	Перетягніть, щоб намалювати градієнт
+	Drag to draw the curve · {key}-click draws a straight line	Перетягніть, щоб намалювати криву · {key}-клацання малює пряму лінію
+	Drag to move the active layer	Перетягніть, щоб перемістити активний шар
+	Drag to move the active shape's path or the Work Path	Перетягніть, щоб перемістити контур активної фігури або робочий контур
+	Drag to move the layer	Перетягніть, щоб перемістити шар
+	Drag to move the selected path	Перетягніть, щоб перемістити вибраний контур
+	Drag to pan  ·  hold Space with any tool	Перетягніть для панорамування  ·  утримуйте пробіл із будь-яким інструментом
+	Drag to pan · Scroll to zoom · Double-click to fit	Перетягніть для панорамування · Прокрутіть для масштабування · Двічі клацніть, щоб умістити
+	Drag: draw freehand · {alt}-click: straight segment · Release on the start point: close	Перетягування: малювати від руки · {alt}+клацання: прямий сегмент · Відпускання на початковій точці: замкнути
+	Draw to modify the curve	Малювати криву
+	Draw with the Pen tool (P) or make a work path from a selection.	Малюйте пером (P) або створіть робочий контур із виділення.
+	Drop an image or PSD anywhere to open it.	Перетягніть зображення або PSD будь-куди, щоб відкрити його.
+	Drop Shadow	Зовнішня тінь
+	Drop shadow	Зовнішня тінь
+	Drop Shadow…	Зовнішня тінь…
+	Dry Brush	Сухий пензель
+	Dual Axis	Подвійна вісь
+	Dual Brush	Подвійний пензель
+	Duotone	Дуплекс
+	Duotone…	Дуплекс…
+	Duplicate Channel	Дублювати канал
+	Duplicate Frame	Дублювати кадр
+	Duplicate Layer Comp	Дублювати композицію шарів
+	Duplicate Layers	Дублювати шари
+	Duplicate Layers…	Дублювати шари…
+	Duplicate Layer…	Дублювати шар…
+	Duplicate Path	Дублювати контур
+	Duplicate style	Дублювати стиль
+	Duplicated selection name	Назва дубльованого виділення
+	Duplication	Дублювання
+	Dust & Scratches	Пил і подряпини
+	Dust & Scratches…	Пил і подряпини…
+	DVCPRO HD 1080/HDV 1080 (1.5)	DVCPRO HD 1080/HDV 1080 (1.5)
+	Dynamic color sliders	Динамічні колірні повзунки
+	East asian	Східноазійський
+	East Asian Features	Східноазійські можливості
+	Edge Brightness	Яскравість країв
+	Edge Detection	Виявлення краю
+	Edge Extension	Розширення країв
+	Edge Fidelity	Точність країв
+	Edge Width	Ширина країв
+	Edit Brush…	Редагувати пензель…
+	Edit in Quick Mask Mode	Редагувати в режимі швидкої маски
+	Edit in Quick Mask Mode  (Q)	Редагувати в режимі швидкої маски  (Q)
+	Edit in Standard Mode  (Q)	Редагувати у стандартному режимі  (Q)
+	Edit Pins	Редагувати шпильки
+	Edit Plane	Редагувати площину
+	Edit points to modify the curve	Змінювати криву за точками
+	Edit Selected Guides	Редагувати вибрані напрямні
+	Edit Toolbar…	Редагувати панель інструментів…
+	Edit Type	Редагувати текст
+	Edit › Keyboard Shortcuts › Reset All to Defaults undoes an import.	Редагування › Сполучення клавіш › «Скинути все до стандартних» скасовує імпорт.
+	Edit › Paste	Редагування › Вставити
+@id	edit.purge.undo	Історія скасувань
+@id	edit.stroke	Обвести…
+@id	edit.transform.scale	Масштабувати
+	Edits	Правки
+	Edits that change the whole document, such as a layer's blend mode, opacity or visibility, redraw all of it.	Зміни, що впливають на весь документ, як-от режим накладання, непрозорість чи видимість шару, перемальовують його повністю.
+	Effect cache mb	Кеш ефектів, МБ
+	Efficiency	Ефективність
+	Efficiency: 100%	Ефективність: 100%
+	Eliminate	Усунути
+	Elliptical Marquee Tool	Інструмент «Еліптичне виділення»
+	Email	Електронна пошта
+	Embed All Linked	Вбудувати всі пов'язані
+	Embed Color Profile	Вбудувати колірний профіль
+	Embed Linked	Вбудувати пов'язаний
+	Embed profiles	Вбудовувати профілі
+	Embedded Profile Mismatch	Невідповідність вбудованого профілю
+	Emboss…	Рельєф…
+	Emulsion Down	Емульсією донизу
+	Enable airbrush-style build-up effects	Увімкнути ефекти накопичення як в аерографі
+	Enable Crop Shield	Увімкнути екран кадрування
+	Enable flick panning	Увімкнути інерційне панорамування
+	Enable floating document window docking	Увімкнути прикріплення окремих вікон документів
+	Enable Generator	Увімкнути генератор
+	Enable Layer Mask	Увімкнути маску шару
+	Enable narrow options bar	Увімкнути вузьку панель параметрів
+	Enable Smart Filters	Увімкнути смартфільтри
+	Enable Timeline Quick Config	Увімкнути швидке налаштування шкали часу
+	Enable Vector Mask	Увімкнути векторну маску
+	Enable {name}	Увімкнути {name}
+	Enabled	Увімкнено
+	End X	Кінець X
+	End Y	Кінець Y
+	Enhance Edge	Посилити край
+	Enhanced Controls	Розширені елементи керування
+	Enhanced Controls…	Розширені елементи керування…
+	Enlarged	Збільшений
+	Enter a name for the brush preset	Введіть назву набору пензля
+	Enter a name for the crop preset	Введіть назву набору параметрів кадрування
+	Enter description…	Введіть опис…
+	Entire Document	Увесь документ
+	Entire Font	Увесь шрифт
+	Entropy	Ентропія
+	Equalize	Вирівняти гістограму
+	Equalize Entire Image Based On Selected Area	Вирівняти все зображення за виділеною областю
+	Equalize Selected Area Only	Вирівняти лише виділену область
+	Erase	Стирання
+	Error File	Файл помилок
+	Errors	Помилки
+	Esc to cancel	Esc для скасування
+	Essentials	Основне
+	Exclude Overlapping Shapes	Виключити перекриття фігур
+	Excluded Area	Виключена область
+	EXIF	EXIF
+	EXIF Version	Версія EXIF
+	Expand All Groups	Розгорнути всі групи
+	Expand Detection Area	Розширити область виявлення
+	Expand group  ({key}-click: all groups)	Розгорнути групу  ({key}+клацання: усі групи)
+	Expand group  (⌥-click: all groups)	Розгорнути групу  (⌥+клацання: усі групи)
+	Expand layer group on click	Розгортати групу шарів за клацанням
+	Expand New Effects	Розгортати нові ефекти
+	Expand Panel Group	Розгорнути групу панелей
+	Expand…	Розширити…
+	Expansion:	Розширення:
+	Export	Експорт
+	Export clipboard	Експортувати буфер обміну
+	Export Contents	Експортувати вміст
+	Export Contents…	Експортувати вміст…
+	Export Preferences	Налаштування експорту
+	Export Preferences…	Налаштування експорту…
+	Export Presets	Експортувати набори
+	Export selected measurements (CSV)	Експортувати вибрані вимірювання (CSV)
+	Export Selected Styles…	Експортувати вибрані стилі…
+	Export Styles…	Експортувати стилі…
+	Export Swatches for Exchange…	Експортувати зразки кольорів для обміну…
+	Export Swatches…	Експортувати зразки кольорів…
+	Export/Import Presets	Експорт/імпорт наборів
+	Export/Import Presets…	Експорт/імпорт наборів…
+@plural	Exported {n} style to {file}|Exported {n} styles to {file}	Експортовано {n} стиль до {file}|Експортовано {n} стилі до {file}|Експортовано {n} стилів до {file}
+@plural	Exported {n} swatch to {file}|Exported {n} swatches to {file}	Експортовано {n} зразок кольору до {file}|Експортовано {n} зразки кольорів до {file}|Експортовано {n} зразків кольорів до {file}
+cameraData	Exposure	Витримка
+	Exposure and Gamma	Експозиція та гама
+	Exposure Program	Програма експозиції
+	Exposure:	Експозиція:
+	Exposure…	Експозиція…
+	EXR	EXR
+	Extend	Розширити
+	Extensions	Розширення
+	Extra Bold	Екстражирний
+	Extra Large	Дуже великий
+	Extra large	Дуже великий
+	Extra Light	Екстралегкий
+	ExtraBold	Екстражирний
+fontWeight	ExtraBold	Екстражирний
+	ExtraLight	Екстралегкий
+fontWeight	ExtraLight	Екстралегкий
+	Extras	Допоміжні елементи
+	Extrude	Екструзія
+	Extrude…	Екструзія…
+	Eyedroppers:	Піпетки:
+	F	F
+	F cycles the views; hold X to see the image	F перемикає види; утримуйте X, щоб побачити зображення
+cameraData	F-Stop	Діафрагма
+	Facet	Огранювання
+	Factor:	Коефіцієнт:
+	Fade	Послабити
+	Fade steps	Кроки згасання
+	Fade…	Послабити…
+	Faux Bold	Штучне жирне
+	Faux Italic	Штучне курсивне
+	Favorite fonts	Вибрані шрифти
+	Feather…	Розтушовування…
+	Fewer Points	Менше точок
+	Fiber Length	Довжина волокон
+	Fibers	Волокна
+	Fibers…	Волокна…
+	Field Blur	Розмиття поля
+	Field Blur…	Розмиття поля…
+	File Handling	Обробка файлів
+	File Handling…	Обробка файлів…
+	File Info	Інформація про файл
+	File Info…	Інформація про файл…
+	File Naming	Іменування файлів
+	File path	Шлях до файлу
+	File Settings	Параметри файлу
+	Fill color	Колір заливки
+	Fill Content	Вміст заливки
+	Fill Layer	Шар заливки
+	Fill Light	Заповнювальне світло
+	Fill new type layers with placeholder	Заповнювати нові текстові шари текстом-заповнювачем
+	Fill Opacity	Непрозорість заливки
+	Fill options	Параметри заповнення
+	Fill Path	Залити контур
+	Fill path with foreground color	Залити контур кольором переднього плану
+	Fill Screen	Заповнити екран
+	Fill Settings	Параметри заливки
+	Fill the expanded area with your background color or transparent pixels	Заповнити розширену область кольором фону або прозорими пікселями
+	Fill with {mode}-neutral color (50% gray)	Залити нейтральним кольором режиму «{mode}» (50% сірого)
+	Fill with {mode}-neutral color (black)	Залити нейтральним кольором режиму «{mode}» (чорний)
+	Fill with {mode}-neutral color (white)	Залити нейтральним кольором режиму «{mode}» (білий)
+	Fill…	Заливка…
+	Film & Video	Фільм і відео
+	Film Grain	Плівкове зерно
+	Filter for adjustment layers	Фільтрувати коригувальні шари
+	Filter for pixel layers	Фільтрувати піксельні шари
+	Filter for shape layers	Фільтрувати шари фігур
+	Filter for smart objects	Фільтрувати смартоб'єкти
+	Filter for type layers	Фільтрувати текстові шари
+	Filter Gallery	Галерея фільтрів
+	Filter Gallery…	Галерея фільтрів…
+	Filter Options	Параметри фільтрів
+@id	filter.sharpen.sharpen	Підвищити різкість
+	Filter:	Фільтр:
+	Find and Replace Text	Знайти та замінити текст
+	Find and Replace Text…	Знайти та замінити текст…
+	Find Edges	Знайти краї
+	Find Layers	Знайти шари
+	Fine	Тонкий
+	Finger Painting	Малювання пальцем
+	First Brush	Перший пензель
+	First Color Readout	Перше колірне значення
+	First Line Indent	Відступ першого рядка
+	Fish	Риба
+	Fisheye	Риб'яче око
+	Fit Artboard on Screen	Умістити монтажну область на екрані
+	Fit Content to Frame	Припасувати вміст до рамки
+	Fit Frame to Content	Припасувати рамку до вмісту
+	Fit Image	Умістити зображення
+	Fit Image…	Умістити зображення…
+	Fit in View	Умістити у вікні
+	Fit Layer(s) on Screen	Умістити шари на екрані
+	Fit on Screen	Умістити на екрані
+	Fit Screen	Умістити на екрані
+	Fix the red plane first: its corners must form a convex quad	Спершу виправте червону площину: її кути мають утворювати опуклий чотирикутник
+	Fixed Ratio	Фіксовані пропорції
+	Fixed Size	Фіксований розмір
+	Flag	Прапор
+	Flame	Полум'я
+	Flame Bottom Alignment	Вирівнювання основи полум'я
+	Flame Lines	Лінії полум'я
+	Flame Shape	Форма полум'я
+	Flame Style	Стиль полум'я
+	Flame Type	Тип полум'я
+	Flame…	Полум'я…
+	Flat	Плоский
+	Flat Shading	Плоске затінення
+	Flatten All Layer Effects	Звести всі ефекти шарів
+	Flatten All Masks	Звести всі маски
+	Flatten Frames Into Clips	Звести кадри в кліпи
+	Flatten Frames Into Layers	Звести кадри в шари
+	Flatten Image	Звести зображення
+	Flip	Віддзеркалення
+	Flip Canvas Horizontal	Віддзеркалити полотно горизонтально
+	Flip Canvas Vertical	Віддзеркалити полотно вертикально
+	Flip X	Віддзеркалити X
+	Flip X Jitter	Випадкове віддзеркалення X
+	Flip Y	Віддзеркалити Y
+	Flip Y Jitter	Випадкове віддзеркалення Y
+	Float All in Windows	Відкрити все в окремих вікнах
+	Float in Window	Відкрити в окремому вікні
+	Float Panel	Зробити панель плаваючою
+	Floating point	Рухома кома
+	Flow	Потік
+	Flow Jitter	Коливання потоку
+	Flower Color	Колір квітів
+	Focal Distance	Фокусна відстань
+	Focal Length	Фокусна відстань
+cameraData	Focal Length	Фокусна відстань
+cameraData	Focal Length (35 mm)	Фокусна відстань (35 мм)
+	Focal Length35mm	Фокусна відстань у 35 мм еквіваленті
+	Focus Area	Область фокуса
+	Focus Area…	Область фокуса…
+	Follows only edges this close to the pointer ([ and ] change it)	Відстежує лише краї на такій відстані від вказівника ([ і ] змінюють її)
+	Font preview	Перегляд шрифту
+	Font Preview Size	Розмір перегляду шрифту
+	Font preview:	Попередній перегляд шрифту:
+	Font size presets	Набори розмірів шрифту
+	Foreground	Передній план
+	Foreground Color	Колір переднього плану
+	Foreground Level	Рівень переднього плану
+	Foreground to Background	Від переднього плану до фону
+	Foreground/Background Jitter	Коливання переднього плану/фону
+	Format Options	Різновид формату
+	Fragment	Фрагментація
+	Frame coordinates must be finite and within 600000 pixels	Координати рамки мають бути скінченними та в межах 600000 пікселів
+	Frame Duration	Тривалість кадру
+	Frame from Layers	Кадр із шарів
+	Frame from Layers…	Кадр із шарів…
+	Frame Sync	Синхронізація кадрів
+	Frame Tool	Інструмент «Рамка»
+	Frame {current} / {total}	Кадр {current} / {total}
+	Free	Вільна
+	Free Transform	Вільна трансформація
+	Free Transform a Copy	Вільна трансформація копії
+	Free Transform is still being applied; try again when it has finished.	Вільне трансформування ще застосовується; спробуйте знову, коли воно завершиться.
+	Freeform Pen Tool	Інструмент «Довільне перо»
+	Freeze Lasso: drag to freeze an area, Alt-drag to thaw it (L)	Ласо заморожування: перетягніть, щоб заморозити область, Alt+перетягування розморожує її (L)
+	Frequency:	Лініатура:
+	Fresco	Фреска
+	From Center	Від центру
+	From Left	Зліва
+	From Right	Справа
+	From Transparency	Із прозорості
+	From:	З:
+	Front Image	Зображення переднього плану
+	Fuchsia	Фуксія
+	Full Document	Увесь документ
+	Full Screen	Full Screen
+	Full Screen Mode With Menu Bar	Повноекранний режим із рядком меню
+	Full size tip	Кінчик повного розміру
+	Full Spherical	Повна сфера
+	Full-resolution preview unavailable	Перегляд у повній роздільності недоступний
+	Fuzziness	Нечіткість
+	Fuzziness:	Нечіткість:
+	Gamma	Гама
+	Gamma:	Гама:
+	Gamut warning color	Колір попередження про колірне охоплення
+	Gamut warning opacity	Непрозорість попередження про колірне охоплення
+	Gap	Проміжок
+	Gaussian	Гаусівський
+	Gaussian Blur	Розмиття за Гаусом
+	Gaussian Blur…	Розмиття за Гаусом…
+	General Blend	Загальне накладання
+	General Brushes	Загальні пензлі
+	Generate Mipmaps	Створити MIP-карти
+	Generator enabled	Генератор увімкнено
+	Generators	Генератори
+	Generic	Загальний
+	Gif	GIF
+cameraRaw	Global	Глобальний
+	Global Light	Глобальне освітлення
+	Global Light…	Глобальне освітлення…
+	Global Refinements	Глобальне уточнення
+	Gloss	Глянець
+	Gloss Contour	Контур глянцю
+	Glossy	Глянцевий
+	Glow Amount	Величина світіння
+	Glow Brightness	Яскравість світіння
+	Glow Color	Колір світіння
+	Glow Size	Розмір світіння
+	Glowing Edges	Світні краї
+	Glyph	Гліф
+	Glyph Scaling	Масштабування гліфів
+	Glyphs Panel	Панель гліфів
+	Go to Layer	Перейти до шару
+	Golden Ratio	Золотий перетин
+	Golden Spiral	Золота спіраль
+	Good	Добра
+	GPS	GPS
+	GPU	GPU
+	GPU acceleration could not continue. Your documents are unchanged.	Прискорення GPU не може продовжувати роботу. Ваші документи не змінено.
+	GPU acceleration resumed.	Прискорення GPU відновлено.
+	GPU adapter	Адаптер GPU
+	GPU Backend	Графічний бекенд
+	GPU backend	Графічний бекенд
+	GPU Memory (MB, 0 = Automatic)	Пам'ять GPU (МБ, 0 = автоматично)
+	GPU memory budget: {budget}	Бюджет пам'яті GPU: {budget}
+	GPU Memory Full	Пам'ять GPU заповнена
+	Grab bag	Випадкова добірка
+	Grade Balance	Баланс тонування
+	Grade Blending	Змішування тонування
+	Grade Global	Глобальне тонування
+	Grade Highlights	Тонування світлих ділянок
+	Grade Midtones	Тонування середніх тонів
+	Grade Shadows	Тонування тіней
+	Gradient Editor	Редактор градієнтів
+	Gradient Map	Карта градієнта
+	Gradient Map…	Карта градієнта…
+	Gradient Options	Параметри градієнта
+	Gradient Overlay	Накладання градієнта
+	Gradient Overlay…	Накладання градієнта…
+	Gradient picker	Вибір градієнта
+	Gradient Preset Options	Параметри наборів градієнтів
+	Gradient stops	Точки градієнта
+	Gradient-corrected interpolation: sharp and fast, with some color fringing on fine detail.	Інтерполяція з корекцією градієнта: різка й швидка, з невеликою кольоровою облямівкою на дрібних деталях.
+	Gradient…	Градієнт…
+	Grain Amount	Величина зерна
+	Grain Roughness	Шорсткість зерна
+	Grain Size	Розмір зерна
+	Graphic and Web	Графіка та веб
+	Graphic and web	Графіка та веб
+	Graphic Pen	Графічне перо
+	Graphics memory: {size}	Відеопам'ять: {size}
+	Gray Value (Maximum)	Значення сірого (максимум)
+	Gray Value (Mean)	Значення сірого (середнє)
+	Gray Value (Median)	Значення сірого (медіана)
+	Gray Value (Minimum)	Значення сірого (мінімум)
+	Gray:	Сірий:
+	Grayscale	Градації сірого
+	Grayscale Ramp	Шкала градацій сірого
+	Grayscale Slider	Повзунок градацій сірого
+cameraRaw	Green	Зелений
+	Green Primary	Зелений основний
+	Greens	Зелені тони
+	Grid  (⌘')	Сітка  (⌘')
+	Grid color	Колір сітки
+	Grid colors	Кольори сітки
+	Grid size	Розмір сітки
+	Grid style	Стиль сітки
+	Grid unit	Одиниці сітки
+	Grid view	Режим сітки
+	Grid:	Сітка:
+	Gridline every	Лінія сітки через кожні
+	Group	Група
+	Group from Layers	Група із шарів
+	Group from Layers…	Група із шарів…
+	Group Layer	Груповий шар
+	Group Layers	Згрупувати шари
+	Group name	Назва групи
+	Group · {n} layer	Група · {n} шар
+@plural	Group · {n} layer|Group · {n} layers	Група · {n} шар|Група · {n} шари|Група · {n} шарів
+	Group…	Група…
+	Grow	Розширити
+	Guide color	Колір напрямних
+	Guide style	Стиль напрямних
+	Guides, Grid & Slices	Напрямні, сітка та фрагменти
+	Guides, Grid & Slices…	Напрямні, сітка та фрагменти…
+	Gutter	Проміжок
+	H	В
+	Half Round	Півколо
+	Halftone Screen	Півтоновий растр
+	Handwritten	Рукописні
+	Hanging Punctuation	Висяча пунктуація
+	Hard	Жорсткий
+	Hardness	Жорсткість
+	Hardness:	Жорсткість:
+	HDR Toning	Тонування HDR
+	HDR Toning…	Тонування HDR…
+	HDTV (Rec. 709)	HDTV (Rec. 709)
+	HDV 1080/DVCPRO HD 720 (1.33)	HDV 1080/DVCPRO HD 720 (1.33)
+	Heal	Відновити
+	Heal Auto	Автоматичне відновлення
+	Heal Color	Відновити колір
+	Heal Off	Відновлення вимкнено
+	Heal On	Відновлення увімкнено
+	Healing	Відновлення
+	Healing Brush	Відновлювальний пензель
+	Healing Brush Tool	Інструмент «Відновлювальний пензель»
+	Hearts	Серця
+	Heptagon	Семикутник
+	Hidden Layers	Приховані шари
+	Hide All Effects	Приховати всі ефекти
+	Hide Auto Slices	Приховати автоматичні фрагменти
+	Hide bar	Сховати панель
+	Hide Font Classes	Сховати класи шрифтів
+	Hide Layers	Приховати шари
+	Hide Properties	Приховати властивості
+	Hide Selection	Приховати виділення
+	Hide Styles	Сховати накреслення
+	Hide the layer's effects  ({key}-click: all layers)	Приховати ефекти шару  ({key}+клацання: усі шари)
+	Hide the layer's effects  (⌥-click: all layers)	Приховати ефекти шару  (⌥+клацання: усі шари)
+	Hide the layer's effects and Smart Filters  ({key}-click: all layers)	Приховати ефекти шару та смарт-фільтри  ({key}-клік: усі шари)
+	Hide {app}	Приховати {app}
+	High Pass…	Високочастотний фільтр…
+	High Quality Preview	Високоякісний перегляд
+	Higher values follow only edges that contrast sharply with their surroundings	Що більше значення, то лише краї з різким контрастом до оточення
+	Highlight	Світла ділянка
+	Highlight Amount	Величина світлих ділянок
+	Highlight Area	Область світлих ділянок
+	Highlight Clipping Warning (O)	Попередження про втрату деталей у світлих ділянках (O)
+	Highlight Color	Колір світлих тонів
+	Highlight Compression	Стиснення світлих ділянок
+	Highlight Mode	Режим світлих тонів
+	Highlight Opacity	Непрозорість світлих тонів
+	Highlight Priority	Пріоритет світлих ділянок
+	Highlight Radius	Радіус світлих ділянок
+	Highlight Strength	Сила світлих ділянок
+	Highlight Tone	Тон світлих ділянок
+	Highlights from:	Світлі ділянки від:
+	Hirakawa–Parks: the cleanest edges and the least color fringing, the slowest.	Хіракава–Паркс: найчистіші краї й найменше кольорової облямівки, найповільніший.
+	Histories	Історії
+	History Brush	Пензель історії
+	History Brush Tool	Інструмент «Пензель історії»
+	History Log	Журнал історії
+	History Log…	Журнал історії…
+	History Options…	Параметри історії…
+	History states	Стани історії
+	Hold Alt while drawing for straight segments	Утримуйте Alt під час малювання для прямих відрізків
+	Home	Початковий екран
+	Horizontal	Горизонтальна
+	Horizontal Centers	Горизонтальні центри
+	Horizontal Only	Лише горизонтально
+	Horizontal type	Горизонтальний текст
+	Horizontal Type Mask Tool	Інструмент «Горизонтальний текст-маска»
+	Horizontal Type Tool	Інструмент «Горизонтальний текст»
+	Hotspot	Гаряча точка
+	How expanded crop area gets filled	Як заповнюється розширена область обрізання
+	How often fastening points are placed by themselves	Як часто точки прив’язки ставляться автоматично
+	How the camera's color filter mosaic is filled in. It is applied when the file opens; the preview shows the method it was opened with.	Як відновлюється мозаїка кольорового фільтра камери. Застосовується під час відкриття файлу; попередній перегляд показує метод, з яким файл було відкрито.
+	Hsb	HSB
+	HSB Color	Колір HSB
+	HSB Sliders	Повзунки HSB
+	HSB/HSL	HSB/HSL
+	Hsl	HSL
+	Hsl Hue	Тон HSL
+	Hsl Lum	Світність HSL
+	Hsl Sat	Насиченість HSL
+	HSL/Grayscale	HSL/градації сірого
+	Hue	Тон
+cameraRaw	Hue	Тон
+	Hue Cube	Куб тону
+	Hue Jitter	Коливання тону
+	Hue/Saturation	Тон/насиченість
+	Hue/Saturation…	Тон/насиченість…
+	Huge	Величезний
+	Humidity	Вологість
+	Hyphenate	Перенесення слів
+	ICO is limited to 256 × 256 pixels	ICO обмежено розміром 256 × 256 пікселів
+	If you continue, saving over the original may permanently discard unreadable data. Save a copy to keep the original.	Якщо продовжити, збереження поверх оригіналу може безповоротно видалити дані, які не вдалося прочитати. Щоб зберегти оригінал, збережіть копію.
+	Ignore exif profile tag	Ігнорувати тег профілю EXIF
+	Image Assets	Ресурси зображення
+	Image Balance	Баланс зображення
+	Image Compression	Стиснення зображення
+	image file path	шлях до файлу зображення
+	Image interpolation	Інтерполяція зображення
+	Image Options	Параметри зображення
+	Image previews	Перегляд зображень
+	Image Processor	Обробник зображень
+	Image Processor…	Обробник зображень…
+	Image Rotation	Поворот зображення
+	Image Size:	Розмір зображення:
+	Image Size…	Розмір зображення…
+	Import .GRD	Імпортувати .GRD
+	Import Brush from Image…	Імпортувати пензель із зображення…
+	Import Brushes	Імпортувати пензлі
+	Import brushes (.abr)	Імпортувати пензлі (.abr)
+	Import Brushes…	Імпортувати пензлі…
+	Import Brushes… (.abr or image)	Імпортувати пензлі… (.abr або зображення)
+	Import Image…	Імпортувати зображення…
+	Import keyboard shortcuts?	Імпортувати сполучення клавіш?
+	Import Presets	Імпортувати набори
+	Import Shortcuts…	Імпортувати сполучення клавіш…
+	Import Styles…	Імпортувати стилі…
+	Import Swatches…	Імпортувати зразки кольорів…
+	Imported	Імпортовані
+@plural	Imported {n} brush from {group}|Imported {n} brushes from {group}	Імпортовано {n} пензель з {group}|Імпортовано {n} пензлі з {group}|Імпортовано {n} пензлів з {group}
+	Imported {n} shortcuts from {file}. Click OK to keep them.	Імпортовано сполучень клавіш: {n} із {file}. Натисніть OK, щоб зберегти їх.
+@plural	Imported {n} style from {file}|Imported {n} styles from {file}	Імпортовано {n} стиль з {file}|Імпортовано {n} стилі з {file}|Імпортовано {n} стилів з {file}
+@plural	Imported {n} swatch from {file}|Imported {n} swatches from {file}	Імпортовано {n} зразок кольору з {file}|Імпортовано {n} зразки кольорів з {file}|Імпортовано {n} зразків кольорів з {file}
+	Impressionist	Імпресіоністичний
+	In	Початок
+	In Black	Вхідний чорний
+	In Front	Спереду
+	In White	Вхідний білий
+	Include All Subfolders	Включити всі вкладені папки
+	Include Color	Включити колір
+	Include ICC Profile	Додати профіль ICC
+	Include in playback	Включити у відтворення
+	Include Tool Settings	Включити налаштування інструмента
+	Including layers will increase file size.	Додавання шарів збільшить розмір файлу.
+	Increase Brush Hardness	Збільшити жорсткість пензля
+	Increase Brush Size	Збільшити розмір пензля
+	Indent First	Відступ першого рядка
+	Indent first line	Відступ першого рядка
+	Indent Left	Відступ ліворуч
+	Indent left margin	Відступ лівого поля
+	Indent Right	Відступ праворуч
+	Indent right margin	Відступ правого поля
+	Indexed	Індексований
+	Indexed Color	Індексований колір
+	Indexed Color…	Індексований колір…
+	Indicates	Позначає
+	Indigo	Індиго
+	Industry Standard	Галузевий стандарт
+	Infinite	Нескінченний
+	Info Options…	Параметри інформації…
+	Initial Direction	Початковий напрямок
+	Initial Direction of Stroke	Початковий напрямок мазка
+	Ink Characteristics	Характеристики фарби
+	Ink Outlines	Чорнильні контури
+	Inner Bevel	Внутрішня фаска
+	Inner Glow	Внутрішнє світіння
+	Inner Glow…	Внутрішнє світіння…
+	Inner Shadow	Внутрішня тінь
+	Inner Shadow…	Внутрішня тінь…
+	Input Mode	Режим входу
+	Insert Blank Frame	Вставити порожній кадр
+	Insert Stop…	Вставити зупинку…
+	Install Plug-in	Установити плагін
+	Install Plug-in…	Установити плагін…
+	Installed RAM: {ram} MB; this limit: {percent}%	Встановлено RAM: {ram} МБ; цей ліміт: {percent}%
+	Integer	Цілочисельний
+	Integrated Density	Інтегральна щільність
+	Integrations	Інтеграції
+	Integrations…	Інтеграції…
+	Interface…	Інтерфейс…
+	Internet Standard RGB (sRGB)	Стандартний RGB для інтернету (sRGB)
+	Interpolation	Інтерполяція
+	Interpolation:	Інтерполяція:
+	Interpret Footage	Інтерпретувати відеоматеріал
+	Interpret Footage…	Інтерпретувати відеоматеріал…
+	Intersect Mask with Selection	Перетнути маску з виділенням
+	Intersect Shape Areas	Перетин областей фігур
+	Intersect with	Перетнути з
+	Intersect with selection  ({key})	Перетнути з виділенням  ({key})
+	Intersect with selection  (⇧⌥)	Перетнути з виділенням  (⇧⌥)
+	Interval	Інтервал
+	Invalid delete command	Недійсна команда видалення
+	Invalid frame transform	Неприпустиме перетворення рамки
+	Invalid guide layout	Неприпустимий макет напрямних
+	Invalid nested file drop	Неприпустиме вкладене перетягування файлу
+	Invalid numeric entry. An integer between {min}% and {max}% is required. Previous value was inserted.	Неприпустиме числове значення. Потрібне ціле число від {min}% до {max}%. Вставлено попереднє значення.
+	Invalid {mode} profile	Недійсний профіль {mode}
+	Inverse	Інвертувати
+	Invert All	Інвертувати все
+	Invert has no settings.	Інвертування не має параметрів.
+	Invert…	Інвертувати…
+	Iris Blur	Розмиття діафрагми
+	Iris Blur…	Розмиття діафрагми…
+	ISO	ISO
+	ISO Speed	Чутливість ISO
+cameraData	ISO Speed	Світлочутливість ISO
+	Isolate Layers	Ізолювати шари
+	Italic	Курсивний
+fontWeight	Italic	Курсивний
+	Its layers need {needed} of GPU memory; the budget leaves them {budget}.	Його шарам потрібно {needed} пам'яті GPU; бюджет залишає їм {budget}.
+	Ivy	Плющ
+	Jag	Зубчастість
+	JPEG Options	Параметри JPEG
+	Jpeg quality	Якість JPEG
+	Jpg	JPG
+	Justification	Вирівнювання по ширині
+	Justify	По ширині
+	Justify all	Усі рядки по ширині
+	Justify last centered	По ширині, останній рядок по центру
+	Justify last left	По ширині, останній рядок ліворуч
+	Justify last right	По ширині, останній рядок праворуч
+	Keep proportions	Зберігати пропорції
+	Keep Relative Position During Layer Reordering	Зберігати відносне положення під час зміни порядку шарів
+	Keep this tab open to retain your brushes.	Не закривайте цю вкладку, щоб зберегти пензлі.
+	Keep Using CPU	Продовжити з CPU
+	Keep view in sync	Синхронізувати перегляд
+	Keeps the current texture when switching presets.	Зберігає поточну текстуру під час перемикання наборів.
+	Kept {name}: written by another application	{name} залишено без змін: записаний іншою програмою
+	Kernel	Ядро
+	Keyboard Shortcuts and Menus	Клавіатурні скорочення та меню
+	Keyboard shortcuts imported	Сполучення клавіш імпортовано
+	Kind	Вид
+	Knockout	Вибивання
+	Kurtosis	Ексцес
+	Lab Color	Колір Lab
+	Lab Sliders	Повзунки Lab
+	Label Size	Розмір підписів
+	Labels	Підписи
+	Lanczos (sharp)	Ланцош (різка)
+	Landscape, 10 x 8	Альбомна, 10 x 8
+	Landscape, 6 x 4	Альбомна, 6 x 4
+	Landscape, 7 x 5	Альбомна, 7 x 5
+	Language Options	Мовні параметри
+	Large document: redrawing on the CPU	Великий документ: перемальовування на CPU
+	Large tabs	Великі вкладки
+	Large Thumbnails	Великі мініатюри
+	Lasso around an area, then drag the selection	Обведіть область ласо, потім перетягніть виділення
+	Last Brush	Останній пензель
+	Last Document State	Останній стан документа
+	Last Filter	Останній фільтр
+	Last Modified	Остання зміна
+	Layer Bounds	Межі шару
+	Layer Comp	Композиція шарів
+	Layer Comps	Композиції шарів
+	Layer Comps to Files	Композиції шарів у файли
+	Layer Comps to Files…	Композиції шарів у файли…
+	Layer Content Options	Параметри вмісту шару
+	Layer Content Options…	Параметри вмісту шару…
+	Layer Count	Кількість шарів
+	Layer deleted, but confirmation preference could not be saved: {error}	Шар видалено, але не вдалося зберегти налаштування підтвердження: {error}
+	Layer Edges	Краї шару
+	Layer From Background	Шар із фону
+	Layer from Background	Шар із фону
+	Layer From Background…	Шар із фону…
+	Layer from Background…	Шар із фону…
+	Layer Knocks Out Drop Shadow	Шар вибиває зовнішню тінь
+	Layer Mask	Маска шару
+	Layer Mask Display Options…	Параметри відображення маски шару…
+	Layer Style	Стиль шару
+	Layer Via Copy	Шар через копіювання
+	Layer Via Cut	Шар через вирізання
+	Layers Panel Options	Параметри панелі «Шари»
+	Layers to Files	Шари у файли
+	Layers to Files…	Шари у файли…
+	Layer…	Шар…
+	Leading (set to the font size × auto-leading when Auto)	Інтерліньяж (в Авто: розмір шрифту × автоматичний інтерліньяж)
+	Leading presets	Набори інтерліньяжу
+	Leaf Color	Колір листя
+	Learn	Навчання
+	Leave as is (don't color manage)	Залишити як є (без керування кольором)
+	Leave empty for automatic size	Залиште порожнім для автоматичного розміру
+	Leaves Amount	Кількість листя
+	Leaves Color	Колір листя
+	Leaves Size	Розмір листя
+	Left	Лівий
+	Left align text	Вирівняти текст ліворуч
+	Left Diagonal	Ліва діагональ
+	Left Edges	Ліві краї
+	Left-to-right paragraph direction	Напрямок абзацу зліва направо
+	Left:	Ліворуч:
+	Legacy	Застарілий
+	Legacy compositing	Застаріле компонування
+	Legacy Macintosh RGB (Gamma 1.8)	Застарілий Macintosh RGB (Gamma 1.8)
+	Lens	Об'єктив
+cameraData	Lens	Об'єктив
+	Lens Blur	Розмиття об'єктива
+	Lens Blur…	Розмиття об'єктива…
+	Lens Correction	Корекція об'єктива
+	Lens Corrections	Корекція об'єктива
+	Lens Correction…	Корекція об'єктива…
+	Lens Flare…	Відблиск об'єктива…
+	Lens Info	Інформація про об'єктив
+	Letter Spacing	Інтервал між літерами
+	Level Based	На основі рівнів
+	Ligature	Лігатура
+	Light	Легкий
+cameraRaw	Light	Світло
+fontWeight	Light	Легкий
+	Light Blue	Світло-синій
+	Light Dark Balance	Баланс світлого й темного
+	Light Intensity	Інтенсивність світлих тонів
+	Light Red	Світло-червоний
+	Light Rough	Світлий шорсткий
+	Light Source	Джерело світла
+	Light X	Світло X
+	Light Y	Світло Y
+	Light Z	Світло Z
+	Lighten Grout	Освітлити шви
+	Lighten Interface	Зробити інтерфейс світлішим
+	Lighten Only	Лише освітлення
+	Lighting Effects…	Ефекти освітлення…
+	Lightness	Світлість
+	Lights	Світлі тони
+cameraRaw	Lights	Світлі тони
+	Limit Playback	Обмежити відтворення
+	Limits each open document's pixels plus History. Oldest undo states are discarded when the limit is exceeded.	Обмежує пікселі плюс Історію кожного відкритого документа. Найстаріші стани скасування відкидаються після перевищення ліміту.
+	Limits:	Межі:
+	Line Tool	Інструмент «Лінія»
+	Linear Dodge (Add)	Лінійне освітлення (додавання)
+	Linear Height	Лінійна висота
+	Lines +/−	Рядки +/−
+	Lines added	Додані рядки
+	Lines deleted	Видалені рядки
+	Lines/Centimeter	Ліній/сантиметр
+	Lines/Inch	Ліній/дюйм
+	Link	Link
+	Link Layer Mask	Зв'язати маску шару
+	Link Layers	Зв'язати шари
+	Link layers	Зв'язати шари
+	Link radii	Зв'язати радіуси
+	Link the mask to the layer	Зв'язати маску із шаром
+	Link Vector Mask	Зв'язати векторну маску
+	Link width and height	Пов'язати ширину та висоту
+	Link with Layer	Зв'язати із шаром
+	Linux display server	Сервер відображення Linux
+	Liquify	Пластика
+	Liquify is not open	Пластику не відкрито
+	Liquify…	Пластика…
+	List view	Режим списку
+	Load	Завантаження
+	Load 3D LUT	Завантажити 3D LUT
+	Load 3D LUT…	Завантажити 3D LUT…
+	Load a keyboard shortcut set saved as .kys	Завантажити набір сполучень клавіш, збережений як .kys
+	Load Actions…	Завантажити операції…
+	Load Brush	Завантажити пензель
+	Load channel as selection	Завантажити канал як виділення
+	Load Contours…	Завантажити контури…
+	Load Default Type Styles	Завантажити типові текстові стилі
+	Load Files into Stack	Завантажити файли у стос
+	Load Files into Stack…	Завантажити файли у стос…
+	Load path as a selection	Завантажити контур як виділення
+	Load Selection	Завантажити виділення
+	Load Selection…	Завантажити виділення…
+	Load settings from a Camera Raw .xmp file	Завантажити налаштування з файлу Camera Raw .xmp
+	Load Settings…	Завантажити налаштування…
+	Load the brush after each stroke	Завантажувати пензель після кожного штриха
+	Loaded contours from {file}	Контури завантажено з {file}
+	Loaded RAW Develop settings from {file}	Налаштування Обробка RAW завантажено з {file}
+	Loaded RAW Develop settings from {file} ({n} not supported)	Налаштування Обробка RAW завантажено з {file} (не підтримується: {n})
+@plural	Loaded {n} action from {file}|Loaded {n} actions from {file}	Завантажено {n} операцію з {file}|Завантажено {n} операції з {file}|Завантажено {n} операцій з {file}
+	Loading fonts…	Завантаження шрифтів…
+	Load…	Завантажити…
+	Localize Color Clusters	Локалізувати колірні групи
+	Localized Color Clusters	Локалізовані колірні групи
+	Lock all	Заблокувати все
+	Lock image pixels	Заблокувати пікселі зображення
+	Lock layer	Заблокувати шар
+	Lock Layers	Заблокувати шари
+	Lock Layers…	Заблокувати шари…
+	Lock position	Заблокувати положення
+	Lock transparent pixels	Заблокувати прозорі пікселі
+	Lock Workspace	Заблокувати робочий простір
+	Lock:	Блокування:
+	Lock: keep these settings when picking another preset	Заблокувати: зберігати ці параметри під час вибору іншого набору
+	Locked	Locked
+	Log Errors To File	Записувати помилки у файл
+	Logical Length:	Логічна довжина:
+	Logical Units:	Логічні одиниці:
+	Long Strokes	Довгі мазки
+	Loop	Зациклити
+	Loose Curl	Вільний завиток
+	Loose Long	Вільний довгий
+	Loose Medium	Вільний середній
+	Lorem Ipsum	Lorem Ipsum
+	Lossless	Без втрат
+	Low resolution previews	Перегляд у низькій роздільності
+	Low-Latency Drawing (vsync off, applies at next launch)	Малювання з малою затримкою (без вертикальної синхронізації, після перезапуску)
+	Lower	Нижній
+	Lowercase extension	Розширення малими літерами
+	Lum	Світність
+cameraRaw	Luminance	Яскравість світла
+	Luminance Detail	Деталі яскравості
+cameraRaw	Luminance Detail	Деталі яскравості
+	Luminance Smoothness	Плавність яскравості
+	Luminosity	Світність
+	Lut	LUT
+	LUT folder	Папка LUT
+	LZW	LZW
+	Mac Crisp	Mac: чітке
+	Mac LCD	Mac LCD
+	Mac OS	Mac OS
+	Mac Sharp	Mac: різке
+	Mac Smooth	Mac: плавне
+	Mac Strong	Mac: сильне
+cameraRaw	Magenta	Пурпуровий
+	Magenta  ·  Green	Пурпуровий  ·  Зелений
+	Magentas	Пурпурові тони
+	Magic Eraser Tool	Інструмент «Чарівна гумка»
+	Magnetic Lasso	Магнітне ласо
+	Magnetic Lasso Tool	Інструмент «Магнітне ласо»
+	Maintain aspect ratio	Зберігати співвідношення сторін
+	Make	Виробник
+cameraData	Make	Виробник
+	Make Default	Зробити типовим
+	Make Landscape	Зробити альбомною
+	Make Layer Visibility Changes Undoable	Дозволити скасування змін видимості шарів
+	Make Portrait	Зробити портретною
+	Make Ramp Web Safe	Зробити шкалу безпечною для вебу
+	Make Selection	Створити виділення
+	Make Shape	Створити фігуру
+	Make Work Path	Створити робочий контур
+	Make work path from selection	Створити робочий контур із виділення
+	Malvar–He–Cutler	Malvar–He–Cutler
+	Manage submitted jobs in the system print queue	Керуйте надісланими завданнями в системній черзі друку
+	Map Document	Документ карти
+	Map Layer	Шар карти
+	Map Path	Шлях до карти
+	Marching Ants	Мурашки
+	Margin	Поле
+	Marker Size	Розмір маркера
+	Marquee	Прямокутне виділення
+	Mask All	Маскувати все
+	Mask All Objects	Маскувати всі об'єкти
+	Mask Incomplete Blocks	Маскувати неповні блоки
+	Mask Options	Параметри маски
+	Mask Options…	Параметри маски…
+	Masked Areas	Масковані області
+	Masking	Маскування
+cameraRaw	Masking	Маскування
+	Master	Загальний
+	Match All	Узгодити все
+	Match Canvas	Як у полотна
+	Match Color	Узгодити колір
+	Match Color…	Узгодити колір…
+	Match Location	Узгодити розташування
+	Match Rotation	Узгодити поворот
+	Match Zoom	Узгодити масштаб
+	Matting	Обробка країв
+	Max Offset	Максимальний зсув
+	Max Radius	Максимальний радіус
+	Maximize psd compatibility	Максимальна сумісність PSD
+	Maximum…	Максимум…
+	Mean	Середнє значення
+	Mean:	Середнє:
+	Measurement Log	Журнал вимірювань
+	Measurement Scale	Масштаб вимірювань
+	Measurement Scale Marker	Маркер масштабу вимірювань
+	Median:	Медіана:
+	Median…	Медіана…
+fontWeight	Medium	Середній
+	Medium Blue	Середньо-синій
+	Medium gray	Середньосірий
+	Medium Strokes	Середні мазки
+	Medium Thumbnails	Середні мініатюри
+	Memory Usage	Використання пам’яті
+	Memory usage mb	Використання пам'яті, МБ
+	Memory usage percent	Використання пам’яті (%)
+	Menus	Меню
+	Menus…	Меню…
+	Merge Channels…	Об'єднати канали…
+	Merge Down	Об'єднати з нижнім
+	Merge Group	Об'єднати групу
+	Merge Layers	Об'єднати шари
+	Merge Shape Components	Об'єднати компоненти фігури
+	Merge Spot Channel	Об'єднати канал плашкового кольору
+	Merge to HDR Pro	Об'єднати в HDR Pro
+	Merge to HDR Pro…	Об'єднати в HDR Pro…
+	Merge Visible	Об'єднати видимі
+	Merged Layers	Об'єднані шари
+	Merged PRs	Об'єднані PR
+	Mesh Size	Розмір сітки деформації
+	Message	Повідомлення
+	Metal	Metal
+	Metallic	Металевий
+	Metering Mode	Режим вимірювання експозиції
+	Metrics	Метрики
+	Mezzotint	Мецотинто
+	Mezzotint…	Мецотинто…
+	Middle Eastern & South Asian Composer	Компонувальник для Близького Сходу та Південної Азії
+	Middle Eastern Features	Близькосхідні можливості
+	Midtone	Середній тон
+	Midtones from:	Середні тони від:
+	Midtones to:	Середні тони до:
+	Migrate Presets	Перенести набори
+	Minimalistic	Мінімалістичний
+	Minimum Depth	Мінімальна глибина
+	Minimum Diameter	Мінімальний діаметр
+	Minimum Roundness	Мінімальна округлість
+	Minimum…	Мінімум…
+	Mirror	Віддзеркалення
+	Missing delete command	Відсутня команда видалення
+	Missing glyph protection	Захист від відсутніх гліфів
+	Missing Profiles: Ask When Opening	Відсутні профілі: запитувати під час відкриття
+	Miter	Гострі
+	Miter limit	Межа гострого кута
+	Mix	Змішування
+	Mix Jitter	Коливання змішування
+	Mixer Brush	Змішувальний пензель
+	Mixer Brush Tool	Інструмент «Змішувальний пензель»
+cameraData	Model	Модель
+	Modern	Сучасний
+	modified	змінений
+	Modifier Keys	Клавіші-модифікатори
+	Modify Date	Дата зміни
+	Mono Contrast	Монохромний контраст
+	Monochromatic	Монохромний
+	Monospace	Моноширинні
+	More documents	Більше документів
+	More options	Інші параметри
+	More panels	Більше панелей
+	More Points	Більше точок
+	Mosaic Tiles	Мозаїчні плитки
+	Mosaic…	Мозаїка…
+	Motion Blur	Розмиття руху
+	Motion Blur…	Розмиття руху…
+	Mouse Controls	Керування мишею
+	Mouse Coordinates	Координати миші
+	Move	Переміщення
+	Move bar	Перемістити панель
+	Move effect down	Перемістити ефект вниз
+	Move effect layer down	Перемістити шар ефекту вниз
+	Move effect layer up	Перемістити шар ефекту вгору
+	Move effect up	Перемістити ефект вгору
+	Move Group Down	Перемістити групу вниз
+	Move Group Up	Перемістити групу вгору
+	Move to	Перемістити до
+	Move to New Window	Перемістити в нове вікно
+	Move Tool	Інструмент «Переміщення»
+	Move Toolbar to the Left	Перемістити панель інструментів ліворуч
+	Move Toolbar to the Right	Перемістити панель інструментів праворуч
+	Movie Prime	Movie Prime
+	Multichannel	Багатоканальний
+	Multiple Flames Along Path	Кілька язиків полум'я вздовж контуру
+	Multiple Flames One Direction	Кілька язиків полум'я в одному напрямку
+	Multiple Flames Path Directions	Кілька язиків полум'я за напрямками контуру
+	Multiple Flames Various Length	Кілька язиків полум'я різної довжини
+	My Brushes	Мої пензлі
+	Name	Назва
+	name	назва
+	Name (A–Z)	Ім'я (А–Я)
+	Native file drag-and-drop is not supported on Wayland yet. Use File › Open, or copy the image in your file manager and paste it with {paste}.	Нативне перетягування файлів у Wayland ще не підтримується. Скористайтеся меню Файл › Відкрити або скопіюйте зображення у файловому менеджері та вставте його за допомогою {paste}.
+	Native file drag-and-drop is unavailable	Нативне перетягування файлів недоступне
+	Nearest Neighbor	Найближчий сусід
+	Nearest neighbor	Найближчий сусід
+	Nearest Neighbor (hard edges)	Найближчий сусід (чіткі краї)
+	Negation	Заперечення
+	Neon Glow	Неонове світіння
+	Netscape Gray	Сірий Netscape
+	Neutralize	Нейтралізувати
+	Neutrals	Нейтральні тони
+	Never Show Overlay	Ніколи не показувати накладання
+	new	новий
+	New Action…	Нова операція…
+	New Adjustment Layer	Новий коригувальний шар
+	New Artboard…	Нова монтажна область…
+	New Blank Video Layer	Новий порожній відеошар
+	New Brush	Новий пензель
+	New Brush Preset…	Новий набір пензля…
+	New Channel	Новий канал
+	New channel only	Лише новий канал
+	New Channel…	Новий канал…
+	New Crop Preset…	Новий набір параметрів кадрування…
+	New Document With Mask	Новий документ з маскою
+	New Document…	Новий документ…
+	New document…	Новий документ…
+	New document…     ⌘N	Новий документ…     ⌘N
+	New effect layer	Новий шар ефекту
+	New file	Новий файл
+	New Fill Layer	Новий шар заливки
+	New Frame	Нова рамка
+	New from Clipboard	Створити з буфера обміну
+	New Group from Layers…	Нова група із шарів…
+	New Group…	Нова група…
+	New Guide Layout	Новий макет напрямних
+	New Guide Layout…	Новий макет напрямних…
+	New Guides From Shape	Нові напрямні з фігури
+	New Guide…	Нова напрямна…
+	New Layer Based Slice	Новий фрагмент на основі шару
+	New Layer Comp	Нова композиція шарів
+	New Layer from Brush	Новий шар із пензля
+	New Layer With Mask	Новий шар з маскою
+	New Path	Новий контур
+	New Selection	Нове виділення
+	New selection	Нове виділення
+	New Set…	Новий набір…
+	New Shape Layer	Новий шар фігури
+	New Size	Новий розмір
+	New Smart Object via Copy	Новий смартоб'єкт через копіювання
+	New Snapshot	Новий знімок стану
+	New Snapshot…	Новий знімок стану…
+	New Spot Channel…	Новий канал плашкового кольору…
+	New Swatch Group…	Нова група зразків кольорів…
+	New Swatch…	Новий зразок кольору…
+	New Tool Preset	Новий набір інструмента
+	New Type Layer	Новий текстовий шар
+	New Video Group	Нова відеогрупа
+	New Video Layer	Новий відеошар
+	New Video Layer from File	Новий відеошар із файлу
+	New Video Layer from File…	Новий відеошар із файлу…
+	New Workspace	Новий робочий простір
+	New Workspace…	Новий робочий простір…
+	Newspaper	Газета
+	Next Brush	Наступний пензель
+	Next Document	Наступний документ
+	Next frame	Наступний кадр
+	Next note	Наступна нотатка
+	Next Theme	Наступна тема
+	No author	Автор відсутній
+	No brush presets	Немає наборів пензлів
+	No character style	Без стилю символів
+layerLabel	No Color	Без кольору
+	No Color Management	Без керування кольором
+	No contributor data was built into this copy.	У цю копію не вбудовано дані про учасників.
+	No document open	Документ не відкрито
+	No favorite fonts yet: click the star beside a font to add it.	Вибраних шрифтів ще немає: натисніть зірочку біля шрифту, щоб додати його.
+	No fonts match these filters.	Жоден шрифт не відповідає цим фільтрам.
+	No Layer Comps	Немає композицій шарів
+	No matching settings	Немає відповідних налаштувань
+	No model credits were built into this copy.	У цю копію не вбудовано дані про використані моделі.
+	No object found there — drag a rectangle around it	Там не знайдено об’єкта — обведіть його прямокутником
+	No path to make a selection from: draw one with the Pen tool or select one in the Paths panel.	Немає контуру для створення виділення: намалюйте його пером або виберіть на панелі контурів.
+	No patterns	Немає візерунків
+	No pin selected	Шпильку не вибрано
+	No presets for the current tool.	Немає наборів для поточного інструмента.
+	No presets of this type.	Немає наборів цього типу.
+	No properties	Немає властивостей
+	No recent files	Немає останніх файлів
+	No saved presets yet.	Збережених наборів ще немає.
+	No settings saved: these raws can't keep a sidecar here	Нічого не збережено: ці raw тут не можуть мати супровідного файлу
+	No similar fonts: the current font doesn't say what it looks like.	Немає схожих шрифтів: поточний шрифт не описує свій вигляд.
+	No Spelling Suggestions	Немає варіантів написання
+	No subject found — try a rectangle around the object	Об'єкт не знайдено — спробуйте прямокутник навколо об'єкта
+	No subject found — try Object Selection or the Lasso	Об'єкт не знайдено — спробуйте «Виділення об'єктів» або «Ласо»
+	No Thumbnails	Без мініатюр
+	No tool presets.	Немає наборів інструментів.
+	Noise Color	Колірний шум
+	Noise Color Detail	Деталі колірного шуму
+	Noise Luminance	Шум яскравості
+	Noise Luminance Detail	Деталі шуму яскравості
+	Noise Reduction	Зменшення шуму
+	Nonlinear History	Нелінійна історія
+	Normal tip	Звичайний кінчик
+	Not a web color: click for the nearest web color	Колір поза вебпалітрою: клацніть, щоб вибрати найближчий колір із неї
+	Not enough grayscale documents for this mode.	Недостатньо документів у градаціях сірого для цього режиму.
+	Not in Dictionary:	Немає у словнику:
+	Not rendered: this adjustment ({key}) is kept as imported.	Не відображається: це коригування ({key}) збережено як було імпортовано.
+	Note Paper	Папір для нотаток
+	Note Tool	Інструмент «Нотатка»
+	Note tool	Нотатка
+	Notes	Нотатки
+	Notes…	Нотатки…
+	Nothing to paste: PhotoCraft can't read the system clipboard here	Нічого вставити: тут PhotoCraft не може прочитати системний буфер обміну
+	Nothing to save: these raws are at their default settings	Нічого зберігати: ці raw мають типові налаштування
+	Notification Duration (seconds)	Тривалість сповіщення (секунди)
+	Now drag the selection onto another area	Тепер перетягніть виділення на іншу ділянку
+	NTSC (1953)	NTSC (1953)
+	Nudge Bundle Pause (ms)	Пауза поєднання зсувів (мс)
+	Number Of Levels	Кількість рівнів
+	Object Aware	З урахуванням об'єктів
+	Object Aware needs a segmentation model, which isn't available yet	Для режиму «З урахуванням об'єктів» потрібна модель сегментації, яка ще недоступна
+	Object Finder	Пошук об’єктів
+	Object Name / Title	Назва об'єкта / заголовок
+	Object Selection found nothing there — try a tighter rectangle	Виділення об'єктів нічого тут не знайшло — спробуйте вужчий прямокутник
+	Object Selection Tool	Інструмент «Виділення об'єкта»
+	Ocean Ripple	Океанські брижі
+	Off: the speed of the pointer sets the spacing	Вимкнено: швидкість вказівника визначає інтервал
+	Offset	Зсув
+	Offset…	Зсув…
+	Oil Paint	Олійний живопис
+	Oil Paint…	Олійний живопис…
+	OK	Гаразд
+	Oldstyle	Мінускульні цифри
+	On Black	На чорному
+	On Layers	На шарах
+	On White	На білому
+	On your computer	На вашому комп’ютері
+	One Flame Along Path	Один язик полум'я вздовж контуру
+	Onion Skin	Калька
+	Only Web Colors	Лише вебкольори
+	Opacity Jitter	Коливання непрозорості
+	Opacity Mask	Маска непрозорості
+	Opacity must be between 0% and 100%.	Непрозорість має бути від 0% до 100%.
+	Opacity Threshold	Поріг непрозорості
+	Open a document to define variables.	Відкрийте документ, щоб визначити змінні.
+	Open a document to select a color range.	Відкрийте документ, щоб виділити колірний діапазон.
+	Open a document to use the timeline.	Відкрийте документ, щоб користуватися шкалою часу.
+	Open As	Відкрити як
+	Open as smart object	Відкривати як смартоб'єкт
+	Open As…	Відкрити як…
+	Open color-less EXR as ACEScg	Відкривати EXR без колірного профілю як ACEScg
+	Open documents as tabs	Відкривати документи у вкладках
+	Open Document…	Відкрити…
+	Open EXR Parts…	Відкрити частини EXR…
+	Open paths use centered strokes	Відкриті контури використовують обведення по центру
+	open source	відкритий код
+	Open the release page to choose an installer for your system.	Відкрийте сторінку випуску й виберіть інсталятор для своєї системи.
+	Opened {name}	Відкрито: {name}
+	OpenGL	OpenGL
+	Opening	Відкриття
+	Opening {name}	Відкриття {name}
+	Opening {name}…	Відкриття {name}…
+	Opening…	Відкриття…
+	OpenType font	Шрифт OpenType
+	Open…     ⌘O	Відкрити…     ⌘O
+	Operation	Операція
+	Optical	Оптичний
+	Optimized	Оптимізований
+	Option-click to define a source point to clone from	Option+клацання, щоб визначити точку джерела клонування
+	Or set Preferences › Performance › Linux display server to X11: PhotoCraft then always starts under XWayland.	Або виберіть X11 у Налаштування › Продуктивність › Сервер відображення Linux: PhotoCraft завжди запускатиметься під XWayland.
+cameraRaw	Orange	Оранжевий
+	Ordinals	Порядкові числа
+	Original Ratio	Початкові пропорції
+	Ornaments	Орнаменти
+	Other…	Інше…
+	Out	Кінець
+	Out Black	Вихідний чорний
+	Out From Center	Від центру
+	Out Of Gamut	Поза колірним охопленням
+	Out of gamut for printing: click for the nearest printable color	Колір поза колірним охопленням друку: клацніть, щоб вибрати найближчий колір, придатний для друку
+	Out White	Вихідний білий
+	Outer Bevel	Зовнішня фаска
+	Outer Glow	Зовнішнє світіння
+	Outer Glow…	Зовнішнє світіння…
+	Output Channel:	Вихідний канал:
+	Output Levels:	Вихідні рівні:
+	Output Settings	Параметри виводу
+	Output To	Вивести в
+	Output:	Вихід:
+	Overlay	Перекриття
+	Overlay Color	Колір накладання
+	Overlay Edge	Накласти край
+	Overlay Opacity	Непрозорість накладання
+	Overlay: Rule of Thirds	Накладання: правило третин
+	Overprint	Накладання
+	Override Action "Save" Commands	Перевизначити команди «Зберегти» в дії
+	Override Pressure	Перевизначити натиск
+	Override Rotation	Перевизначити обертання
+	Override Tilt	Перевизначити нахил
+	Override Tilt X	Перевизначити нахил X
+	Override Tilt Y	Перевизначити нахил Y
+	Overscroll	Прокручування за межі
+	Package	Зібрати пакет
+	Package…	Зібрати пакет…
+	Paint Bucket Tool	Інструмент «Відро з фарбою»
+	Paint Daubs	Мазки фарби
+	Paint over hair or fur on the image; Alt paints the other mode	Малюйте по волоссю чи хутру на зображенні; Alt малює в іншому режимі
+	Paint Overlay	Малювати накладання
+	Paints from the document's opening state	Малює зі стану документа під час відкриття
+	Paints from the History panel's source state	Малює з вихідного стану панелі «Історія»
+	PAL/SECAM	PAL/SECAM
+	Palette Knife	Мастихін
+	Panel locations are saved in the workspace. Keyboard shortcuts, menus and toolbar are optional.	Розташування панелей зберігається в робочому просторі. Клавіатурні скорочення, меню та панель інструментів — за бажанням.
+	Paper Brightness	Яскравість паперу
+	Paper Height	Висота паперу
+	Paper Width	Ширина паперу
+	Paragraph Panel	Панель абзаців
+	Paragraph Styles Panel	Панель стилів абзаців
+	Parallel	Паралельний
+	Pass Through	Наскрізне
+	Paste in Place	Вставити на місце
+	Paste Into	Вставити всередину
+	Paste Layer Style	Вставити стиль шару
+	Paste Lorem Ipsum	Вставити Lorem Ipsum
+	Paste Outside	Вставити зовні
+	Pasting from other apps is unavailable	Вставлення з інших застосунків недоступне
+	Patch	Латка
+	Patch Tool	Інструмент «Латка»
+	Patch:	Латка:
+	Patchwork	Клаптикова мозаїка
+	Path Blur	Розмиття вздовж контуру
+	Path Blur…	Розмиття вздовж контуру…
+	Path operations	Операції з контурами
+	Path Selection Tool	Інструмент «Виділення контуру»
+	Path to Illustrator…	Контур до Illustrator…
+	Paths to Illustrator	Контури до Illustrator
+	Paths to Illustrator…	Контури до Illustrator…
+	Pattern Dither	Візерунковий дизеринг
+	Pattern Overlay	Накладання візерунка
+	Pattern Overlay…	Накладання візерунка…
+	Pattern Preview	Перегляд візерунка
+	Pattern Size	Розмір візерунка
+	Pattern Stamp	Візерунковий штамп
+	Pattern Stamp Tool	Інструмент «Візерунковий штамп»
+	Patterns	Візерунки
+	Pattern…	Візерунок…
+	Pause For	Пауза на
+	Pause For:	Пауза на:
+	PDF Presentation…	PDF-презентація…
+	Pen Pressure	Натиск пера
+	Pen Tilt	Нахил пера
+	Pencil Width	Ширина олівця
+	Per-document RAM limit (MB)	Ліміт RAM на документ (МБ)
+	Perceptual	Перцепційний
+	Performance…	Продуктивність…
+	Perspective Crop	Перспективне кадрування
+	Perspective Crop Tool	Інструмент «Перспективне кадрування»
+	Perspective Warp	Перспективна деформація
+	Perspective Warp is not active	Перспективна деформація неактивна
+	Perspective Warp: draw planes along the image's perspective, then switch to Warp	Перспективна деформація: намалюйте площини за перспективою зображення, потім перейдіть до деформації
+	Phone	Телефон
+	Photo (2 × 3 in)	Фото (2 × 3 дюйми)
+	Photo (4 × 6 in)	Фото (4 × 6 дюймів)
+	Photo (5 × 7 in)	Фото (5 × 7 дюймів)
+	Photo (8 × 10 in)	Фото (8 × 10 дюймів)
+	Photo Filter	Фотофільтр
+	Photo Filter…	Фотофільтр…
+	PhotoCraft	PhotoCraft
+	PhotoCraft can't reach the system clipboard in this session. On Wayland, a Flatpak sandbox hides the protocol that images from other apps are read through.	У цьому сеансі PhotoCraft не має доступу до системного буфера обміну. У Wayland пісочниця Flatpak приховує протокол, через який читаються зображення з інших застосунків.
+	PhotoCraft Defaults	Стандартні PhotoCraft
+	PhotoCraft found your keyboard shortcut set {set} from another image editor on this computer: {n} of its shortcuts differ from PhotoCraft's. Import it?	PhotoCraft знайшов на цьому комп'ютері ваш набір сполучень клавіш {set} з іншого графічного редактора: сполучень, що відрізняються від PhotoCraft: {n}. Імпортувати його?
+	PhotoCraft is using the CPU image compositor. The window may still use your graphics adapter.	PhotoCraft використовує компонувальник зображень CPU. Вікно може й далі використовувати ваш графічний адаптер.
+	PhotoCraft Manages Colors	PhotoCraft керує кольорами
+	PhotoCraft on GitHub	PhotoCraft на GitHub
+	PhotoCraft Website	Вебсайт PhotoCraft
+	PhotoCraft website	Вебсайт PhotoCraft
+	PhotoCraft — an open-source, native image editor written in Rust.	PhotoCraft — нативний редактор зображень із відкритим кодом, написаний на Rust.
+	PhotoCraft — Screen Color Picker	PhotoCraft — Піпетка кольору екрана
+	Photography	Фотографія
+	Photomerge	Об'єднати фотографії
+	Photomerge…	Об'єднати фотографії…
+	Pick a different document for each channel.	Виберіть окремий документ для кожного каналу.
+	Pick a screen pixel or press Esc to cancel	Виберіть піксель екрана або натисніть Esc для скасування
+	Pick screen color	Вибрати колір з екрана
+	Picture Frame	Рамка зображення
+	Picture Frame…	Рамка зображення…
+	Picture Package…	Пакет фотографій…
+	Pillow Emboss	Подушковий рельєф
+	Pin bar position	Закріпити положення панелі
+	Pin Depth:	Глибина шпильки:
+	Pinch	Стиснення
+	Pinch…	Стиснення…
+	Pins	Шпильки
+	Pixel Art	Піксельна графіка
+	Pixel Art Preview	Перегляд піксельної графіки
+	Pixel Aspect Ratio	Співвідношення сторін пікселя
+	Pixel Aspect Ratio Correction	Корекція співвідношення сторін пікселя
+	Pixel Grid	Піксельна сітка
+	Pixel Layer	Піксельний шар
+	Pixel Length:	Довжина в пікселях:
+	Pixel Replacement	Заміна пікселів
+	Pixels/Centimeter	Пікселі/сантиметр
+	Pixels/Inch	Пікселі/дюйм
+	Pixels:	Пікселі:
+	Place Embedded	Розмістити вбудований
+	Place Embedded…	Розмістити вбудований…
+	Place Linked	Розмістити пов'язаний
+	Place Linked…	Розмістити пов'язаний…
+	Place Scale Marker	Розмістити маркер масштабу
+	Place Scale Marker…	Розмістити маркер масштабу…
+	Plane	Площина
+	Planes	Площини
+	Plaster	Гіпс
+	Plastic Wrap	Пластикова плівка
+	Play Once	Відтворити один раз
+	Play selection	Відтворити вибране
+	Playback Options	Параметри відтворення
+	Playback Options…	Параметри відтворення…
+@plural	Played {n} step|Played {n} steps	Відтворено {n} крок|Відтворено {n} кроки|Відтворено {n} кроків
+	Plug-ins	Плагіни
+	Plug-ins…	Плагіни…
+	Plugins	Плагіни
+	Plugins…	Плагіни…
+	Png	PNG
+	Point Curve	Точкова крива
+	Point Curve Blue	Точкова крива синього
+	Point Curve Green	Точкова крива зеленого
+	Point Curve Red	Точкова крива червоного
+	Point Sample	Точкова вибірка
+	Point size	Розмір пункту
+	Pointed	Загострений
+	Polar Coordinates	Полярні координати
+	Polar Coordinates…	Полярні координати…
+	Polar To Rectangular	Полярні в прямокутні
+	Polygonal Lasso Tool	Інструмент «Багатокутне ласо»
+	Pond Ripples	Брижі на ставку
+	Portrait	Портретна
+	Portrait, 4 x 6	Портретна, 4 x 6
+	Portrait, 5 x 7	Портретна, 5 x 7
+	Position and Size	Положення та розмір
+	Posterize…	Постеризація…
+	PostScript (72 points/inch)	PostScript (72 пункти/дюйм)
+	Precise	Точний
+	Presentation	Представлення
+	Preserve Details	Зберігати деталі
+	Preserve details	Зберігати деталі
+	Preserve Transparency	Зберігати прозорість
+	PRESET DETAILS	ПАРАМЕТРИ НАБОРУ
+	Preset Manager…	Менеджер наборів…
+	Preset Name	Назва набору
+	Preset Name:	Назва набору:
+	Preset Type	Тип набору
+	Press keys	Натисніть клавіші
+	Pressure curve	Крива натиску
+	Pressure for Opacity	Натиск для непрозорості
+	Pressure for Size	Натиск для розміру
+	Prevent Auto-Nesting	Заборонити автоматичне вкладення
+	Prevent auto-nesting in and out of Artboards and Frames	Запобігати автоматичному вкладенню в монтажні області та кадри або виходу з них
+	Preview on canvas when reordering layers	Попередній перегляд на полотні під час зміни порядку шарів
+	Preview size	Preview size
+	Previous Brush	Попередній пензель
+	Previous Document	Попередній документ
+	Previous frame	Попередній кадр
+	Previous note	Попередня нотатка
+	Prime105	Prime105
+	Prime35	Prime35
+	Print One Copy	Надрукувати одну копію
+	Print preview image	Print preview image
+	Print resolution	Роздільність друку
+	Print Resolution:	Роздільна здатність друку:
+	Print Settings…	Параметри друку…
+	Print Size	Розмір для друку
+	Printer Manages Colors	Принтер керує кольорами
+	Printer Setup	Налаштування принтера
+	Printing Marks	Друкарські мітки
+	Pro	Профі
+	Pro (Dark)	Профі (темна)
+	Pro (Light Gray)	Профі (світло-сіра)
+	Pro (Light)	Профі (світла)
+	Pro (Medium Gray)	Профі (середньосіра)
+	Pro Light	Світла «Профі»
+	Pro light	Профі: світла
+	Pro Light Gray	Світло-сіра «Профі»
+	Pro light gray	Профі: світло-сіра
+	Pro Light Gray Theme	Світло-сіра тема «Профі»
+	Pro Light Theme	Світла тема «Профі»
+	Pro Medium	Pro Medium
+	Pro medium	Профі: середня
+	Pro Medium Gray	Середньосіра «Профі»
+	Pro Medium Gray Theme	Середньосіра тема «Профі»
+	Pro photo	ProPhoto
+	Pro Theme	Тема «Профі»
+	Profile Mismatches: Ask When Opening	Невідповідність профілів: запитувати під час відкриття
+	Promote	Підвищити
+	Proof Colors	Кольори кольоропроби
+	ProPhoto	ProPhoto
+	ProPhoto RGB	ProPhoto RGB
+	Protect Detail	Захистити деталі
+	Protect Foreground Color	Захистити колір переднього плану
+	Protect skin tones	Захистити тони шкіри
+	Protect Texture	Захистити текстуру
+	Protect Tones	Захистити тони
+	Protect:	Захистити:
+	Province / State	Область / штат
+	Proximity Match	Узгодження за близькістю
+	PSD	PSD
+	Pulled String Mode	Режим натягнутої нитки
+	Pupil Size	Розмір зіниці
+	Puppet Warp	Маріонеткова деформація
+	Puppet Warp is not active	Маріонеткова деформація неактивна
+	Purge	Очистити пам'ять
+	Purity	Чистота
+cameraRaw	Purple	Фіолетовий
+	Put this command's shortcuts back as they were	Повернути клавіатурні скорочення цієї команди
+	Pyramids	Піраміди
+	Quick Export as PNG	Швидкий експорт у PNG
+	Quick export format	Формат швидкого експорту
+	Quick export location	Розташування швидкого експорту
+	Quick Mask	Швидка маска
+	Quick Selection	Швидке виділення
+	Quick Selection found nothing there	Швидке виділення нічого тут не знайшло
+	Quick Selection Tool	Інструмент «Швидке виділення»
+	Quick Sync	Швидка синхронізація
+	Quit {app}	Вийти з {app}
+	Radius X	Радіус X
+	Radius Y	Радіус Y
+	Random	Випадковий
+	Randomize Length	Випадкова довжина
+	Randomize Shapes	Випадкові форми
+	Rasterize Fill Content	Растеризувати вміст заливки
+	Rasterize Layer	Растеризувати шар
+	Rasterize Layer Style	Растеризувати стиль шару
+	Rasterize Layers	Растеризувати шари
+	Rasterize Shape	Растеризувати фігуру
+	Rasterize Smart Object	Растеризувати смартоб'єкт
+	Rasterize svg groups deeper than	Растеризувати групи SVG глибше цього рівня
+	Rasterize Type	Растеризувати текст
+	Rasterize Type Layer	Растеризувати текстовий шар
+	Rate	Частота
+	Ratio	Пропорції
+	Raw Data	Необроблені дані
+	RAW Defaults	Типові параметри RAW
+	Raw Defaults	Типові параметри Raw
+	RAW Defaults…	Типові параметри RAW…
+	Raw Defaults…	Типові параметри Raw…
+	RAW Develop	Обробка RAW
+	RAW Develop ({name})	Обробка RAW ({name})
+	RAW Develop Filter	Фільтр Обробка RAW
+	RAW Develop Filter ({layer})	Фільтр Обробка RAW ({layer})
+	RAW Develop Filter…	Фільтр Обробка RAW…
+	RAW Develop isn't open	Обробка RAW не відкрито
+	Reading	Читання
+	Reading…	Читання…
+	Real name	Справжнє ім'я
+	Real-Time Refinement	Уточнення в реальному часі
+	Recent file count	Кількість нещодавніх файлів
+	Recent files	Нещодавні файли
+	Recent fonts	Нещодавні шрифти
+	Recent Items	Нещодавні елементи
+	Recently Used	Нещодавно використані
+	Recently Used Colors	Нещодавно використані кольори
+	Reconstruct	Реконструювати
+	Record Measurements	Записати вимірювання
+	Record ● a sequence of edits, then play ▶ it on any document.	Запишіть ● послідовність змін, а потім відтворіть ▶ її в будь-якому документі.
+	Recover on launch	Відновлювати під час запуску
+	Recovery	Відновлення
+	Rectangular Marquee Tool	Інструмент «Прямокутне виділення»
+	Rectangular To Polar	Прямокутні в полярні
+cameraRaw	Red	Червоний
+	Red Cyan	Червоний–блакитний
+	Red Eye	Червоні очі
+	Red Eye Tool	Інструмент «Червоні очі»
+	Red Primary	Червоний основний
+	Redefine style by current selection	Перевизначити стиль за поточним виділенням
+	Redrawing	Перемальовування
+	Reds	Червоні тони
+	Reduce Color Noise	Зменшити колірний шум
+	Reduce Noise…	Зменшити шум…
+	Reference point location	Розташування опорної точки
+	Refine Edge	Уточнити край
+	Refine Edge Brush (R)	Пензель уточнення краю (R)
+	Refine Edge Brush Tool	Інструмент «Пензель уточнення краю»
+	Refine Hair	Уточнити волосся
+	Refine Hair needs hair detection, which isn't available yet	Для уточнення волосся потрібне розпізнавання волосся, яке ще недоступне
+	Refine Mode	Режим уточнення
+	Refine Strokes	Штрихи уточнення
+	Reflect	Відбиття
+	Reflected Gradient	Відбитий градієнт
+	Registration Marks	Мітки суміщення
+fontWeight	Regular	Звичайний
+	Relative	Відносний
+	Release Clipping Mask	Скасувати відсічну маску
+	Relight…	Змінити освітлення…
+	Relink to File	Повторно пов'язати з файлом
+	Relink to File…	Повторно пов'язати з файлом…
+	Reload Frame	Перезавантажити кадр
+	Remember Settings	Запам'ятати параметри
+	Remember this choice for future images	Запам’ятати цей вибір для наступних зображень
+	Remember to turn off the printer's own color management in Print Settings…	Не забудьте вимкнути керування кольором самого принтера в параметрах друку…
+	Remember workspace changes	Запам'ятовувати зміни робочого простору
+	Remove	Вилучити
+	Remove after each stroke	Видаляти після кожного штриха
+	Remove All Pins	Вилучити всі шпильки
+	Remove Black Matte	Видалити чорну підкладку
+	Remove from Favorites	Видалити з вибраного
+	Remove from Recent	Вилучити з нещодавніх
+	Remove Jpeg Artifact	Прибрати артефакти JPEG
+	Remove pair	Видалити пару
+	Remove Planes	Вилучити площини
+	Remove stop	Вилучити колірну точку
+	Remove Tool	Інструмент «Вилучення»
+	Remove variable	Вилучити змінну
+	Remove Warp Split	Вилучити розділення деформації
+	Remove White Matte	Видалити білу підкладку
+	Remove {name} from Recent	Вилучити {name} з нещодавніх
+	Rename Brush	Перейменувати пензель
+	Rename Brush…	Перейменувати пензель…
+	Rename Group	Перейменувати групу
+	Rename Layer	Перейменувати шар
+	Rename Layer Comp	Перейменувати композицію шарів
+	Rename Layer…	Перейменувати шар…
+	Rename Path…	Перейменувати контур…
+	Rename Tool Preset	Перейменувати набір інструмента
+	Rename Tool Preset…	Перейменувати набір інструмента…
+	Render	Рендеринг
+	Render Video	Рендерити відео
+	Render Video…	Рендерити відео…
+	Rendering Mode	Режим рендерингу
+	Rendering mode	Режим рендерингу
+	Repeat	Повторення
+	Replace All Missing Fonts	Замінити всі відсутні шрифти
+	Replace Color	Замінити колір
+	Replace Color…	Замінити колір…
+	Replace Contents	Замінити вміст
+	Replace Contents…	Замінити вміст…
+	Replace Contours…	Замінити контури…
+	Replace Footage	Замінити відеоматеріал
+	Replace Footage…	Замінити відеоматеріал…
+	Replace Image…	Замінити зображення…
+	Replace it with this document, or cancel and use File › Save As to keep both.	Замініть його цим документом або скасуйте й скористайтеся Файл › Зберегти як, щоб зберегти обидва.
+	Replace Swatches…	Замінити зразки кольорів…
+	Report an Issue	Повідомити про проблему
+	Resample	Передискретизація
+	Reselect	Відновити виділення
+	Reset Alignment	Скинути вирівнювання
+	Reset All Locked Settings	Скинути всі заблоковані параметри
+	Reset All to Defaults	Скинути все до типових значень
+	Reset All Tools	Скинути всі інструменти
+	Reset all tools to their default settings?	Скинути всі інструменти до налаштувань за замовчуванням?
+	Reset bar position	Скинути положення панелі
+	Reset GPU Backend	Скинути графічний бекенд
+	Reset Section	Скинути розділ
+	Reset Swatches	Скинути зразки кольорів
+	Reset the brush to the defaults	Скинути пензель до типових значень
+	Reset the crop box, image rotation, and aspect ratio settings	Скинути рамку обрізання, обертання зображення та співвідношення сторін
+	Reset to Default	Скинути до типового
+	Reset to defaults	Скинути до типових значень
+	Reset Tool	Скинути інструмент
+	Reset Transform	Скинути трансформацію
+	Reset View	Скинути перегляд
+	Reset Workspace	Скинути робочий простір
+	Resize image during place	Змінювати розмір зображення під час розміщення
+	Resize Windows to Fit	Підганяти розмір вікон
+	Resolution: {dpi} pixels/inch	Роздільність: {dpi} пікселів/дюйм
+	Resolve Missing Fonts	Усунути відсутні шрифти
+	Resolve Missing Fonts…	Усунути відсутні шрифти…
+	Response curve	Крива відгуку
+	Restore All	Відновити все
+	Restore All Frames	Відновити всі кадри
+	Restore Defaults	Відновити типові значення
+	Restore Frame	Відновити кадр
+	Restore last viewed comp	Відновити останню переглянуту композицію
+	Restore Original Edge	Відновити початковий край
+	Restore original size	Відновити початковий розмір
+	Restrictive (Web)	Обмежена (веб)
+	Reticulation	Сітчаста текстура
+	Retry GPU	Повторити спробу з GPU
+	Retry GPU requires a restart. Save your work first.	Повторна спроба використати GPU потребує перезапуску. Спочатку збережіть роботу.
+	Retry GPU tries the graphics processor again now.	Повторити спробу з GPU — одразу знову спробувати графічний процесор.
+	Retry saving presets	Повторити збереження наборів
+	Reveal All	Показати все
+	Reveal in Explorer	Показати у Провіднику
+	Reveal Selection	Показати виділення
+	Revert “{name}” to the last saved version? Your changes will be lost.	Повернути «{name}» до останньої збереженої версії? Ваші зміни буде втрачено.
+	Rgb	RGB
+	RGB Sliders	Повзунки RGB
+	RGB Spectrum	Спектр RGB
+	Ridges	Гребені
+	Right	Правий
+	Right align text	Вирівняти текст праворуч
+	Right click with painting tools	Праве клацання інструментами малювання
+	Right Diagonal	Права діагональ
+	Right Edges	Праві краї
+	Right-to-left paragraph direction	Напрямок абзацу справа наліво
+	Rigid	Жорсткий
+	Ring	Кільце
+	Ring - Double	Кільце - подвійне
+	Ripple	Брижі
+	Ripple Magnitude	Величина брижів
+	Ripple Size	Розмір брижів
+	Ripple…	Брижі…
+	Rise	Підйом
+	Rolling Slope - Descending	Хвилястий схил - низхідний
+	Roman	Прямий
+	Roman Hanging Punctuation	Висяча латинська пунктуація
+	Rope	Мотузка
+	Roses	Троянди
+	Rotate 180°	Повернути на 180°
+	Rotate 90° Clockwise	Повернути на 90° за годинниковою стрілкою
+	Rotate 90° Counter Clockwise	Повернути на 90° проти годинникової стрілки
+	Rotate Auto	Автоматичне обертання
+	Rotate Fixed	Фіксоване обертання
+	Rotate View	Поворот перегляду
+	Rotate View Left	Повернути вигляд ліворуч
+	Rotate View Right	Повернути вигляд праворуч
+	Rotate View Tool	Інструмент «Поворот перегляду»
+	Rotate view with trackpad	Повертати перегляд трекпадом
+	Rotation	Обертання
+	Rotation Adaptation	Адаптація повороту
+	Rough Pastels	Груба пастель
+	Roughness	Шорсткість
+cameraRaw	Roughness	Шорсткість
+	Round	Круглі
+	Rounded Steps	Заокруглені сходинки
+	Roundness Jitter	Коливання округлості
+	Row Order	Порядок рядків
+	Rule of Thirds	Правило третин
+	Ruler Tool	Лінійка
+	Ruler Units	Одиниці лінійки
+	Rulers  (⌘R)	Лінійки  (⌘R)
+	Same folder	Та сама тека
+	Sample a pixel anywhere on the screen	Взяти зразок пікселя будь-де на екрані
+	Sample All Layers	Зразок з усіх шарів
+	Sample content from part of the image and use it to fill a small area	Взяти вміст із частини зображення, щоб заповнити невелику область
+	Sample Size:	Розмір вибірки:
+	Sample:	Джерело вибірки:
+	Sample: foreground color	Зразок: колір переднього плану
+	Sampled Colors	Вибрані кольори
+	Sampler	Зразок кольору
+	Sampling Area	Область вибірки
+	Sampling Area Options	Параметри області вибірки
+	Sampling Area Overlay	Накладання області вибірки
+	Sampling Brush Tool	Пензель області вибірки
+	Sampling: Background Swatch	Вибірка: зразок фону
+	Sampling: Continuous	Вибірка: безперервна
+	Sampling: Once	Вибірка: одноразова
+	Sans Serif	Без засічок
+	Sat	Насиченість
+	Satin	Атлас
+	Satin…	Атлас…
+	Saturate	Наситити
+	Saturation Jitter	Коливання насиченості
+	Save a list of these shortcuts as a web page	Зберегти список цих клавіатурних скорочень як вебсторінку
+	Save Actions…	Зберегти операції…
+	Save As Preset	Зберегти як набір
+	Save canceled	Збереження скасовано
+	Save Contours…	Зберегти контури…
+	Save Default Type Styles	Зберегти типові текстові стилі
+	Save failed: {error}	Не вдалося зберегти: {error}
+	Save for Web (Legacy)	Зберегти для вебу (застаріле)
+	Save for Web (Legacy)…	Зберегти для вебу (застаріле)…
+	Save Full-Size Composite in .pcraft Files	Зберігати зведене зображення в повному розмірі у файлах .pcraft
+	Save HTML and Images	Зберегти HTML і зображення
+	Save Image Pyramid	Зберегти піраміду зображення
+	Save in background	Зберігати у фоні
+	Save Pixel Aspect Ratio	Зберегти співвідношення сторін пікселя
+	Save selection as channel	Зберегти виділення як канал
+	Save Settings…	Зберегти налаштування…
+	Save Set…	Зберегти набір…
+	Save the changes to this set	Зберегти зміни в цьому наборі
+	Save the settings to each raw's sidecar without opening it	Зберегти налаштування в супровідний файл кожного raw, не відкриваючи його
+	Save these settings as a Camera Raw .xmp file	Зберегти ці налаштування у файл Camera Raw .xmp
+	Save these shortcuts as a .kys file	Зберегти ці клавіатурні скорочення як файл .kys
+	Save these shortcuts as a new set	Зберегти ці клавіатурні скорочення як новий набір
+	Save Transparency	Зберегти прозорість
+	Saved contours to {file}	Контури збережено в {file}
+@plural	Saved for Web: {n} file|Saved for Web: {n} files	Збережено для вебу: {n} файл|Збережено для вебу: {n} файли|Збережено для вебу: {n} файлів
+	Saved Multichannel	Збережений багатоканальний
+	Saved RAW Develop settings to {file}	Налаштування Обробка RAW збережено в {file}
+	Saved {name}	Збережено: {name}
+@plural	Saved {n} action to {file}|Saved {n} actions to {file}	Збережено {n} операцію до {file}|Збережено {n} операції до {file}|Збережено {n} операцій до {file}
+@plural	Saved {n} color to {file}|Saved {n} colors to {file}	Збережено {n} колір у {file}|Збережено {n} кольори у {file}|Збережено {n} кольорів у {file}
+	Saving brush presets… Keep this tab open until saving finishes.	Збереження наборів пензлів… Не закривайте цю вкладку, доки збереження не завершиться.
+	Saving {name}	Збереження {name}
+	Saving {percent}	Збереження {percent}
+	Sawtooth 1	Пилка 1
+	Scale Effects	Масштабувати ефекти
+	Scale Effects…	Масштабувати ефекти…
+	Scale Factor	Коефіцієнт масштабу
+	Scale Horizontally	Горизонтальний масштаб
+	Scale or rotate the moved area, then press {key}	Змініть масштаб або поверніть переміщену область, потім натисніть {key}
+	Scale to Fit Media	Масштабувати до носія
+	Scale Units	Одиниці масштабу
+	Scale Vertically	Вертикальний масштаб
+	Scallops	Фестони
+	Scatter	Розсіювання
+	Scattering	Розсіювання
+	Scope	Область
+	Scratch disks	Робочі диски
+	Scratch Size Limit (MB, 0 = No Limit)	Обмеження розміру робочого диска (МБ, 0 = без обмеження)
+	Scratch Sizes	Обсяг робочих дисків
+	Scratch: {size}	Робочий диск: {size}
+	Screen Mode	Режим екрана
+	Screen resolution	Роздільність екрана
+	Script	Каліграфічні
+	Script Events Manager	Менеджер подій скриптів
+	Script Events Manager…	Менеджер подій скриптів…
+	Scripts	Скрипти
+	Scroll All Windows	Прокручувати всі вікна
+	Scroll to zoom	Прокрутіть для масштабування
+	Scrubby slider acceleration	Прискорення повзунка перетягуванням
+	Scrubby Zoom	Масштабування перетягуванням
+	Seafoam	Морська піна
+	Search Brushes	Пошук пензлів
+	Search commands	Пошук команд
+	Search commands (⌘K)	Пошук команд (⌘K)
+	Search commands, tools and panels	Пошук команд, інструментів і панелей
+	Search commands, tools and panels…	Пошук команд, інструментів і панелей…
+	Search fonts	Пошук шрифтів
+	Search settings…	Пошук налаштувань…
+	Search…	Пошук…
+	Second Color Readout	Друге колірне значення
+	seconds	с
+	Seed	Початкове значення генератора
+	Select a preset aspect ratio or crop size	Виберіть попередньо задане співвідношення сторін або розмір обрізання
+	Select a type layer or click into text to insert glyphs	Виберіть текстовий шар або клацніть у тексті, щоб вставити гліфи
+	Select a type layer to edit its character and paragraph settings.	Виберіть текстовий шар, щоб редагувати параметри символів і абзаців.
+	Select All	Виділити все
+	Select All Layers	Виділити всі шари
+	Select an action first	Спочатку виберіть операцію
+	Select and Mask	Виділити та маскувати
+	Select and Mask was closed: another layer was selected	Вікно «Виділити та маскувати» закрито: вибрано інший шар
+	Select and Mask was closed: its document is no longer the active one	Вікно «Виділити та маскувати» закрито: його документ більше не активний
+	Select and Mask…	Виділити та маскувати…
+	Select Bottom Layer	Вибрати нижній шар
+	Select Data Points	Вибрати точки даних
+	Select Data Points…	Вибрати точки даних…
+	Select Folder…	Вибрати теку…
+	Select Layer Above	Вибрати шар вище
+	Select Layer Below	Вибрати шар нижче
+	Select Linked Layers	Виділити зв'язані шари
+	Select Plane	Вибрати площину
+	Select Similar Colors	Виділити подібні кольори
+	Select Subject	Виділити об'єкт
+	Select text to apply a character style	Виділіть текст, щоб застосувати стиль символів
+	Select the crop presets to delete	Виберіть набори параметрів кадрування для видалення
+	Select the crop presets to delete:	Виберіть набори параметрів кадрування для видалення:
+	Select Top Layer	Вибрати верхній шар
+@id	select.all	Виділити все
+	Selected	Вибрані
+	Selected Areas	Виділені області
+	Selected Artboards	Вибрані монтажні області
+	Selection	Виділення
+	Selection Edges	Краї виділення
+	Selection Preview:	Перегляд виділення:
+	Selections	Виділення
+	Selective Color	Вибіркова корекція кольору
+	Selective Color…	Вибіркова корекція кольору…
+	Semi Bold	Напівжирний
+	SemiBold	Напівжирний
+fontWeight	SemiBold	Напівжирний
+	Send the selected pin backward	Перемістити вибрану шпильку назад
+	Sepia	Сепія
+	Serif	Із засічками
+	Sessions only	Лише сеанси
+	Set additional Crop options	Задати додаткові параметри кадрування
+	Set additional smoothing options	Установити додаткові параметри згладжування
+	Set background color	Установити колір фону
+	Set Black Point	Установити точку чорного
+	Set deleted.	Набір видалено.
+	Set foreground color	Установити колір переднього плану
+	Set GPU Memory in Preferences › Performance to what your graphics card can hold, at most 3/8 of its memory. Automatic follows Memory Usage, within a quarter of this computer's memory and 3/8 of the card's, and doesn't count the document against a card whose memory is known. The status bar shows GPU Memory Full while they don't fit.	Задайте «Пам'ять GPU» в Налаштування › Продуктивність відповідно до того, скільки вміщує ваша відеокарта, не більше 3/8 її пам'яті. «Автоматично» стежить за використанням пам'яті, у межах чверті пам'яті цього комп'ютера й 3/8 пам'яті відеокарти, і не враховує документ на відеокарті з відомим обсягом пам'яті. Поки шари не вміщуються, рядок стану показує «Пам'ять GPU заповнена».
+	Set horizontal skew	Задати горизонтальний скіс
+	set in Print Settings…	задається в параметрах друку…
+	Set Measurement Scale	Установити масштаб вимірювань
+	Set Measurement Scale…	Установити масштаб вимірювань…
+	set name	назва набору
+	Set Neutral Gray Point	Установити точку нейтрального сірого
+	Set New Snapshot as Default	Зробити новий знімок стану типовим
+	Set painting symmetry options	Установити параметри симетрії малювання
+	Set saved.	Набір збережено.
+	Set shape fill type	Установити тип заливки фігури
+	Set shape stroke type	Установити тип обведення фігури
+	Set Start Timecode…	Установити початковий таймкод…
+	Set the aspect ratio for the crop box	Задайте співвідношення сторін рамки обрізання
+	Set the overlay options for the Crop Tool	Налаштувати параметри накладення обрізання
+	Set the overlay options for the Crop tool	Задати параметри накладання для інструмента «Рамка»
+	Set the text color	Установити колір тексту
+	Set the tone sliders from the image	Встановити повзунки тону за зображенням
+	Set vertical skew	Задати вертикальний скіс
+	Set White Point	Установити точку білого
+	Sets the source for the history brush	Задає джерело для пензля історії
+	Settings from {name}	Налаштування з {name}
+	Settings from {name}; {count} not supported: {names}	Налаштування з {name}; не підтримується: {count}: {names}
+	Settings…	Налаштування…
+	Shadow Amount	Величина тіней
+	Shadow Clipping Warning (U)	Попередження про втрату деталей у тінях (U)
+	Shadow Color	Колір тіней
+	Shadow Intensity	Інтенсивність тіней
+	Shadow Mode	Режим тіней
+	Shadow Opacity	Непрозорість тіней
+	Shadow Radius	Радіус тіней
+	Shadow Tint	Відтінок тіней
+	Shadow Tone	Тон тіней
+	Shadows up to:	Тіні до:
+	Shadows/Highlights	Тіні/світлі ділянки
+	Shadows/Highlights…	Тіні/світлі ділянки…
+	Shape Blur	Розмиття за формою
+	Shape Blur…	Розмиття за формою…
+	Shape Dynamics	Динаміка форми
+	Shape Layer	Шар фігури
+	Shape:	Фігура:
+	Shapes can't use patterns yet	Фігури поки не можуть використовувати візерунки
+	Sharp	Різке
+	Sharpen Amount	Величина різкості
+	Sharpen Detail	Деталі різкості
+	Sharpen Details	Підвищити різкість деталей
+	Sharpen Edges	Загострити краї
+	Sharpen for	Підвищувати різкість для
+	Sharpen Masking	Маскування різкості
+	Sharpen More	Посилити різкість
+	Sharpen Radius	Радіус різкості
+	Sharpen Tool	Інструмент «Різкість»
+	Sharpening	Підвищення різкості
+	Shear	Зсув уздовж кривої
+	Shear…	Зсув уздовж кривої…
+	Shell Lower	Нижня мушля
+	Shell Upper	Верхня мушля
+	Shift Edge	Змістити край
+	Shine	Блиск
+	Short Strokes	Короткі мазки
+	shortcut	клавіатурне скорочення
+	Shortcut removed.	Клавіатурне скорочення вилучено.
+	Show	Показати
+	Show All Fonts	Показати всі шрифти
+	Show All Menu Items	Показати всі пункти меню
+	Show Altered Video	Показати змінене відео
+	Show Backdrop	Показати тло
+	Show bounding box when dragging layer	Показувати рамку під час перетягування шару
+	Show canvas dots	Показувати крапки полотна
+	Show channels in color	Показувати канали в кольорі
+	Show Cropped Area	Показати відсічену область
+	Show crosshair in brush tip	Показувати перехрестя в кінчику пензля
+	Show dialog during playback	Показувати діалог під час відтворення
+	Show Edge	Показати край
+	Show extension panels	Показувати панелі розширень
+	Show Extras Options	Параметри допоміжних елементів
+	Show Extras Options…	Параметри допоміжних елементів…
+	Show Favorite Fonts	Показати вибрані шрифти
+	Show file name in title	Показувати ім’я файла в заголовку
+	Show Font Classes	Показати класи шрифтів
+	Show font names in english	Показувати назви шрифтів англійською
+	Show Guides  (⌘;)	Показати напрямні  (⌘;)
+	Show highlight on rollover	Показувати підсвічування під час наведення
+	Show home recent files	Показувати нещодавні файли на головному екрані
+	Show hover bounds from Layers	Показувати межі під час наведення з панелі «Шари»
+	Show in Explorer	Показати у Провіднику
+	Show in Folder	Показати в теці
+	Show Lab Color Readouts	Показувати колірні значення Lab
+	Show layer bounds on hover	Показувати межі шару під час наведення
+	Show layer mask badges	Показувати позначки масок шарів
+	Show Layers	Показати шари
+	Show menu colors	Показувати кольори меню
+	Show Mesh	Показати сітку деформації
+	Show New Snapshot Dialog by Default	Типово показувати діалог нового знімка стану
+	Show only crosshair while painting	Показувати лише перехрестя під час малювання
+	Show or hide the Notes panel	Показати або приховати панель нотаток
+	Show Original	Показати початкове
+	Show Overlay	Показати накладання
+	Show Red at 3 o'clock	Показувати червоний на позиції 3 години
+	Show Sampling Area	Показати область вибірки
+	Show Sampling Ring	Показувати кільце вибірки
+	Show Selected Region	Показувати вибрану область
+	Show Similar Fonts	Показати схожі шрифти
+	Show Skin Tone Indicator	Показувати індикатор тону шкіри
+	Show slice numbers	Показувати номери фрагментів
+	Show Styles	Показати накреслення
+	Show the layer mask as an overlay	Показати маску шару як накладання
+	Show the layer's effects  ({key}-click: all layers)	Показати ефекти шару  ({key}+клацання: усі шари)
+	Show the layer's effects  (⌥-click: all layers)	Показати ефекти шару  (⌥+клацання: усі шари)
+	Show the layer's effects and Smart Filters  ({key}-click: all layers)	Показати ефекти шару та смарт-фільтри  ({key}-клік: усі шари)
+	Show tooltips	Показувати підказки
+	Show Transform Controls	Показати елементи керування трансформацією
+	Show transformation values	Показувати значення трансформації
+	Show Variable Fonts	Показати варіативні шрифти
+	Show Vectorscope	Показувати вектороскоп
+	Show/Hide All Panels	Показати/приховати всі панелі
+	Show/Hide Panels	Показати/приховати панелі
+	Shrinkwrap Canvas on Save	Зменшувати полотно до вмісту під час збереження
+	Shutter Speed	Витримка
+	Sides	Сторони
+	Similar	Подібні
+	Simple	Простий
+	Simulate Pressure	Імітувати натиск
+	Sine	Синусоїда
+	Single Column Marquee Tool	Інструмент «Виділення одного стовпця»
+	Single Row Marquee Tool	Інструмент «Виділення одного рядка»
+	Single Word Justification	Вирівнювання одного слова по ширині
+	Size Jitter	Коливання розміру
+	Skewness	Асиметрія
+	Skip transform when placing	Пропускати трансформацію під час розміщення
+	Sky	Небо
+	Slab Serif	Із брускуватими засічками
+	Slant	Нахил
+	Slice color	Колір фрагментів
+	Slice Select Tool	Інструмент «Вибір фрагмента»
+	Slices are locked (View › Lock Slices)	Фрагменти заблоковано (Перегляд › Заблокувати фрагменти)
+	Slices From Guides	Фрагменти з напрямних
+	Small Thumbnails	Малі мініатюри
+	Smart Filter	Смартфільтр
+	Smart Filters	Смартфільтри
+	Smart guide color	Колір розумних напрямних
+	Smart Object	Смартоб'єкт
+	Smart Object Layer	Шар смартоб'єкта
+	Smart Objects	Смартоб'єкти
+	Smart Radius	Розумний радіус
+	Smart Sharpen	Розумна різкість
+	Smart Sharpen…	Розумна різкість…
+	Smooth	Плавне
+curves	Smooth	Згладити
+	Smooth the curve values	Згладити значення кривої
+	Smoothing	Згладжування
+	Smoothness	Плавність
+	Smooth…	Згладити…
+	SMPTE C	SMPTE C
+	Smudge	Розмазування
+	Smudge Stick	Розтушовувальна паличка
+	Smudge Tool	Інструмент «Розмазування»
+	Snap	Прив'язка
+	Snap To	Прив'язати до
+	Snap to Origin	Прив'язати до початку координат
+	Snap vector tools and transforms to pixel grid	Прив'язувати векторні інструменти та трансформації до піксельної сітки
+	Snapshot 1	Знімок стану 1
+	Snapshots	Знімки стану
+	Snowflakes	Сніжинки
+	Soft	М'який
+	Soft dark	М'яка темна
+	Soft Dark Theme	М'яка темна тема
+	Soft Light	М'яке світло
+	Soft light	М'яка світла
+	Soft Light Theme	М'яка світла тема
+	Software	Програмне забезпечення
+	Solarized	Solarized
+	Solarized dark	Solarized темна
+	Solarized Dark Theme	Темна тема Solarized
+	Solid	Суцільне
+	Solid Color	Суцільний колір
+	Solid Color…	Суцільний колір…
+	Solid Front Faces	Суцільні передні грані
+	Solidity:	Щільність:
+	Some brush presets could not be loaded	Не вдалося завантажити деякі набори пензлів
+	Some layers, pixels or masks could not be read. Do you want to continue opening it?	Не вдалося прочитати деякі шари, пікселі або маски. Продовжити відкриття?
+	Some settings could not be saved; the raws stay open	Не вдалося зберегти деякі налаштування; raw залишаються відкритими
+	Sort	Сортування
+	Sort By Name	Сортувати за назвою
+	Source Files	Вихідні файли
+	Source Layer	Шар джерела
+	Source: not set ({key}-click with Clone Stamp)	Джерело: не задано ({key}+клацання клонувальним штампом)
+	Source: set	Джерело: задано
+	Source: {name}	Джерело: {name}
+	Space After	Інтервал після
+	Space Before	Інтервал перед
+	Sparkle	Іскра
+	Spatter	Бризки
+	Specify Channels:	Вказати канали:
+	Spell check complete.	Перевірку правопису завершено.
+	Spherize…	Сферизація…
+	Spin	Обертання
+	Spin Blur	Розмиття обертання
+	Spin Blur…	Розмиття обертання…
+	Split at Playhead	Розділити на позиції відтворення
+	Split Channels	Розділити канали
+	Split Toning	Роздільне тонування
+	Split Warp Crosswise	Розділити деформацію хрестоподібно
+	Split Warp Horizontally	Розділити деформацію горизонтально
+	Split Warp Vertically	Розділити деформацію вертикально
+	Split:	Розділення:
+	Sponge	Губка
+	Sponge Tool	Інструмент «Губка»
+	Spot	Пляма
+	Spot Channel	Канал плашкового кольору
+	Spot Healing	Точкове відновлення
+	Spot Healing Brush	Точковий відновлювальний пензель
+	Spot Healing Brush Tool	Інструмент «Точковий відновлювальний пензель»
+	Spot:	Плашковий:
+	Sprayed Strokes	Розпилені мазки
+	Spread	Поширення
+	Sprinkles	Посипка
+	Square Size	Розмір квадрата
+	Square, 12 x 12	Квадратна, 12 x 12
+	Square, 5 x 5	Квадратна, 5 x 5
+	Squareness	Квадратність
+	Squeeze	Стискання
+	Srgb	sRGB
+	sRGB	sRGB
+	Stack Mode	Режим стосу
+	Stagger	Шахове розташування
+	Stamp Down	Створити об'єднану копію з нижнім
+	Stamp Visible	Створити об'єднану копію видимих
+	Standard	Стандартний
+	Standard Deviation	Стандартне відхилення
+	Standard Screen Mode	Стандартний режим екрана
+	Star ratio	Пропорції зірки
+	Star Ratio:	Пропорції зірки:
+	Stars	Зірки
+	Start Recording	Почати запис
+	Start X	Початок X
+	Start Y	Початок Y
+	Starting serial	Початковий порядковий номер
+	Statistics…	Статистика…
+	Status Information	Інформація про стан
+	Std Dev:	Станд. відхилення:
+	Step Backward	Крок назад
+	Step by Step	Покрокове
+	Step Forward	Крок уперед
+	Step {step} is waiting for its dialog	Крок {step} очікує на свій діалог
+	Stippled	Крапковий
+	Stop Color	Колір контрольної точки
+	Stop For Errors	Зупинятися в разі помилок
+	Stop playing/recording	Зупинити відтворення/запис
+	Stop Recording	Зупинити запис
+	Stops	Колірні точки
+	Straighten	Випрямити
+	Straighten Layer	Випрямити шар
+	Straighten the image by drawing a line on it	Вирівняти зображення, намалювавши на ньому лінію
+	Strength:	Сила:
+	Strikethrough	Закреслений
+	Stroke Catch-up	Наздоганяння мазка
+	Stroke Color	Stroke Color
+	Stroke color	Колір обведення
+	Stroke Detail	Деталі мазка
+	Stroke Direction	Напрямок мазка
+	Stroke Path	Обвести контур
+	Stroke path with brush	Обвести контур пензлем
+	Stroke Path…	Обвести контур…
+	Stroke Pressure	Натиск мазка
+	Stroke Size	Розмір мазка
+	Stroke Width	Ширина мазка
+	Strokes	Мазки
+	Strokes to remove: {n} (Enter applies, Esc cancels)	Штрихів для видалення: {n} (Enter застосовує, Esc скасовує)
+	Stroke…	Обведення…
+	Strong	Сильне
+	Structure:	Структура:
+	Studio (Dark)	Студія (темна)
+	Studio (Light)	Студія (світла)
+	Studio Light	Studio Light
+	Studio light	Світла студія
+	Studio Light Theme	Світла тема «Студія»
+	Studio Theme	Тема «Студія»
+	Style Options	Параметри стилю
+	Style Options…	Параметри стилю…
+	Style {name} saved	Стиль {name} збережено
+	Style: Normal	Стиль: звичайний
+	Stylistic Alternates	Стилістичні альтернативи
+	Stylization	Стилізація
+	Stylized dabs from a history state	Стилізовані мазки зі стану історії
+	Stylus Wheel	Коліщатко стилуса
+	Subject	Об'єкт
+	Subject Distance	Відстань до об'єкта
+	Subscript	Підрядковий
+	Subtract from	Відняти від
+	Subtract from Sample	Відняти від зразка
+	Subtract from selection  ({key})	Відняти від виділення  ({key})
+	Subtract from selection  (⌥)	Відняти від виділення  (⌥)
+	Subtract Front Shape	Відняти передню фігуру
+	Subtract Mask from Selection	Відняти маску від виділення
+	Subtract Shapes at Overlap	Виключити перекриття фігур
+	Suggestions:	Пропозиції:
+	Summarize…	Зведення…
+	Summation	Сума
+	Superscript	Надрядковий
+	Supplemental Categories	Додаткові категорії
+	Surface Blur	Розмиття поверхні
+	Surface Blur…	Розмиття поверхні…
+	Swaps height and width	Поміняти висоту та ширину місцями
+	Swash	Розчерк
+	Swatches	Зразки кольорів
+	Switch between free transform and warp modes	Перемкнути між вільною трансформацією та деформацією
+	Switch Foreground and Background Colors (X)	Поміняти кольори місцями (X)
+	Switch theme	Перемкнути тему
+	Switched to CPU rendering	Перехід на рендеринг CPU
+	Symmetry Off	Симетрію вимкнено
+	System	Система
+	System Info	Інформація про систему
+	System Info…	Інформація про систему…
+	System title bar	Системний рядок заголовка
+	Take the shortcut from the other command and select it	Забрати скорочення в іншої команди й вибрати її
+	Targa Options	Параметри Targa
+	Target	Ціль
+	Target Path	Цільовий контур
+	Target X	Ціль X
+	Target Y	Ціль Y
+	Target:	Ціль:
+	Teal Orange	Бірюзовий–оранжевий
+	Technique	Метод
+	Technology Previews	Попередній перегляд технологій
+	Technology Previews…	Попередній перегляд технологій…
+cameraRaw	Temperature	Температура
+	Tetrahedral	Тетраедрична
+	Text engine	Текстовий рушій
+	Text file	Текстовий файл
+	Text Position:	Положення тексту:
+	Text Replacement	Заміна тексту
+	Texture Coverage	Покриття текстурою
+	Texture Each Tip	Текстура кожного кінчика
+	Texturizer	Текстуризатор
+	The active layer has no pixels here — turn on Sample All Layers or select a layer with pixels	В активному шарі тут немає пікселів — увімкніть «Зразок з усіх шарів» або виберіть шар із пікселями
+	The current gradient (pick one in Window › Gradients)	Поточний градієнт (виберіть у Вікно › Градієнти)
+	The document is closed	Документ закрито
+	The document or selected layers changed. Please request deletion again.	Документ або вибрані шари змінилися. Повторіть запит на видалення.
+	The document or Smart Filter changed. Reopen its dialog.	Документ або смарт-фільтр змінився. Відкрийте його діалог знову.
+	The document “{name}” does not have an embedded {mode} profile.	Документ «{name}» не має вбудованого профілю {mode}.
+	The document “{name}” has an embedded color profile that does not match the current {mode} working space.	Вбудований колірний профіль документа «{name}» не відповідає поточному робочому простору {mode}.
+	The document “{name}” may be damaged.	Документ «{name}», можливо, пошкоджено.
+	The fastest and the softest, with color fringing on fine detail.	Найшвидший і найм'якший, з кольоровою облямівкою на дрібних деталях.
+	The fill for this layer must be rasterized before proceeding. It will no longer be editable as a fill. Rasterize the fill?	Щоб продовжити, потрібно растеризувати цей шар заливки. Після цього його заливку більше не можна буде редагувати. Растеризувати шар?
+	The frame is locked	Рамку заблоковано
+	The frame is unavailable	Рамка недоступна
+	The GPU compositor is still being prepared	The GPU compositor is still being prepared
+	The GPU compositor wasn't used: {reason}	Компонувальник GPU не використовувався: {reason}
+	The gradient the Gradient tool paints with	Градієнт, яким малює інструмент «Градієнт»
+	The History Brush source was deleted: set a new source in the History panel	Джерело для пензля історії було видалено: задайте нове джерело на панелі «Історія»
+	The keyboard shortcut set was not imported: {error}	Набір сполучень клавіш не імпортовано: {error}
+	The layer or its mask changed. Drag the mask onto the Trash again.	Шар або його маска змінилися. Перетягніть маску до кошика ще раз.
+	The layers need {needed} of GPU memory and may hold {budget}, so edits that redraw the whole document do it on the CPU. Click to set GPU Memory.	Шарам потрібно {needed} пам'яті GPU, а займати вони можуть {budget}, тому зміни, що перемальовують увесь документ, виконуються на CPU. Натисніть, щоб задати «Пам'ять GPU».
+	The name in the save dialog was “{name}”.	У вікні збереження було вказано назву «{name}».
+	The path was discarded	Контур видалено
+	The path was kept as the Work Path	Контур збережено як робочий контур
+	The transform couldn't be applied.	Не вдалося застосувати трансформування.
+	There are too many sets: delete one first.	Забагато наборів: спершу видаліть один.
+	There is no color table to save.	Немає таблиці кольорів для збереження.
+	There is no crop size or ratio to save	Немає розміру чи співвідношення сторін кадрування для збереження
+	These settings aren't available in PhotoCraft yet.	Ці параметри ще недоступні у PhotoCraft.
+	Thin	Тонкий
+fontWeight	Thin	Тонкий
+	This document's layers need {needed} but may hold {budget}: whole-document redraws use the CPU	Шарам цього документа потрібно {needed}, але займати вони можуть {budget}: увесь документ перемальовується на CPU
+	This document's layers: {needed} of {budget} for layers	Шари цього документа: {needed} з {budget} для шарів
+	This redraw took {seconds} s on the CPU.	Це перемальовування на CPU тривало {seconds} с.
+	This shape layer must be rasterized before proceeding. It will no longer be editable as a shape. Rasterize the shape?	Щоб продовжити, потрібно растеризувати цей шар фігури. Після цього його більше не можна буде редагувати як фігуру. Растеризувати фігуру?
+	This smart object must be rasterized before proceeding. Edit Contents will no longer be available. Rasterize the smart object?	Щоб продовжити, потрібно растеризувати цей смартоб’єкт. Після цього його вміст більше не можна буде редагувати. Растеризувати смартоб’єкт?
+	This type layer must be rasterized before proceeding. Its text will no longer be editable. Rasterize the type?	Щоб продовжити, потрібно растеризувати цей текстовий шар. Після цього його текст більше не можна буде редагувати. Растеризувати текст?
+	Threshold Level	Рівень порога
+	Threshold…	Поріг…
+	Thumbnail Contents	Вміст мініатюр
+	Thumbnail Size	Розмір мініатюр
+	Thumbnail size (smallest: list)	Розмір мініатюр (найменший: список)
+	TIFF Options	Параметри TIFF
+	Tight Curl	Щільний завиток
+	Tight Long	Щільний довгий
+	Tight Medium	Щільний середній
+	Tight Short	Щільний короткий
+	Tile	Плиткою
+	Tile All Horizontally	Розташувати все горизонтально
+	Tile All Vertically	Розташувати все вертикально
+	Tile Size	Розмір плитки
+	Tiles	Плитки
+	Tiles…	Плитки…
+	Tilt Scale	Масштаб нахилу
+	Tilt X	Нахил X
+	Tilt Y	Нахил Y
+	Tilt-Shift	Нахил і зсув
+	Tilt-Shift…	Нахил і зсув…
+	Timing	Час виконання
+cameraRaw	Tint	Відтінок
+	Tiny	Крихітний
+	Tiny Lens	Малий об'єктив
+	Title	Title
+	Titling Alternates	Заголовкові альтернативи
+	To Center	До центру
+	To drop files, start PhotoCraft under XWayland: `{command}`	Щоб перетягувати файли, запустіть PhotoCraft під XWayland: `{command}`
+	To paste from other apps, start PhotoCraft under XWayland: `{command}`	Щоб вставляти з інших застосунків, запустіть PhotoCraft під XWayland: `{command}`
+	Toggle count group visibility	Перемкнути видимість групи підрахунку
+	Toggle Last State	Перемкнути останній стан
+	Toggle reference point	Перемкнути опорну точку
+	Toggle text orientation	Перемкнути орієнтацію тексту
+	Toggle the Brush Settings panel  (F5)	Перемкнути панель налаштувань пензля  (F5)
+	Toggle visibility	Перемкнути видимість
+	Tone Curve	Тонова крива
+	Tone Histogram	Тонова гістограма
+	Tone:	Тон:
+	Too many clone strokes: apply Vanishing Point first	Забагато мазків клонування: спочатку застосуйте «Точку сходження»
+	Tool Presets	Набори інструментів
+	Toolbar	Панель інструментів
+	Toolbar…	Панель інструментів…
+	Tools	Інструменти
+	Tools…	Інструменти…
+	Top	Верх
+	Top Edges	Верхні краї
+	Top Left	Зверху ліворуч
+	Top Right	Зверху праворуч
+	Torn Edges	Рвані краї
+	Total Ink	Загальна кількість фарби
+	Touch gestures	Сенсорні жести
+	Trace Contour	Обвести контур
+	Trace Contour…	Обвести контур…
+	Tracking (1/1000 em)	Трекінг (1/1000 em)
+	Tracking presets	Набори трекінгу
+	Traditional (72.27 points/inch)	Традиційний (72.27 пункта/дюйм)
+	Transfer	Передавання
+	Transform	Трансформація
+	Transform Again on a Copy	Повторити трансформацію на копії
+	Transform On Drop	Трансформувати після відпускання
+	Transform Selection	Трансформувати виділення
+	Transform Symmetry	Трансформувати симетрію
+	Transition	Перехід
+	Transmission Reference	Ідентифікатор передавання
+	Transparency & Gamut	Прозорість і колірне охоплення
+	Transparency & Gamut…	Прозорість і колірне охоплення…
+	Transparency Threshold	Поріг прозорості
+	Transparent (default)	Прозорий (типовий)
+	Trap	Трепінг
+	Tree	Дерево
+	Tree…	Дерево…
+	Triangle Tool	Інструмент «Трикутник»
+	Trilinear	Трилінійна
+	Trim	Обрізати
+	Trim…	Обрізати…
+	TrueType font	Шрифт TrueType
+	Turn the prompt back on with Ask On Mismatch in Edit › Color Settings.	Знову ввімкнути запитання можна параметром Ask On Mismatch у Редагування › Налаштування кольору.
+	Twirl…	Закручування…
+	Twist	Скручування
+	Type	Текст
+	Type Layer	Текстовий шар
+	Type Options	Параметри тексту
+	Type Styles	Текстові стилі
+	Type units	Одиниці тексту
+	UI font size	Розмір шрифту інтерфейсу
+	UI scale	Масштаб інтерфейсу
+	Ultra Bold	Ультражирний
+	Ultra Light	Ультралегкий
+	Unaltered	Без змін
+	Unavailable in this color mode	Недоступно в цьому колірному режимі
+	Uncoated CMYK	CMYK для некрейдованого паперу
+	Undefined Areas	Невизначені області
+	Underline	Підкреслений
+	Underlying Layer:	Нижній шар:
+	Underpainting	Підмальовок
+	Underwater	Під водою
+	Undo Changes	Скасувати зміни
+	Ungroup	Ungroup
+	Ungroup Layers	Розгрупувати шари
+	Unite Shapes	Об'єднати фігури
+	Unite Shapes at Overlap	Перетин областей фігур
+	Units & Rulers	Одиниці та лінійки
+	Units & Rulers…	Одиниці та лінійки…
+	Unix	Unix
+	Unlink Layer Mask	Відв'язати маску шару
+	Unlink the mask from the layer	Відв'язати маску від шару
+	Unlock: picking a preset replaces these settings	Розблокувати: вибір набору замінює ці параметри
+	Unnamed {mode} profile	Безіменний профіль {mode}
+	Unsharp Mask	Контурна різкість
+	Unsharp Mask…	Контурна різкість…
+	Untagged {mode}	{mode} без профілю
+	Untitled-1	Без назви-1
+	Update All Modified Content	Оновити весь змінений вміст
+	Update All Text Layers	Оновити всі текстові шари
+	Update Layer Comp	Оновити композицію шарів
+	Update layer comp (visibility, position and appearance)	Оновити композицію шарів (видимість, положення та вигляд)
+	Update Modified Content	Оновити змінений вміст
+	Update the current brush with these settings	Оновити поточний пензель цими параметрами
+@plural	Updated {n} linked smart object changed on disk|Updated {n} linked smart objects changed on disk	Оновлено {n} пов'язаний смартоб'єкт, змінений на диску|Оновлено {n} пов'язані смартоб'єкти, змінені на диску|Оновлено {n} пов'язаних смартоб'єктів, змінених на диску
+	Upper	Верхній
+	Urgency	Терміновість
+	URLs	URL-адреси
+	Use	Використати
+	Use additional plugins folder	Використовувати додаткову теку плагінів
+	Use Classic Mode	Використовувати класичний режим
+	Use Custom Color	Використовувати довільний колір
+	Use Default Masks on Fill Layers	Використовувати типові маски для шарів заливки
+	Use esc to commit	Підтверджувати клавішею Esc
+	Use File › Open, or paste a copied image with {paste}.	Скористайтеся меню Файл › Відкрити або вставте скопійоване зображення за допомогою {paste}.
+	Use finite lengths and a positive pattern total	Використовуйте скінченні довжини й додатну суму візерунка
+	Use Global Light	Використовувати глобальне освітлення
+	Use gpu	Використовувати GPU
+	Use Legacy	Використовувати застарілий режим
+	Use legacy free transform	Використовувати застарілу вільну трансформацію
+	Use Measurement Scale	Використовувати масштаб вимірювань
+	Use Previous Layer to Create Clipping Mask	Використати попередній шар для створення відсічної маски
+	Use Selection In Source	Використовувати виділення в джерелі
+	Use Selection In Target	Використовувати виділення в цілі
+	Use shift key for tool switch	Використовувати Shift для перемикання інструментів
+	Use tablet pressure	Використовувати натиск планшета
+	Use tablet pressure to change pen width	Використовувати натиск планшета для зміни ширини пера
+	Use the embedded profile ({profile})	Використати вбудований профіль ({profile})
+	Use:	Використовувати:
+	Username	Ім'я користувача
+	Uses the foreground and background colors.	Використовує кольори переднього плану та фону.
+	Vanishing Point	Точка сходження
+	Vanishing Point is not active	Точка сходження не активна
+	Vanishing Point: click four corners to create a plane	Точка сходження: клацніть чотири кути, щоб створити площину
+	Vanishing Point…	Точка сходження…
+	Variable Data Sets	Набори даних змінних
+	Variable Data Sets…	Набори даних змінних…
+	Variable font	Варіативний шрифт
+	Variables bind a layer's visibility, text or pixels to a named data slot.	Змінні пов'язують видимість, текст або пікселі шару з іменованим полем даних.
+	Variance	Дисперсія
+	Vary round brush hardness on hud	Змінювати жорсткість круглого пензля в HUD
+	Vector Mask	Векторна маска
+	Vector Mask from Current Path	Векторна маска з поточного контуру
+	Vertical	Вертикальна
+	Vertical Centers	Вертикальні центри
+	Vertical Only	Лише вертикально
+	Vertical scale	Вертикальний масштаб
+	Vertical type	Вертикальний текст
+	Vertical Type Mask Tool	Інструмент «Вертикальний текст-маска»
+cameraRaw	Vibrance	Соковитість
+	Vibrance…	Соковитість…
+	Video Cache	Відеокеш
+	Video Frames to Layers	Відеокадри в шари
+	Video Frames to Layers…	Відеокадри в шари…
+	Video Layers	Відеошари
+	View menu	Меню перегляду
+	View Mode	Режим перегляду
+	View Options	Параметри перегляду
+	Vignette Amount	Величина віньєтування
+	Vignette Feather	Розтушовування віньєтування
+	Vignette Highlights	Світлі ділянки віньєтування
+	Vignette Midpoint	Середня точка віньєтування
+	Vignette Roundness	Округлість віньєтування
+	Vignette Style	Стиль віньєтування
+	Vignetting	Віньєтування
+	Vine Color	Колір лози
+	Vine With Flowers	Лоза з квітами
+	Vine With Leaves	Лоза з листям
+	Violent	Агресивний
+	Violet	Фіалковий
+	Violet, Orange	Фіолетовий, оранжевий
+	Visible	Видимий
+	Vulkan	Vulkan
+	W	Ш
+	W x H x Resolution	Ш x В x Роздільна здатність
+	Wait for the current job to finish.	Дочекайтеся завершення поточного завдання.
+	Wand	Чарівна паличка
+	Warm	Теплий
+	Warming L B A	Утеплювальний LBA
+	Warming81	Утеплювальний 81
+	Warming85	Утеплювальний 85
+	Warmth	Теплота
+	Warp Text	Деформувати текст
+	Warp Text…	Деформувати текст…
+	Warp:	Деформація:
+	Water Paper	Акварельний папір
+	Watercolor	Акварель
+	Watercolour look: lighter interior, darker rims.	Акварельний вигляд: світліша середина, темніші краї.
+	Wavelength Max	Максимальна довжина хвилі
+	Wavelength Min	Мінімальна довжина хвилі
+	Waves	Хвилі
+	Web Color	Вебколір
+	Web Color Sliders	Повзунки вебкольорів
+	Web Large	Веб: великий
+	Web Minimum	Веб: мінімальний
+	Web Most Common	Веб: найпоширеніший
+	Web Photo Gallery…	Вебгалерея фотографій…
+	Web Snap	Прив'язка до вебкольорів
+	Webp	WebP
+	WebP (lossless)	WebP (без втрат)
+	Weight:	Товщина:
+	Wet Edges	Вологі краї
+	Wetness Jitter	Коливання вологості
+	White Balance: As Shot	Баланс білого: як під час знімання
+	White Clip	Відсікання білого
+	White Matte	Біла підкладка
+cameraRaw	Whites	Білі тони
+	WIA Support	Підтримка WIA
+	WIA Support…	Підтримка WIA…
+	Wide Blurry	Широкий розмитий
+	Wide Gamut RGB	Wide Gamut RGB
+	Wide Sharp	Широкий різкий
+	Wind	Вітер
+	Windows LCD	Windows LCD
+	Wind…	Вітер…
+	With GPU Memory set to Automatic, this also limits the GPU layer budget. That budget is capped at one quarter of installed RAM and, when known, three eighths of the graphics card's memory, with a 512 MB minimum. Raising this limit beyond those caps does not increase the GPU budget.	Якщо пам’ять GPU — Авто, це також обмежує бюджет GPU. Стеля — чверть RAM і, якщо відомо, три восьмих пам’яті карти, мінімум 512 МБ. Більший ліміт бюджет GPU не збільшує.
+	Word Spacing	Інтервал між словами
+	Work Path	Робочий контур
+	Working	Обробка
+	Working Black Plate	Робоча чорна форма
+	Working CMY Plates	Робочі форми CMY
+	Working Cyan Plate	Робоча блакитна форма
+	Working Gray Plate	Робоча сіра форма
+	Working Magenta Plate	Робоча пурпурова форма
+	Working Space	Робочий простір
+	Working Spaces	Робочі простори
+	Working Yellow Plate	Робоча жовта форма
+	Working: {working}	Робочий простір: {working}
+	Working…	Обробка…
+	Workspace	Робочий простір
+	Workspace…	Робочий простір…
+	World ready	Багатомовний
+	Wrap	Повторення
+	Write xmp sidecars	Записувати супутні файли XMP
+	X11	X11
+	XOR	XOR
+cameraRaw	Yellow	Жовтий
+	Yellow  ·  Blue	Жовтий  ·  Синій
+	Yellows	Жовті тони
+	Your keyboard shortcut set {set} is in use here: {n} shortcuts differ from the defaults. Edit › Keyboard Shortcuts shows them; Reset All to Defaults undoes this.	Тут використовується ваш набір сполучень клавіш {set}: сполучень, що відрізняються від стандартних: {n}. Їх показує Редагування › Сполучення клавіш; «Скинути все до стандартних» скасовує імпорт.
+	ZigZag	Зигзаг
+	Zigzag	Зигзаг
+	ZigZag…	Зигзаг…
+	ZIP	ZIP
+	Zoom clicked point to center	Масштабувати натиснуту точку до центру
+	Zoom resizes windows	Змінювати розміри вікон під час масштабування
+	Zoom with scroll wheel	Масштабувати коліщатком миші
+	Zoom with trackpad pinch	Масштабувати щипком на трекпаді
+	{added}, {removed} subtracted	{added}, віднято {removed}
+	{file} is not a style library (.asl)	{file} не є бібліотекою стилів (.asl)
+	{key} to subtract	{key}, щоб відняти
+	{key}-click to set the source	{key}+клацання, щоб установити джерело
+	{label} is writing the file and can no longer be canceled	{label}: триває запис файлу, скасувати вже не можна
+	{message} ({note})	{message} ({note})
+	{mode} Color · {bits} bit	Колір {mode} · {bits} біт
+	{name} (Photoshop)	{name} (Photoshop)
+	{name} can't keep everything in this document	{name} не може зберегти весь вміст цього документа
+	{name} options	Параметри: {name}
+	{name} Properties	Властивості: {name}
+	{name} was changed by another app after it was opened or saved here.	Файл {name} змінила інша програма після того, як його тут відкрили або зберегли.
+@plural	{n} action file loaded|{n} action files loaded	Завантажено {n} файл операцій|Завантажено {n} файли операцій|Завантажено {n} файлів операцій
+@plural	{n} action|{n} actions	{n} операція|{n} операції|{n} операцій
+	{n} commands are not in PhotoCraft.	Команд, яких немає в PhotoCraft: {n}.
+@plural	{n} file could not be loaded: {errors}|{n} files could not be loaded: {errors}	Не вдалося завантажити {n} файл: {errors}|Не вдалося завантажити {n} файли: {errors}|Не вдалося завантажити {n} файлів: {errors}
+@plural	{n} layer recorded by this comp was deleted. Update the comp, or clear the warning.|{n} layers recorded by this comp were deleted. Update the comp, or clear the warning.	Видалено {n} шар, записаний у цій композиції. Оновіть композицію або скиньте попередження.|Видалено {n} шари, записані в цій композиції. Оновіть композицію або скиньте попередження.|Видалено {n} шарів, записаних у цій композиції. Оновіть композицію або скиньте попередження.
+@plural	{n} Layer|{n} Layers	{n} Шар|{n} Шари|{n} Шарів
+@plural	{n} layer|{n} layers	{n} шар|{n} шари|{n} шарів
+	{n} of {max} sample points	{n} з {max} точок вимірювання
+@plural	{n} plane|{n} planes	{n} площина|{n} площини|{n} площин
+@plural	{n} preset|{n} presets	{n} набір|{n} набори|{n} наборів
+@plural	{n} sample point removed|{n} sample points removed	Вилучено {n} точку вимірювання|Вилучено {n} точки вимірювання|Вилучено {n} точок вимірювання
+@plural	{n} sample|{n} samples	{n} зразок|{n} зразки|{n} зразків
+@plural	{n} slice|{n} slices	{n} фрагмент|{n} фрагменти|{n} фрагментів
+@plural	{n} step has no PhotoCraft equivalent yet|{n} steps have no PhotoCraft equivalent yet	{n} крок ще не має відповідника в PhotoCraft|{n} кроки ще не мають відповідника в PhotoCraft|{n} кроків ще не мають відповідника в PhotoCraft
+@plural	{n} step with no Photoshop equivalent left out|{n} steps with no Photoshop equivalent left out	Пропущено {n} крок без відповідника в Photoshop|Пропущено {n} кроки без відповідника в Photoshop|Пропущено {n} кроків без відповідника в Photoshop
+	{path}: the path is not valid Unicode; rename the file and open it again.	{path}: шлях не є коректним Unicode; перейменуйте файл і відкрийте його знову.
+	{path}: the path is not valid Unicode; save under another name.	{path}: шлях не є коректним Unicode; збережіть під іншою назвою.
+	{set} (modified)	{set} (змінено)
+	{set} from {file} replaced the one from {earlier}	Набір {set} з {file} замінив набір з {earlier}
+	{shortcut} is reserved by the system and can't be assigned.	{shortcut} зарезервовано системою, його не можна призначити.
+	{size} (was {old})	{size} (було {old})
+@plural	{warning} (+{n} more brush preset warning)|{warning} (+{n} more brush preset warnings)	{warning} (і ще {n} попередження щодо наборів пензлів)|{warning} (і ще {n} попередження щодо наборів пензлів)|{warning} (і ще {n} попереджень щодо наборів пензлів)
+@plural	{what} with {n} warning|{what} with {n} warnings	{what}: {n} попередження|{what}: {n} попередження|{what}: {n} попереджень
+	{w} px x {h} px ({ppi} ppi)	{w} пкс x {h} пкс ({ppi} ppi)
+	{w} {unit} x {h} {unit} ({ppi} ppi)	{w} {unit} x {h} {unit} ({ppi} ppi)
+	{zoom}%	{zoom}%
+	“{name}” already exists. Replace it?	«{name}» уже існує. Замінити?
+	…and {n} more	…і ще {n}
+	↑↓ navigate   {key} run   esc close	↑↓ навігація   {key} виконати   esc закрити
+	↑↓ navigate   ↵ run   esc close	↑↓ навігація   ↵ виконати   esc закрити

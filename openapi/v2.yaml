@@ -2698,6 +2698,11 @@ paths:
                         scope: {type: string, enum: [shared, private]}
                         isDefault: {type: boolean}
                         url: {type: string}
+                        names:
+                          type: array
+                          description: Family and PostScript names for all faces in the file.
+                          uniqueItems: true
+                          items: {type: string}
                         openTypeFeatures:
                           type: array
                           description: OpenType layout feature tags advertised by the selected face.

@@ -53,9 +53,10 @@ pub fn mask_from_surface(s: Option<&Surface>, area: Rect) -> Vec<f32> {
                     let tc = TileCoord::containing(x, y);
                     let x1 = (tc.rect().x1).min(area.x1);
                     let dst = row.get_mut((x - area.x0) as usize..(x1 - area.x0) as usize).unwrap_or_default();
-                    let src = s.tile(tc).and_then(|t| {
+                    let guard = s.tile(tc).map(|t| t.bytes());
+                    let src = guard.as_deref().and_then(|bytes| {
                         let base = (y - tc.ty * TILE_SIZE) as usize * TILE_SIZE as usize + (x - tc.tx * TILE_SIZE) as usize;
-                        t.bytes().get(base..base + dst.len())
+                        bytes.get(base..base + dst.len())
                     });
                     match src {
                         Some(src) => dst.iter_mut().zip(src).for_each(|(d, b)| *d = lut[*b as usize]),
@@ -115,7 +116,7 @@ fn surface_from_masks(area: Rect, new: &[f32], prev: Option<&[f32]>, f: impl Fn(
         let tr = tc.rect().intersect(&area);
         let (lx, span) = ((tr.x0 - area.x0) as usize, tr.width() as usize);
         let mut tile = Arc::clone(blank);
-        let data = Arc::make_mut(&mut tile).bytes_mut();
+        let mut data = Arc::make_mut(&mut tile).bytes_mut();
         let (mut lo, mut hi) = (if tr == tc.rect() { u8::MAX } else { 0 }, 0u8);
         for y in tr.y0..tr.y1 {
             let o = (y - tc.ty * TILE_SIZE) as usize * ts + (tr.x0 - tc.tx * TILE_SIZE) as usize;
@@ -123,6 +124,7 @@ fn surface_from_masks(area: Rect, new: &[f32], prev: Option<&[f32]>, f: impl Fn(
             row((y - area.y0) as usize * w + lx, dst);
             (lo, hi) = dst.iter().fold((lo, hi), |(lo, hi), b| (lo.min(*b), hi.max(*b)));
         }
+        drop(data);
         (hi > 0).then(|| (*tc, if lo == u8::MAX { Arc::clone(&full) } else { tile }))
     });
     s.put_tiles(built.into_iter().flatten());
@@ -134,10 +136,22 @@ pub fn mask_to_surface(m: &[f32], area: Rect) -> Surface {
     surface_from_masks(area, m, None, |_, v| v)
 }
 
+mod combine_mask;
+pub use combine_mask::{combine_band, combine_band_scaled};
+
 /// Combines `new` with `old` by `mode`. Returns `None` when nothing is selected.
 pub fn combine(old: Option<&Surface>, new: &[f32], area: Rect, mode: SelectionMode) -> Option<Surface> {
     if area.is_empty() {
         return None;
+    }
+    // Replace already writes straight from the input mask to tiles; it needs no old mask.
+    if mode == SelectionMode::Replace || (old.is_none() && mode == SelectionMode::Add) {
+        let s = mask_to_surface(new, area);
+        return (s.tile_count() > 0).then_some(s);
+    }
+    let old = old?;
+    if old.format() == PixelFormat::GRAY8 {
+        return combine_mask::gray8(Some(old), new, area, mode, false);
     }
     // Quantize to the 8-bit grid selections are stored on, so combining a mask with itself is
     // exact. Below half an 8-bit step is nothing.
@@ -145,13 +159,43 @@ pub fn combine(old: Option<&Surface>, new: &[f32], area: Rect, mode: SelectionMo
     let s = match mode {
         SelectionMode::Replace => surface_from_masks(area, new, None, |_, v| v),
         _ => {
-            let prev = mask_from_surface(old, area);
+            let prev = mask_from_surface(Some(old), area);
             match mode {
                 SelectionMode::Add => surface_from_masks(area, new, Some(&prev), |p, v| p.max(q(v))),
                 SelectionMode::Subtract => surface_from_masks(area, new, Some(&prev), |p, v| (p - q(v)).max(0.0)),
                 _ => surface_from_masks(area, new, Some(&prev), |p, v| p.min(q(v))),
             }
         }
+    };
+    (s.tile_count() > 0).then_some(s)
+}
+
+/// [`combine`] for a channel loaded as a selection, with Photoshop's channel arithmetic: where
+/// coverage is partial, Add screens (`a + b − a·b`), Subtract keeps what `new` leaves
+/// (`a·(1 − b)`) and Intersect multiplies (`a·b`). Intersecting a luminosity selection with the
+/// luminosity again so narrows it to brighter tones at every step (a 50% grey goes 50%, 25%,
+/// 12.5%, … while white stays selected), and Select All minus the lights minus the darks leaves
+/// the midtones; [`combine`]'s min and max would leave the first unchanged and the second empty.
+/// Fully selected and unselected pixels combine as in [`combine`]. Source: Greg Benz, "Photoshop
+/// channel math: add, subtract, intersect" (gregbenzphotography.com, luminosity-masking).
+pub fn combine_scaled(old: Option<&Surface>, new: &[f32], area: Rect, mode: SelectionMode) -> Option<Surface> {
+    if area.is_empty() {
+        return None;
+    }
+    if mode == SelectionMode::Replace || (old.is_none() && mode == SelectionMode::Add) {
+        return combine(old, new, area, mode);
+    }
+    let old = old?;
+    if old.format() == PixelFormat::GRAY8 {
+        return combine_mask::gray8_with(Some(old), new, area, mode, false, combine_mask::Arithmetic::Scaled);
+    }
+    // Quantized to the 8-bit grid first, as in `combine`, so the float path agrees with the GRAY8 one.
+    let q = |v: f32| f32::from(coverage8(v)) / 255.0;
+    let prev = mask_from_surface(Some(old), area);
+    let s = match mode {
+        SelectionMode::Add => surface_from_masks(area, new, Some(&prev), |p, v| p + q(v) - p * q(v)),
+        SelectionMode::Subtract => surface_from_masks(area, new, Some(&prev), |p, v| p * (1.0 - q(v))),
+        _ => surface_from_masks(area, new, Some(&prev), |p, v| p * q(v)),
     };
     (s.tile_count() > 0).then_some(s)
 }
@@ -205,9 +249,42 @@ pub fn magic_wand(px: &[[f32; 4]], area: Rect, seed: (i32, i32), tolerance: f32,
         }
     }
     if anti_alias {
-        antialias(&mut m, w, h);
+        let tol = (tolerance + 1e-3).floor().max(0.0);
+        let src = m.clone();
+        for (i, v) in m.iter_mut().enumerate() {
+            if src[i] == 0.0 && touches_region(i % w, i / w, w, h, |x, y| src[y * w + x] > 0.0) {
+                let p = px[i];
+                let over = (0..3).map(|c| (p[c] - target[c]).abs() * 255.0).fold(0.0f32, f32::max) - tol;
+                *v = f32::from(fringe_coverage(over, p[3].min(target[3]) * 255.0)) / 255.0;
+            }
+        }
     }
     m
+}
+
+/// How many levels past the tolerance the anti-aliased fringe fades over, from fully selected to
+/// nothing. Measured in the reference application (#11776): 3 levels past gives 251, 5 gives
+/// 249 and 123 gives 110; a straight fade to zero at 216 levels gives all three.
+const FRINGE_LEVELS: f32 = 216.0;
+
+/// Coverage (0–255) of an anti-aliased fringe pixel: a neighbour of the region whose most
+/// different colour channel is `over` levels past the tolerance, and `alpha` (0–255) the lower
+/// of its and the clicked pixel's opacity. Photoshop keeps the region itself fully selected and
+/// softens only the pixels just outside it, fading with the distance past the tolerance; a
+/// neighbour without colour (transparent, next to a shape on its own layer) gets none.
+fn fringe_coverage(over: f32, alpha: f32) -> u8 {
+    let k = (1.0 - over.max(0.0) / FRINGE_LEVELS).clamp(0.0, 1.0) * (alpha / 255.0).clamp(0.0, 1.0);
+    (k * 255.0).round() as u8
+}
+
+/// True when one of the 8 neighbours of `(x, y)` (inside a `w` x `h` area) is in the region.
+fn touches_region(x: usize, y: usize, w: usize, h: usize, selected: impl Fn(usize, usize) -> bool) -> bool {
+    (-1i32..=1).any(|dy| {
+        (-1i32..=1).any(|dx| {
+            let (nx, ny) = (x as i32 + dx, y as i32 + dy);
+            (dx, dy) != (0, 0) && nx >= 0 && ny >= 0 && (nx as usize) < w && (ny as usize) < h && selected(nx as usize, ny as usize)
+        })
+    })
 }
 
 /// Straight RGBA8 copy of `area` of a surface, read in parallel bands on native.
@@ -221,6 +298,147 @@ pub fn rgba8_image(s: &Surface, area: Rect) -> Vec<[u8; 4]> {
     let read = |bi: usize, chunk: &mut [[u8; 4]]| {
         let y0 = area.y0 + (bi * band) as i32;
         s.read_rgba8_into(Rect::new(area.x0, y0, area.x1, y0 + (chunk.len() / w) as i32), chunk);
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        img.par_chunks_mut(w * band).enumerate().for_each(|(bi, c)| read(bi, c));
+    }
+    #[cfg(target_arch = "wasm32")]
+    img.chunks_mut(w * band).enumerate().for_each(|(bi, c)| read(bi, c));
+    img
+}
+
+/// One linear 32-bit RGB channel as the 2.2-gamma level the Magic Eraser compares (#18065):
+/// `⌊255·v^(1/2.2) + 0.5⌋`, unclamped above `1.0` so HDR values stay distinct. Non-positive and
+/// NaN inputs map to `0`; positive infinity caps at a finite level so differences never overflow.
+pub fn float_rgb_level(v: f32) -> i32 {
+    const MAX_LEVEL: f64 = 1_000_000.0;
+    if v.is_nan() || v <= 0.0 {
+        0
+    } else if !v.is_finite() {
+        MAX_LEVEL as i32
+    } else {
+        (255.0 * f64::from(v).powf(1.0 / 2.2) + 0.5).floor().min(MAX_LEVEL) as i32
+    }
+}
+
+/// Linear 32-bit RGBA as 2.2-gamma RGB levels (unclamped above `1.0`) and an 8-bit alpha level (#18065).
+pub fn float_rgb_levels_pixel(p: [f32; 4]) -> [i32; 4] {
+    let a = if p[3].is_finite() { (p[3].clamp(0.0, 1.0) * 255.0 + 0.5) as i32 } else { 0 };
+    [float_rgb_level(p[0]), float_rgb_level(p[1]), float_rgb_level(p[2]), a]
+}
+
+/// Straight 32-bit linear RGB surface read over `area` as 2.2-gamma levels (unclamped above `1.0`)
+/// and 8-bit alpha, in parallel bands (#18065).
+pub fn float_rgb_levels_image(s: &Surface, area: Rect) -> Vec<[i32; 4]> {
+    let (w, h) = (area.width() as usize, area.height() as usize);
+    let mut img = vec![[0i32; 4]; w * h];
+    if w == 0 || h == 0 {
+        return img;
+    }
+    let band = levels_band_rows(w, 4);
+    let read = |bi: usize, chunk: &mut [[i32; 4]]| {
+        let y0 = area.y0 + (bi * band) as i32;
+        let rows = chunk.len() / w;
+        let mut rgba = vec![[0.0f32; 4]; chunk.len()];
+        s.read_rgba_into(Rect::new(area.x0, y0, area.x1, y0 + rows as i32), &mut rgba);
+        for (d, p) in chunk.iter_mut().zip(rgba) {
+            *d = float_rgb_levels_pixel(p);
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        img.par_chunks_mut(w * band).enumerate().for_each(|(bi, c)| read(bi, c));
+    }
+    #[cfg(target_arch = "wasm32")]
+    img.chunks_mut(w * band).enumerate().for_each(|(bi, c)| read(bi, c));
+    img
+}
+
+/// The surface's own stored channels over `area` as 0–255 levels: `channels()` bytes per pixel,
+/// no colour conversion and no reordering. Unlike [`rgba8_image`], which reads the picture as
+/// RGB, a Lab surface gives its stored Lightness, a and b and a CMYK surface its four inks, the
+/// alpha last when the surface has one. Read in parallel bands like [`rgba8_image`].
+///
+/// The Magic Wand measures a document's Tolerance on these channels for the modes and depths the
+/// reference measures it there (#11785), where reading the picture as RGB would measure the
+/// Tolerance in a colour space the document is not in. For an 8-bit surface the levels are the
+/// stored bytes exactly; a deeper surface is quantized to the 8-bit grid here, so where this is
+/// the right read stays the caller's decision.
+/// Band rows for the parallel readers of [`stored_levels_planes`]: `read_region_into` hands back
+/// f32 samples, so an unrestricted 256-row band stages ~25 MB per worker on a wide multi-channel
+/// area (6000 px CMYK: 16 workers × ~24 MB of floats before quantizing). Keep one worker's f32
+/// staging near 2 MB; the u8 output plane is the larger fixed cost either way (#11785 review).
+fn levels_band_rows(w: usize, ch: usize) -> usize {
+    let per_row = (w * ch * 4).max(1);
+    (2u64 << 20).checked_div(per_row as u64).unwrap_or(256).clamp(16, 256) as usize
+}
+
+pub fn stored_levels_planes(s: &Surface, area: Rect) -> Vec<u8> {
+    let (w, h, ch) = (area.width() as usize, area.height() as usize, s.channels());
+    let mut data = vec![0u8; w * h * ch];
+    if w == 0 || h == 0 {
+        return data;
+    }
+    let band = levels_band_rows(w, ch);
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    let read = |bi: usize, chunk: &mut [u8]| {
+        let y0 = area.y0 + (bi * band) as i32;
+        let rows = chunk.len() / (w * ch);
+        let mut px = Vec::new();
+        s.read_region_into(Rect::new(area.x0, y0, area.x1, y0 + rows as i32), &mut px);
+        for (d, v) in chunk.iter_mut().zip(px) {
+            *d = q(v);
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        data.par_chunks_mut(w * band * ch).enumerate().for_each(|(bi, c)| read(bi, c));
+    }
+    #[cfg(target_arch = "wasm32")]
+    data.chunks_mut(w * band * ch).enumerate().for_each(|(bi, c)| read(bi, c));
+    data
+}
+
+/// Naive RGB8 from 8-bit CMYK ink levels (`0..=255`, `255` = 100 % ink):
+/// `R = ⌊(255 − C)·(255 − K)/255 + 0.5⌋`, G with M, B with Y (#18066).
+#[inline]
+pub fn cmyk_ink_to_naive_rgb(c: u8, m: u8, y: u8, k: u8) -> [u8; 3] {
+    let inv_k = 255u32 - u32::from(k);
+    let ch = |ink: u8| (((255u32 - u32::from(ink)) * inv_k * 2 + 255) / 510) as u8;
+    [ch(c), ch(m), ch(y)]
+}
+
+/// Straight RGBA8 image made directly from an 8-bit CMYK(+A) surface's stored ink levels via
+/// [`cmyk_ink_to_naive_rgb`] (no ICC profile conversion), for the Magic Eraser's CMYK 8-bit
+/// Tolerance comparison (#18066).
+pub fn cmyk8_naive_rgba_image(s: &Surface, area: Rect) -> Vec<[u8; 4]> {
+    let fmt = s.format();
+    let ch = fmt.channels();
+    if fmt.mode != photocraft_color::ColorMode::Cmyk || ch < 4 {
+        return rgba8_image(s, area);
+    }
+    let (w, h) = (area.width() as usize, area.height() as usize);
+    let mut img = vec![[0u8; 4]; w * h];
+    if w == 0 || h == 0 {
+        return img;
+    }
+    let has_alpha = fmt.alpha && ch >= 5;
+    let band = levels_band_rows(w, ch);
+    let q = |v: f32| (v.clamp(0.0, 1.0) * 255.0 + 0.5) as u8;
+    let read = |bi: usize, chunk: &mut [[u8; 4]]| {
+        let y0 = area.y0 + (bi * band) as i32;
+        let rows = chunk.len() / w;
+        let mut px = Vec::new();
+        s.read_region_into(Rect::new(area.x0, y0, area.x1, y0 + rows as i32), &mut px);
+        for (dst, src) in chunk.iter_mut().zip(px.chunks_exact(ch)) {
+            let [r, g, b] = cmyk_ink_to_naive_rgb(q(src[0]), q(src[1]), q(src[2]), q(src[3]));
+            let a = if has_alpha { q(src[4]) } else { 255 };
+            *dst = [r, g, b, a];
+        }
     };
     #[cfg(not(target_arch = "wasm32"))]
     {
@@ -252,22 +470,322 @@ impl Region {
     }
 }
 
+/// Whether a difference of exactly `tolerance` levels still matches a Magic Wand seed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum WandBound {
+    /// A difference of at most `tolerance` levels matches (≤). What the tools that sample the
+    /// picture as 8-bit RGBA do, and what their Tolerance has always meant.
+    AtMost,
+    /// A difference of *below* `tolerance` levels matches (<), with Tolerance 0 and 1 both
+    /// meaning "the same colour". The wand uses this on a document's own colour channels, where
+    /// the reference's Tolerance is measured finer than the document's 8-bit grid (#11785: see
+    /// [`wand_region_on`]).
+    Below,
+}
+
+/// Integer greatest difference still matching `bound`, in stored levels.
+fn wand_max_diff(tolerance: f32, bound: WandBound) -> i32 {
+    match bound {
+        WandBound::AtMost => (tolerance + 1e-3).floor().max(0.0) as i32,
+        // `d < tolerance` on whole levels, so Tolerance 5 keeps differences 0..=4. A NaN or a
+        // negative Tolerance keeps exactly the same colour rather than selecting nothing, and a
+        // Tolerance past the scale keeps every difference.
+        WandBound::Below => {
+            if tolerance.is_nan() || tolerance <= 1.0 {
+                0
+            } else if tolerance >= 256.0 {
+                255
+            } else {
+                tolerance.ceil() as i32 - 1
+            }
+        }
+    }
+}
+
+/// How a wand-style fill measures how far an 8-bit colour is from the clicked one.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum ColorDistance {
+    /// The largest difference in any one of R, G and B.
+    LargestChannel,
+    /// The spread of `{0, dR, dG, dB}`: changes in the same direction count once, opposite
+    /// changes add up. Only opaque colours were measured, so a partly transparent seed or pixel
+    /// uses [`Self::LargestChannel`].
+    Spread,
+    /// The largest channel difference, or twice the largest change in a halved channel pair
+    /// `⌊(R − G) / 2⌋`, `⌊(G − B) / 2⌋`, `⌊(B − R) / 2⌋`, whichever is larger. Against a
+    /// whole-number Tolerance `T` this is the reference's rule, every channel within `T` and every
+    /// halved pair within `⌊T / 2⌋` (#17739). Only opaque colours were measured, so a partly
+    /// transparent seed or pixel uses [`Self::LargestChannel`].
+    HalvedPairs,
+}
+
+impl ColorDistance {
+    fn rgb(self, p: [u8; 4], seed: [u8; 4]) -> i32 {
+        self.rgb_levels(p.map(i32::from), seed.map(i32::from))
+    }
+
+    fn rgb_levels(self, p: [i32; 4], seed: [i32; 4]) -> i32 {
+        let d = [0, 1, 2].map(|c| p[c].saturating_sub(seed[c]));
+        let largest = d.iter().fold(0, |m, v| m.max(v.saturating_abs()));
+        match self {
+            Self::Spread if p[3] == 255 && seed[3] == 255 => d.iter().fold(0, |m, v| m.max(*v)).saturating_sub(d.iter().fold(0, |m, v| m.min(*v))),
+            Self::HalvedPairs if p[3] == 255 && seed[3] == 255 => {
+                // Halves round towards minus infinity, as in the reference.
+                let half = |c: [i32; 4], i: usize, j: usize| c[i].saturating_sub(c[j]).div_euclid(2);
+                let pairs = [(0, 1), (1, 2), (2, 0)].map(|(i, j)| (half(p, i, j) - half(seed, i, j)).abs());
+                largest.max(2 * pairs.into_iter().max().unwrap_or(0))
+            }
+            Self::LargestChannel | Self::Spread | Self::HalvedPairs => largest,
+        }
+    }
+}
+
+/// The most channels the Magic Wand compares at once: a CMYK document's four inks and an alpha.
+pub const MAX_WAND_CHANNELS: usize = 5;
+
+/// The picture the Magic Wand measures its Tolerance on: `channels` stored levels (0–255) per
+/// pixel over `area`, with `alpha` the index of the alpha channel when the picture has one.
+/// [`rgba8_image`] reads the picture as RGB; [`stored_levels_planes`] gives a document its own
+/// colour channels.
+#[derive(Clone, Copy, Debug)]
+pub struct WandPixels<'a> {
+    pub area: Rect,
+    pub data: &'a [u8],
+    pub channels: usize,
+    pub alpha: Option<usize>,
+}
+
+impl<'a> WandPixels<'a> {
+    /// Straight 8-bit RGBA over `area`: what [`rgba8_image`] reads, as `w * h * 4` bytes.
+    pub fn rgba(area: Rect, data: &'a [u8]) -> Self {
+        Self { area, data, channels: 4, alpha: Some(3) }
+    }
+}
+
 /// Magic wand on 8-bit pixels: a scanline flood fill (or a global match) that only allocates a
 /// byte mark per pixel, then anti-aliases just the edges inside the touched bounding box.
 /// Matches [`magic_wand`] for 8-bit sources. `None` if the seed is outside `area`.
 pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32, contiguous: bool, anti_alias: bool) -> Option<Region> {
+    wand_region_within(img, area, seed, tolerance, contiguous, anti_alias, None)
+}
+
+/// [`wand_region`] whose contiguous fill only passes through pixels at least half selected in
+/// `within` (the current selection's coverage over `area`, row-major): Subtract and Intersect
+/// grow the region from the seed through the selection only (#11779). A seed outside it finds
+/// nothing. A global match (`contiguous` off) ignores `within`.
+pub fn wand_region_within(
+    img: &[[u8; 4]],
+    area: Rect,
+    seed: (i32, i32),
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    within: Option<&[f32]>,
+) -> Option<Region> {
+    wand_region_by(img, area, seed, tolerance, contiguous, anti_alias, within, ColorDistance::LargestChannel)
+}
+
+/// [`wand_region_within`] measuring how far a colour is from the clicked one with `distance`.
+#[allow(clippy::too_many_arguments)]
+pub fn wand_region_by(
+    img: &[[u8; 4]],
+    area: Rect,
+    seed: (i32, i32),
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    within: Option<&[f32]>,
+    distance: ColorDistance,
+) -> Option<Region> {
+    region_by_rule(img, area, seed, None, tolerance, contiguous, anti_alias, within, distance, MatchRule::Wand)
+}
+
+/// [`wand_region_within`] comparing every pixel against `reference` instead of the clicked pixel's
+/// own colour: the Magic Wand's Sample Size average (#11777). The image stays as it is, so in a
+/// global match (`contiguous` off) the clicked pixel is taken only when it is within Tolerance of
+/// `reference` too; a contiguous fill finds nothing when the clicked pixel is not.
+#[allow(clippy::too_many_arguments)]
+pub fn wand_region_with_reference(
+    img: &[[u8; 4]],
+    area: Rect,
+    seed: (i32, i32),
+    reference: [u8; 4],
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    within: Option<&[f32]>,
+) -> Option<Region> {
+    region_by_rule(img, area, seed, Some(reference), tolerance, contiguous, anti_alias, within, ColorDistance::LargestChannel, MatchRule::Wand)
+}
+
+/// Which Paint Bucket inputs use the measured visible-alpha class (#17733).
+#[derive(Clone, Copy)]
+pub(crate) enum BucketAlpha<'a> {
+    /// RGB/8 samples: all nonzero alpha values belong to one class.
+    Visible,
+    /// RGB/16: apply the measured rule only to alpha values on the 8-bit step lattice.
+    Stepped16(&'a Surface),
+    /// Unmeasured modes and depths retain their previous alpha band.
+    Band,
+    /// Transparency-locked fills of the RGB/8 and RGB/16 samples: the previous alpha band, since
+    /// #17733 did not measure a locked fill with a semi-transparent seed, and the measured rule
+    /// for two opaque colours (#17739), which the lock does not change.
+    Locked,
+}
+
+/// Whether a stored 16-bit alpha is an exact 8-bit step. Intermediate values were not measured
+/// for #17733, so a match involving one keeps the previous rule without allocating another image.
+fn alpha_on_8bit_step(surface: &Surface, x: i32, y: i32) -> bool {
+    ((surface.sample_channel(x, y, 3) * 65535.0).round() as u32).is_multiple_of(257)
+}
+
+/// Which pixels count as "similar" to the clicked one.
+#[derive(Clone, Copy)]
+enum MatchRule<'a> {
+    /// The Magic Wand / Magic Eraser rule: colour and alpha each within Tolerance, except that
+    /// two fully transparent pixels always match.
+    Wand,
+    /// The Paint Bucket rule, see [`wand_region_bucket`].
+    Bucket(BucketAlpha<'a>),
+}
+
+/// [`wand_region`] with the Paint Bucket's match rule (#12529, #17733).
+///
+/// A transparent seed matches only alpha-zero pixels, independently of their hidden colour.
+/// For measured RGB/8 and RGB/16 samples, a visible seed matches every nonzero-alpha pixel
+/// whose straight colour is within Tolerance. Alpha otherwise plays no part. The caller's
+/// `alpha` rule preserves the previous alpha band for inputs that were not measured.
+///
+/// Two opaque colours are measured by channel and by halved channel pair (#17739,
+/// [`ColorDistance::HalvedPairs`]) in the same RGB/8 and RGB/16 samples, locked or not; the other
+/// modes and depths keep the largest channel difference.
+pub(crate) fn wand_region_bucket(
+    img: &[[u8; 4]],
+    area: Rect,
+    seed: (i32, i32),
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    alpha: BucketAlpha<'_>,
+) -> Option<Region> {
+    let distance = match alpha {
+        BucketAlpha::Visible | BucketAlpha::Stepped16(_) | BucketAlpha::Locked => ColorDistance::HalvedPairs,
+        BucketAlpha::Band => ColorDistance::LargestChannel,
+    };
+    region_by_rule(img, area, seed, None, tolerance, contiguous, anti_alias, None, distance, MatchRule::Bucket(alpha))
+}
+
+/// [`wand_region_by`] over unclamped integer RGB levels and 8-bit alpha, as read by
+/// [`float_rgb_levels_image`] for 32-bit RGB documents (#18065).
+#[allow(clippy::too_many_arguments)]
+pub fn wand_region_levels_by(
+    img: &[[i32; 4]],
+    area: Rect,
+    seed: (i32, i32),
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    within: Option<&[f32]>,
+    distance: ColorDistance,
+) -> Option<Region> {
+    region_levels_by_rule(img.len(), |i| img[i], area, seed, None, tolerance, contiguous, anti_alias, within, distance, MatchRule::Wand)
+}
+
+#[allow(clippy::too_many_arguments)]
+fn region_by_rule(
+    img: &[[u8; 4]],
+    area: Rect,
+    seed: (i32, i32),
+    reference: Option<[u8; 4]>,
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    within: Option<&[f32]>,
+    distance: ColorDistance,
+    rule: MatchRule<'_>,
+) -> Option<Region> {
+    region_levels_by_rule(
+        img.len(),
+        |i| img[i].map(i32::from),
+        area,
+        seed,
+        reference.map(|r| r.map(i32::from)),
+        tolerance,
+        contiguous,
+        anti_alias,
+        within,
+        distance,
+        rule,
+    )
+}
+
+#[allow(clippy::too_many_arguments)]
+fn region_levels_by_rule(
+    len: usize,
+    px: impl Fn(usize) -> [i32; 4] + Sync,
+    area: Rect,
+    seed: (i32, i32),
+    reference: Option<[i32; 4]>,
+    tolerance: f32,
+    contiguous: bool,
+    anti_alias: bool,
+    within: Option<&[f32]>,
+    distance: ColorDistance,
+    rule: MatchRule<'_>,
+) -> Option<Region> {
     if !area.contains(seed.0, seed.1) {
         return None;
     }
     let (w, h) = (area.width() as usize, area.height() as usize);
-    if w.checked_mul(h).is_none_or(|n| n > img.len()) {
+    if w.checked_mul(h).is_none_or(|n| n > len) {
         return None;
     }
-    let target = img[(seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize];
+    let within = within.filter(|_| contiguous).filter(|m| m.len() >= w * h);
+    let inside = |i: usize| within.is_none_or(|m| m.get(i).is_some_and(|v| *v >= 0.5));
+    if !inside((seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize) {
+        return None;
+    }
+    let seed_px = px((seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize);
+    let target = reference.unwrap_or(seed_px);
     let tol = (tolerance + 1e-3).floor().max(0.0) as i32;
-    // Copying a selection can leave RGB under zero alpha. Those invisible colours must not
-    // split a transparent region into pieces, as if the copied source were still visible.
-    let similar = |p: [u8; 4]| (target[3] == 0 && p[3] == 0) || (0..4).all(|c| (p[c] as i32 - target[c] as i32).abs() <= tol);
+    // Only a visible RGB/16 seed on an exact 8-bit step can need candidate alpha reads.
+    let stepped_surface = match rule {
+        MatchRule::Bucket(BucketAlpha::Stepped16(surface)) if target[3] != 0 && alpha_on_8bit_step(surface, seed.0, seed.1) => Some(surface),
+        _ => None,
+    };
+    let similar = |i: usize| {
+        let p = px(i);
+        match rule {
+            MatchRule::Wand => {
+                (target[3] == 0 && p[3] == 0) || (distance.rgb_levels(p, target) <= tol && p[3].saturating_sub(target[3]).saturating_abs() <= tol)
+            }
+            MatchRule::Bucket(alpha) => {
+                let visible = p[3] != 0;
+                if target[3] == 0 {
+                    // Hidden colour does not split a transparent region.
+                    return !visible;
+                }
+                if matches!(alpha, BucketAlpha::Visible) {
+                    return visible && distance.rgb_levels(p, target) <= tol;
+                }
+                if (!visible && target[3] != 255) || distance.rgb_levels(p, target) > tol {
+                    return false;
+                }
+                let band = p[3].saturating_sub(target[3]).saturating_abs() <= tol || (target[3] != 255 && p[..3] == target[..3]);
+                // Read native alpha only when switching rules would change this pixel's match.
+                if band != visible && stepped_surface.is_some_and(|surface| alpha_on_8bit_step(surface, area.x0 + (i % w) as i32, area.y0 + (i / w) as i32)) {
+                    visible
+                } else {
+                    band
+                }
+            }
+        }
+    };
+    // A clicked pixel that is not similar to the reference starts no region. Without a separate
+    // reference it is the reference, so this holds for every rule.
+    if !similar((seed.1 - area.y0) as usize * w + (seed.0 - area.x0) as usize) {
+        return None;
+    }
     let mut marks = vec![0u8; w * h];
     let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0usize, 0usize);
     if contiguous {
@@ -279,10 +797,10 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
                 continue;
             }
             let (mut l, mut r) = (x, x);
-            while l > 0 && marks[row + l - 1] == 0 && similar(img[row + l - 1]) {
+            while l > 0 && marks[row + l - 1] == 0 && similar(row + l - 1) && inside(row + l - 1) {
                 l -= 1;
             }
-            while r + 1 < w && marks[row + r + 1] == 0 && similar(img[row + r + 1]) {
+            while r + 1 < w && marks[row + r + 1] == 0 && similar(row + r + 1) && inside(row + r + 1) {
                 r += 1;
             }
             marks[row + l..=row + r].fill(255);
@@ -294,7 +812,7 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
                 let nrow = ny * w;
                 let mut in_run = false;
                 for nx in l..=r {
-                    let ok = marks[nrow + nx] == 0 && similar(img[nrow + nx]);
+                    let ok = marks[nrow + nx] == 0 && similar(nrow + nx) && inside(nrow + nx);
                     if ok && !in_run {
                         stack.push((nx, ny));
                     }
@@ -306,7 +824,7 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
         let scan = |y: usize, row: &mut [u8]| -> Option<(usize, usize)> {
             let mut span: Option<(usize, usize)> = None;
             for (x, m) in row.iter_mut().enumerate() {
-                if similar(img[y * w + x]) {
+                if similar(y * w + x) {
                     *m = 255;
                     span = Some(span.map_or((x, x), |(a, _)| (a, x)));
                 }
@@ -342,25 +860,11 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
             let x = x0 + xx;
             let v = at(x, y);
             *o = v;
-            if !anti_alias {
-                continue;
-            }
-            // Same rule as `antialias`: edge pixels blend with their 3×3 neighbourhood; neighbours
-            // outside the area count as the pixel itself.
-            let mut sum = 0u32;
-            let mut edge = false;
-            for dy in -1i32..=1 {
-                for dx in -1i32..=1 {
-                    let (nx, ny) = (x as i32 + dx, y as i32 + dy);
-                    let n = if nx < 0 || ny < 0 || nx >= w as i32 || ny >= h as i32 { v } else { at(nx as usize, ny as usize) };
-                    edge |= n != v;
-                    sum += n as u32;
-                }
-            }
-            if edge {
-                let avg = sum as f32 / (9.0 * 255.0);
-                let f = if v > 127 { 0.5 + 0.5 * avg } else { 0.5 * avg };
-                *o = (f * 255.0).round() as u8;
+            // Same rule as `magic_wand`: the region stays fully selected; a pixel just outside
+            // it gets a fringe by how far its colour is past the tolerance.
+            if anti_alias && v == 0 && touches_region(x, y, w, h, |nx, ny| at(nx, ny) != 0) {
+                let p = px(y * w + x);
+                *o = fringe_coverage((distance.rgb_levels(p, target) - tol) as f32, p[3].min(target[3]) as f32);
             }
         }
     };
@@ -375,12 +879,220 @@ pub fn wand_region(img: &[[u8; 4]], area: Rect, seed: (i32, i32), tolerance: f32
     Some(Region { bbox, mask })
 }
 
+/// How [`wand_region_on`] matches pixels against the clicked one.
+#[derive(Clone, Copy, Debug)]
+pub struct WandMatch<'a> {
+    pub tolerance: f32,
+    pub contiguous: bool,
+    pub anti_alias: bool,
+    /// Whether a difference of exactly `tolerance` still matches.
+    pub bound: WandBound,
+    /// The selection's coverage over the area, which a contiguous fill stays inside (#11779).
+    pub within: Option<&'a [f32]>,
+    /// How an RGBA picture's colour difference is measured; other pictures compare each channel.
+    pub distance: ColorDistance,
+    /// The colour every pixel is compared against instead of the clicked pixel's, one level per
+    /// channel of the picture (the rest ignored): the Magic Wand's Sample Size average (#11777).
+    /// The clicked pixel must itself be within Tolerance of it, or the fill finds nothing.
+    pub reference: Option<[u8; MAX_WAND_CHANNELS]>,
+}
+
+impl WandMatch<'_> {
+    /// A plain match: no selection limit, the largest channel difference.
+    pub fn new(tolerance: f32, contiguous: bool, anti_alias: bool, bound: WandBound) -> Self {
+        Self { tolerance, contiguous, anti_alias, bound, within: None, distance: ColorDistance::LargestChannel, reference: None }
+    }
+}
+
+/// [`wand_region`] over any [`WandPixels`] with the Tolerance bound chosen: RGBA with
+/// [`WandBound::AtMost`] is [`wand_region`] itself; [`WandBound::Below`] is how the Magic Wand
+/// measures a document's own colour channels (#11785). `None` when the seed is outside the area
+/// or the picture is not something the wand can compare.
+///
+/// Why the document-channel comparison is exclusive at the bound: the reference measures Tolerance
+/// on the document's channels, finer than an 8-bit document stores them. Its Lab row (8-bit
+/// document, grey ramp of ten 40 px blocks 100, 105, … 145, click on the 100 block) says
+/// Tolerance 5 reaches only the 100 block and Tolerance 32 up to the 130 block, while this
+/// document stores Lightness 108, 113, 118, 124, … 153 (L\* / 100 × 255): steps of 0, 5, 10, 16,
+/// …, 31, 36 levels, of which 5 (5.2 unrounded) must not match at Tolerance 5 and 31 (30.6) must
+/// at Tolerance 32. The re-measured dither-free CMYK ramp (same issue, comment 6705983844) has
+/// largest ink steps of 7, 13, 19, 25, 31, 37 from the seed, and its two required cells —
+/// Tolerance 5 to x 100-140 and Tolerance 32 to x 100-340 — fall out either way, so the document
+/// channels share this one bound.
+pub fn wand_region_on(px: &WandPixels, seed: (i32, i32), how: &WandMatch) -> Option<Region> {
+    // RGBA under the inclusive bound is the RGB Magic Wand: it keeps the Magic Eraser's
+    // shared wand rule. A generic per-channel fill measured 1.2-1.6x slower on a
+    // full 24 MP contiguous fill (#11882 review), so only the document channels take it.
+    if px.channels == 4 && px.alpha == Some(3) && how.bound == WandBound::AtMost {
+        let (img, _) = px.data.as_chunks::<4>();
+        let reference = how.reference.map(|r| [r[0], r[1], r[2], r[3]]);
+        return region_by_rule(img, px.area, seed, reference, how.tolerance, how.contiguous, how.anti_alias, how.within, how.distance, MatchRule::Wand);
+    }
+    if !px.area.contains(seed.0, seed.1) || px.channels == 0 || px.channels > MAX_WAND_CHANNELS {
+        return None;
+    }
+    // One fill per channel count: the comparison runs per pixel over the canvas.
+    match px.channels {
+        1 => wand_fill::<1>(px, seed, how),
+        2 => wand_fill::<2>(px, seed, how),
+        3 => wand_fill::<3>(px, seed, how),
+        4 => wand_fill::<4>(px, seed, how),
+        _ => wand_fill::<5>(px, seed, how),
+    }
+}
+
+/// [`wand_region_on`] for `CH` stored channels per pixel, under the wand rule.
+fn wand_fill<const CH: usize>(px: &WandPixels, seed: (i32, i32), how: &WandMatch) -> Option<Region> {
+    let (contiguous, anti_alias) = (how.contiguous, how.anti_alias);
+    let (w, h) = (px.area.width() as usize, px.area.height() as usize);
+    if w.checked_mul(h).is_none_or(|n| n > px.data.len() / CH) {
+        return None;
+    }
+    let within = how.within.filter(|_| how.contiguous).filter(|m| m.len() >= w * h);
+    let inside = |i: usize| within.is_none_or(|m| m.get(i).is_some_and(|v| *v >= 0.5));
+    let seed_i = (seed.1 - px.area.y0) as usize * w + (seed.0 - px.area.x0) as usize;
+    if !inside(seed_i) {
+        return None;
+    }
+    let so = seed_i * CH;
+    let mut target = [0u8; CH];
+    match how.reference {
+        Some(r) => target.copy_from_slice(&r[..CH]),
+        None => target.copy_from_slice(px.data.get(so..so + CH)?),
+    }
+    let alpha = px.alpha.filter(|&a| a < CH);
+    let tol = wand_max_diff(how.tolerance, how.bound);
+    let rgba = CH == 4 && alpha == Some(3);
+    // How far pixel `i` is from the clicked one in colour (alpha left out), and the lower of the
+    // two opacities (0-255; 255 without an alpha channel).
+    let colour_diff = |i: usize| -> Option<(i32, f32)> {
+        let v = px.data.get(i * CH..i * CH + CH)?;
+        let d = if rgba {
+            how.distance.rgb([v[0], v[1], v[2], v[3]], [target[0], target[1], target[2], target[3]])
+        } else {
+            (0..CH).filter(|&c| Some(c) != alpha).map(|c| (v[c] as i32 - target[c] as i32).abs()).max().unwrap_or(0)
+        };
+        Some((d, alpha.map_or(255.0, |a| f32::from(v[a].min(target[a])))))
+    };
+    // Copying a selection can leave colour under zero alpha. Those invisible colours must not
+    // split a transparent region into pieces, as if the copied source were still visible.
+    let similar = |i: usize| -> bool {
+        let o = i * CH;
+        let Some(v) = px.data.get(o..o + CH) else { return false };
+        let d = colour_diff(i).map_or(i32::MAX, |(d, _)| d);
+        let alpha_ok = alpha.is_none_or(|a| (v[a] as i32 - target[a] as i32).abs() <= tol);
+        alpha.is_some_and(|a| target[a] == 0 && v[a] == 0) || (alpha_ok && d <= tol)
+    };
+    // A clicked pixel that is not similar to the reference starts no region. Without a separate
+    // reference it is the reference, so this only matters for Sample Size.
+    if !similar(seed_i) {
+        return None;
+    }
+    let mut marks = vec![0u8; w * h];
+    let (mut bx0, mut by0, mut bx1, mut by1) = (usize::MAX, usize::MAX, 0usize, 0usize);
+    if contiguous {
+        // Span fill: fill a run, then scan the rows above and below it for new seeds.
+        let mut stack = vec![((seed.0 - px.area.x0) as usize, (seed.1 - px.area.y0) as usize)];
+        while let Some((x, y)) = stack.pop() {
+            let row = y * w;
+            if marks[row + x] != 0 {
+                continue;
+            }
+            let (mut l, mut r) = (x, x);
+            while l > 0 && marks[row + l - 1] == 0 && similar(row + l - 1) && inside(row + l - 1) {
+                l -= 1;
+            }
+            while r + 1 < w && marks[row + r + 1] == 0 && similar(row + r + 1) && inside(row + r + 1) {
+                r += 1;
+            }
+            marks[row + l..=row + r].fill(255);
+            (bx0, bx1, by0, by1) = (bx0.min(l), bx1.max(r), by0.min(y), by1.max(y));
+            for ny in [y.wrapping_sub(1), y + 1] {
+                if ny >= h {
+                    continue;
+                }
+                let nrow = ny * w;
+                let mut in_run = false;
+                for nx in l..=r {
+                    let ok = marks[nrow + nx] == 0 && similar(nrow + nx) && inside(nrow + nx);
+                    if ok && !in_run {
+                        stack.push((nx, ny));
+                    }
+                    in_run = ok;
+                }
+            }
+        }
+    } else {
+        let scan = |y: usize, row: &mut [u8]| -> Option<(usize, usize)> {
+            let mut span: Option<(usize, usize)> = None;
+            for (x, m) in row.iter_mut().enumerate() {
+                if similar(y * w + x) {
+                    *m = 255;
+                    span = Some(span.map_or((x, x), |(a, _)| (a, x)));
+                }
+            }
+            span
+        };
+        #[cfg(not(target_arch = "wasm32"))]
+        let spans: Vec<Option<(usize, usize)>> = {
+            use rayon::prelude::*;
+            marks.par_chunks_mut(w).enumerate().map(|(y, row)| scan(y, row)).collect()
+        };
+        #[cfg(target_arch = "wasm32")]
+        let spans: Vec<Option<(usize, usize)>> = marks.chunks_mut(w).enumerate().map(|(y, row)| scan(y, row)).collect();
+        for (y, sp) in spans.iter().enumerate() {
+            if let Some((a, b)) = sp {
+                (bx0, bx1, by0, by1) = (bx0.min(*a), bx1.max(*b), by0.min(y), by1.max(y));
+            }
+        }
+    }
+    if bx0 == usize::MAX {
+        return None;
+    }
+    // One pixel of fringe for anti-aliasing, clamped to the area.
+    let pad = anti_alias as usize;
+    let (x0, y0) = (bx0.saturating_sub(pad), by0.saturating_sub(pad));
+    let (x1, y1) = ((bx1 + 1 + pad).min(w), (by1 + 1 + pad).min(h));
+    let bw = x1 - x0;
+    let at = |x: usize, y: usize| marks[y * w + x];
+    let mut mask = vec![0u8; bw * (y1 - y0)];
+    let fill_row = |yy: usize, out: &mut [u8]| {
+        let y = y0 + yy;
+        for (xx, o) in out.iter_mut().enumerate() {
+            let x = x0 + xx;
+            let v = at(x, y);
+            *o = v;
+            // Same rule as `magic_wand`: the region stays fully selected; a pixel just outside
+            // it gets a fringe by how far its colour is past the tolerance.
+            if anti_alias
+                && v == 0
+                && touches_region(x, y, w, h, |nx, ny| at(nx, ny) != 0)
+                && let Some((d, a)) = colour_diff(y * w + x)
+            {
+                *o = fringe_coverage((d - tol) as f32, a);
+            }
+        }
+    };
+    #[cfg(not(target_arch = "wasm32"))]
+    {
+        use rayon::prelude::*;
+        mask.par_chunks_mut(bw).enumerate().for_each(|(yy, row)| fill_row(yy, row));
+    }
+    #[cfg(target_arch = "wasm32")]
+    mask.chunks_mut(bw).enumerate().for_each(|(yy, row)| fill_row(yy, row));
+    let bbox = Rect::new(px.area.x0 + x0 as i32, px.area.y0 + y0 as i32, px.area.x0 + x1 as i32, px.area.y0 + y1 as i32);
+    Some(Region { bbox, mask })
+}
+
 /// Combines a [`Region`] with the current selection, touching only the region's box (outside it
 /// the new mask is zero). Returns `None` when nothing remains selected.
 pub fn combine_region(old: Option<&Surface>, new: Option<&Region>, mode: SelectionMode) -> Option<Surface> {
     let empty = Region { bbox: Rect::EMPTY, mask: Vec::new() };
     let new = new.unwrap_or(&empty);
     let b = new.bbox;
+    if old.is_none_or(|s| s.format() == PixelFormat::GRAY8) {
+        return combine_mask::gray8_bytes(old, &new.mask, b, mode);
+    }
     let prev_u8 = |s: &Surface| -> Vec<u8> {
         let mut v = Vec::new();
         s.read_region_into(b, &mut v);
@@ -414,32 +1126,6 @@ pub fn combine_region(old: Option<&Surface>, new: Option<&Region>, mode: Selecti
             s.write_region(b, &out);
             s.prune();
             nonempty(s)
-        }
-    }
-}
-
-/// Softens hard mask edges: edge pixels become the 3×3 average.
-fn antialias(m: &mut [f32], w: usize, h: usize) {
-    let src = m.to_vec();
-    for y in 0..h {
-        for x in 0..w {
-            let i = y * w + x;
-            let mut sum = 0.0;
-            let mut cnt = 0.0;
-            let mut edge = false;
-            for dy in -1i32..=1 {
-                for dx in -1i32..=1 {
-                    let (xx, yy) = (x as i32 + dx, y as i32 + dy);
-                    let v = if xx < 0 || yy < 0 || xx >= w as i32 || yy >= h as i32 { src[i] } else { src[yy as usize * w + xx as usize] };
-                    edge |= v != src[i];
-                    sum += v;
-                    cnt += 1.0;
-                }
-            }
-            if edge {
-                // Keep selected pixels mostly selected, add a soft fringe.
-                m[i] = if src[i] > 0.5 { 0.5 + 0.5 * sum / cnt } else { 0.5 * sum / cnt };
-            }
         }
     }
 }
@@ -761,24 +1447,34 @@ pub fn tone_range(px: &[[f32; 4]], lo: f32, hi: f32, falloff: f32) -> Vec<f32> {
 }
 
 mod distance;
+#[cfg(test)]
+mod ellipse_aa_edge_tests;
+#[cfg(test)]
+mod feather_subpixel_radius_tests;
+
+mod inverse;
+mod lasso;
 mod marquee;
+mod morphology;
+#[cfg(test)]
+mod wand_antialias_tests;
 
 pub use distance::edt;
-pub use marquee::{combine_surfaces, ellipse_surface};
+pub use inverse::inverse_surface;
+pub(crate) use lasso::clip_segment;
+pub use lasso::{MAX_PAINTED_TILES, polygon_edge_tiles, polygon_surface};
+pub use marquee::{combine_sparse, combine_surfaces, ellipse_surface};
 
 /// Grows the selection by `r` pixels.
+/// Invalid dimensions or nonfinite/negative radii return an empty buffer.
 pub fn expand(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    let inside: Vec<bool> = m.iter().map(|v| *v >= 0.5).collect();
-    let d = edt(&inside, w, h);
-    // A pixel whose centre is `d` away from the nearest selected centre is
-    // covered when d ≤ r (fractional radii give partial coverage).
-    m.iter().zip(d).map(|(v, d)| v.max((r + 1.0 - d).clamp(0.0, 1.0))).collect()
+    morphology::modify(m, w, h, r, morphology::Kind::Expand)
 }
 
 /// Shrinks the selection by `r` pixels.
+/// Invalid dimensions or nonfinite/negative radii return an empty buffer.
 pub fn contract(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    let inv: Vec<f32> = m.iter().map(|v| 1.0 - v).collect();
-    expand(&inv, w, h, r).into_iter().map(|v| 1.0 - v).collect()
+    morphology::modify(m, w, h, r, morphology::Kind::Contract)
 }
 
 /// Select › Modify › Border: a soft band `2r` wide centred on the selection edge, as in
@@ -787,14 +1483,9 @@ pub fn contract(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
 /// either side (measured on Photoshop 27.11, Border 4: 63, 127, 191, 255 | 255, 191, 127, 63
 /// across a straight edge, the same along the inside of a corner). It used to be a hard band
 /// `r` wide.
+/// Invalid dimensions or nonfinite/negative radii return an empty buffer.
 pub fn border(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
-    let inside: Vec<bool> = m.iter().map(|v| *v >= 0.5).collect();
-    let outside: Vec<bool> = inside.iter().map(|v| !v).collect();
-    let (to_inside, to_outside) = (edt(&inside, w, h), edt(&outside, w, h));
-    if r <= 0.0 || to_inside.len() != m.len() || to_outside.len() != m.len() {
-        return vec![0.0; m.len()];
-    }
-    inside.iter().zip(to_inside.iter().zip(&to_outside)).map(|(&sel, (&di, &dout))| (1.0 - ((if sel { dout } else { di }) - 1.0) / r).clamp(0.0, 1.0)).collect()
+    morphology::modify(m, w, h, r, morphology::Kind::Border)
 }
 
 /// Smooth: removes specks and rounds corners (box average of radius `round(r)`, edges
@@ -803,11 +1494,18 @@ pub fn smooth(m: &[f32], w: usize, h: usize, r: f32) -> Vec<f32> {
     crate::selection_blur::smooth(m, w, h, r)
 }
 
-/// Feather: Gaussian blur of the mask with sigma = radius, as in Photoshop (kernel truncated at 3σ, zero
-/// beyond the canvas). Parallel, confined to the selection's bounds, and independent of the
-/// radius (#211).
+/// Feather: Gaussian blur of the mask (kernel truncated at 3σ, zero beyond the canvas).
+/// Subpixel radii use the measured edge response. The work is parallel and confined to the
+/// selection bounds plus the kernel's reach.
 pub fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
     crate::selection_blur::feather(m, w, h, radius)
+}
+
+/// How far [`feather`] spreads, in pixels (`⌈3σ⌉`, or 0 when it changes nothing).
+/// Samples farther than this from every nonzero sample stay 0, so a working window grown by this
+/// much gives the same result as the whole canvas.
+pub fn feather_reach(radius: f32) -> usize {
+    crate::selection_blur::feather_reach(radius)
 }
 
 /// Anti-aliased polygon (even-odd) coverage over `area`: exact horizontal
@@ -815,13 +1513,23 @@ pub fn feather(m: &[f32], w: usize, h: usize, radius: f32) -> Vec<f32> {
 /// rows are filled in parallel, and each sub-row tests only the edges that
 /// cross it (an active edge list over the edges sorted by their top).
 pub fn polygon(points: &[(f32, f32)], area: Rect, anti_alias: bool) -> Vec<f32> {
+    polygon_window(points, area, area, anti_alias)
+}
+
+/// Rasterizes only `window` intersected with `canvas`, retaining the coordinate arithmetic of
+/// [`polygon`] over the whole canvas. Keeping that origin avoids rounding changes in fractional
+/// edge coverage when a feathered lasso uses a smaller working mask.
+pub fn polygon_window(points: &[(f32, f32)], canvas: Rect, window: Rect, anti_alias: bool) -> Vec<f32> {
+    let area = window.intersect(&canvas);
     let (w, h) = (area.width() as usize, area.height() as usize);
     let mut m = vec![0.0f32; w * h];
     if points.len() < 3 || w == 0 {
         return m;
     }
     let sub = if anti_alias { 4 } else { 1 };
-    let sample_y = |py: usize, s: usize| area.y0 as f32 + py as f32 + (s as f32 + 0.5) / sub as f32;
+    let dx = (i64::from(area.x0) - i64::from(canvas.x0)) as usize;
+    let dy = (i64::from(area.y0) - i64::from(canvas.y0)) as usize;
+    let sample_y = |py: usize, s: usize| canvas.y0 as f32 + (dy + py) as f32 + (s as f32 + 0.5) / sub as f32;
     // A sub-row at y crosses the edge a→b iff top <= y < bottom; horizontal and NaN edges
     // never cross one.
     struct Edge {
@@ -868,12 +1576,13 @@ pub fn polygon(points: &[(f32, f32)], area: Rect, anti_alias: bool) -> Vec<f32> 
                 xs.extend(active.iter().map(|&&Edge { a, b, .. }| a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0)));
                 xs.sort_by(|a, b| a.total_cmp(b));
                 for span in xs.as_chunks::<2>().0 {
-                    let (x0, x1) = ((span[0] - area.x0 as f32).max(0.0), (span[1] - area.x0 as f32).min(w as f32));
+                    let (x0, x1) = ((span[0] - canvas.x0 as f32).max(0.0), (span[1] - canvas.x0 as f32).min(canvas.width() as f32));
                     if x1 <= x0 {
                         continue;
                     }
-                    let (c0, c1) = (x0.floor() as usize, (x1.ceil() as usize).min(w));
+                    let (c0, c1) = ((x0.floor() as usize).saturating_sub(dx), (x1.ceil() as usize).saturating_sub(dx).min(w));
                     for (cx, v) in row.iter_mut().enumerate().take(c1).skip(c0) {
+                        let cx = cx + dx;
                         let cov = if anti_alias {
                             ((cx + 1) as f32).min(x1) - (cx as f32).max(x0)
                         } else {
@@ -892,669 +1601,193 @@ pub fn polygon(points: &[(f32, f32)], area: Rect, anti_alias: bool) -> Vec<f32> 
     m
 }
 
-#[cfg(test)]
-mod tests {
-    use super::*;
+/// Matches candidate colors against a set of selected colors within an $L_\\infty$
+/// tolerance per channel.
+///
+/// Rather than checking against a single 4D axis-aligned bounding box (which would
+/// falsely include intermediate colors when disparate hues like red and blue are selected),
+/// this indexes selected colors in a bounding-volume hierarchy (BVH). Candidate colors
+/// outside the expanded bounds of subtrees are pruned in $O(1)$ time. Fully transparent
+/// pixels (`a == 0`) match each other whatever their hidden RGB, as in [`magic_wand`].
+#[derive(Clone, Debug)]
+pub struct ColorMatcher {
+    has_transparent: bool,
+    tree: ColorBvh,
+    tol: f32,
+}
 
-    fn img(w: usize, h: usize, f: impl Fn(usize, usize) -> [f32; 4]) -> Vec<[f32; 4]> {
-        (0..h).flat_map(|y| (0..w).map(move |x| (x, y))).map(|(x, y)| f(x, y)).collect()
+#[derive(Clone, Debug)]
+struct ColorBvh {
+    points: Vec<[f32; 4]>,
+    nodes: Vec<ColorNode>,
+}
+
+#[derive(Clone, Debug)]
+enum ColorNode {
+    Leaf { start: usize, end: usize },
+    Branch { min: [f32; 4], max: [f32; 4], left: usize, right: usize },
+}
+
+impl ColorBvh {
+    fn build(mut points: Vec<[f32; 4]>) -> Result<Self, &'static str> {
+        let capacity = Self::node_count(points.len());
+        let mut nodes = Self::reserve_nodes(capacity)?;
+        if !points.is_empty() {
+            Self::build_nodes(&mut points, 0, &mut nodes);
+        }
+        Ok(Self { points, nodes })
     }
 
-    #[test]
-    fn wand_contiguous_vs_global() {
-        // Two separate red squares on white.
-        let px = img(20, 10, |x, _| if (2..6).contains(&x) || (12..16).contains(&x) { [1.0, 0.0, 0.0, 1.0] } else { [1.0; 4] });
-        let a = Rect::new(0, 0, 20, 10);
-        let c = magic_wand(&px, a, (3, 3), 10.0, true, false);
-        assert_eq!(c.iter().filter(|v| **v > 0.0).count(), 40);
-        let g = magic_wand(&px, a, (3, 3), 10.0, false, false);
-        assert_eq!(g.iter().filter(|v| **v > 0.0).count(), 80);
-        let aa = magic_wand(&px, a, (3, 3), 10.0, true, true);
-        assert!(aa[3 * 20 + 6] > 0.0 && aa[3 * 20 + 6] < 1.0);
-        assert!(magic_wand(&px, a, (50, 3), 10.0, true, false).iter().all(|v| *v == 0.0));
+    fn node_count(len: usize) -> usize {
+        if len == 0 {
+            0
+        } else if len <= 16 {
+            1
+        } else {
+            1 + Self::node_count(len / 2) + Self::node_count(len - len / 2)
+        }
     }
 
-    #[test]
-    fn wand_tolerance() {
-        let px = img(10, 1, |x, _| [x as f32 * 10.0 / 255.0, 0.0, 0.0, 1.0]);
-        let m = magic_wand(&px, Rect::new(0, 0, 10, 1), (0, 0), 25.0, true, false);
-        assert_eq!(m.iter().filter(|v| **v > 0.0).count(), 3);
+    fn reserve_nodes(capacity: usize) -> Result<Vec<ColorNode>, &'static str> {
+        let mut nodes = Vec::new();
+        nodes.try_reserve_exact(capacity).map_err(|_| "not enough memory to index selection colors")?;
+        Ok(nodes)
     }
 
-    #[test]
-    fn wand_ignores_hidden_rgb_only_when_both_pixels_are_fully_transparent() {
-        let area = Rect::new(0, 0, 6, 1);
-        let pixels = [[255, 0, 0, 0], [0, 255, 0, 0], [255, 0, 0, 128], [253, 0, 0, 128], [0, 0, 255, 0], [255, 0, 0, 255]];
-        let floats: Vec<_> = pixels.iter().map(|p| p.map(|v| f32::from(v) / 255.0)).collect();
-        for (seed, tolerance, contiguous, expected) in [
-            ((0, 0), 0.0, true, [1.0, 1.0, 0.0, 0.0, 0.0, 0.0]),
-            ((0, 0), 0.0, false, [1.0, 1.0, 0.0, 0.0, 1.0, 0.0]),
-            ((4, 0), 32.0, false, [1.0, 1.0, 0.0, 0.0, 1.0, 0.0]),
-            ((2, 0), 0.0, false, [0.0, 0.0, 1.0, 0.0, 0.0, 0.0]),
-            ((2, 0), 2.0, true, [0.0, 0.0, 1.0, 1.0, 0.0, 0.0]),
-            ((5, 0), 32.0, false, [0.0, 0.0, 0.0, 0.0, 0.0, 1.0]),
-        ] {
-            assert_eq!(magic_wand(&floats, area, seed, tolerance, contiguous, false), expected);
-            let region = wand_region(&pixels, area, seed, tolerance, contiguous, false).unwrap();
-            for (x, value) in expected.into_iter().enumerate() {
-                assert_eq!(region.at(x as i32, 0), value, "seed={seed:?}, tolerance={tolerance}, x={x}");
+    // Reserve the exact node count before recursion so pushes cannot allocate.
+    fn build_nodes(points: &mut [[f32; 4]], start: usize, nodes: &mut Vec<ColorNode>) -> usize {
+        if points.len() <= 16 {
+            let index = nodes.len();
+            nodes.push(ColorNode::Leaf { start, end: start + points.len() });
+            return index;
+        }
+        let (mut min, mut max) = ([f32::MAX; 4], [f32::MIN; 4]);
+        for p in points.iter() {
+            for c in 0..4 {
+                min[c] = min[c].min(p[c]);
+                max[c] = max[c].max(p[c]);
             }
         }
-        // Hidden RGB cannot introduce extra edges into the anti-aliased selection either.
-        let plain: Vec<_> = pixels.iter().map(|p| if p[3] == 0 { [0; 4] } else { *p }).collect();
-        for contiguous in [false, true] {
-            assert_eq!(wand_region(&pixels, area, (0, 0), 0.0, contiguous, true), wand_region(&plain, area, (0, 0), 0.0, contiguous, true));
-        }
-    }
-
-    #[test]
-    fn skin_tones_selects_skin_and_not_cream_or_white() {
-        let px = |rgb: [u8; 3]| [rgb[0], rgb[1], rgb[2]].map(|v| f32::from(v) / 255.0);
-        let rgba = |rgb: [u8; 3]| {
-            let [r, g, b] = px(rgb);
-            [r, g, b, 1.0]
-        };
-        // Skin in light and shadow, then a cream shirt, a near-white wall, blue denim and black.
-        let skin =
-            [[183, 119, 81], [177, 132, 93], [180, 121, 84], [120, 76, 52], [173, 107, 75], [255, 219, 172], [194, 140, 104], [141, 85, 36], [92, 51, 23]]
-                .map(rgba);
-        let m = skin_tones(&skin, 40.0);
-        assert!(m.iter().all(|&v| v > 0.95), "skin {m:?}");
-        let other = [[231, 225, 202], [252, 253, 247], [40, 60, 110], [5, 5, 5], [128, 128, 128], [220, 40, 40], [200, 160, 40]].map(rgba);
-        let m = skin_tones(&other, 40.0);
-        assert!(m.iter().all(|&v| v < 0.05), "not skin {m:?}");
-        // Fuzziness widens the region; transparent pixels are never selected.
-        let pale = [rgba([230, 215, 200])];
-        assert!(skin_tones(&pale, 200.0)[0] > skin_tones(&pale, 0.0)[0]);
-        assert_eq!(skin_tones(&[[0.7, 0.45, 0.3, 0.0]], 40.0), vec![0.0]);
-    }
-
-    #[test]
-    fn color_range_falloff() {
-        let px = vec![[1.0, 0.0, 0.0, 1.0], [0.9, 0.0, 0.0, 1.0], [0.0, 0.0, 1.0, 1.0], [1.0, 0.0, 0.0, 0.0]];
-        let m = color_range(&px, [1.0, 0.0, 0.0], 40.0);
-        assert_eq!(m[0], 1.0);
-        assert!(m[1] > 0.3 && m[1] < 1.0);
-        assert_eq!(m[2], 0.0);
-        assert_eq!(m[3], 0.0);
-    }
-
-    #[test]
-    fn color_range_several_samples_and_localized() {
-        let red = [1.0, 0.0, 0.0, 1.0];
-        let blue = [0.0, 0.0, 1.0, 1.0];
-        let green = [0.0, 1.0, 0.0, 1.0];
-        // 4 × 1: red, blue, green, red.
-        let px = vec![red, blue, green, red];
-        let s = |c: [f32; 4], at: Option<(f32, f32)>| RangeSample { color: [c[0], c[1], c[2]], at };
-        let m = color_range_samples(&px, 4, &[s(red, None), s(blue, None)], 10.0, None);
-        assert_eq!(m, vec![1.0, 1.0, 0.0, 1.0]);
-        // One sample is exactly the single-colour Color Range.
-        assert_eq!(color_range_samples(&px, 4, &[s(red, None)], 40.0, None), color_range(&px, [1.0, 0.0, 0.0], 40.0));
-        // Localized at x = 0 with a 2 px range: the far red pixel (x = 3) drops out, x = 1 would be half.
-        let m = color_range_samples(&px, 4, &[s(red, Some((0.0, 0.0)))], 10.0, Some(2.0));
-        assert_eq!(m, vec![1.0, 0.0, 0.0, 0.0]);
-        let reds = vec![red; 4];
-        let m = color_range_samples(&reds, 4, &[s(red, Some((0.0, 0.0)))], 10.0, Some(2.0));
-        assert_eq!(m, vec![1.0, 0.5, 0.0, 0.0]);
-        // No samples: nothing selected.
-        assert!(color_range_samples(&px, 4, &[], 10.0, None).iter().all(|v| *v == 0.0));
-    }
-
-    /// Photoshop 2024's own Color Range coverage around the sample Lab (60, 25, 19.9961), read
-    /// from its selections on a 16-bit Lab document: (Lab in Photoshop's internal scale, where
-    /// a/b = (v16 − 32768)/256, fuzziness, coverage).
-    const PHOTOSHOP_COVERAGE: &[([f32; 3], f32, f32)] = &[
-        ([61.9989, 25.5977, 20.5742], 40.0, 0.9686),
-        ([64.9989, 25.5977, 20.5742], 40.0, 0.7961),
-        ([67.9988, 25.5977, 20.5742], 40.0, 0.4824),
-        ([71.9997, 25.5977, 20.5742], 40.0, 0.1098),
-        ([79.9985, 25.5977, 20.5742], 40.0, 0.0),
-        ([71.9997, 25.5977, 20.5742], 100.0, 0.8118),
-        ([79.9985, 25.5977, 20.5742], 100.0, 0.4824),
-        ([60.0, 13.5508, 20.5742], 40.0, 0.0432),
-        ([60.0, 19.5742, 20.5742], 40.0, 0.6706),
-        ([60.0, 22.582, 20.5742], 40.0, 0.9333),
-        ([60.0, 28.6055, 20.5742], 40.0, 0.8549),
-        ([60.0, 31.6211, 20.5742], 40.0, 0.5098),
-        ([60.0, 37.6445, 20.5742], 40.0, 0.0078),
-        ([60.0, 13.5508, 20.5742], 100.0, 0.7647),
-        ([60.0, 37.6445, 20.5742], 100.0, 0.7137),
-        ([60.0, 25.5977, 10.5352], 40.0, 0.1725),
-        ([60.0, 25.5977, 16.5586], 40.0, 0.8667),
-        ([60.0, 25.5977, 24.5898], 40.0, 0.7647),
-        ([60.0, 25.5977, 30.6133], 40.0, 0.0863),
-        ([60.0, 25.5977, 10.5352], 100.0, 0.8392),
-        ([60.0, 25.5977, 30.6133], 100.0, 0.8),
-    ];
-
-    #[test]
-    fn lab_range_matches_photoshop() {
-        let r = LabRange::point([60.0, 25.0, 19.9961]);
-        for &(lab, fz, ps) in PHOTOSHOP_COVERAGE {
-            let got = lab_range_coverage(lab, &r, fz);
-            assert!((got - ps).abs() <= 2.0 / 255.0, "{lab:?} at fuzziness {fz}: {got} vs Photoshop {ps}");
-        }
-        // Lightness is three times as forgiving as hue: the same 6-unit step along L and along a.
-        assert!(lab_range_coverage([66.0, 25.0, 20.0], &r, 40.0) > lab_range_coverage([60.0, 31.0, 20.0], &r, 40.0));
-        // The sampled colour itself is always fully selected.
-        for fz in [1.0, 10.0, 40.0] {
-            assert_eq!(lab_range_coverage([60.0, 25.0, 19.9961], &r, fz), 1.0);
-        }
-        assert_eq!(quantize_lab8([60.1, 25.4, -19.6]), [(153.0f32 / 2.55), 25.0, -20.0]);
-    }
-
-    #[test]
-    fn lab_range_box_and_edges() {
-        let r = LabRange::spanning(&[[50.0, 10.0, 0.0], [60.0, 20.0, 5.0]]).unwrap();
-        assert_eq!(r, LabRange { lo: [50.0, 10.0, 0.0], hi: [60.0, 20.0, 5.0] });
-        assert!(LabRange::spanning(&[]).is_none());
-        // Everything inside the box is fully selected, whatever the fuzziness.
-        for fz in [1.0, 40.0, 200.0] {
-            assert_eq!(lab_range_coverage([55.0, 15.0, 2.0], &r, fz), 1.0);
-        }
-        // Coverage falls off outside it and is gone a fuzziness away.
-        let near = lab_range_coverage([55.0, 22.0, 2.0], &r, 40.0);
-        assert!(near > 0.0 && near < 1.0, "{near}");
-        assert_eq!(lab_range_coverage([55.0, 40.0, 2.0], &r, 40.0), 0.0);
-        // Fuzziness 0: exact colours only.
-        let p = LabRange::point([50.0, 10.0, -5.0]);
-        assert_eq!(lab_range_coverage([50.0, 10.0, -5.0], &p, 0.0), 1.0);
-        assert_eq!(lab_range_coverage([50.0, 11.0, -5.0], &p, 0.0), 0.0);
-        // Hostile numbers never panic and never select.
-        for v in [f32::NAN, f32::INFINITY, -f32::INFINITY] {
-            for fz in [v, 40.0] {
-                let k = lab_range_coverage([v, 0.0, 0.0], &p, fz);
-                assert!((0.0..=1.0).contains(&k), "{k}");
+        let mut axis = 0;
+        for c in 1..4 {
+            if max[c] - min[c] > max[axis] - min[axis] {
+                axis = c;
             }
         }
+        let mid = points.len() / 2;
+        points.select_nth_unstable_by(mid, |a, b| a[axis].total_cmp(&b[axis]));
+        let (left_points, right_points) = points.split_at_mut(mid);
+        let left = Self::build_nodes(left_points, start, nodes);
+        let right = Self::build_nodes(right_points, start + mid, nodes);
+        let index = nodes.len();
+        nodes.push(ColorNode::Branch { min, max, left, right });
+        index
     }
 
-    /// Boxes Photoshop 2024's Color Range dialog returned after Subtract from Sample, at
-    /// fuzziness 40 unless noted: (lo, hi, subtracted value, fuzziness, new lo, new hi) on one axis.
-    const PHOTOSHOP_SUBTRACT_A: &[(f32, f32, f32, f32, f32, f32)] = &[
-        (0.0, 20.0, 5.0, 40.0, 5.0, 20.0),
-        (0.0, 20.0, 10.0, 40.0, 0.0, 10.0),
-        (0.0, 20.0, 15.0, 40.0, 0.0, 15.0),
-        (0.0, 20.0, 0.0, 40.0, 2.68, 20.0),
-        (0.0, 20.0, -2.0, 40.0, 0.68, 20.0),
-        (0.0, 20.0, -3.0, 40.0, 2.36, 20.0),
-        (0.0, 20.0, -8.0, 40.0, 0.04, 20.0),
-        (0.0, 20.0, -11.0, 40.0, 2.4, 20.0),
-        (0.0, 20.0, -13.0, 40.0, 0.4, 20.0),
-        (0.0, 20.0, -14.0, 40.0, 0.0, 20.0),
-        (0.0, 20.0, 20.0, 40.0, 0.0, 17.32),
-        (0.0, 20.0, 23.0, 40.0, 0.0, 17.64),
-        (0.0, 20.0, 33.0, 40.0, 0.0, 19.6),
-        (0.0, 20.0, 0.0, 80.0, 5.35, 20.0),
-        (0.0, 20.0, -12.0, 80.0, 4.05, 20.0),
-        (0.0, 20.0, -22.0, 80.0, 4.76, 20.0),
-        (0.0, 20.0, -30.0, 80.0, 0.0, 20.0),
-        (0.0, 6.0, 4.0, 40.0, 0.0, 4.0),
-        (0.0, 2.0, 0.0, 40.0, 2.0, 2.0),
-        (0.0, 2.0, 3.0, 40.0, 0.0, 0.32),
-    ];
-
-    #[test]
-    fn subtract_reshapes_the_box_like_photoshop() {
-        for &(lo, hi, m, fz, want_lo, want_hi) in PHOTOSHOP_SUBTRACT_A {
-            let r = LabRange { lo: [50.0, lo, 0.0], hi: [50.0, hi, 0.0] }.subtract(&[50.0, m, 0.0], fz);
-            assert!(
-                (r.lo[1] - want_lo).abs() < 0.03 && (r.hi[1] - want_hi).abs() < 0.03,
-                "a [{lo}, {hi}] − {m} at {fz}: [{}, {}] vs Photoshop [{want_lo}, {want_hi}]",
-                r.lo[1],
-                r.hi[1]
-            );
-        }
-        // Lightness (box 40–60, fuzziness 40): Photoshop gave 43.14, 41.17, 40.79 and 45.1.
-        for (m, want) in [(40.0, 43.14), (34.902, 41.17), (25.098, 40.79), (45.098, 45.1)] {
-            let r = LabRange { lo: [40.0, 0.0, 0.0], hi: [60.0, 0.0, 0.0] }.subtract(&[m, 0.0, 0.0], 40.0);
-            assert!((r.lo[0] - want).abs() < 0.05, "L − {m}: {} vs Photoshop {want}", r.lo[0]);
-        }
-        // All three axes at once (Photoshop: two samples, then one colour outside the box).
-        let r = LabRange { lo: [53.58, 0.0, 0.0], hi: [59.05, 30.56, 25.03] }.subtract(&[53.33, -28.71, 36.45], 40.0);
-        let want = LabRange { lo: [56.47, 0.0, 0.0], hi: [59.05, 30.56, 23.05] };
-        for k in 0..3 {
-            assert!((r.lo[k] - want.lo[k]).abs() < 0.05 && (r.hi[k] - want.hi[k]).abs() < 0.05, "{r:?} vs {want:?}");
-        }
-        // A single sample can't be subtracted from itself; hostile numbers change nothing.
-        let p = LabRange::point([50.0, 10.0, 10.0]);
-        assert_eq!(p.subtract(&[50.0, 10.0, 10.0], 40.0), p);
-        assert_eq!(p.subtract(&[f32::NAN, f32::INFINITY, -f32::INFINITY], f32::NAN), p);
-        assert_eq!(LabRange::spanning(&[[50.0, 0.0, 0.0]]).unwrap().grow(&[60.0, -5.0, 3.0]), LabRange { lo: [50.0, -5.0, 0.0], hi: [60.0, 0.0, 3.0] });
-    }
-
-    #[test]
-    fn eight_bit_grid_steps_are_uneven_like_photoshop() {
-        let r = LabRange::point([50.0, 10.0, -20.0]);
-        // The sampled colour itself is fully selected at any fuzziness.
-        for fz in [1.0, 5.0, 10.0, 40.0] {
-            assert_eq!(lab_range_coverage_8bit([50.0, 10.0, -20.0], &r, fz), 1.0);
-        }
-        // One step above on a counts as 1.5 units, one below as 0.5 (×3 weight): at fuzziness 40
-        // (width 40.16) that is t = 4.5/40.16 and 1.5/40.16.
-        let up = lab_range_coverage_8bit([50.0, 11.0, -20.0], &r, 40.0);
-        let down = lab_range_coverage_8bit([50.0, 9.0, -20.0], &r, 40.0);
-        let p = |d: f32| (((1.0 - 2.0 * (d / (40.0 * 256.0 / 255.0)).powi(2)) * 256.0).floor().min(255.0)) / 255.0;
-        assert_eq!((up, down), (p(4.5), p(1.5)));
-        assert!(down > up);
-        // Lightness has no such offset; the exact (non-8-bit) coverage is symmetric.
-        assert_eq!(lab_range_coverage_8bit([51.0, 10.0, -20.0], &r, 40.0), lab_range_coverage_8bit([49.0, 10.0, -20.0], &r, 40.0));
-        assert_eq!(lab_range_coverage([50.0, 11.0, -20.0], &r, 40.0), lab_range_coverage([50.0, 9.0, -20.0], &r, 40.0));
-        let px = [[50.0, 11.0, -20.0, 1.0], [50.0, 9.0, -20.0, 1.0]];
-        assert_eq!(color_range_lab(&px, 2, &r, 40.0, true, None), vec![up, down]);
-    }
-
-    #[test]
-    fn color_range_lab_alpha_and_localized() {
-        let r = LabRange::point([50.0, 0.0, 0.0]);
-        let px = img(10, 1, |x, _| [50.0, 0.0, 0.0, if x == 0 { 0.0 } else { 1.0 }]);
-        let m = color_range_lab(&px, 10, &r, 40.0, false, None);
-        assert_eq!(m[0], 0.0, "transparent pixels are never selected");
-        assert!(m[1..].iter().all(|v| *v > 0.9));
-        let at = [(1.0, 0.0)];
-        let l = color_range_lab(&px, 10, &r, 40.0, false, Some((4.0, &at)));
-        assert!(l[1] > l[3] && l[3] > 0.0 && l[6] == 0.0, "{l:?}");
-        // No positions: localized clusters have nothing to centre on and change nothing.
-        assert_eq!(color_range_lab(&px, 10, &r, 40.0, false, Some((4.0, &[]))), m);
-        assert!(color_range_lab(&[], 0, &r, 40.0, false, None).is_empty());
-    }
-
-    #[test]
-    fn hue_families() {
-        let px = vec![
-            [1.0, 0.0, 0.0, 1.0], // red
-            [1.0, 0.5, 0.0, 1.0], // orange: between red and yellow
-            [0.5, 0.5, 0.5, 1.0], // grey
-            [1.0, 0.5, 0.5, 1.0], // pink: a muted red
-            [0.0, 0.0, 1.0, 1.0], // blue
-            [1.0, 0.0, 0.0, 0.0], // transparent
-        ];
-        let reds = hue_range(&px, 0.0);
-        assert_eq!(reds[0], 1.0);
-        assert!((reds[1] - 0.5).abs() < 1e-5);
-        assert_eq!(reds[2], 0.0);
-        assert!((reds[3] - 0.5).abs() < 1e-5);
-        assert_eq!(reds[4], 0.0);
-        assert_eq!(reds[5], 0.0);
-        let yellows = hue_range(&px, 60.0);
-        assert!((yellows[1] - 0.5).abs() < 1e-5);
-        assert_eq!(hue_range(&px, 240.0)[4], 1.0);
-        // Magentas wrap around 360°.
-        assert_eq!(hue_range(&[[1.0, 0.0, 1.0, 1.0]], 300.0)[0], 1.0);
-        assert!((hue_range(&[[1.0, 0.0, 0.5, 1.0]], 300.0)[0] - 0.5).abs() < 1e-5);
-    }
-
-    #[test]
-    fn hue_families_weigh_dark_colours_like_photoshop() {
-        // Photoshop 2025's Blues on an 8-bit sRGB document (selection levels 0..255, #5243): the
-        // muted navy #3d3f54, a dark blue (0, 0, 84) and a mid blue (61, 61, 153).
-        let c = |r: u8, g: u8, b: u8| [f32::from(r) / 255.0, f32::from(g) / 255.0, f32::from(b) / 255.0, 1.0];
-        let blues = hue_range(&[c(0x3d, 0x3f, 0x54), c(0, 0, 84), c(61, 61, 153)], 240.0);
-        for (got, want) in blues.iter().zip([35.0, 140.0, 129.0]) {
-            assert!((got * 255.0 - want).abs() <= 1.0, "{} vs Photoshop {want}", got * 255.0);
-        }
-    }
-
-    #[test]
-    fn tonal_ranges() {
-        let g = |v: f32| [v / 255.0, v / 255.0, v / 255.0, 1.0];
-        let px = vec![g(0.0), g(60.0), g(75.0), g(128.0), g(200.0), g(255.0)];
-        let near = |a: &[f32], b: &[f32]| a.iter().zip(b).all(|(x, y)| (x - y).abs() < 1e-4);
-        // Shadows up to 65, fading over 20 levels.
-        let sh = tone_range(&px, 0.0, 65.0, 20.0);
-        assert!(near(&sh, &[1.0, 1.0, 0.5, 0.0, 0.0, 0.0]), "{sh:?}");
-        // Highlights from 190.
-        let h = tone_range(&px, 190.0, 255.0, 20.0);
-        assert!(near(&h, &[0.0, 0.0, 0.0, 0.0, 1.0, 1.0]), "{h:?}");
-        // Midtones 105..150.
-        let m = tone_range(&px, 105.0, 150.0, 20.0);
-        assert!(near(&m, &[0.0, 0.0, 0.0, 1.0, 0.0, 0.0]), "{m:?}");
-    }
-
-    fn square(w: usize, h: usize) -> Vec<f32> {
-        (0..w * h).map(|i| if (5..15).contains(&(i % w)) && (5..15).contains(&(i / w)) { 1.0 } else { 0.0 }).collect()
-    }
-
-    #[test]
-    fn expand_contract_border() {
-        let m = square(20, 20);
-        let e = expand(&m, 20, 20, 2.0);
-        assert_eq!(e[10 * 20 + 3], 1.0);
-        assert_eq!(e[10 * 20 + 2], 0.0);
-        let c = contract(&m, 20, 20, 2.0);
-        assert_eq!(c[10 * 20 + 6], 0.0);
-        assert_eq!(c[10 * 20 + 7], 1.0);
-        let b = border(&m, 20, 20, 4.0);
-        assert_eq!(b[10 * 20 + 10], 0.0);
-        assert!(b[10 * 20 + 5] > 0.5 && b[10 * 20 + 4] > 0.5);
-    }
-
-    /// Photoshop 27.11, measured: a 32×32 rectangle at (16,16) in 64×64, Select › Modify ›
-    /// Border 4 px, filled white. Row y = 32 for x = 8..=24, and the diagonal (16,16)..(24,24).
-    #[test]
-    fn border_matches_photoshop() {
-        let (w, h) = (64, 64);
-        let m: Vec<f32> = (0..w * h).map(|i| if (16..48).contains(&(i % w)) && (16..48).contains(&(i / w)) { 1.0 } else { 0.0 }).collect();
-        let b = border(&m, w, h, 4.0);
-        let v = |x: usize, y: usize| (b[y * w + x] * 255.0).round() as i32;
-        let row: Vec<i32> = (8..=24).map(|x| v(x, 32)).collect();
-        let diag: Vec<i32> = (16..=24).map(|d| v(d, d)).collect();
-        let near = |got: &[i32], want: &[i32]| got.iter().zip(want).all(|(g, w)| (g - w).abs() <= 1);
-        let want_row = [0, 0, 0, 0, 63, 127, 191, 255, 255, 191, 127, 63, 0, 0, 0, 0, 0];
-        assert!(near(&row, &want_row), "{row:?}");
-        assert!(near(&diag, &[255, 191, 127, 63, 0, 0, 0, 0, 0]), "{diag:?}");
-    }
-
-    #[test]
-    fn smooth_removes_specks_and_feather_softens() {
-        let mut m = square(20, 20);
-        m[2 * 20 + 2] = 1.0;
-        let s = smooth(&m, 20, 20, 1.0);
-        assert_eq!(s[2 * 20 + 2], 0.0);
-        assert_eq!(s[10 * 20 + 10], 1.0);
-        // Radius 2 (σ 2) keeps the blur inside the 20×20 canvas, so no coverage is lost.
-        let f = feather(&square(20, 20), 20, 20, 2.0);
-        let edge = f[10 * 20 + 5];
-        assert!(edge > 0.3 && edge < 0.8, "{edge}");
-        let sum: f32 = f.iter().sum();
-        assert!((sum - 100.0).abs() < 1.0);
-    }
-
-    #[test]
-    fn polygon_area_and_aa() {
-        let a = Rect::new(0, 0, 20, 20);
-        let sq = polygon(&[(2.0, 2.0), (12.0, 2.0), (12.0, 12.0), (2.0, 12.0)], a, true);
-        let area: f32 = sq.iter().sum();
-        assert!((area - 100.0).abs() < 1e-3, "{area}");
-        let tri = polygon(&[(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)], a, true);
-        let area: f32 = tri.iter().sum();
-        assert!((area - 50.0).abs() < 1.0, "{area}");
-        assert!(tri.iter().any(|v| *v > 0.0 && *v < 1.0));
-        let hard = polygon(&[(0.0, 0.0), (10.0, 0.0), (0.0, 10.0)], a, false);
-        assert!(hard.iter().all(|v| *v == 0.0 || *v == 1.0));
-        assert!(polygon(&[(0.0, 0.0), (1.0, 1.0)], a, true).iter().all(|v| *v == 0.0));
-    }
-
-    /// The previous polygon fill (every edge tested on every sub-row), kept as the oracle.
-    fn old_polygon(points: &[(f32, f32)], area: Rect, anti_alias: bool) -> Vec<f32> {
-        let (w, h) = (area.width() as usize, area.height() as usize);
-        let mut m = vec![0.0f32; w * h];
-        if points.len() < 3 {
-            return m;
-        }
-        let sub = if anti_alias { 4 } else { 1 };
-        let mut xs: Vec<f32> = Vec::new();
-        for py in 0..h {
-            for s in 0..sub {
-                let y = area.y0 as f32 + py as f32 + (s as f32 + 0.5) / sub as f32;
-                xs.clear();
-                for i in 0..points.len() {
-                    let (a, b) = (points[i], points[(i + 1) % points.len()]);
-                    if (a.1 <= y && b.1 > y) || (b.1 <= y && a.1 > y) {
-                        xs.push(a.0 + (y - a.1) / (b.1 - a.1) * (b.0 - a.0));
+    fn matches_node(&self, index: usize, q: &[f32; 4], tol: f32) -> bool {
+        match self.nodes.get(index) {
+            Some(ColorNode::Leaf { start, end }) => {
+                self.points.get(*start..*end).is_some_and(|pts| pts.iter().any(|p| (0..4).all(|c| (q[c] - p[c]).abs() <= tol + 1e-6)))
+            }
+            Some(ColorNode::Branch { min, max, left, right }) => {
+                for c in 0..4 {
+                    let d = if q[c] < min[c] {
+                        min[c] - q[c]
+                    } else if q[c] > max[c] {
+                        q[c] - max[c]
+                    } else {
+                        0.0
+                    };
+                    if d > tol + 1e-6 {
+                        return false;
                     }
                 }
-                xs.sort_by(|a, b| a.total_cmp(b));
-                for span in xs.as_chunks::<2>().0 {
-                    let (x0, x1) = ((span[0] - area.x0 as f32).max(0.0), (span[1] - area.x0 as f32).min(w as f32));
-                    if x1 <= x0 {
-                        continue;
-                    }
-                    let (c0, c1) = (x0.floor() as usize, (x1.ceil() as usize).min(w));
-                    for cx in c0..c1 {
-                        let cov = if anti_alias {
-                            ((cx + 1) as f32).min(x1) - (cx as f32).max(x0)
-                        } else {
-                            let c = cx as f32 + 0.5;
-                            if c >= x0 && c < x1 { 1.0 } else { 0.0 }
-                        };
-                        m[py * w + cx] += cov.max(0.0) / sub as f32;
-                    }
-                }
+                self.matches_node(*left, q, tol) || self.matches_node(*right, q, tol)
             }
-        }
-        for v in &mut m {
-            *v = v.min(1.0);
-        }
-        m
-    }
-
-    #[test]
-    fn polygon_matches_the_every_edge_fill_bit_for_bit() {
-        let mut seed = 0x2545_f491_u32;
-        let mut rnd = move || {
-            seed ^= seed << 13;
-            seed ^= seed >> 17;
-            seed ^= seed << 5;
-            seed as f32 / u32::MAX as f32
-        };
-        // Taller than one 64-row band, offset, and a 1-pixel-wide area.
-        let areas = [Rect::new(0, 0, 90, 150), Rect::new(-13, 7, 60, 211), Rect::new(5, -40, 6, 30)];
-        let mut cases: Vec<Vec<(f32, f32)>> = vec![
-            // Self-intersecting star, horizontal edges, repeated points, collinear runs.
-            (0..11)
-                .map(|i| {
-                    let t = i as f32 * 4.0 * std::f32::consts::PI / 11.0;
-                    (40.0 + 35.0 * t.cos(), 80.0 + 70.0 * t.sin())
-                })
-                .collect(),
-            vec![(10.0, 10.0), (50.0, 10.0), (50.0, 10.0), (50.0, 60.0), (30.0, 60.0), (30.0, 30.0), (10.0, 30.0)],
-            vec![(0.0, 0.0), (20.0, 0.0), (40.0, 0.0), (40.0, 0.0), (0.0, 0.0)],
-            // Vertices on the sub-row centres and the pixel edges.
-            vec![(3.125, 2.375), (70.5, 2.375), (70.875, 140.625), (3.0, 140.0), (35.0, 64.0), (35.0, 64.125)],
-            // Entirely outside, and straddling every side.
-            vec![(-500.0, -500.0), (-400.0, -500.0), (-450.0, -300.0)],
-            vec![(-80.0, -60.0), (300.0, 20.0), (60.0, 400.0)],
-            // Non-finite coordinates and a negative zero.
-            vec![(10.0, 10.0), (f32::NAN, 40.0), (60.0, 70.0), (20.0, f32::INFINITY), (-0.0, -0.0), (0.0, 0.0)],
-        ];
-        for n in [3, 7, 40, 400] {
-            for spread in [1.0, 2.0] {
-                cases.push((0..n).map(|_| (rnd() * 100.0 * spread - 50.0 * (spread - 1.0), rnd() * 220.0 * spread - 60.0 * spread)).collect());
-                // Lasso-like: a random walk snapped to quarter pixels.
-                let (mut x, mut y) = (45.0f32, 75.0f32);
-                cases.push(
-                    (0..n)
-                        .map(|_| {
-                            x = ((x + (rnd() - 0.5) * 12.0 * spread) * 4.0).round() / 4.0;
-                            y = ((y + (rnd() - 0.5) * 12.0 * spread) * 4.0).round() / 4.0;
-                            (x, y)
-                        })
-                        .collect(),
-                );
-            }
-        }
-        for pts in &cases {
-            for &area in &areas {
-                for aa in [true, false] {
-                    let (new, old) = (polygon(pts, area, aa), old_polygon(pts, area, aa));
-                    assert_eq!(new.len(), old.len());
-                    let diff = new.iter().zip(&old).position(|(a, b)| a.to_bits() != b.to_bits());
-                    assert!(diff.is_none(), "{pts:?} {area:?} aa={aa}: first difference at {diff:?}");
-                }
-            }
+            None => false,
         }
     }
 
-    #[test]
-    fn combine_modes() {
-        let a = Rect::new(0, 0, 4, 1);
-        let old = mask_to_surface(&[1.0, 1.0, 0.0, 0.0], a);
-        let new = [0.0, 1.0, 1.0, 0.0];
-        let v = |s: Option<Surface>| mask_from_surface(s.as_ref(), a);
-        assert_eq!(v(combine(Some(&old), &new, a, SelectionMode::Replace)), vec![0.0, 1.0, 1.0, 0.0]);
-        assert_eq!(v(combine(Some(&old), &new, a, SelectionMode::Add)), vec![1.0, 1.0, 1.0, 0.0]);
-        assert_eq!(v(combine(Some(&old), &new, a, SelectionMode::Subtract)), vec![1.0, 0.0, 0.0, 0.0]);
-        assert_eq!(v(combine(Some(&old), &new, a, SelectionMode::Intersect)), vec![0.0, 1.0, 0.0, 0.0]);
-        assert!(combine(Some(&old), &[1.0; 4], a, SelectionMode::Subtract).is_none());
-        assert_eq!(SelectionMode::parse("add"), SelectionMode::Add);
-    }
-
-    /// The previous (per-sample) conversions, kept as the oracle for the tiled fast paths.
-    fn old_mask_to_surface(m: &[f32], area: Rect) -> Surface {
-        let mut s = Surface::new(PixelFormat::GRAY8);
-        if !area.is_empty() {
-            s.write_region(area, m);
-        }
-        s.prune();
-        s
-    }
-
-    fn old_combine(old: Option<&Surface>, new: &[f32], area: Rect, mode: SelectionMode) -> Option<Surface> {
-        let mut prev = Vec::new();
-        match old {
-            Some(s) => s.read_region_into(area, &mut prev),
-            None => prev = vec![0.0; new.len()],
-        }
-        let q: Vec<f32> = new.iter().map(|v| (v.clamp(0.0, 1.0) * 255.0).round() / 255.0).collect();
-        let out: Vec<f32> = match mode {
-            SelectionMode::Replace => q,
-            SelectionMode::Add => prev.iter().zip(&q).map(|(a, b)| a.max(*b)).collect(),
-            SelectionMode::Subtract => prev.iter().zip(&q).map(|(a, b)| (a - b).max(0.0)).collect(),
-            SelectionMode::Intersect => prev.iter().zip(&q).map(|(a, b)| a.min(*b)).collect(),
-        };
-        let out: Vec<f32> = out.into_iter().map(|v| if v < 0.5 / 255.0 { 0.0 } else { v }).collect();
-        if out.iter().all(|v| *v <= 0.0) {
-            return None;
-        }
-        Some(old_mask_to_surface(&out, area))
-    }
-
-    #[test]
-    fn tiled_conversions_match_per_sample_ones() {
-        let mut rng = crate::photo_util::Rng(7);
-        let mut u = move || (rng.next() >> 11) as f32 / (1u64 << 53) as f32;
-        // Off-grid areas spanning several tiles, including negative origins.
-        // The last one holds whole tiles, which fully selected masks fill (shared tiles).
-        for area in
-            [Rect::new(0, 0, 300, 20), Rect::new(-37, 250, 530, 263), Rect::new(255, -3, 258, 600), Rect::new(5, 5, 6, 6), Rect::new(-37, -300, 530, 263)]
-        {
-            let n = area.width() as usize * area.height() as usize;
-            let old_m: Vec<f32> = (0..n).map(|i| if i % 97 < 40 { u() } else { 0.0 }).collect();
-            let old = old_mask_to_surface(&old_m, area);
-            let fast = mask_to_surface(&old_m, area);
-            assert_eq!(fast, old, "{area:?}");
-            let mut slow_read = Vec::new();
-            old.read_region_into(area, &mut slow_read);
-            assert_eq!(mask_from_surface(Some(&old), area), slow_read);
-            for kind in 0..4 {
-                let new: Vec<f32> = (0..n)
-                    .map(|i| match kind {
-                        0 => u() * 1.2 - 0.1,
-                        1 => {
-                            if i % 131 < 50 {
-                                1.0
-                            } else {
-                                0.0
-                            }
-                        }
-                        2 => 0.001,
-                        _ => f32::from(u8::from(i >= 1000)),
-                    })
-                    .collect();
-                for mode in [SelectionMode::Replace, SelectionMode::Add, SelectionMode::Subtract, SelectionMode::Intersect] {
-                    for prev in [None, Some(&old)] {
-                        assert_eq!(combine(prev, &new, area, mode), old_combine(prev, &new, area, mode), "{area:?} {kind} {mode:?}");
-                    }
-                }
-            }
-        }
-        // A short mask buffer reads as zeros instead of panicking.
-        let a = Rect::new(0, 0, 10, 10);
-        assert!(combine(None, &[1.0; 5], a, SelectionMode::Replace).is_some());
-        assert_eq!(mask_to_surface(&[], a).tile_count(), 0);
-        assert!(combine(None, &[], Rect::EMPTY, SelectionMode::Replace).is_none());
-    }
-
-    fn blobs(w: i32, h: i32) -> Vec<[u8; 4]> {
-        // Deterministic blotchy image with gradients and hard edges.
-        (0..w * h)
-            .map(|i| {
-                let (x, y) = (i % w, i / w);
-                let v = ((x * 7 + y * 3) % 23 + if (x / 5 + y / 4) % 3 == 0 { 120 } else { 0 }) as u8;
-                [v, v / 2, 255 - v, if x % 11 == 0 { 128 } else { 255 }]
-            })
-            .collect()
-    }
-
-    #[test]
-    fn magic_wand_rejects_incomplete_and_overflowing_pixel_inputs() {
-        let area = Rect::new(0, 0, 4, 4);
-        let short = vec![[255u8, 0, 0, 255]; 4];
-        let floats: Vec<[f32; 4]> = short.iter().map(|p| p.map(|v| f32::from(v) / 255.0)).collect();
-        assert_eq!(magic_wand(&floats, area, (1, 1), 0.0, true, false), Vec::<f32>::new());
-        assert_eq!(wand_region(&short, area, (1, 1), 0.0, true, false), None);
-
-        let huge = Rect::new(i32::MIN, i32::MIN, i32::MAX, i32::MAX);
-        assert!(magic_wand(&floats, huge, (0, 0), 0.0, false, false).is_empty());
-        assert_eq!(wand_region(&short, huge, (0, 0), 0.0, false, false), None);
-
-        let valid = Rect::new(0, 0, 2, 2);
-        assert_eq!(magic_wand(&floats, valid, (0, 0), 0.0, false, false), vec![1.0; 4]);
-        assert!(wand_region(&short, valid, (0, 0), 0.0, false, false).is_some());
-    }
-
-    #[test]
-    fn region_coverage_outside_a_short_mask_is_zero() {
-        let region = Region { bbox: Rect::new(-2, -3, 1, -1), mask: vec![255, 128] };
-        assert_eq!(region.at(-2, -3), 1.0);
-        assert!((region.at(-1, -3) - 128.0 / 255.0).abs() < 1e-6);
-        assert_eq!(region.at(0, -3), 0.0);
-        assert_eq!(region.at(-2, -2), 0.0);
-        assert_eq!(region.at(-3, -3), 0.0);
-
-        let extreme = Region { bbox: Rect::new(i32::MIN, i32::MIN, i32::MAX, i32::MAX), mask: vec![] };
-        assert_eq!(extreme.at(i32::MAX - 1, i32::MAX - 1), 0.0);
-        assert_eq!(extreme.at(i32::MIN, i32::MIN), 0.0);
-    }
-
-    #[test]
-    fn wand_region_matches_reference_magic_wand() {
-        let (w, h) = (37, 29);
-        let area = Rect::new(3, -2, 3 + w, -2 + h);
-        let img = blobs(w, h);
-        let f: Vec<[f32; 4]> = img.iter().map(|p| p.map(|v| v as f32 / 255.0)).collect();
-        for (seed, tol, contiguous, aa) in [
-            ((10, 5), 10.0, true, true),
-            ((10, 5), 10.0, true, false),
-            ((20, 20), 40.0, false, true),
-            ((4, -2), 0.0, true, true),
-            ((30, 10), 255.0, true, true),
-        ] {
-            let reference = magic_wand(&f, area, seed, tol, contiguous, aa);
-            let r = wand_region(&img, area, seed, tol, contiguous, aa).unwrap();
-            for y in area.y0..area.y1 {
-                for x in area.x0..area.x1 {
-                    let want = (reference[((y - area.y0) * w + x - area.x0) as usize] * 255.0).round();
-                    assert!((r.at(x, y) * 255.0 - want).abs() <= 1.0, "{seed:?} {tol} {contiguous} {aa} at {x},{y}: {} vs {want}", r.at(x, y) * 255.0);
-                }
-            }
-        }
-        assert!(wand_region(&img, area, (0, 0), 10.0, true, true).is_none());
-    }
-
-    #[test]
-    fn combine_region_matches_combine() {
-        let area = Rect::new(0, 0, 40, 30);
-        let mut old = Surface::new(PixelFormat::GRAY8);
-        old.fill_rect(Rect::new(5, 5, 25, 20), &[1.0]);
-        old.fill_rect(Rect::new(8, 8, 10, 10), &[0.4]);
-        let img = blobs(40, 30);
-        let region = wand_region(&img, area, (12, 12), 30.0, true, true).unwrap();
-        let full: Vec<f32> = (0..area.height()).flat_map(|y| (0..area.width()).map(move |x| (x, y))).map(|(x, y)| region.at(x as i32, y as i32)).collect();
-        for mode in [SelectionMode::Replace, SelectionMode::Add, SelectionMode::Subtract, SelectionMode::Intersect] {
-            let a = combine(Some(&old), &full, area, mode);
-            let b = combine_region(Some(&old), Some(&region), mode);
-            assert_eq!(a.is_some(), b.is_some(), "{mode:?}");
-            if let (Some(a), Some(b)) = (a, b) {
-                for y in 0..30 {
-                    for x in 0..40 {
-                        assert!((a.pixel(x, y)[0] - b.pixel(x, y)[0]).abs() < 1.5 / 255.0, "{mode:?} {x},{y}");
-                    }
-                }
-            }
-        }
-        assert!(combine_region(None, None, SelectionMode::Subtract).is_none());
+    fn matches(&self, q: &[f32; 4], tol: f32) -> bool {
+        self.nodes.len().checked_sub(1).is_some_and(|root| self.matches_node(root, q, tol))
     }
 }
+
+/// Bytes of memory the index is charged per distinct colour: the dedupe set entry and its
+/// table slack, the colour in the point list, and its share of the tree nodes. It is an
+/// approximate average, not a worst case: while the set rehashes or the point list doubles,
+/// the peak runs to roughly 70–90 bytes per colour.
+const COLOR_INDEX_BYTES: usize = 64;
+
+/// The most memory the index may be charged. It scales with the distinct colours rather than the
+/// canvas, so a noisy 24 MP photo, or a float document where every pixel is its own colour,
+/// still builds; it only keeps the index within the sampled pixels' own budget. On 32-bit
+/// (the web build) 1 GiB still admits every distinct colour of a 24 MP photo.
+const COLOR_INDEX_BUDGET: usize = if cfg!(target_pointer_width = "64") { 4 << 30 } else { 1 << 30 };
+
+impl ColorMatcher {
+    /// Creates a color matcher from selected RGBA colors and an $L_\\infty$ tolerance in $[0, 1]$.
+    pub fn new(selected_colors: impl IntoIterator<Item = [f32; 4]>, tol: f32) -> Result<Self, &'static str> {
+        Self::with_budget(selected_colors, tol, COLOR_INDEX_BUDGET)
+    }
+
+    // Bound the index by `budget` bytes, charged at `COLOR_INDEX_BYTES` per distinct colour, and
+    // fail without altering the selection.
+    fn with_budget(selected_colors: impl IntoIterator<Item = [f32; 4]>, tol: f32, budget: usize) -> Result<Self, &'static str> {
+        let limit = budget / COLOR_INDEX_BYTES;
+        let mut has_transparent = false;
+        let mut seen = std::collections::HashSet::new();
+        let mut opaque_or_semi = Vec::new();
+        for c in selected_colors {
+            // A transparent color also stays in the tree: a nearly transparent query is compared
+            // by its RGB and alpha like any other.
+            has_transparent |= c[3] == 0.0;
+            let norm = |x: f32| if x == 0.0 { 0.0f32.to_bits() } else { x.to_bits() };
+            let key = [norm(c[0]), norm(c[1]), norm(c[2]), norm(c[3])];
+            if !seen.contains(&key) {
+                if seen.len() >= limit {
+                    return Err("the selection contains too many distinct colors to match; select a smaller area");
+                }
+                seen.try_reserve(1).map_err(|_| "not enough memory to index selection colors")?;
+                opaque_or_semi.try_reserve(1).map_err(|_| "not enough memory to index selection colors")?;
+                seen.insert(key);
+                opaque_or_semi.push(c);
+            }
+        }
+        drop(seen);
+        opaque_or_semi.sort_unstable_by(|a, b| {
+            a[0].total_cmp(&b[0]).then_with(|| a[1].total_cmp(&b[1])).then_with(|| a[2].total_cmp(&b[2])).then_with(|| a[3].total_cmp(&b[3]))
+        });
+        opaque_or_semi.dedup_by(|a, b| a == b);
+        // The tree keeps this list; give back the slack its doubling left.
+        opaque_or_semi.shrink_to_fit();
+
+        Ok(Self { has_transparent, tree: ColorBvh::build(opaque_or_semi)?, tol: tol.max(0.0) })
+    }
+
+    /// Returns `true` if no colors (including transparent pixels) were provided.
+    #[inline]
+    pub fn is_empty(&self) -> bool {
+        !self.has_transparent && self.tree.nodes.is_empty()
+    }
+
+    /// Returns `true` if `q` falls within `tol` of any selected color.
+    #[inline]
+    pub fn matches(&self, q: [f32; 4]) -> bool {
+        if q[3] == 0.0 && self.has_transparent {
+            return true;
+        }
+        self.tree.matches(&q, self.tol)
+    }
+}
+
+#[cfg(test)]
+mod tests;
+
+#[cfg(test)]
+#[path = "selection_bucket_alpha_band_tests.rs"]
+mod bucket_alpha_band_tests;
+
+#[cfg(test)]
+#[path = "paint_bucket_colour_distance_tests.rs"]
+mod paint_bucket_colour_distance_tests;

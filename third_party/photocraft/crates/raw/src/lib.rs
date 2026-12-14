@@ -28,13 +28,14 @@
 //!   Bodies whose full profile is not measured yet can still carry a measured
 //!   image area (the D800E, the ILCE-7).
 //!
-//! Decoded today: DNG (uncompressed, lossless-JPEG and JPEG XL, strips and
-//! tiles, CFA and LinearRaw), CR2 (lossless JPEG with Canon slices), uncompressed or
+//! Decoded today: DNG (uncompressed, deflate, lossless-JPEG, lossy-JPEG and JPEG XL, strips and
+//! tiles, CFA and LinearRaw), CR2 (lossless JPEG with Canon slices, and sRAW / mRAW), uncompressed or
 //! lossless-JPEG TIFF/EP raws (NEF, ARW, PEF… when not vendor-compressed),
 //! Nikon compressed NEF (lossless and lossy), Sony compressed ARW (cRAW),
 //! Panasonic RW2 (RawFormat 5 packed and RawFormat 3/4 vendor-compressed),
-//! uncompressed Olympus ORF and uncompressed Fujifilm RAF (Bayer and
-//! X-Trans). Everything else reports [`RawError::Unsupported`].
+//! uncompressed Olympus ORF, uncompressed Fujifilm RAF (Bayer and
+//! X-Trans), and Hasselblad 3FR/FFF (the X2D II 100C's uncompressed 16-bit CFA;
+//! see [`crate::hasselblad`]). Everything else reports [`RawError::Unsupported`].
 //!
 //! The crate is standalone (no workspace dependencies), does no I/O, builds for
 //! `wasm32-unknown-unknown` and never panics on hostile input: sizes are
@@ -45,27 +46,15 @@
 
 mod cameras;
 mod color;
-mod cr2;
-mod cr3;
 mod demosaic;
 mod develop;
-mod dng;
 mod error;
-mod jxl;
-mod ljpeg;
 mod look;
-mod nefc;
 mod opcodes;
-mod orf;
 mod par;
-mod preview;
-mod raf;
-mod rw2;
 mod saturation;
 mod sensor;
-mod sony;
-mod tiff;
-mod tiffep;
+mod shared;
 mod tone;
 
 #[cfg(feature = "testgen")]
@@ -76,12 +65,13 @@ pub use crate::demosaic::Demosaic;
 pub use crate::develop::{DevelopOptions, Developed, RawInfo, WhiteBalance, develop_sensor};
 pub use crate::error::RawError;
 pub use crate::look::{CameraLook, LookRejected, PROXY_EDGE, Reference, ToneCurve, fit_look};
-pub use crate::opcodes::GainMap;
-pub use crate::preview::{Preview, PreviewColorSpace, embedded_preview, embedded_preview_color_space, embedded_previews};
+pub use crate::opcodes::{GainMap, MapPolynomial};
 pub use crate::sensor::{BlackLevels, Cfa, Rect, Sensor};
 pub use crate::tone::{Tone, retone};
-
-use crate::tiff::{Tiff, tag};
+pub use craft_raw::{
+    DecodedPreview, PreviewColorSpace, embedded_jpeg_preview, embedded_jpeg_preview_covering, embedded_preview, embedded_preview_color_space,
+    embedded_preview_covering,
+};
 
 /// Name of the output colour space of [`develop`].
 pub const OUTPUT_SPACE: &str = "ProPhoto RGB (ROMM primaries, D50, gamma 1.8)";
@@ -89,12 +79,7 @@ pub const OUTPUT_SPACE: &str = "ProPhoto RGB (ROMM primaries, D50, gamma 1.8)";
 /// The raw container's orientation, when recorded (CR3 metadata or TIFF IFD0).
 /// Useful for camera JPEGs that carry no orientation of their own.
 pub fn orientation(bytes: &[u8]) -> Option<u16> {
-    if bytes.get(4..12) == Some(b"ftypcrx ") {
-        return cr3::orientation(bytes);
-    }
-    let tiff = Tiff::new(bytes)?;
-    let ifd = tiff.ifd_at(tiff.first_ifd, 0)?;
-    tiff.tag_uint(&ifd, tag::ORIENTATION).filter(|o| (1..=8).contains(o)).map(|o| o as u16)
+    craft_raw::orientation(bytes)
 }
 
 /// Camera raw container families.
@@ -117,6 +102,8 @@ pub enum RawFormat {
     Rw2,
     /// Fujifilm RAF.
     Raf,
+    /// Hasselblad 3FR / FFF.
+    Fff,
     /// Another TIFF/EP raw.
     TiffEp,
 }
@@ -133,13 +120,14 @@ impl RawFormat {
             RawFormat::Orf => "ORF",
             RawFormat::Rw2 => "RW2",
             RawFormat::Raf => "RAF",
+            RawFormat::Fff => "3FR/FFF",
             RawFormat::TiffEp => "TIFF/EP raw",
         }
     }
 }
 
 /// File extensions of the raw formats this crate recognises.
-pub const EXTENSIONS: &[&str] = &["dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "pef", "orf", "rw2", "raf"];
+pub const EXTENSIONS: &[&str] = &["dng", "cr2", "cr3", "nef", "nrw", "arw", "srf", "sr2", "pef", "orf", "rw2", "raf", "3fr", "fff"];
 
 /// Decompression-bomb guards, checked on header values before allocating
 /// (the same shape and defaults as `photocraft-codecs`' limits).
@@ -180,102 +168,72 @@ impl Limits {
     }
 }
 
-const PHOTOMETRIC_CFA: u32 = 32803;
-const PHOTOMETRIC_LINEAR_RAW: u32 = 34892;
-
-fn make_format(make: Option<&str>) -> RawFormat {
-    let m = make.unwrap_or("").to_ascii_uppercase();
-    if m.starts_with("NIKON") {
-        RawFormat::Nef
-    } else if m.starts_with("SONY") {
-        RawFormat::Arw
-    } else if m.starts_with("PENTAX") || m.starts_with("RICOH") {
-        RawFormat::Pef
-    } else if m.starts_with("OLYMPUS") || m.starts_with("OM DIGITAL") {
-        RawFormat::Orf
-    } else {
-        RawFormat::TiffEp
-    }
-}
-
 /// Recognises a camera raw file from its bytes (cheap: header and IFDs only).
 pub fn identify(bytes: &[u8]) -> Option<RawFormat> {
-    if bytes.get(4..12) == Some(b"ftypcrx ") {
-        return Some(RawFormat::Cr3);
-    }
-    if bytes.starts_with(raf::MAGIC) {
-        return Some(RawFormat::Raf);
-    }
-    let t = Tiff::new(bytes)?;
-    match bytes.get(0..4) {
-        Some(b"IIRO" | b"IIRS" | b"MMOR") => return Some(RawFormat::Orf),
-        Some(b"IIU\0") => return Some(RawFormat::Rw2),
-        _ => {}
-    }
-    if bytes.get(8..11) == Some(b"CR\x02") {
-        return Some(RawFormat::Cr2);
-    }
-    let ifds = t.all_ifds();
-    if ifds.iter().any(|i| i.has(tag::DNG_VERSION)) {
-        return Some(RawFormat::Dng);
-    }
-    if ifds.iter().any(|i| matches!(t.tag_uint(i, tag::PHOTOMETRIC), Some(PHOTOMETRIC_CFA | PHOTOMETRIC_LINEAR_RAW))) {
-        let make = ifds.iter().find_map(|i| t.tag_ascii(i, tag::MAKE));
-        return Some(make_format(make.as_deref()));
-    }
-    if tiffep::is_sony_non_cfa(&t, &ifds) {
-        return Some(RawFormat::Arw);
-    }
-    None
+    craft_raw::probe(bytes).map(crate::shared::format)
 }
 
 /// `true` if `bytes` look like a camera raw file.
 pub fn is_raw(bytes: &[u8]) -> bool {
-    identify(bytes).is_some()
+    craft_raw::probe(bytes).is_some()
 }
 
 /// Reads the undeveloped sensor data and metadata.
 pub fn decode(bytes: &[u8], limits: &Limits) -> Result<Sensor, RawError> {
-    let format = identify(bytes).ok_or(RawError::NotRaw)?;
-    match format {
-        RawFormat::Cr3 => Err(RawError::unsupported("Canon CR3 (ISO BMFF / CRX) is not decoded yet")),
-        RawFormat::Raf => raf::decode(bytes, limits),
-        _ => {
-            let t = Tiff::new(bytes).ok_or(RawError::NotRaw)?;
-            match format {
-                RawFormat::Dng => dng::decode(&t, limits).map(lift_clipped),
-                RawFormat::Cr2 => cr2::decode(&t, limits),
-                RawFormat::Rw2 => rw2::decode(&t, limits),
-                RawFormat::Orf => orf::decode(&t, limits),
-                f => tiffep::decode(&t, f, limits),
-            }
-        }
+    let max_samples = usize::try_from(limits.max_pixels.saturating_mul(3).min(limits.max_alloc / 4)).unwrap_or(usize::MAX);
+    let mut shared_limits = craft_raw::Limits::default();
+    shared_limits.max_samples = max_samples;
+    let info = craft_raw::probe_info_with(bytes, &shared_limits).map_err(shared_error)?;
+    // A three-component sample allowance is not a pixel allowance: a CFA plane
+    // must still obey the caller's max_pixels before any sample allocation.
+    limits.check(info.width as u64, info.height as u64, (info.cpp as u64).saturating_mul(4))?;
+    // The shared parser supports additional component layouts; PhotoCraft's developer
+    // currently accepts only one CFA/monochrome plane or three RGB planes.
+    if !matches!(info.cpp, 1 | 3) {
+        return Err(RawError::unsupported(format!("{} samples per pixel", info.cpp)));
     }
+    let mut image = craft_raw::decode_with(bytes, &shared_limits).map_err(shared_error)?;
+    // With an OpcodeList1 the shared decoder leaves the LinearizationTable unapplied. PhotoCraft
+    // applies OpcodeList1's gain maps and polynomials to the stored codes, then the table, and the
+    // other lists' gain maps and polynomials while it develops.
+    crate::shared::apply_opcode_list1(&mut image);
+    image.apply_linearization();
+    Ok(crate::shared::adapt(image))
 }
 
-/// DNG writers can state a white level the sensor never reaches; samples stuck at the real saturation
-/// point are raised to it so they clip together (see `saturation.rs`).
-fn lift_clipped(mut s: Sensor) -> Sensor {
-    s.lift_clipped_samples();
-    s
+/// Decode a DNG JPEG XL preview under the app's existing allocation limits.
+pub fn embedded_jxl_preview(bytes: &[u8], limits: &Limits) -> Option<DecodedPreview> {
+    let mut shared = craft_raw::Limits::default();
+    shared.max_samples = usize::try_from(limits.max_pixels.saturating_mul(3).min(limits.max_alloc / 2)).unwrap_or(usize::MAX);
+    craft_raw::embedded_jxl_preview(bytes, &shared)
 }
 
-/// Decodes a lossless JPEG (T.81 process 14) stream into `(width, height,
-/// components, samples)`; at most `max_samples` samples are allocated.
-/// Exposed for fuzzing and tools.
-#[doc(hidden)]
-pub fn decode_lossless_jpeg(bytes: &[u8], max_samples: usize) -> Result<(usize, usize, usize, Vec<u16>), RawError> {
-    ljpeg::decode(bytes, max_samples).map(|(f, v)| (f.width, f.height, f.components, v))
-}
-
-/// Lists the TIFF structure of a raw file (debugging aid).
-#[doc(hidden)]
-pub fn dump_structure(bytes: &[u8]) -> String {
-    tiff::dump(bytes)
+fn shared_error(error: craft_raw::RawError) -> RawError {
+    match error {
+        craft_raw::RawError::NotRaw => RawError::NotRaw,
+        craft_raw::RawError::Unsupported(message) => RawError::Unsupported(message),
+        craft_raw::RawError::Corrupt(message) => RawError::Malformed(message),
+        craft_raw::RawError::Limit(message) => RawError::LimitExceeded(message.to_string()),
+        craft_raw::RawError::Tiff(error) => RawError::Malformed(error.to_string()),
+    }
 }
 
 /// Decodes and develops a raw file.
 pub fn develop(bytes: &[u8], opts: &DevelopOptions) -> Result<Developed, RawError> {
     let sensor = decode(bytes, &opts.limits)?;
     develop_sensor(&sensor, opts)
+}
+
+#[cfg(test)]
+mod adapter_limits_tests {
+    use super::*;
+
+    #[test]
+    fn cfa_pixel_cap_is_not_multiplied_by_the_rgb_sample_allowance() {
+        let bytes = testgen::DngSpec::cfa(4, 4, vec![1000; 16]).build();
+        let exact = Limits { max_pixels: 16, ..Default::default() };
+        assert_eq!(decode(&bytes, &exact).unwrap().sample_count(), 16);
+        let tight = Limits { max_pixels: 8, ..exact };
+        assert!(matches!(decode(&bytes, &tight), Err(RawError::LimitExceeded(_))), "16 CFA pixels cannot fit an 8-pixel allowance despite fitting 24 samples");
+    }
 }

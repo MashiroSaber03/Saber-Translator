@@ -19,13 +19,13 @@ fn editable_comic_export_projects_text_even_with_project_text_metadata() {
         ..Default::default()
     };
     let layout = photocraft_text::shared().lock().unwrap().layout(&text, doc.resolution_dpi);
-    let native = photocraft_text::psd::build_layout_tysh(&text, doc.resolution_dpi, &layout);
+    let native = photocraft_text::psd::build_layout_tysh(&text, doc.resolution_dpi, &layout).unwrap();
     assert_eq!(photocraft_text::psd::text_layer_from_tysh(&native, doc.resolution_dpi).unwrap().text, text.text);
     text.psd_raw = Some(std::sync::Arc::new(native));
     doc.layers.push(Layer::new("comic", LayerContent::Text(text.clone())));
 
     let bytes = photocraft_io::export(&doc, "comic.psd", &Default::default()).unwrap().bytes;
-    let file = photocraft_psd::PsdFile::from_bytes(&bytes).unwrap();
+    let file = craft_psd::PsdFile::from_bytes(&bytes).unwrap();
     let txt2 = file.global_blocks.iter().find(|block| block.key == *b"Txt2").unwrap();
     let txt2 = photocraft_text::psd::parse_txt2(&txt2.data).unwrap();
     let objects = txt2.path(&["1", "1"]).unwrap().as_array().unwrap();
@@ -54,7 +54,7 @@ fn narrow_cjk_psd_links_the_strict_rule_to_each_editable_paragraph() {
         doc.layers.push(Layer::new("narrow", LayerContent::Text(text)));
     }
     let bytes = photocraft_io::export(&doc, "narrow.psd", &Default::default()).unwrap().bytes;
-    let file = photocraft_psd::PsdFile::from_bytes(&bytes).unwrap();
+    let file = craft_psd::PsdFile::from_bytes(&bytes).unwrap();
     let txt2 = file.global_blocks.iter().find(|block| block.key == *b"Txt2").unwrap();
     let txt2 = photocraft_text::psd::parse_txt2(&txt2.data).unwrap();
     use photocraft_text::engine_data::Value;

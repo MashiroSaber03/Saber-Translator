@@ -13,7 +13,10 @@ const mocks = vi.hoisted(() => ({
   render: vi.fn(), repair: vi.fn(), wait: vi.fn(), port: vi.fn(), download: vi.fn(),
 }))
 vi.mock('@/api/client', () => ({ apiClient: { get: mocks.get } }))
-vi.mock('@/api/v2/content', () => ({ getPageDocument: mocks.document }))
+vi.mock('@/api/v2/content', async importOriginal => ({
+  ...await importOriginal<typeof import('@/api/v2/content')>(),
+  getPageDocument: mocks.document,
+}))
 vi.mock('@/api/v2/operations', () => ({ createMaskRepair: mocks.repair, waitForOperation: mocks.wait }))
 vi.mock('@/utils/browserDownload', () => ({ triggerBlobDownload: mocks.download }))
 vi.mock('@/composables/useEditRender', async () => {
@@ -81,6 +84,8 @@ async function editor(ready = true) {
       window.dispatchEvent(new MessageEvent('message', {
         origin: location.origin, source: frame.contentWindow,
         data: { saberEditor: true, requestId: request.requestId, revision,
+          ...(request.op === 'catalog' ? { fontIds: [request.defaultFontId] } : {}),
+          ...(request.op === 'snapshot' ? { bytes: new Uint8Array([1]) } : {}),
           ...(request.op === 'font' ? { font: { family: 'Inter', fontStyle: 'SemiBold', postscriptName: 'Inter-SemiBold', weight: 600, italic: false } } : {}),
           ...(request.op === 'selection' ? { error: selectionError, bytes: new Uint8Array([1]) } : {}),
           ...(request.op === 'replace' ? { error: replaceError } : {}),
@@ -160,15 +165,67 @@ describe('fine editor page lifecycle', () => {
     expect(mocks.queue).not.toHaveBeenCalled()
   })
 
+  it('fetches a new family once on demand and waits for it before snapshotting', async () => {
+    const fonts = ['Used', 'Other'].map(id => ({ id, url: '/' + id, isDefault: false, style: { font_family: id } }))
+    mocks.get.mockImplementation(async (url: string) => url === '/api/v2/editor/fonts' ? { items: fonts } : new ArrayBuffer(1))
+    mocks.document.mockResolvedValue({ pageId: 'page', documentRevision: 4, defaultFontId: 'Used' })
+    const { frame, send } = await editor()
+    expect(mocks.get.mock.calls.map(([url]) => url)).toEqual(['/api/v2/editor/fonts', '/Used'])
+    const catalog = send.mock.calls.find(([m]) => m.payload.op === 'catalog')![0].payload
+    expect(catalog.fonts.map((f: { style: unknown }) => f.style)).toEqual(fonts.map(f => f.style))
+    let deliver!: (value: ArrayBuffer) => void
+    mocks.get.mockReturnValueOnce(new Promise<ArrayBuffer>(resolve => { deliver = resolve }))
+    const message = { saberEditor: true, event: 'fonts', families: ['Other'] }
+    for (let i = 0; i < 2; i++) {
+      window.dispatchEvent(new MessageEvent('message', { origin: location.origin, source: frame.contentWindow, data: message }))
+    }
+    const saving = mocks.port.mock.calls[0]![1].save(4)
+    await flushPromises()
+    expect(send.mock.calls.some(([m]) => m.payload.op === 'snapshot')).toBe(false)
+    deliver(new ArrayBuffer(1))
+    await saving
+    expect(mocks.get.mock.calls.filter(([url]) => url === '/Other')).toHaveLength(1)
+    expect(send.mock.calls.filter(([m]) => m.payload.family === 'Other')).toHaveLength(1)
+    expect(send.mock.calls.slice(-3).map(([m]) => m.payload.op)).toEqual(['font', 'snapshot', 'saved'])
+  })
+
+  it('retries only failed preview fonts without reopening the page or replaying an edit', async () => {
+    const fonts = ['Regular', 'Bold'].map(id => ({ id, url: '/' + id, style: { font_family: 'Family' } }))
+    let offline = true
+    mocks.get.mockImplementation(async (url: string) => {
+      if (url === '/api/v2/editor/fonts') return { items: fonts }
+      if (offline && url === '/Bold') throw new Error('503')
+      return new ArrayBuffer(1)
+    })
+    const { wrapper, frame, send } = await editor()
+    const requestFont = () => window.dispatchEvent(new MessageEvent('message', {
+      origin: location.origin, source: frame.contentWindow,
+      data: { saberEditor: true, event: 'fonts', families: ['Family'] },
+    }))
+    requestFont()
+    await flushPromises()
+    expect(wrapper.text()).toContain('字体预览加载失败')
+    requestFont()
+    await flushPromises()
+    offline = false
+    await wrapper.findAll('button').find(button => button.text() === '重试')!.trigger('click')
+    await flushPromises()
+    expect(mocks.get.mock.calls.map(([url]) => url)).toEqual(['/api/v2/editor/fonts', '/Regular', '/Bold', '/Bold'])
+    expect(send.mock.calls.filter(([m]) => m.payload.op === 'font')).toHaveLength(2)
+    expect(wrapper.text()).not.toContain('重试')
+    expect(wrapper.emitted('document-loaded')).toEqual([['page']])
+    expect(mocks.queue).not.toHaveBeenCalled()
+  })
+
   it('refreshes added fonts on loading another page and reuses previously registered files', async () => {
     let added = false
     mocks.get.mockImplementation(async (url: string) => url === '/api/v2/editor/fonts'
-      ? { items: [{ id: 'font-bold', url: '/font-bold', isDefault: true },
-          ...(added ? [{ id: 'font-new', url: '/font-new', isDefault: false }] : [])] } : new ArrayBuffer(1))
+      ? { items: [{ id: 'font-bold', url: '/font-bold', isDefault: true, style: { font_family: 'Inter' } },
+          ...(added ? [{ id: 'font-new', url: '/font-new', isDefault: false, style: { font_family: 'New' } }] : [])] } : new ArrayBuffer(1))
     mocks.document.mockResolvedValue({ pageId: 'page', chapterId: 'chapter', documentRevision: 4, defaultFontId: 'font-bold' })
     const { wrapper, send } = await editor()
     added = true
-    mocks.document.mockResolvedValue({ pageId: 'next-page', chapterId: 'chapter', documentRevision: 4 })
+    mocks.document.mockResolvedValue({ pageId: 'next-page', chapterId: 'chapter', documentRevision: 4, defaultFontId: 'font-new' })
     await wrapper.setProps({ pageId: 'next-page' })
     await flushPromises()
     expect(mocks.get.mock.calls.filter(([url]) => url === '/font-bold')).toHaveLength(1)

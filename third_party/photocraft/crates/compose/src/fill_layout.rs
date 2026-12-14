@@ -28,7 +28,8 @@ pub fn fill_gradient_layout(style: GradientStyle, angle: f32, scale: f32, frame:
 /// 87.14°).
 pub fn gradient_layout(style: GradientStyle, angle: f32, scale: f32, offset: (f32, f32), frame: Rect) -> (f32, f32, (f32, f32)) {
     let unchanged = (angle, scale, offset);
-    if !matches!(style, GradientStyle::Linear | GradientStyle::Reflected)
+    // Shape Burst reads as Linear anywhere but in a stroke, which takes its position from the outline.
+    if !matches!(style, GradientStyle::Linear | GradientStyle::ShapeBurst | GradientStyle::Reflected)
         || !angle.is_finite()
         || !scale.is_finite()
         || !offset.0.is_finite()
@@ -101,6 +102,19 @@ mod tests {
                 let want = (x as f32 - y as f32).abs() / 4.0;
                 assert!((t[y * 4 + x] - want).abs() < 1e-4, "({x},{y}) {} vs {want}", t[y * 4 + x]);
             }
+        }
+    }
+
+    /// Shape Burst only means something in a stroke; as a fill or an overlay it is laid out, and
+    /// snapped to whole pixels, as Linear.
+    #[test]
+    fn shape_burst_outside_a_stroke_is_laid_out_as_linear() {
+        for frame in [Rect::new(0, 0, 4, 4), Rect::new(0, 0, 40, 20), Rect::new(3, -2, 99, 61)] {
+            assert_eq!(
+                gradient_layout(GradientStyle::ShapeBurst, 30.0, 1.0, (0.1, 0.0), frame),
+                gradient_layout(GradientStyle::Linear, 30.0, 1.0, (0.1, 0.0), frame),
+                "{frame:?}"
+            );
         }
     }
 

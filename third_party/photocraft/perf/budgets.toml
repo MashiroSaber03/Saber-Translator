@@ -16,12 +16,36 @@
 regression_pct = 15.0
 # …and by more than this many milliseconds (timer noise on very fast rows).
 regression_min_ms = 1.0
+# A run whose 1-minute load at the start is above this many per core is contended: its numbers
+# measure the machine's load, so `--update-baseline` refuses it (`--allow-contended` records it,
+# labelled as contended, and the scorecard says so).
+max_load_per_core = 1.0
+# `--update-baseline --from <results.json>...` needs at least this many saved runs. Each scenario
+# gets the median p50 and the highest (the noise ceiling regressions are judged against).
+baseline_min_runs = 5
+# `--from` lists a budget as "could enforce" when its metric stays within this share of the
+# budget in every run.
+enforce_margin = 0.6
 
 [[bench]]
 name = "perf_scenarios"
 package = "photocraft-ui-egui"
 quick_args = ["--quick"]
 note = "the #209/#210/#211 rows: layered 20 MP, 150 layers, 16/32-bit, open, retouch, selection"
+
+[[bench]]
+name = "perf_scenarios_cpu"
+package = "photocraft-ui-egui"
+example = "perf_scenarios"
+args = ["--cpu", "--group", "layered"]
+quick_args = ["--quick", "--cpu", "--group", "layered"]
+note = "the layered #209 rows on the forced CPU compositor (#9330); run with perf_scenarios so the machine class keeps the GPU"
+
+[[bench]]
+name = "flat_open_bench"
+package = "photocraft-ui-egui"
+quick_args = ["--quick"]
+note = "opening ordinary JPEG/PNG files (24 and 36 MP, 8/16-bit, alpha, EXIF orientation) phase by phase, each case in its own process for its peak memory (#10259)"
 
 [[bench]]
 name = "interactive_bench"
@@ -60,6 +84,12 @@ package = "photocraft-ui-egui"
 args = ["--size", "14000x14000", "--op", "refresh"]
 note = "196 MP: open and full refresh"
 
+[[bench]]
+name = "large_file_bench"
+package = "photocraft-ui-egui"
+args = ["--reps", "3"]
+note = "generated 2 GB PSD and 4.4 GB PSB (6.4 GB cached in <target>/fixtures): read + decode + open; needs ~30 GB of memory (the PSB)"
+
 # Hook: the layout-document bench lands with perf/layout-documents (#125/#128). It runs (and its
 # rows are kept in results.json) as soon as the example exists; add scenarios for its rows then.
 [[bench]]
@@ -68,6 +98,17 @@ package = "photocraft-ui-egui"
 requires = "crates/ui-egui/examples/layout_bench.rs"
 quick_args = []
 note = "layout PSDs with many styled layers (#125/#128)"
+
+# Photomerge (#7758): the bounded-band algorithm must remain fast and its process-level
+# resident-set high-water mark is tracked (on every desktop OS). No uncalibrated budget is
+# enforced. Full mode uses 4 x 2 MP so ordinary CI machines do not allocate multi-GB blends;
+# use the stand-alone example for the 4 x 24 MP stress test.
+[[bench]]
+name = "bench_multiband"
+package = "photocraft-algo"
+args = ["4", "2", "--reps", "5"]
+quick_args = ["2", "0.25", "--reps", "3"]
+note = "synthetic Photomerge multi-band blend; resident-set peak includes input/output buffers"
 
 # ---- #209: interactive edits on layered documents (20 MP, styled layers) ---------------------
 
@@ -220,7 +261,10 @@ issue = 209
 bench = "perf_scenarios"
 row = "brush dab 60 px on 32-bit 20 layers + refresh"
 budget_ms = 100
-enforce = false  # over budget in the 2026-10-05 baseline
+# Not enforced: met on an idle M4 Pro (p95 2.95 ms), but over budget once in the 8 nightlies on
+# macos-15 (p95 103.7 ms on 2026-10-18). `cargo xtask perf --update-baseline --from` over those
+# 8 nightlies (2026-10-18 to 10-25) lists it as flaky. Budget enforcement applies on the runner.
+enforce = false
 
 [[scenario]]
 id = "P17"
@@ -250,12 +294,23 @@ bench = "perf_scenarios"
 row = "open 20 MP layered PSD (decode + first composite)"
 budget_ms = 3000
 
+# P20/P63: generated fixtures (`craft_psd::fixtures`, #5107); the row checks a pixel, so a
+# blank document fails it. No time budget yet: the target is the behaviour (progress, editable).
 [[scenario]]
 id = "P20"
-title = "Open a 2 GB PSD / 4–5 GB PSB"
+title = "Open a 2 GB PSD: editable"
 issue = 210
+bench = "large_file_bench"
+row = "open 2 GB PSD (read + decode + document)"
 target = "opens with progress, editable, never blank"
-not_measurable = "opens run in the background with progress (#210), but there are no generated large-file fixtures yet (#216)"
+
+[[scenario]]
+id = "P63"
+title = "Open a 4–5 GB PSB: editable"
+issue = 210
+bench = "large_file_bench"
+row = "open 4.4 GB PSB (read + decode + document)"
+target = "opens with progress, editable, never blank"
 
 [[scenario]]
 id = "P21"
@@ -278,7 +333,7 @@ id = "P23"
 title = "Warp / Puppet / Perspective preview at 4K"
 issue = 210
 target = "≤ 16 ms per frame, commit in the background"
-not_measurable = "the previews run inside the UI tools; no headless frame harness, no background commit"
+not_measurable = "the previews run inside the UI tools; no headless frame harness (the commits are P116-P118)"
 
 [[scenario]]
 id = "P24"
@@ -295,7 +350,9 @@ title = "Cancel a Gaussian Blur job on 24 MP (until the worker exits)"
 issue = 210
 bench = "perf_scenarios"
 row = "cancel Gaussian Blur r 50 job on 24 MP"
-metric = "max"
+# Judged on p95, not max. Note: with n <= 20, `rank()` makes p95 equal max, so on the nightly
+# runner (n = 8) this has no effect until reps >= 21. The 2026-10-18 nightly read 299 ms either way.
+metric = "p95"
 budget_ms = 200
 
 [[scenario]]
@@ -342,7 +399,9 @@ issue = 211
 bench = "perf_scenarios"
 row = "Content-Aware Scale 24 MP to 90 % width"
 budget_ms = 3000
-enforce = false  # over budget in the 2026-10-05 baseline
+enforce = false  # 954 s in the 2026-10-05 baseline, which predates the seam-search proxies. 2026-10-13: the
+# row measured 3.3 s -> 1.6 s on a 4-core VM (CPU) with the kept seam search (docs/seam-carving-performance.md).
+# Flip once a budgeted-class run shows the whole row under 3 s.
 
 [[scenario]]
 id = "P29"
@@ -518,3 +577,492 @@ id = "P59"
 title = "Chisel bevel size change, 12 MP text paragraph, size 8 (CPU)"
 bench = "bevel_bench"
 row = "bevel size change to 8, text (CPU)"
+
+[[scenario]]
+id = "P60"
+title = "Layer opacity among 150 full-canvas layers, 6 MP (app GPU budget)"
+issue = 5973
+bench = "perf_scenarios"
+row = "opacity of a layer among many full-canvas layers + refresh"
+budget_ms = 30
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P61"
+title = "Hide a layer among 150 full-canvas layers, 6 MP (app GPU budget)"
+issue = 5973
+bench = "perf_scenarios"
+row = "hide a layer among many full-canvas layers + refresh"
+budget_ms = 30
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P62"
+title = "File > New 10 x 5 m at 200 ppi (3.1 GP) + first reduced canvas refresh"
+issue = 4017
+bench = "perf_scenarios"
+row = "new 3 GP document + first reduced canvas refresh"
+
+# ---- #211: the heavy algo filters nothing measured yet ----------------------------------------
+#
+# `bench_filters2` times the second-batch filters on a 24 MP RGBA8 layer. The example existed but was
+# never wired into this file, so nothing caught a regression in any of them. The target is the one
+# second a filter applied once to a 24 MP layer should cost; all four rows are over it today
+# (2026-10-22, 4-core laptop, default rayon pool), which is what #211's slow-algorithm ledger is for.
+
+[[bench]]
+name = "bench_filters2"
+package = "photocraft-algo"
+args = ["--reps", "3"]
+quick_args = ["--quick", "--reps", "1"]
+note = "24 MP RGBA8: Oil Paint, Relight, Reduce Noise, Smart Blur, the blur gallery, Crystallize, Color Halftone"
+
+[[scenario]]
+id = "P64"
+title = "Oil Paint on 24 MP"
+issue = 211
+bench = "bench_filters2"
+row = "Oil Paint"
+budget_ms = 1000
+enforce = false  # 8.8 s measured 2026-10-22
+
+[[scenario]]
+id = "P65"
+title = "Smart Blur r 12 on 24 MP (High quality)"
+issue = 211
+bench = "bench_filters2"
+row = "Smart Blur r12"
+budget_ms = 1000
+enforce = false  # 11.6 s measured 2026-10-22: the peak of the radius sweep, where High quality visits every pixel in the circle
+
+[[scenario]]
+id = "P66"
+title = "Relight on 24 MP"
+issue = 211
+bench = "bench_filters2"
+row = "Relight"
+budget_ms = 1000
+enforce = false  # 3.7 s measured 2026-10-22
+
+[[scenario]]
+id = "P67"
+title = "Reduce Noise on 24 MP"
+issue = 211
+bench = "bench_filters2"
+row = "Reduce Noise"
+budget_ms = 1000
+enforce = false  # 2.8 s measured 2026-10-22
+
+[[scenario]]
+id = "P68"
+title = "Photomerge multi-band blend, synthetic"
+issue = 7758
+bench = "bench_multiband"
+row = "Photomerge multiband blend"
+target = "track timing and peak RSS; no calibrated performance budget"
+
+# ---- cliff rows (#7494): off-happy-path paths, reported only ---------------------------------
+
+[[scenario]]
+id = "P69"
+title = "Move a layer with layer styles, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "move styled layer 10 px + refresh"
+enforce = false  # tracked only
+
+[[scenario]]
+id = "P70"
+title = "Change layer opacity, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "set layer opacity + refresh"
+budget_ms = 40
+enforce = false  # #9330 done-when: within 2x the GPU budget
+
+[[scenario]]
+id = "P71"
+title = "Change layer fill, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "set layer fill + refresh"
+budget_ms = 40
+enforce = false  # #9330 done-when: within 2x the GPU budget
+
+[[scenario]]
+id = "P72"
+title = "Change blend mode, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "set blend mode + refresh"
+budget_ms = 40
+enforce = false  # #9330 done-when: within 2x the GPU budget
+
+[[scenario]]
+id = "P73"
+title = "Toggle visibility, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "toggle visibility + refresh"
+budget_ms = 20
+enforce = false  # #9330 done-when: within 2x the GPU budget
+
+[[scenario]]
+id = "P74"
+title = "Undo a move, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "undo move + refresh"
+enforce = false  # tracked only
+
+[[scenario]]
+id = "P75"
+title = "Redo an opacity change, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "redo opacity change + refresh"
+enforce = false  # tracked only
+
+[[scenario]]
+id = "P76"
+title = "Change layer opacity with Advanced Blending on another layer"
+issue = 6689
+bench = "perf_scenarios"
+row = "set opacity on a layer with Advanced Blending + refresh"
+budget_ms = 40
+enforce = false  # new; 2x P2
+
+[[scenario]]
+id = "P77"
+title = "Toggle an adjustment layer's visibility"
+issue = 6535
+bench = "perf_scenarios"
+row = "toggle adjustment layer visibility + refresh"
+budget_ms = 10
+enforce = false  # new; as P5
+
+[[scenario]]
+id = "P78"
+title = "Hide the top adjustment layer among 150 full-canvas layers, 6 MP, GPU budget forced to 512 MB (CPU fallback)"
+issue = 6533
+bench = "perf_scenarios"
+row = "hide the top adjustment layer among many full-canvas layers, over the GPU budget + refresh"
+budget_ms = 30
+enforce = false  # new; as P61
+
+[[scenario]]
+id = "P119"
+title = "Change the top adjustment layer's settings among 150 full-canvas layers, 6 MP, GPU budget forced to 512 MB (CPU fallback)"
+issue = 6533
+bench = "perf_scenarios"
+row = "change the top adjustment layer's settings among many full-canvas layers, over the GPU budget + refresh"
+budget_ms = 30
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P79"
+title = "Zoomed-out reduced composite of a 30000x30000 document with one painted layer (#9330 target: 60000x60000)"
+issue = 1015
+bench = "perf_scenarios"
+row = "zoomed-out reduced composite of the huge document with one painted layer"
+enforce = false  # tracked only
+
+# ---- #9157: background compositor startup ------------------------------------------------------
+
+[[scenario]]
+id = "B2a"
+title = "First document: UI-thread time to first pixels"
+issue = 9157
+bench = "perf_scenarios"
+row = "first document: UI-thread time to first pixels"
+metric = "p95"
+budget_ms = 100
+enforce = false  # nightly Metal baseline not recorded yet
+
+[[scenario]]
+id = "B2b"
+title = "First document: GPU compositor ready"
+issue = 9157
+bench = "perf_scenarios"
+row = "first document: GPU compositor ready"
+metric = "p95"
+budget_ms = 2000
+enforce = false  # informational until a nightly Metal baseline exists
+
+[[scenario]]
+id = "P80"
+title = "App frame: full CPU refresh of a 24 MP document"
+issue = 9328
+bench = "perf_scenarios"
+row = "app frame: full CPU refresh of a 24 MP document"
+budget_ms = 50
+enforce = false  # track only: the worst case for the slow-frame ring (#9328 PR B)
+
+# ---- #9329: redraw area of edits on full-canvas layers (track only) ---------------------------
+#
+# Each row checks it hits the path it claims (a full-canvas layer; a non-empty edit; a small
+# selection) and prints `refresh px <p50>` after its timing line.
+
+[[scenario]]
+id = "P81"
+title = "Undo a brush dab on a full-canvas 16-bit 15000 x 10000 layer + refresh"
+issue = 9329
+bench = "perf_scenarios"
+row = "undo a brush dab on a full-canvas 16-bit 15000x10000 layer + refresh"
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P82"
+title = "Fill a 2 % selection on a full-canvas 24 MP layer + refresh"
+issue = 9329
+bench = "perf_scenarios"
+row = "fill a 2 % selection on a full-canvas 24 MP layer + refresh"
+enforce = false  # new; no baseline yet
+
+# ---- #10259: opening ordinary JPEG/PNG files (track only) -------------------------------------
+
+[[scenario]]
+id = "P83"
+title = "Open a 36 MP JPEG (RGB 8-bit): import (decode + tiles) (#10259)"
+issue = 10259
+bench = "flat_open_bench"
+row = "open 36 MP JPEG RGB8: import"
+budget_ms = 300
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P84"
+title = "Open a 36 MP PNG (RGB 8-bit): import (decode + tiles) (#10259)"
+issue = 10259
+bench = "flat_open_bench"
+row = "open 36 MP PNG RGB8: import"
+budget_ms = 400
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P85"
+title = "Open a 36 MP PNG (RGB 16-bit): import (decode + tiles) (#10259)"
+issue = 10259
+bench = "flat_open_bench"
+row = "open 36 MP PNG RGB16: import"
+budget_ms = 700
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P86"
+title = "Open a 36 MP JPEG (RGB 8-bit): import + session admission + first composite (#10259)"
+issue = 10259
+bench = "flat_open_bench"
+row = "open 36 MP JPEG RGB8: editable"
+budget_ms = 500
+enforce = false  # new; no baseline yet
+
+# ---- #9329: redraw area of property and order changes (track only) ----------------------------
+
+[[scenario]]
+id = "P87"
+title = "Toggle a masked adjustment mid-stack in the layered document + refresh"
+issue = 9329
+bench = "perf_scenarios"
+row = "toggle a masked adjustment mid-stack in the layered document + refresh"
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P88"
+title = "Bring forward / send backward a small layer in the many-layer document + refresh"
+issue = 9329
+bench = "perf_scenarios"
+row = "bring forward / send backward a small layer in the many-layer document + refresh"
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P89"
+title = "App frame after Paste Into on 24 MP (CPU canvas)"
+issue = 9329
+bench = "perf_scenarios"
+row = "app frame after Paste Into on 24 MP (CPU canvas)"
+enforce = false  # new; no baseline yet
+
+# ---- #11103: Free Transform drag stalls -------------------------------------------------------
+
+[[bench]]
+name = "free_transform_bench"
+package = "photocraft-ui-egui"
+args = ["--reps", "9"]
+quick_args = ["--size", "1200x800", "--reps", "3", "--steps", "20"]
+note = "two selected layers on 24 MP: first Move control drag frame, Ctrl+T + first preview frame, and drag updates (pointer move + preview frame) scaling through new mip levels or moving; CPU side, no GPU upload/present"
+
+[[scenario]]
+id = "P90"
+title = "Free Transform begin, 2 layers on 24 MP (Ctrl+T + first preview frame)"
+issue = 11103
+bench = "free_transform_bench"
+row = "Free Transform begin, 2 layers on 24 MP: Ctrl+T + first frame"
+budget_ms = 300
+enforce = true  # #11103: 166 ms p50, 173 ms max (2026-11-11); a regression guard until the press frame is reworked
+
+[[scenario]]
+id = "P91"
+title = "Free Transform drag update, 2 layers on 24 MP (scale through new mip levels)"
+issue = 11103
+bench = "free_transform_bench"
+row = "Free Transform drag update, 2 layers on 24 MP: scale through mip levels"
+metric = "max"
+budget_ms = 16
+enforce = true  # #11103: max 43.2 ms before (a mip level built in the frame), 0.09 ms after (2026-11-11)
+
+# ---- #15465: Pen cursor after the shared framework migration ----------------------------------
+
+[[bench]]
+name = "pen_cursor_bench"
+package = "photocraft-ui-egui"
+quick_args = ["--quick"]
+note = "Pen hover through the shared canvas host at 125% pixel density: native image generation and reuse, plus painted fallback; CPU frame without OS cursor upload or GPU presentation"
+
+[[scenario]]
+id = "P92"
+title = "Pen native cursor generation at 125% pixel density"
+issue = 15465
+bench = "pen_cursor_bench"
+row = "Pen native cursor, cold"
+budget_ms = 2.0
+enforce = false  # advisory until measured on the nightly runner
+
+[[scenario]]
+id = "P93"
+title = "Pen native cursor movement at 125% pixel density"
+issue = 15465
+bench = "pen_cursor_bench"
+row = "Pen native cursor, warm"
+budget_ms = 0.25
+enforce = false  # advisory until measured on the nightly runner
+
+[[scenario]]
+id = "P94"
+title = "Pen painted cursor movement at 125% pixel density"
+issue = 15465
+bench = "pen_cursor_bench"
+row = "Pen painted cursor"
+budget_ms = 0.25
+enforce = false  # advisory until measured on the nightly runner
+
+# ---- #9330: CPU compositor parity (track only) ------------------------------------------------
+#
+# The new rows check they hit the path they claim: the dab touches a styled layer and redraws
+# under 5 % of the canvas; the CPU-canvas app frame is a damage refresh under a quarter of the
+# canvas.
+
+[[scenario]]
+id = "P108"
+title = "Move tool drag frame of a layer with layer styles, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "move tool drag frame, styled layer"
+enforce = false  # tracked only
+
+[[scenario]]
+id = "P109"
+title = "Move tool drag frame of a full-canvas layer with a drop shadow, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "move tool drag frame, full-canvas layer with drop shadow"
+enforce = false  # tracked only
+
+[[scenario]]
+id = "P110"
+title = "Brush dab 60 px on a layer with layer styles"
+issue = 9330
+bench = "perf_scenarios"
+row = "brush dab 60 px on a styled layer + refresh"
+enforce = false  # tracked only: GPU twin of P111
+
+[[scenario]]
+id = "P111"
+title = "Brush dab 60 px on a layer with layer styles, CPU compositor"
+issue = 9330
+bench = "perf_scenarios_cpu"
+row = "brush dab 60 px on a styled layer + refresh"
+enforce = false  # tracked only
+
+[[scenario]]
+id = "P112"
+title = "App frame: move a layer with layer styles on the CPU canvas, 20 MP"
+issue = 9330
+bench = "perf_scenarios"
+row = "app frame after moving a styled layer (CPU canvas)"
+enforce = false  # tracked only
+
+# ---- #9332: moving and pasting a photo layer (track only) -------------------------------------
+#
+# A layer copied from a 36 MP photo, so every tile is its own: P14 and the full-canvas drag rows
+# move solid fills, which `Surface::translated` shares as one tile. Each row checks its path: the
+# layer's tiles are at least 90 % distinct, the document has two layers, the drag stays under the
+# live-copy limit, and the paste lands in the layer mask.
+
+[[scenario]]
+id = "P113"
+title = "Move a 36 MP photo layer + refresh"
+issue = 9332
+bench = "perf_scenarios"
+row = "move photo layer 36 MP + refresh"
+budget_ms = 80
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P114"
+title = "Simulated live-move copy + canvas refresh, 36 MP photo layer (not UI drag latency)"
+issue = 9332
+bench = "perf_scenarios"
+row = "simulated live-move copy + canvas refresh, 36 MP photo layer"
+budget_ms = 16
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P115"
+title = "Paste a 36 MP photo into a layer mask + refresh"
+issue = 9332
+bench = "perf_scenarios"
+row = "paste 36 MP into a layer mask + refresh"
+enforce = false  # new; no baseline yet
+
+# ---- #210: Liquify, Puppet Warp and Perspective Warp commits off the UI thread -----------------
+
+[[scenario]]
+id = "P116"
+title = "Commit Liquify on 24 MP (longest UI-thread step)"
+issue = 210
+bench = "perf_scenarios"
+row = "Liquify commit 24 MP: longest UI-thread step"
+metric = "max"
+budget_ms = 100
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P117"
+title = "Commit Puppet Warp on 24 MP (longest UI-thread step)"
+issue = 210
+bench = "perf_scenarios"
+row = "Puppet Warp commit 24 MP: longest UI-thread step"
+metric = "max"
+budget_ms = 100
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P118"
+title = "Commit Perspective Warp on 24 MP (longest UI-thread step)"
+issue = 210
+bench = "perf_scenarios"
+row = "Perspective Warp commit 24 MP: longest UI-thread step"
+metric = "max"
+budget_ms = 100
+enforce = false  # new; no baseline yet
+
+[[scenario]]
+id = "P95"
+title = "Move transform controls, first drag frame on 2 layers at 24 MP"
+issue = 11103
+bench = "free_transform_bench"
+row = "Move transform controls, 2 layers on 24 MP: first drag frame"
+metric = "max"
+budget_ms = 16
+enforce = true  # #11103: worst of 9 first drag frames on 24 MP fell from 197.97 ms to 9.24 ms (Ryzen 7 5800X).

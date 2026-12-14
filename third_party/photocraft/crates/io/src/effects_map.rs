@@ -3,15 +3,14 @@
 //! Key names follow the descriptors Photoshop writes (documented by
 //! reverse-engineering in MIT-licensed psd-tools / ag-psd).
 
-use std::collections::BTreeMap;
-
+use craft_psd::descriptor::{Descriptor, Id, UnicodeString, Value, VersionedDescriptor};
 use photocraft_color::{BlendMode, Color};
 use photocraft_doc::adjust::CurvePoint;
+use photocraft_doc::effects::GradientInterpolation;
 use photocraft_doc::{
     Bevel, BevelContour, BevelStyle, BevelTechnique, BevelTexture, Contour, Effect, FxCommon, FxPaint, Glow, GlowSource, GlowTechnique, Gradient, Satin,
     Shadow, StrokeFx, StrokePosition,
 };
-use photocraft_psd::descriptor::{Descriptor, Id, UnicodeString, Value, VersionedDescriptor};
 
 use crate::blocks::{
     bool_of, color_from_desc, color_to_desc, enum_of, get_desc, gradient_desc, gradient_style, gradient_style_value, num, pattern_placement, pattern_ref,
@@ -71,9 +70,15 @@ const BLEND_LONG_NAMES: [(BlendMode, &str); 17] = [
     (BlendMode::Luminosity, "luminosity"),
 ];
 
-/// A blend-mode enum from either its four-character code or its long string ID.
+/// A blend-mode enum from its four-character code, its long string ID, or the layer record's key:
+/// Photoshop 2026 writes `vLit`, `lddg`, `lbrn`… as an effect's `Md  ` for some modes (#8567).
 pub(crate) fn blend_from_id(v: &[u8]) -> Option<BlendMode> {
-    BLEND_NAMES.iter().chain(&BLEND_LONG_NAMES).find(|(_, n)| n.as_bytes() == v).map(|(m, _)| *m)
+    BLEND_NAMES
+        .iter()
+        .chain(&BLEND_LONG_NAMES)
+        .find(|(_, n)| n.as_bytes() == v)
+        .map(|(m, _)| *m)
+        .or_else(|| <[u8; 4]>::try_from(v).ok().and_then(BlendMode::from_psd_key))
 }
 
 fn blend_of(d: &Descriptor, key: &str, default: BlendMode) -> BlendMode {
@@ -87,7 +92,7 @@ pub(crate) fn blend_long_value(m: BlendMode) -> Value {
     Value::Enumerated { type_id: Id::new("BlnM"), value: Id::new(n) }
 }
 
-fn blend_value(m: BlendMode) -> Value {
+pub(crate) fn blend_value(m: BlendMode) -> Value {
     let n = BLEND_NAMES.iter().find(|(b, _)| *b == m).map_or("Nrml", |(_, n)| n);
     Value::Enumerated { type_id: Id::new("BlnM"), value: Id::new(n) }
 }
@@ -124,14 +129,48 @@ fn contour(d: &Descriptor, key: &str) -> Contour {
     let linear = points.len() == 2 && points[0].input == 0.0 && points[0].output == 0.0 && points[1].input == 1.0 && points[1].output == 1.0;
     if points.is_empty() || (linear && (name.is_empty() || name == "Linear")) { Contour::Linear } else { Contour::Custom { name, points, corners } }
 }
+
+/// Indices of the contour points a PSD keeps, in order: all of them up to [`PSD_CONTOUR_POINTS`],
+/// else both ends and then, one at a time, the point farthest (in output) from the line between
+/// the kept points around it, so peaks and valleys (Ring - Double's two rings) survive.
+fn psd_contour_points(points: &[CurvePoint]) -> Vec<usize> {
+    if points.len() <= PSD_CONTOUR_POINTS {
+        return (0..points.len()).collect();
+    }
+    let mut kept = vec![0, points.len() - 1];
+    while kept.len() < PSD_CONTOUR_POINTS {
+        let mut farthest: Option<(f32, usize)> = None;
+        for pair in kept.windows(2) {
+            let &[a, b] = pair else { continue };
+            let (Some(pa), Some(pb)) = (points.get(a), points.get(b)) else { continue };
+            let span = pb.input - pa.input;
+            for (i, p) in points.iter().enumerate().take(b).skip(a + 1) {
+                // Only equal inputs (a vertical step) have no span: inputs a few ulps apart still do.
+                let t = if span != 0.0 && span.is_finite() { (p.input - pa.input) / span } else { 0.0 };
+                let off = (p.output - (pa.output + t * (pb.output - pa.output))).abs();
+                if off.is_finite() && farthest.is_none_or(|(f, _)| off > f) {
+                    farthest = Some((off, i));
+                }
+            }
+        }
+        let Some((_, i)) = farthest else { break };
+        kept.insert(kept.partition_point(|&k| k < i), i);
+    }
+    kept
+}
+
+/// The most points Photoshop reads in an effect's contour (`ShpC` › `Crv `): a layer whose effects
+/// carry a longer one fails to load ("A problem was encountered reading layer … program error"),
+/// and Photoshop then drops all of its effects; 16 loads (#9556).
+const PSD_CONTOUR_POINTS: usize = 16;
 fn contour_value(c: &Contour) -> Value {
     let (name, points) = match c {
         Contour::Linear => ("Linear".to_string(), vec![CurvePoint { input: 0.0, output: 0.0 }, CurvePoint { input: 1.0, output: 1.0 }]),
         Contour::Custom { name, points, .. } => (name.clone(), points.clone()),
     };
-    let pts = points
-        .iter()
-        .enumerate()
+    let pts = psd_contour_points(&points)
+        .into_iter()
+        .filter_map(|i| points.get(i).map(|p| (i, p)))
         .map(|(i, p)| {
             let d = Descriptor::new("CrPt").with("Hrzn", Value::Double(f64::from(p.input * 255.0))).with("Vrtc", Value::Double(f64::from(p.output * 255.0)));
             // Photoshop writes no `Cnty` (continuity) on smooth points; a corner carries `Cnty` false.
@@ -215,6 +254,7 @@ fn parse_stroke(d: &Descriptor) -> StrokeFx {
             _ => StrokePosition::Outside,
         },
         paint,
+        overprint: bool_of(d, "overprint"),
     }
 }
 
@@ -241,6 +281,7 @@ fn parse_bevel(d: &Descriptor) -> Bevel {
         altitude: f(d, "Lald", 30.0),
         use_global_light: !matches!(d.get("uglg"), Some(Value::Boolean(false))),
         gloss_contour: contour(d, "TrnS"),
+        gloss_anti_alias: bool_of(d, "antialiasGloss"),
         highlight: FxCommon { enabled: true, blend: blend_of(d, "hglM", BlendMode::Screen), opacity: pct(d, "hglO", 0.75) },
         highlight_color: get_desc(d, "hglC").and_then(color_from_desc).unwrap_or(Color::WHITE),
         shadow: FxCommon { enabled: true, blend: blend_of(d, "sdwM", BlendMode::Multiply), opacity: pct(d, "sdwO", 0.75) },
@@ -265,7 +306,19 @@ fn parse_one(key: &str, d: &Descriptor) -> Option<Effect> {
         "IrGl" => Effect::InnerGlow(parse_glow(d, true)),
         "FrFX" => Effect::Stroke(parse_stroke(d)),
         "SoFi" => Effect::ColorOverlay { common: common(d, BlendMode::Normal, 1.0), color: color(d, "Clr ") },
-        "GrFl" => Effect::GradientOverlay { common: common(d, BlendMode::Normal, 1.0), gradient: gradient_from(d), dither: bool_of(d, "Dthr") },
+        "GrFl" => {
+            let mut gradient = gradient_from(d);
+            // Photoshop's own gradient (stops, midpoints, Smoothness, method) behind the baked
+            // stops, so the Layer Style editor shows and a save writes it (#13557).
+            let interpolation = get_desc(d, "Grad").and_then(|g| crate::blocks::gradient_interpolation(g, crate::blocks::gradient_method(d), false));
+            if let Some(src) = &interpolation {
+                gradient.stops = crate::gradient_bake::bake_interpolation(src);
+                if let Some(opacity) = crate::gradient_bake::bake_interpolation_opacity(src) {
+                    gradient.opacity_stops = opacity;
+                }
+            }
+            Effect::GradientOverlay { common: common(d, BlendMode::Normal, 1.0), gradient, dither: bool_of(d, "Dthr"), interpolation }
+        }
         "patternFill" => {
             let (name, id) = pattern_ref(d);
             let (angle, link, phase) = pattern_placement(d);
@@ -303,7 +356,19 @@ const KINDS: [(&str, &str); 10] = [
 /// Parses `lfx2` block data: `(master switch, effects)`.
 pub fn parse_lfx2(data: &[u8]) -> Option<(bool, Vec<Effect>)> {
     let (vd, _) = VersionedDescriptor::parse_prefix(data.get(4..)?).ok()?;
-    let d = vd.descriptor;
+    Some(effects_from_descriptor(&vd.descriptor))
+}
+
+/// Keys of an effects descriptor (`lfx2`, a style library's `Lefx`) that
+/// [`effects_from_descriptor`] reads, or that carry no effect of their own.
+pub fn is_known_effects_key(key: &[u8]) -> bool {
+    KINDS.iter().any(|(single, multi)| single.as_bytes() == key || (!multi.is_empty() && multi.as_bytes() == key))
+        || matches!(key, b"masterFXSwitch" | b"Scl " | b"numModifyingFX")
+}
+
+/// The effects of an effects descriptor (the body of `lfx2`, a style library's `Lefx`):
+/// `(master switch, effects)`.
+pub fn effects_from_descriptor(d: &Descriptor) -> (bool, Vec<Effect>) {
     let master = !matches!(d.get("masterFXSwitch"), Some(Value::Boolean(false)));
     let mut out = Vec::new();
     for (single, multi) in KINDS {
@@ -319,7 +384,7 @@ pub fn parse_lfx2(data: &[u8]) -> Option<(bool, Vec<Effect>)> {
                 }
             }
             _ => {
-                if let Some(x) = get_desc(&d, single)
+                if let Some(x) = get_desc(d, single)
                     && let Some(e) = parse_one(single, x)
                 {
                     out.push(e);
@@ -327,7 +392,7 @@ pub fn parse_lfx2(data: &[u8]) -> Option<(bool, Vec<Effect>)> {
             }
         }
     }
-    Some((master, out))
+    (master, out)
 }
 
 fn unit(u: &[u8; 4], v: f32) -> Value {
@@ -335,9 +400,9 @@ fn unit(u: &[u8; 4], v: f32) -> Value {
 }
 
 fn direction(angle: f32) -> Value {
-    // Photoshop clamps the stored direction to its signed angle range.
-    let angle = angle.rem_euclid(360.0);
-    unit(b"#Ang", if angle > 180.0 { angle - 360.0 } else { angle })
+    // Convert unsigned UI directions to signed degrees. Values outside a full
+    // turn can come from imported effects and must survive an untouched save.
+    unit(b"#Ang", if angle > 180.0 && angle <= 360.0 { angle - 360.0 } else { angle })
 }
 
 fn with_common(d: Descriptor, c: &FxCommon) -> Descriptor {
@@ -348,9 +413,18 @@ fn with_common(d: Descriptor, c: &FxCommon) -> Descriptor {
         .with("Opct", unit(b"#Prc", (c.opacity * 100.0).round()))
 }
 
-fn gradient_keys(mut d: Descriptor, g: &Gradient) -> Descriptor {
+/// The gradient keys of an effect: Photoshop's own gradient (`source`, with its method as `gs99`)
+/// while `g`'s stops are still it baked (#13557), else `g`'s stops.
+fn gradient_keys(mut d: Descriptor, g: &Gradient, source: Option<&GradientInterpolation>) -> Descriptor {
+    match source.filter(|src| crate::gradient_bake::interpolation_matches(src, &g.stops, &g.opacity_stops)) {
+        Some(src) => {
+            d = d
+                .with("Grad", Value::Descriptor(crate::blocks::gradient_desc_source(src, &g.opacity_stops)))
+                .with("gs99", crate::blocks::interpolation_method_value(src));
+        }
+        None => d = d.with("Grad", Value::Descriptor(gradient_desc(&g.stops, &g.opacity_stops))),
+    }
     d = d
-        .with("Grad", Value::Descriptor(gradient_desc(&g.stops, &g.opacity_stops)))
         .with("Angl", direction(g.angle))
         .with("Type", gradient_style_value(g.style))
         .with("Rvrs", Value::Boolean(g.reverse))
@@ -382,7 +456,7 @@ fn write_one(e: &Effect) -> (&'static str, Descriptor) {
             let inner = matches!(e, Effect::InnerGlow(_));
             let mut d = with_common(Descriptor::new(if inner { "IrGl" } else { "OrGl" }), &g.common);
             d = match &g.paint {
-                FxPaint::Gradient(gr) => gradient_keys(d, gr),
+                FxPaint::Gradient(gr) => gradient_keys(d, gr, None),
                 FxPaint::Color(c) => d.with("Clr ", Value::Descriptor(color_to_desc(c))),
                 FxPaint::Pattern { .. } => d.with("Clr ", Value::Descriptor(color_to_desc(&Color::WHITE))),
             };
@@ -415,12 +489,13 @@ fn write_one(e: &Effect) -> (&'static str, Descriptor) {
             common.enabled &= s.size > 0.0;
             let mut d = with_common(Descriptor::new("FrFX"), &common)
                 .with("Styl", Value::Enumerated { type_id: Id::new("FStl"), value: Id::new(styl) })
-                .with("Sz  ", unit(b"#Pxl", s.size.round().max(1.0)));
+                .with("Sz  ", unit(b"#Pxl", s.size.round().max(1.0)))
+                .with("overprint", Value::Boolean(s.overprint));
             d = match &s.paint {
                 FxPaint::Color(c) => {
                     d.with("PntT", Value::Enumerated { type_id: Id::new("FrFl"), value: Id::new("SClr") }).with("Clr ", Value::Descriptor(color_to_desc(c)))
                 }
-                FxPaint::Gradient(g) => gradient_keys(d.with("PntT", Value::Enumerated { type_id: Id::new("FrFl"), value: Id::new("GrFl") }), g),
+                FxPaint::Gradient(g) => gradient_keys(d.with("PntT", Value::Enumerated { type_id: Id::new("FrFl"), value: Id::new("GrFl") }), g, None),
                 FxPaint::Pattern { name, id, scale } => d
                     .with("PntT", Value::Enumerated { type_id: Id::new("FrFl"), value: Id::new("Ptrn") })
                     .with(
@@ -436,8 +511,9 @@ fn write_one(e: &Effect) -> (&'static str, Descriptor) {
             ("FrFX", d)
         }
         Effect::ColorOverlay { common: c, color } => ("SoFi", with_common(Descriptor::new("SoFi"), c).with("Clr ", Value::Descriptor(color_to_desc(color)))),
-        Effect::GradientOverlay { common: c, gradient, dither } => {
-            ("GrFl", gradient_keys(with_common(Descriptor::new("GrFl"), c), gradient).with("Dthr", Value::Boolean(*dither)))
+        Effect::GradientOverlay { common: c, gradient, dither, interpolation } => {
+            let d = gradient_keys(with_common(Descriptor::new("GrFl"), c), gradient, interpolation.as_ref()).with("Dthr", Value::Boolean(*dither));
+            ("GrFl", d)
         }
         Effect::PatternOverlay { common: c, name, id, scale, angle, link, phase } => (
             "patternFill",
@@ -493,6 +569,7 @@ fn write_one(e: &Effect) -> (&'static str, Descriptor) {
                 .with("blur", unit(b"#Pxl", b.size))
                 .with("bvlD", Value::Enumerated { type_id: Id::new("BESs"), value: Id::new(if b.up { "In  " } else { "Out " }) })
                 .with("TrnS", contour_value(&b.gloss_contour))
+                .with("antialiasGloss", Value::Boolean(b.gloss_anti_alias))
                 .with("Sftn", unit(b"#Pxl", b.soften));
             let d = match &b.contour {
                 Some(c) => d
@@ -522,8 +599,15 @@ fn write_one(e: &Effect) -> (&'static str, Descriptor) {
 
 /// Serializes effects as `lfx2` block data.
 pub fn write_lfx2(master: bool, items: &[Effect]) -> Vec<u8> {
+    let mut out = 0u32.to_be_bytes().to_vec();
+    out.extend(VersionedDescriptor::new(effects_descriptor(master, items)).to_bytes());
+    out
+}
+
+/// Effects as an effects descriptor (the body of `lfx2`, a style library's `Lefx`).
+pub fn effects_descriptor(master: bool, items: &[Effect]) -> Descriptor {
     let mut d = Descriptor::new("null").with("Scl ", unit(b"#Prc", 100.0)).with("masterFXSwitch", Value::Boolean(master));
-    let mut grouped = BTreeMap::<_, Vec<_>>::new();
+    let mut grouped = std::collections::BTreeMap::<_, Vec<_>>::new();
     for (kind, descriptor) in items.iter().map(write_one) {
         grouped.entry(kind).or_default().push(Value::Descriptor(descriptor));
     }
@@ -536,9 +620,8 @@ pub fn write_lfx2(master: bool, items: &[Effect]) -> Vec<u8> {
             d = d.with(single, first);
         }
     }
-    let mut out = 0u32.to_be_bytes().to_vec();
-    out.extend(VersionedDescriptor::new(d).to_bytes());
-    out
+
+    d
 }
 
 fn fixed(v: u32) -> f32 {
@@ -632,261 +715,4 @@ pub fn parse_lrfx(data: &[u8]) -> Option<(bool, Vec<Effect>)> {
 
 #[cfg(test)]
 #[allow(clippy::unreachable)] // clippy.toml exempts unwrap/expect/panic in tests, not unreachable!
-mod tests {
-    use super::*;
-
-    fn sample_effects() -> Vec<Effect> {
-        let g = Gradient {
-            stops: vec![(0.0, Color::rgb(1.0, 0.0, 0.0)), (1.0, Color::rgb(0.0, 0.0, 1.0))],
-            opacity_stops: vec![(0.0, 1.0), (1.0, 0.5)],
-            ..Gradient::default()
-        };
-        vec![
-            Effect::default_drop_shadow(),
-            Effect::DropShadow(Shadow {
-                distance: 9.0,
-                spread: 0.25,
-                contour: Contour::Custom {
-                    name: "Cone".into(),
-                    points: vec![CurvePoint { input: 0.0, output: 0.0 }, CurvePoint { input: 0.5, output: 1.0 }, CurvePoint { input: 1.0, output: 0.0 }],
-                    corners: vec![false, true, false],
-                },
-                ..match Effect::default_drop_shadow() {
-                    Effect::DropShadow(s) => s,
-                    _ => unreachable!(),
-                }
-            }),
-            Effect::InnerShadow(Shadow {
-                knocks_out: false,
-                ..match Effect::default_drop_shadow() {
-                    Effect::DropShadow(s) => s,
-                    _ => unreachable!(),
-                }
-            }),
-            Effect::OuterGlow(Glow {
-                common: FxCommon::new(BlendMode::Screen, 0.5),
-                paint: FxPaint::Color(Color::rgb(1.0, 1.0, 0.0)),
-                technique: GlowTechnique::Precise,
-                spread: 0.1,
-                size: 8.0,
-                contour: Contour::Linear,
-                anti_alias: true,
-                range: 0.5,
-                jitter: 0.0,
-                noise: 0.0,
-                source: GlowSource::Edge,
-            }),
-            Effect::InnerGlow(Glow {
-                common: FxCommon::new(BlendMode::Screen, 0.75),
-                paint: FxPaint::Gradient(g.clone()),
-                technique: GlowTechnique::Softer,
-                spread: 0.0,
-                size: 5.0,
-                contour: Contour::Linear,
-                anti_alias: false,
-                range: 0.5,
-                jitter: 0.0,
-                noise: 0.0,
-                source: GlowSource::Center,
-            }),
-            Effect::Stroke(StrokeFx {
-                common: FxCommon::new(BlendMode::Normal, 1.0),
-                size: 3.0,
-                position: StrokePosition::Inside,
-                paint: FxPaint::Color(Color::rgb(0.0, 1.0, 0.0)),
-            }),
-            Effect::Stroke(StrokeFx {
-                common: FxCommon::new(BlendMode::Multiply, 0.5),
-                size: 6.0,
-                position: StrokePosition::Center,
-                paint: FxPaint::Gradient(g.clone()),
-            }),
-            Effect::ColorOverlay { common: FxCommon::new(BlendMode::Overlay, 0.5), color: Color::rgb(0.0, 0.0, 1.0) },
-            Effect::GradientOverlay { common: FxCommon::new(BlendMode::Normal, 1.0), gradient: g, dither: true },
-            Effect::PatternOverlay {
-                common: FxCommon::new(BlendMode::Normal, 1.0),
-                name: "Bubbles".into(),
-                id: "abc".into(),
-                scale: 1.0,
-                angle: 15.0,
-                link: false,
-                phase: (4.0, 2.0),
-            },
-            Effect::Satin(Satin {
-                common: FxCommon::new(BlendMode::Multiply, 0.5),
-                color: Color::BLACK,
-                angle: 19.0,
-                distance: 11.0,
-                size: 14.0,
-                contour: Contour::Linear,
-                anti_alias: true,
-                invert: true,
-            }),
-            Effect::BevelEmboss(Bevel {
-                enabled: true,
-                style: BevelStyle::Emboss,
-                technique: BevelTechnique::ChiselSoft,
-                depth: 1.5,
-                up: false,
-                size: 7.0,
-                soften: 2.0,
-                angle: 45.0,
-                altitude: 40.0,
-                use_global_light: false,
-                gloss_contour: Contour::Linear,
-                highlight: FxCommon::new(BlendMode::Screen, 0.75),
-                highlight_color: Color::WHITE,
-                shadow: FxCommon::new(BlendMode::Multiply, 0.6),
-                shadow_color: Color::BLACK,
-                contour: Some(BevelContour { contour: Contour::Linear, range: 0.7, anti_alias: true }),
-                texture: Some(BevelTexture { name: "Bubbles".into(), id: "abc".into(), scale: 0.5, depth: -2.0, invert: true, link: false, phase: (3.0, 1.0) }),
-            }),
-        ]
-    }
-
-    fn approx(a: &[Effect], b: &[Effect]) {
-        // Colours go through 0..255 doubles; compare via re-serialization.
-        assert_eq!(a.len(), b.len());
-        assert_eq!(write_lfx2(true, a), write_lfx2(true, b));
-    }
-
-    #[test]
-    fn lfx2_roundtrip_all_kinds() {
-        let fx = sample_effects();
-        let data = write_lfx2(false, &fx);
-        let (master, back) = parse_lfx2(&data).unwrap();
-        assert!(!master);
-        approx(&fx, &back);
-        // Kind order is canonical: shadows first ... strokes last.
-        assert!(matches!(back[0], Effect::DropShadow(_)));
-        assert!(matches!(back.last().unwrap(), Effect::Stroke(_)));
-    }
-
-    #[test]
-    fn lfx2_uses_photoshops_signed_directions_and_integral_stroke_widths() {
-        let mut fx = sample_effects();
-        let mut widths = [1.56, 2.6].into_iter();
-        for effect in &mut fx {
-            match effect {
-                Effect::DropShadow(shadow) | Effect::InnerShadow(shadow) => shadow.angle = 225.0,
-                Effect::GradientOverlay { gradient, .. } => gradient.angle = 270.0,
-                Effect::Stroke(stroke) => stroke.size = widths.next().unwrap(),
-                Effect::OuterGlow(glow) => glow.common.opacity = 0.117,
-                _ => {}
-            }
-        }
-        let (_, decoded) = parse_lfx2(&write_lfx2(true, &fx)).unwrap();
-        let widths: Vec<_> = decoded.iter().filter_map(|effect| match effect {
-            Effect::Stroke(stroke) => Some(stroke.size),
-            _ => None,
-        }).collect();
-        assert_eq!(widths, [2.0, 3.0]);
-        for effect in decoded {
-            match effect {
-                Effect::DropShadow(shadow) | Effect::InnerShadow(shadow) => assert_eq!(shadow.angle, -135.0),
-                Effect::GradientOverlay { gradient, .. } => assert_eq!(gradient.angle, -90.0),
-                Effect::OuterGlow(glow) => assert_eq!(glow.common.opacity, 0.12),
-                _ => {}
-            }
-        }
-    }
-
-    #[test]
-    fn lfx2_ignores_absent_effects_but_keeps_disabled_configured_effects() {
-        let d = Descriptor::new("null")
-            .with("DrSh", Value::Descriptor(Descriptor::new("DrSh").with("present", Value::Boolean(false)).with("enab", Value::Boolean(false))))
-            .with("FrFX", Value::Descriptor(Descriptor::new("FrFX").with("present", Value::Boolean(true)).with("enab", Value::Boolean(false))))
-            .with("SoFi", Value::Descriptor(Descriptor::new("SoFi").with("enab", Value::Boolean(false))));
-        let mut data = 0u32.to_be_bytes().to_vec();
-        data.extend(VersionedDescriptor::new(d).to_bytes());
-
-        let (_, effects) = parse_lfx2(&data).unwrap();
-
-        assert_eq!(effects.len(), 2);
-        assert!(effects.iter().all(|effect| !effect.enabled()));
-        assert!(effects.iter().any(|effect| effect.label() == "Stroke"));
-        assert!(effects.iter().any(|effect| effect.label() == "Color Overlay"));
-    }
-
-    #[test]
-    fn multi_instances_use_multi_keys() {
-        let fx = sample_effects();
-        let data = write_lfx2(true, &fx);
-        let (vd, _) = VersionedDescriptor::parse_prefix(&data[4..]).unwrap();
-        assert!(vd.descriptor.get("dropShadowMulti").is_some());
-        assert!(vd.descriptor.get("frameFXMulti").is_some());
-        assert!(vd.descriptor.get("SoFi").is_some());
-    }
-
-    #[test]
-    fn blend_names_are_unique() {
-        let mut s = std::collections::HashSet::new();
-        for (_, n) in BLEND_NAMES {
-            assert!(s.insert(n));
-        }
-    }
-
-    #[test]
-    fn long_string_blend_ids_parse() {
-        // Some writers store effect modes as long string IDs (`BlnM` `multiply`, `colorDodge`)
-        // instead of the four-character codes (psd-tools effects/blend-modes.psd).
-        let long = |v: &str| Value::Enumerated { type_id: Id::new("BlnM"), value: Id::new(v) };
-        let d = Descriptor::new("null")
-            .with("masterFXSwitch", Value::Boolean(true))
-            .with("DrSh", Value::Descriptor(Descriptor::new("DrSh").with("enab", Value::Boolean(true)).with("Md  ", long("linearBurn"))))
-            .with("ebbl", Value::Descriptor(Descriptor::new("ebbl").with("hglM", long("colorDodge")).with("sdwM", long("colorBurn"))))
-            .with("SoFi", Value::Descriptor(Descriptor::new("SoFi").with("Md  ", long("hue"))));
-        let mut data = 0u32.to_be_bytes().to_vec();
-        data.extend(VersionedDescriptor { version: 16, descriptor: d }.to_bytes());
-        let (_, fx) = parse_lfx2(&data).unwrap();
-        let modes: Vec<BlendMode> = fx
-            .iter()
-            .flat_map(|e| match e {
-                Effect::DropShadow(s) => vec![s.common.blend],
-                Effect::BevelEmboss(b) => vec![b.highlight.blend, b.shadow.blend],
-                Effect::ColorOverlay { common, .. } => vec![common.blend],
-                _ => vec![],
-            })
-            .collect();
-        assert_eq!(modes, vec![BlendMode::LinearBurn, BlendMode::ColorDodge, BlendMode::ColorBurn, BlendMode::Hue]);
-        for (m, n) in BLEND_LONG_NAMES {
-            assert_eq!(blend_from_id(n.as_bytes()), Some(m));
-        }
-    }
-
-    #[test]
-    fn garbage_is_none() {
-        assert!(parse_lfx2(&[0, 0]).is_none());
-        assert!(parse_lrfx(&[0, 0, 0, 1, b'X']).is_none());
-    }
-
-    #[test]
-    fn lrfx_drop_shadow() {
-        // version 0, count 1, 'dsdw' v2 record.
-        let mut d = vec![0, 0, 0, 1];
-        d.extend_from_slice(b"8BIMdsdw");
-        let mut rec = Vec::new();
-        rec.extend_from_slice(&2u32.to_be_bytes()); // version
-        rec.extend_from_slice(&(7u32 << 16).to_be_bytes()); // blur (16.16)
-        rec.extend_from_slice(&0u32.to_be_bytes()); // intensity
-        rec.extend_from_slice(&(90u32 << 16).to_be_bytes()); // angle
-        rec.extend_from_slice(&(4u32 << 16).to_be_bytes()); // distance
-        rec.extend_from_slice(&[0, 0, 0xff, 0xff, 0, 0, 0, 0, 0, 0]); // color: red
-        rec.extend_from_slice(b"8BIMmul ");
-        rec.extend_from_slice(&[1, 1, 128]);
-        rec.extend_from_slice(&[0; 10]);
-        d.extend_from_slice(&(rec.len() as u32).to_be_bytes());
-        d.extend(rec);
-        let (_, fx) = parse_lrfx(&d).unwrap();
-        match &fx[0] {
-            Effect::DropShadow(s) => {
-                assert_eq!(s.size, 7.0);
-                assert_eq!(s.distance, 4.0);
-                assert_eq!(s.common.blend, BlendMode::Multiply);
-                assert!((s.common.opacity - 128.0 / 255.0).abs() < 1e-6);
-                assert_eq!(s.color.c[0], 1.0);
-            }
-            other => panic!("{other:?}"),
-        }
-    }
-}
+mod tests;

@@ -14,22 +14,31 @@ photocraft-geom = { workspace = true }
 photocraft-color = { workspace = true }
 photocraft-raster = { workspace = true }
 photocraft-doc = { workspace = true }
-photocraft-psd = { workspace = true }
-# No `system` feature: fontique's system backend links fontconfig on Linux. We scan font
-# directories ourselves (native) and always register the bundled fonts (native + web).
+craft-psd = { workspace = true }
+craft-plist = { workspace = true }
+# No `system` feature: fontique's system backend links fontconfig on Linux. The installed fonts
+# come from the craft font Catalog; the bundled fonts are always registered (native + web).
+craft-font-catalog = { workspace = true }
+craft-font-manager = { workspace = true }
 parley = { version = "0.11", default-features = false, features = ["std"] }
-skrifa = "0.44"
+skrifa = "0.47"
 icu_normalizer = { version = "2.3", default-features = false, features = ["compiled_data"] }
 icu_properties = "2.3"
 unicode-segmentation = "1.13"
 flate2 = { workspace = true }
+# Subresource Integrity values for served fonts.
+base64 = "0.23"
 
 # ICU dictionary data for Japanese word boundaries and complex-script (Thai, Lao, Khmer, Burmese)
 # line breaking. Native only: the CJK dictionary alone is 3.8 MB of wasm, and the web build must
 # stay under Cloudflare's 25 MiB per-file cap (packaging/web/package.sh). The web build falls back
 # to the generic Unicode rules for those scripts.
+# Native only: the glyph rasteriser composites and converts its pixel buffers on all cores.
+# The Catalog's system listing (CoreText, DirectWrite and fontconfig files) is native only too.
 [target.'cfg(not(target_arch = "wasm32"))'.dependencies]
 parley = { version = "0.11", default-features = false, features = ["std", "complex-scripts"] }
+craft-font-catalog = { workspace = true, features = ["system"] }
+rayon = { workspace = true }
 
 [build-dependencies]
 # Deflates the bundled fonts (build.rs); `flate2` above inflates them.

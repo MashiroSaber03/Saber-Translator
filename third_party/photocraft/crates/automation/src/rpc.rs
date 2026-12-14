@@ -10,27 +10,31 @@
 //! - `session.list`, `doc.open {path}`, `doc.new {…file.new params}`,
 //!   `doc.place {path, scale?, fit?, center?, index?}` (#2810: the read root is the scope,
 //!   the counterpart of the refused ambient `file.placeEmbedded`),
+//!   `doc.replaceSmartObject {path, layer?, index?}` (#8061: the same scope for
+//!   `layer.smartObjects.replaceContents`),
 //!   `doc.exportLayers {dir, format?, prefix?, visibleOnly?, quality?, index?}`,
-//!   `doc.exportDataSets {dir, format?, dataSets?, naming?, index?}`,
+//!   `doc.exportDataSets {dir, format?, extension?, dataSets?, naming?, index?}`,
 //!   `doc.importDataSets {path, delimiter?, index?}` (#3216: the same treatment for the export
 //!   and CSV half of #2810), `doc.save {path?, format?, quality?, index?}`, `doc.inspect {index?}`,
 //!   `doc.render {index?, maxSide?, path?}` (writes a PNG to `path`, else
-//!   returns it base64-encoded), `doc.select {index}`, `doc.close {index?}`
+//!   returns it base64-encoded; adds `warnings` when a renderer fell back), `doc.select {index}`, `doc.close {index?}`
 //! - `batch {steps: [{command, params?, wait?} | {method, params?}], stopOnError?}`
 //! - `methods`: this list.
 
 use std::io::{BufRead, Write};
 use std::net::TcpListener;
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use serde_json::{Value, json};
 
 use crate::budgets::{BatchReplyBudget, write_reply};
 use crate::security::{
-    ConnectionLimiter, LineRead, MAX_BATCH_STEPS, MAX_CONNECTIONS, MAX_REQUEST_BYTES, authentication_reply, configure_stream, discard_rest_of_line,
-    read_bounded_line, repeat_auth_reply,
+    AUTH_DEADLINE, AuthDeadlineStream, AuthStep, ConnectionLimiter, LineRead, MAX_BATCH_STEPS, MAX_CONNECTIONS, MAX_REQUEST_BYTES, ServerHandshake,
+    configure_stream, discard_rest_of_line, read_bounded_line, repeat_auth_reply,
 };
 use crate::{AutomationError, Headless};
 
@@ -43,6 +47,7 @@ pub const METHODS: &[&str] = &[
     "session.list",
     "doc.open",
     "doc.place",
+    "doc.replaceSmartObject",
     "doc.new",
     "doc.save",
     "doc.exportLayers",
@@ -55,6 +60,40 @@ pub const METHODS: &[&str] = &[
     "batch",
     "methods",
 ];
+
+/// Adds the structured memory fields (`required`, soft and hard limits and measured capacity)
+/// from a typed admission error to a JSON error object, so clients can offer approval.
+fn attach_memory_error_details(obj: &mut Value, err: &AutomationError) {
+    match err {
+        AutomationError::Import(photocraft_io::IoError::PsdApprovalRequired { required, soft_limit, hard_limit, available_ram })
+        | AutomationError::Engine(photocraft_engine::EngineError::PsdApprovalRequired { required, soft_limit, hard_limit, available_ram, .. }) => {
+            if let Some(m) = obj.as_object_mut() {
+                m.insert("required".into(), json!(required));
+                m.insert("soft".into(), json!(soft_limit));
+                m.insert("softLimit".into(), json!(soft_limit));
+                m.insert("hard".into(), json!(hard_limit));
+                m.insert("hardLimit".into(), json!(hard_limit));
+                if let Some(avail) = available_ram {
+                    m.insert("available".into(), json!(avail));
+                    m.insert("availableRam".into(), json!(avail));
+                }
+            }
+        }
+        AutomationError::Import(photocraft_io::IoError::PsdImportBudget { required, limit, free_memory })
+        | AutomationError::Engine(photocraft_engine::EngineError::PsdHardBudget { required, limit, free_memory, .. }) => {
+            if let Some(m) = obj.as_object_mut() {
+                m.insert("required".into(), json!(required));
+                m.insert("hard".into(), json!(limit));
+                m.insert("hardLimit".into(), json!(limit));
+                if let Some(free) = free_memory {
+                    m.insert("available".into(), json!(free));
+                    m.insert("availableRam".into(), json!(free));
+                }
+            }
+        }
+        _ => {}
+    }
+}
 
 fn bad(msg: impl Into<String>) -> AutomationError {
     AutomationError::BadRequest(msg.into())
@@ -81,6 +120,9 @@ impl Headless {
         match method {
             "engine.execute" => {
                 let id = str_of(&p, "command").ok_or_else(|| bad("engine.execute needs `command`"))?;
+                if METHODS.contains(&id) && photocraft_engine::commands::find(id).is_none() {
+                    return Err(bad(photocraft_engine::command_hints::protocol_method_as_command(id)));
+                }
                 let wait = p.get("wait").and_then(Value::as_bool).unwrap_or(true);
                 self.command_start(id, p.get("params").cloned().unwrap_or(Value::Null), wait)
             }
@@ -91,41 +133,84 @@ impl Headless {
                 let all = self.command_list();
                 Ok(match str_of(&p, "filter").map(str::to_lowercase) {
                     None => all,
-                    Some(n) => Value::Array(
-                        all.as_array()
-                            .into_iter()
-                            .flatten()
-                            .filter(|c| {
-                                let hay = format!("{} {}", c["id"].as_str().unwrap_or(""), c["label"].as_str().unwrap_or(""));
-                                hay.to_lowercase().contains(&n)
-                            })
-                            .cloned()
-                            .collect(),
-                    ),
+                    Some(n) => {
+                        Value::Array(all.as_array().into_iter().flatten().filter(|c| photocraft_engine::commands::list_entry_matches(c, &n)).cloned().collect())
+                    }
                 })
             }
             "session.list" => Ok(self.session_list()),
             "doc.open" => {
                 let path = str_of(&p, "path").ok_or_else(|| bad("doc.open needs `path`"))?;
-                self.open(&PathBuf::from(path))
+                let approve = match p.get("approveHighMemory") {
+                    None | Some(Value::Null) => false,
+                    Some(Value::Bool(b)) => *b,
+                    Some(_) => return Err(bad("`approveHighMemory` must be a boolean")),
+                };
+                self.open_with_approval(&PathBuf::from(path), approve)
             }
             "doc.place" => {
                 let path = str_of(&p, "path").ok_or_else(|| bad("doc.place needs `path`"))?;
+                if p.get("approveHighMemory").is_some_and(|v| !v.is_boolean()) {
+                    return Err(bad("`approveHighMemory` must be a boolean"));
+                }
                 let mut opts = p.as_object().cloned().unwrap_or_default();
                 opts.remove("path");
                 opts.remove("index");
                 self.place(index_of(&p)?, path, &Value::Object(opts))
             }
+            "doc.replaceSmartObject" => {
+                let path = str_of(&p, "path").ok_or_else(|| bad("doc.replaceSmartObject needs `path`"))?;
+                let mut opts = p.as_object().cloned().unwrap_or_default();
+                opts.remove("path");
+                opts.remove("index");
+                self.replace_smart_object(index_of(&p)?, path, &Value::Object(opts))
+            }
             "doc.new" => self.command_run("file.new", p),
             "doc.save" => {
+                // A malformed Save As request must not become an implicit save to the stored path.
+                if !p.is_object() {
+                    return Err(bad("doc.save params must be an object"));
+                }
+                for key in ["path", "format"] {
+                    if p.get(key).is_some_and(|value| !value.is_null() && !value.is_string()) {
+                        return Err(bad(format!("`{key}` must be a string")));
+                    }
+                }
                 let tga_bits = photocraft_engine::file_cmds::tga_bits_param(&p, "doc.save").map_err(|e| bad(e.to_string()))?;
-                let mut opts =
-                    photocraft_io::ExportOptions { tiff_layers: p.get("tiffLayers").and_then(Value::as_bool).unwrap_or(false), tga_bits, ..Default::default() };
+                let pdf_spot_plates = photocraft_engine::file_cmds::pdf_spot_plates_param(&p, "doc.save").map_err(|e| bad(e.to_string()))?;
+                let mut opts = photocraft_io::ExportOptions {
+                    tiff_layers: p.get("tiffLayers").and_then(Value::as_bool).unwrap_or(false),
+                    tga_bits,
+                    pdf_spot_plates,
+                    pcraft_full_composite: photocraft_engine::file_cmds::pcraft_full_composite_param(&p, "doc.save")
+                        .map_err(|e| bad(e.to_string()))?
+                        .unwrap_or(false),
+                    ..Default::default()
+                };
                 opts.encode.dpx_bits = photocraft_engine::file_cmds::dpx_bits_param(&p, "doc.save").map_err(|e| bad(e.to_string()))?;
-                if let Some(q) = p.get("quality").and_then(Value::as_u64) {
-                    opts.encode.jpeg_quality = q.clamp(1, 100) as u8;
-                    opts.encode.webp_quality = q.clamp(1, 100) as u8;
-                    opts.encode.webp_lossless = false;
+                opts.encode.dds = photocraft_engine::file_cmds::dds_param(&p, "doc.save").map_err(|e| bad(e.to_string()))?.unwrap_or_default();
+                if let Some(c) = photocraft_engine::file_cmds::tiff_compression_param(&p, "doc.save").map_err(|e| bad(e.to_string()))? {
+                    opts.encode.tiff_compression = c;
+                }
+                let tiff_bool = |key| photocraft_engine::file_cmds::tiff_bool_param(&p, key, "doc.save").map_err(|e| bad(e.to_string()));
+                opts.tiff_transparency = tiff_bool("tiffTransparency")?;
+                opts.encode.tiff_pyramid = tiff_bool("tiffPyramid")?.unwrap_or(false);
+                if let Some(maximize) = photocraft_engine::file_cmds::maximize_compatibility_param(&p, "doc.save").map_err(|e| bad(e.to_string()))? {
+                    opts.psd_maximize_compatibility = maximize;
+                }
+                match p.get("quality") {
+                    None | Some(Value::Null) => {}
+                    Some(v) => {
+                        // Like the CLI's `--quality`: never ignore or clamp a bad value.
+                        let q = v
+                            .as_u64()
+                            .filter(|q| (1..=100).contains(q))
+                            .and_then(|q| u8::try_from(q).ok())
+                            .ok_or_else(|| bad(format!("`quality` must be a whole number from 1 to 100, got {v}")))?;
+                        opts.encode.jpeg_quality = q;
+                        opts.encode.webp_quality = q;
+                        opts.encode.webp_lossless = false;
+                    }
                 }
                 let path = str_of(&p, "path").map(PathBuf::from);
                 self.save(index_of(&p)?, path.as_deref(), str_of(&p, "format"), &opts)
@@ -147,6 +232,15 @@ impl Headless {
             }
             "doc.inspect" => self.inspect(index_of(&p)?),
             "doc.render" => {
+                // Invalid file requests must not fall back to a base64 response.
+                if !p.is_object() {
+                    return Err(bad("doc.render params must be an object"));
+                }
+                let path = match p.get("path") {
+                    None | Some(Value::Null) => None,
+                    Some(Value::String(path)) => Some(path.as_str()),
+                    Some(_) => return Err(bad("`path` must be a string")),
+                };
                 let max = match p.get("maxSide") {
                     None => 1024,
                     Some(value) => {
@@ -154,25 +248,39 @@ impl Headless {
                     }
                 };
                 let png = self.render_png(index_of(&p)?, max)?;
-                match str_of(&p, "path") {
+                // A GPU to CPU fallback is reported with this reply, not on the next save.
+                let warnings = self.drain_diagnostics();
+                let mut reply = match path {
                     Some(path) => {
                         self.write_render(&PathBuf::from(path), &png)?;
-                        Ok(json!({"path": path, "bytes": png.len()}))
+                        json!({"path": path, "bytes": png.len()})
                     }
-                    None => Ok(json!({
+                    None => json!({
                         "mime": "image/png",
                         "base64": base64::engine::general_purpose::STANDARD.encode(&png),
-                    })),
+                    }),
+                };
+                if !warnings.is_empty()
+                    && let Some(object) = reply.as_object_mut()
+                {
+                    object.insert("warnings".into(), json!(warnings));
                 }
+                Ok(reply)
             }
             "doc.select" => {
                 let i = index_of(&p)?.ok_or_else(|| bad("doc.select needs `index`"))?;
                 self.select(i)
             }
-            "doc.close" => self.close(index_of(&p)?),
+            "doc.close" => {
+                // A non-object would look like a missing index and close the active document.
+                if !p.is_object() {
+                    return Err(bad("doc.close params must be an object"));
+                }
+                self.close(index_of(&p)?)
+            }
             "batch" => self.batch(&p),
             "methods" => Ok(json!(METHODS)),
-            other => Err(bad(format!("unknown method `{other}` (try `methods`)"))),
+            other => Err(bad(format!("{} (try `methods`)", photocraft_engine::command_hints::unknown_method(other, METHODS)))),
         }
     }
 
@@ -207,7 +315,11 @@ impl Headless {
             let was_error = r.is_err();
             let result = match r {
                 Ok(v) => json!({"ok": true, "result": v}),
-                Err(e) => json!({"ok": false, "error": e.to_string()}),
+                Err(e) => {
+                    let mut obj = json!({"ok": false, "error": e.to_string()});
+                    attach_memory_error_details(&mut obj, &e);
+                    obj
+                }
             };
             if let Err(error) = reply_budget.charge(&result) {
                 failed += 1;
@@ -243,9 +355,20 @@ pub fn respond(h: &Mutex<Headless>, line: &str) -> Value {
     // poisoned lock is safe to keep using, the same as the MCP server does.
     let r = std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.lock().unwrap_or_else(PoisonError::into_inner).handle(method, params)))
         .unwrap_or_else(|_| Err(AutomationError::Other(format!("internal error: `{method}` panicked"))));
+    // A renderer whose diagnostics panic must not lose the reply either.
+    let diagnostics =
+        std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| h.lock().unwrap_or_else(PoisonError::into_inner).drain_diagnostics())).unwrap_or_default();
+    for diagnostic in diagnostics {
+        // A broken stderr pipe must not panic the server before it writes the reply.
+        let _ = writeln!(std::io::stderr(), "warning: {diagnostic}");
+    }
     match r {
         Ok(v) => json!({"id": id, "ok": true, "result": v}),
-        Err(e) => json!({"id": id, "ok": false, "error": e.to_string()}),
+        Err(e) => {
+            let mut obj = json!({"id": id, "ok": false, "error": e.to_string()});
+            attach_memory_error_details(&mut obj, &e);
+            obj
+        }
     }
 }
 
@@ -270,12 +393,15 @@ pub fn serve_lines(h: &Mutex<Headless>, mut r: impl BufRead, mut w: impl Write) 
     }
 }
 
-fn serve_tcp_connection(h: &Mutex<Headless>, stream: std::net::TcpStream, token: &str) -> std::io::Result<()> {
+/// Serve one connection. It must complete `auth` within `auth_deadline` of connecting, however
+/// much it sends meanwhile (#4965); after that only the idle timeout applies.
+fn serve_tcp_connection(h: &Mutex<Headless>, stream: std::net::TcpStream, token: &str, auth_deadline: std::time::Duration) -> std::io::Result<()> {
     configure_stream(&stream)?;
     let read = stream.try_clone()?;
-    let mut reader = std::io::BufReader::new(read);
+    let mut reader = std::io::BufReader::new(AuthDeadlineStream::new(read, auth_deadline));
     let mut out = stream;
     let mut line = String::new();
+    let mut handshake = ServerHandshake::new();
     let mut authenticated = false;
     loop {
         match read_bounded_line(&mut reader, &mut line)? {
@@ -293,603 +419,86 @@ fn serve_tcp_connection(h: &Mutex<Headless>, stream: std::net::TcpStream, token:
             LineRead::Line if line.trim().is_empty() => continue,
             LineRead::Line => {}
         }
-        let reply = if authenticated {
-            repeat_auth_reply(&line).unwrap_or_else(|| respond(h, &line))
+        let (reply, step) = if authenticated {
+            (repeat_auth_reply(&line).unwrap_or_else(|| respond(h, &line)), AuthStep::Authenticated)
         } else {
-            let (reply, ok) = authentication_reply(&line, token);
-            authenticated = ok;
-            reply
+            let (reply, step) = handshake.reply(&line, token);
+            if step == AuthStep::Authenticated {
+                authenticated = true;
+                reader.get_mut().authenticated()?;
+            }
+            (reply, step)
         };
         write_reply(&mut out, &reply)?;
         out.flush()?;
-        if !authenticated {
+        if step == AuthStep::Rejected {
             return Ok(());
         }
     }
 }
 
+/// Headless TCP daemons with no clients should eventually release their listening port (#3682).
+const TCP_IDLE_TIMEOUT: Duration = Duration::from_secs(30 * 60);
+
 /// Serve authenticated JSON lines on a loopback TCP address with one shared session.
-/// Refuses non-loopback addresses and caps active connections and request bytes.
+/// Refuses non-loopback addresses, caps connections and request bytes, and closes the listener
+/// after an idle period with no connections. Active clients are never evicted by this timer.
 pub fn serve_tcp(addr: &str, h: Arc<Mutex<Headless>>, token: String, ready: impl FnOnce(std::net::SocketAddr)) -> Result<(), AutomationError> {
+    serve_tcp_until_idle(addr, h, token, ready, TCP_IDLE_TIMEOUT)
+}
+
+fn serve_tcp_until_idle(
+    addr: &str,
+    h: Arc<Mutex<Headless>>,
+    token: String,
+    ready: impl FnOnce(std::net::SocketAddr),
+    idle: Duration,
+) -> Result<(), AutomationError> {
     let listener = TcpListener::bind(addr).map_err(|e| AutomationError::Io(format!("bind {addr}: {e}")))?;
     let local = listener.local_addr().map_err(|e| AutomationError::Io(e.to_string()))?;
     if !local.ip().is_loopback() {
         return Err(bad(format!("{addr} is not a loopback address")));
     }
+    listener.set_nonblocking(true).map_err(|e| AutomationError::Io(e.to_string()))?;
     ready(local);
     let limiter = ConnectionLimiter::new(MAX_CONNECTIONS);
     let token = Arc::new(token);
-    for stream in listener.incoming() {
-        let Ok(mut stream) = stream else { continue };
-        let Some(permit) = limiter.try_acquire() else {
-            let _ = configure_stream(&stream);
-            let _ = writeln!(stream, "{}", json!({"id": null, "ok": false, "error": "connection limit reached"}));
-            continue;
-        };
-        let h = h.clone();
-        let token = Arc::clone(&token);
-        std::thread::spawn(move || {
-            let _permit = permit;
-            let _ = serve_tcp_connection(&h, stream, &token);
-        });
+    let active = Arc::new(AtomicUsize::new(0));
+    let mut last_active = Instant::now();
+    loop {
+        match listener.accept() {
+            Ok((mut stream, _)) => {
+                last_active = Instant::now();
+                let Some(permit) = limiter.try_acquire() else {
+                    let _ = configure_stream(&stream);
+                    let _ = writeln!(stream, "{}", json!({"id": null, "ok": false, "error": "connection limit reached"}));
+                    continue;
+                };
+                // The listener is nonblocking; individual requests still use blocking socket I/O.
+                let _ = stream.set_nonblocking(false);
+                let h = h.clone();
+                let token = Arc::clone(&token);
+                let active = Arc::clone(&active);
+                active.fetch_add(1, Ordering::AcqRel);
+                std::thread::spawn(move || {
+                    let _permit = permit;
+                    let _ = serve_tcp_connection(&h, stream, &token, AUTH_DEADLINE);
+                    active.fetch_sub(1, Ordering::AcqRel);
+                });
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                if active.load(Ordering::Acquire) != 0 {
+                    last_active = Instant::now();
+                } else if last_active.elapsed() >= idle {
+                    return Ok(());
+                }
+                std::thread::sleep(Duration::from_millis(100));
+            }
+            Err(e) if matches!(e.kind(), std::io::ErrorKind::Interrupted | std::io::ErrorKind::ConnectionAborted) => {}
+            Err(e) => return Err(AutomationError::Io(e.to_string())),
+        }
     }
-    Ok(())
 }
 
 #[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn session() -> Mutex<Headless> {
-        Mutex::new(Headless::trusted_local())
-    }
-
-    #[test]
-    fn execute_reports_invalid_filter_parameters_without_changing_history() {
-        let h = session();
-        assert_eq!(respond(&h, r#"{"method":"doc.new","params":{"width":8,"height":8}}"#)["ok"], true);
-        let before = h.lock().unwrap().inspect(None).unwrap();
-        for (params, key) in
-            [(json!({"radius":"big"}), "radius"), (json!({"radus":3}), "radus"), (json!({"radius":5000}), "radius"), (json!({"radius":-4}), "radius")]
-        {
-            for wait in [true, false] {
-                let request = json!({"method":"engine.execute","params":{"command":"filter.blur.gaussianBlur","params":params,"wait":wait}});
-                let reply = respond(&h, &request.to_string());
-                assert_eq!(reply["ok"], false);
-                let error = reply["error"].as_str().unwrap();
-                assert!(error.contains("filter.blur.gaussianBlur") && error.contains(key), "{error}");
-                assert_eq!(h.lock().unwrap().inspect(None).unwrap(), before);
-            }
-        }
-    }
-
-    /// Pins the reply shape documented in docs/control-protocol.md › Command list replies
-    /// (#3684): a bare JSON array (not `{"commands": [...]}`), one object per command with
-    /// exactly these keys, from `engine.commands` (filtered or not) and `command.list`.
-    #[test]
-    fn command_list_replies_are_documented_array_of_objects() {
-        let h = session();
-        let mut g = h.lock().unwrap();
-        let all = g.handle("engine.commands", json!({})).unwrap();
-        let filtered = g.handle("engine.commands", json!({"filter": "BLUR"})).unwrap();
-        let engine = g.handle("engine.execute", json!({"command": "command.list"})).unwrap();
-        for (name, reply) in [("engine.commands", &all), ("engine.commands {filter}", &filtered), ("command.list", &engine)] {
-            let items = reply.as_array().unwrap_or_else(|| panic!("{name} must reply with a bare array, got {reply}"));
-            assert!(!items.is_empty(), "{name}");
-            for c in items {
-                let mut keys: Vec<&str> = c.as_object().unwrap().keys().map(String::as_str).collect();
-                keys.sort_unstable();
-                assert_eq!(keys, ["disabledReason", "enabled", "id", "label", "menu", "needsDocument", "params", "shortcut"], "{name}: {c}");
-                assert!(c["id"].is_string() && c["label"].is_string() && c["params"].is_string() && c["enabled"].is_boolean(), "{c}");
-                assert!(c["needsDocument"].is_boolean(), "{c}");
-                assert_eq!(c["disabledReason"].is_null(), c["enabled"] == true, "disabledReason is null exactly when enabled: {c}");
-                assert!(c["menu"].as_array().unwrap().iter().all(Value::is_string), "{c}");
-                assert!(c["shortcut"].is_string() || c["shortcut"].is_null(), "{c}");
-            }
-        }
-        let n_all = all.as_array().unwrap().len();
-        assert_eq!(engine.as_array().unwrap().len(), n_all);
-        let filtered = filtered.as_array().unwrap();
-        assert!(filtered.len() < n_all);
-        assert!(filtered.iter().all(|c| format!("{} {}", c["id"], c["label"]).to_lowercase().contains("blur")));
-        let new = all.as_array().unwrap().iter().find(|c| c["id"] == "file.new").unwrap();
-        assert_eq!((&new["menu"], &new["shortcut"], &new["enabled"]), (&json!(["File"]), &json!("Cmd+N"), &json!(true)), "{new}");
-        assert_eq!((&new["disabledReason"], &new["needsDocument"]), (&Value::Null, &json!(false)), "{new}");
-    }
-
-    #[test]
-    fn lines_round_trip_and_errors() {
-        let h = session();
-        let input = concat!(
-            r#"{"id":1,"method":"doc.new","params":{"width":64,"height":32,"background":"white"}}"#,
-            "\n",
-            "\n",
-            r#"{"id":2,"method":"engine.execute","params":{"command":"layer.new.layer","params":{"name":"Ink"}}}"#,
-            "\n",
-            r#"{"id":3,"method":"doc.inspect"}"#,
-            "\n",
-            r#"{"id":4,"method":"nope"}"#,
-            "\n",
-            "not json\n",
-        );
-        let mut out = Vec::new();
-        serve_lines(&h, input.as_bytes(), &mut out).unwrap();
-        let replies: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-        assert_eq!(replies.len(), 5);
-        assert!(replies[0]["ok"].as_bool().unwrap());
-        assert_eq!(replies[1]["id"], 2);
-        assert!(replies[2]["result"].to_string().contains("Ink"));
-        assert!(!replies[3]["ok"].as_bool().unwrap());
-        assert!(replies[3]["error"].as_str().unwrap().contains("unknown method"));
-        assert_eq!(replies[4]["id"], Value::Null);
-    }
-
-    /// Regression: after a panic while the session lock was held, every later request
-    /// failed with "session lock poisoned"; the server now keeps serving.
-    #[test]
-    fn poisoned_session_keeps_serving() {
-        let h = session();
-        let _ = std::thread::scope(|sc| {
-            sc.spawn(|| {
-                let _g = h.lock().unwrap();
-                panic!("poison the session lock");
-            })
-            .join()
-        });
-        assert!(h.is_poisoned());
-        let r = respond(&h, r#"{"id":1,"method":"doc.new","params":{"width":8,"height":8}}"#);
-        assert_eq!(r["ok"], true, "{r}");
-    }
-
-    #[test]
-    fn batch_stops_on_error_unless_told_not_to() {
-        let h = session();
-        let mut g = h.lock().unwrap();
-        g.handle("doc.new", json!({"width": 16, "height": 16})).unwrap();
-        let steps = json!([
-            {"command": "layer.new.layer", "params": {"name": "A"}},
-            {"command": "no.such.command"},
-            {"command": "layer.new.layer", "params": {"name": "B"}},
-            {"method": "doc.inspect"}
-        ]);
-        let r = g.handle("batch", json!({"steps": steps})).unwrap();
-        assert_eq!(r["completed"], 1);
-        assert_eq!(r["failed"], 1);
-        assert_eq!(r["results"].as_array().unwrap().len(), 2);
-        let r = g.handle("batch", json!({"steps": steps, "stopOnError": false})).unwrap();
-        assert_eq!(r["completed"], 3);
-        let insp = &r["results"][3]["result"];
-        assert!(insp.to_string().contains("\"B\""));
-    }
-
-    #[test]
-    fn batch_rejects_too_many_steps() {
-        let h = session();
-        let mut g = h.lock().unwrap();
-        let steps = vec![json!({"command": "command.list"}); MAX_BATCH_STEPS + 1];
-        let error = g.handle("batch", json!({"steps": steps})).unwrap_err();
-        assert!(error.to_string().contains("maximum is 256"));
-    }
-
-    #[test]
-    fn render_to_file_and_base64() {
-        let h = session();
-        let mut g = h.lock().unwrap();
-        g.handle("doc.new", json!({"width": 40, "height": 20, "background": "black"})).unwrap();
-        let b = g.handle("doc.render", json!({"maxSide": 10})).unwrap();
-        let png = base64::engine::general_purpose::STANDARD.decode(b["base64"].as_str().unwrap()).unwrap();
-        let img = photocraft_codecs::decode(&png).unwrap();
-        assert_eq!(img.dimensions(), (10, 5));
-        let path = std::env::temp_dir().join(format!("pc-rpc-{}.png", std::process::id()));
-        let r = g.handle("doc.render", json!({"path": path.to_string_lossy(), "maxSide": 0})).unwrap();
-        assert!(r["bytes"].as_u64().unwrap() > 0);
-        assert_eq!(photocraft_codecs::decode(&std::fs::read(&path).unwrap()).unwrap().dimensions(), (40, 20));
-        let _ = std::fs::remove_file(path);
-    }
-
-    #[test]
-    fn background_jobs_list_wait_and_cancel() {
-        let mut h = Headless::new();
-        h.handle("doc.new", json!({"width": 600, "height": 400})).unwrap();
-        h.handle("engine.execute", json!({"command": "layer.new.layer"})).unwrap();
-        h.handle("engine.execute", json!({"command": "edit.fill", "params": {"color": "#808080"}})).unwrap();
-        // Default: waits, the result is the command's.
-        let r = h.handle("engine.execute", json!({"command": "filter.noise.addNoise", "params": {"amount": 20}})).unwrap();
-        assert!(r["filter"].is_object(), "{r}");
-        // wait: false returns a job id at once.
-        let r = h.handle("engine.execute", json!({"command": "filter.blur.gaussianBlur", "params": {"radius": 40}, "wait": false})).unwrap();
-        let job = r["job"].as_u64().unwrap();
-        let listed = h.handle("jobs.list", json!({})).unwrap();
-        assert!(listed["jobs"].as_array().unwrap().iter().any(|j| j["id"] == job), "{listed}");
-        // Wait for it via jobs.list (which applies finished jobs).
-        let t = std::time::Instant::now();
-        loop {
-            let l = h.handle("jobs.list", json!({})).unwrap();
-            let state = l["jobs"].as_array().unwrap().iter().find(|j| j["id"] == job).map(|j| j["state"].clone());
-            if state == Some(json!("done")) {
-                break;
-            }
-            assert!(t.elapsed().as_secs() < 60, "{l}");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        // Cancel: a second job, cancelled at once, leaves the document unchanged.
-        let before = h.session.active().unwrap().doc.clone();
-        let r = h.handle("engine.execute", json!({"command": "filter.blur.gaussianBlur", "params": {"radius": 40}, "wait": false})).unwrap();
-        let job = r["job"].as_u64().unwrap();
-        h.handle("jobs.cancel", json!({"job": job})).unwrap();
-        assert!(h.handle("jobs.cancel", json!({"job": "nope"})).is_err());
-        let l = h.handle("jobs.list", json!({})).unwrap();
-        assert_eq!(l["jobs"].as_array().unwrap().iter().find(|j| j["id"] == job).unwrap()["state"], "cancelled");
-        assert!(std::sync::Arc::ptr_eq(&h.session.active().unwrap().doc, &before));
-    }
-
-    #[test]
-    fn batch_steps_can_start_background_jobs() {
-        let mut h = Headless::new();
-        h.handle("doc.new", json!({"width": 600, "height": 400})).unwrap();
-        let steps = json!([
-            {"command": "layer.new.layer"},
-            {"command": "edit.fill", "params": {"color": "#808080"}},
-            {"command": "filter.blur.gaussianBlur", "params": {"radius": 40}, "wait": false}
-        ]);
-        let r = h.handle("batch", json!({"steps": steps})).unwrap();
-        assert_eq!(r["completed"], 3, "{r}");
-        let job = r["results"][2]["result"]["job"].as_u64().unwrap_or_else(|| panic!("no job id: {r}"));
-        assert_eq!(r["results"][2]["result"]["pending"], true);
-        let listed = h.handle("jobs.list", json!({})).unwrap();
-        assert!(listed["jobs"].as_array().unwrap().iter().any(|j| j["id"] == job), "{listed}");
-        let t = std::time::Instant::now();
-        while h.session.jobs().iter().any(|j| j.id.0 == job) {
-            assert!(t.elapsed().as_secs() < 60);
-            std::thread::sleep(std::time::Duration::from_millis(5));
-            h.handle("jobs.list", json!({})).unwrap();
-        }
-    }
-
-    /// Regression (#503): a finished `wait: false` job was only applied by a later command or
-    /// `jobs.list`, so save, inspect, render and `session.list` still saw the document without it.
-    #[test]
-    fn every_request_sees_a_finished_background_job() {
-        let dir = std::env::temp_dir().join(format!("pc-rpc-job-sync-{}", std::process::id()));
-        std::fs::create_dir_all(&dir).unwrap();
-        let (before, after) = (dir.join("before.png"), dir.join("after.png"));
-        let mut h = Headless::trusted_local();
-        h.handle("doc.new", json!({"width": 64, "height": 48})).unwrap();
-        h.handle("engine.execute", json!({"command": "filter.noise.addNoise", "params": {"amount": 50}})).unwrap();
-        h.handle("doc.save", json!({"path": before.to_string_lossy()})).unwrap();
-        let render = |h: &mut Headless| h.handle("doc.render", json!({"maxSide": 0})).unwrap()["base64"].clone();
-        let unblurred = render(&mut h);
-        let revision = |h: &mut Headless| h.handle("session.list", json!({})).unwrap()["documents"][0]["revision"].clone();
-        let start = revision(&mut h);
-        h.handle("engine.execute", json!({"command": "filter.blur.gaussianBlur", "params": {"radius": 4}, "wait": false})).unwrap();
-        // Only reading requests from here on: no command and no `jobs.list`.
-        let t = std::time::Instant::now();
-        while revision(&mut h) == start {
-            assert!(t.elapsed().as_secs() < 60, "session.list never saw the finished job");
-            std::thread::sleep(std::time::Duration::from_millis(5));
-        }
-        let history = h.handle("doc.inspect", json!({})).unwrap()["history"].clone();
-        assert_eq!(history.as_array().unwrap().last().unwrap(), "Gaussian Blur", "{history}");
-        h.handle("doc.save", json!({"path": after.to_string_lossy()})).unwrap();
-        let decode = |p: &std::path::Path| photocraft_codecs::decode(&std::fs::read(p).unwrap()).unwrap().to_rgba8();
-        assert_ne!(decode(&before), decode(&after), "the export holds the blur");
-        assert_ne!(render(&mut h), unblurred, "the preview holds the blur");
-        std::fs::remove_dir_all(dir).unwrap();
-    }
-
-    #[test]
-    fn automation_preview_rejects_oversized_full_size_and_numeric_wraparound() {
-        let mut h = Headless::new();
-        h.handle("doc.new", json!({"width": 2049, "height": 1})).unwrap();
-        for max in [json!(0), json!(2049), json!(u64::from(u32::MAX) + 1), json!(-1), json!(1.5)] {
-            assert!(h.handle("doc.render", json!({"maxSide": max})).is_err());
-        }
-        // A smaller preview still works, and rejection leaves the source document intact.
-        let rendered = h.handle("doc.render", json!({"maxSide": 32})).unwrap();
-        let png = base64::engine::general_purpose::STANDARD.decode(rendered["base64"].as_str().unwrap()).unwrap();
-        assert_eq!(photocraft_codecs::decode(&png).unwrap().dimensions(), (32, 1));
-        assert_eq!(h.session.active().unwrap().doc.size.width, 2049);
-    }
-
-    #[test]
-    fn stdio_rejects_oversized_frames_before_dispatch() {
-        let h = Mutex::new(Headless::new());
-        let input = " ".repeat(MAX_REQUEST_BYTES + 1);
-        let mut out = Vec::new();
-        serve_lines(&h, input.as_bytes(), &mut out).unwrap();
-        let reply: Value = serde_json::from_slice(&out).unwrap();
-        assert_eq!(reply["ok"], false);
-        assert!(reply["error"].as_str().unwrap().contains("request exceeds"));
-        assert!(h.lock().unwrap().session.documents().is_empty());
-    }
-
-    /// Regression (#505): an over-long or non-UTF-8 line ended the stdio session, losing every
-    /// open document. Now it gets one error reply, the rest of the line is skipped (never
-    /// dispatched), and the next request is served.
-    #[test]
-    fn stdio_skips_a_rejected_line_and_keeps_the_session() {
-        let h = Mutex::new(Headless::new());
-        let mut input = b"{\"id\":1,\"method\":\"doc.new\",\"params\":{\"width\":8,\"height\":8}}\n".to_vec();
-        input.extend(" ".repeat(MAX_REQUEST_BYTES + 1).into_bytes());
-        input.extend(b"{\"id\":9,\"method\":\"doc.close\"}\n");
-        input.extend(b"\xff\xfe{\"id\":8,\"method\":\"doc.close\"}\n");
-        input.extend(b"{\"id\":2,\"method\":\"session.list\"}\n");
-        let mut out = Vec::new();
-        serve_lines(&h, input.as_slice(), &mut out).unwrap();
-        let replies: Vec<Value> = String::from_utf8(out).unwrap().lines().map(|l| serde_json::from_str(l).unwrap()).collect();
-        assert_eq!(replies.len(), 4, "{replies:?}");
-        assert_eq!(replies[0]["ok"], true);
-        assert!(replies[1]["error"].as_str().unwrap().contains("request exceeds"), "{}", replies[1]);
-        assert!(replies[2]["error"].as_str().unwrap().contains("not valid UTF-8"), "{}", replies[2]);
-        assert_eq!(replies[3]["id"], 2);
-        assert_eq!(replies[3]["result"]["documents"].as_array().unwrap().len(), 1, "the document stays open");
-    }
-
-    #[test]
-    fn preview_rejection_precedes_output_file_creation() {
-        let root = std::env::temp_dir().join(format!("pc-preview-budget-{}", std::process::id()));
-        std::fs::create_dir_all(&root).unwrap();
-        let workspace = crate::AuthorizedWorkspace::new(None, Some(&root)).unwrap();
-        let mut h = Headless::with_workspace(workspace);
-        h.handle("doc.new", json!({"width": 16, "height": 8})).unwrap();
-        let result = h.handle("doc.render", json!({"maxSide": 2049, "path": "rejected.png"}));
-        assert!(result.unwrap_err().to_string().contains("preview side exceeds"));
-        assert!(!root.join("rejected.png").exists());
-        assert!(h.handle("doc.render", json!({"maxSide": 16, "path": "accepted.png"})).is_ok());
-        assert!(root.join("accepted.png").exists());
-        // Release directory capabilities before cleanup on Windows.
-        drop(h);
-        std::fs::remove_file(root.join("accepted.png")).unwrap();
-        std::fs::remove_dir(root).unwrap();
-    }
-
-    #[test]
-    fn doc_place_reads_through_the_read_root_and_never_outside_it() {
-        let base = std::env::temp_dir().join(format!("pc-doc-place-{}", std::process::id()));
-        let root = base.join("workspace");
-        let outside = base.join("outside");
-        for dir in [&root, &outside] {
-            std::fs::create_dir_all(dir).unwrap();
-        }
-        let img = photocraft_codecs::Image::from_u8(8, 6, photocraft_codecs::ChannelLayout::Rgb, vec![42; 8 * 6 * 3]).unwrap();
-        let png = photocraft_codecs::encode(&img, photocraft_codecs::Format::Png, &Default::default()).unwrap();
-        std::fs::write(root.join("logo.png"), &png).unwrap();
-        std::fs::write(outside.join("logo.png"), &png).unwrap();
-        let absolute = outside.join("logo.png").to_string_lossy().into_owned();
-
-        let mut h = Headless::with_workspace(crate::AuthorizedWorkspace::new(Some(&root), Some(&root)).unwrap());
-        h.handle("doc.new", json!({"width": 40, "height": 30})).unwrap();
-        let placed = h.handle("doc.place", json!({"path": "logo.png", "scale": 50})).unwrap();
-        assert!(placed["layer"].as_u64().is_some(), "{placed}");
-        assert_eq!(placed["scale"].as_f64(), Some(50.0), "the options reach the command: {placed}");
-        let inspected = h.handle("doc.inspect", json!({})).unwrap();
-        assert_eq!(inspected["layers"].as_array().map(Vec::len), Some(2), "the placed layer is in the document: {inspected}");
-        // A path outside the read root is refused the way the ambient command is (#2810).
-        for (path, reason) in [("../outside/logo.png", "parent traversal"), (absolute.as_str(), "must be inside the automation root")] {
-            let refused = h.handle("doc.place", json!({"path": path})).unwrap_err().to_string();
-            assert!(refused.contains(reason), "{refused}");
-            let inspected = h.handle("doc.inspect", json!({})).unwrap();
-            assert_eq!(inspected["layers"].as_array().map(Vec::len), Some(2), "nothing was placed: {refused}");
-        }
-        // Trusted local keeps the ambient command: that caller may read the path itself.
-        let mut t = Headless::trusted_local();
-        t.handle("doc.new", json!({"width": 40, "height": 30})).unwrap();
-        let trusted = t.handle("doc.place", json!({"path": root.join("logo.png").to_string_lossy()})).unwrap();
-        assert!(trusted["layer"].as_u64().is_some(), "{trusted}");
-        // Release directory capabilities before cleanup on Windows.
-        drop(t);
-        drop(h);
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn doc_export_layers_writes_only_beneath_the_write_root() {
-        let base = std::env::temp_dir().join(format!("pc-doc-export-layers-{}", std::process::id()));
-        let root = base.join("workspace");
-        std::fs::create_dir_all(&root).unwrap();
-        let mut h = Headless::with_workspace(crate::AuthorizedWorkspace::new(Some(&root), Some(&root)).unwrap());
-        h.handle("doc.new", json!({"width": 12, "height": 8, "background": "white", "name": "card"})).unwrap();
-        h.handle("engine.execute", json!({"command": "layer.new.layer", "params": {"name": "Badge"}})).unwrap();
-
-        let out = root.join("out");
-        let exported = h.handle("doc.exportLayers", json!({"dir": out.to_string_lossy(), "format": "png", "prefix": "card"})).unwrap();
-        assert_eq!(exported["count"].as_u64(), Some(2), "{exported}");
-        let mut names: Vec<String> = std::fs::read_dir(&out).unwrap().map(|entry| entry.unwrap().file_name().to_string_lossy().into_owned()).collect();
-        names.sort();
-        assert_eq!(names.len(), 2, "{exported}");
-        for name in names {
-            assert!(name.starts_with("card_") && name.ends_with(".png"), "{name}");
-            let bytes = std::fs::read(out.join(&name)).unwrap();
-            assert_eq!(photocraft_codecs::decode(&bytes).unwrap().dimensions(), (12, 8), "{name}");
-        }
-        // Outside the write root nothing is created, not even the directory.
-        let escaped = base.join("escaped");
-        let refused = h.handle("doc.exportLayers", json!({"dir": escaped.to_string_lossy()})).unwrap_err().to_string();
-        assert!(refused.contains("must be inside the automation root"), "{refused}");
-        assert!(!escaped.exists());
-        // The ambient command keeps its refusal for the very same directory.
-        let ambient =
-            h.handle("engine.execute", json!({"command": "file.export.layersToFiles", "params": {"dir": out.to_string_lossy()}})).unwrap_err().to_string();
-        assert!(ambient.contains("ambient filesystem paths"), "{ambient}");
-        // Release directory capabilities before cleanup on Windows.
-        drop(h);
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn doc_export_data_sets_refuse_collisions_and_import_reads_the_root() {
-        let base = std::env::temp_dir().join(format!("pc-doc-data-sets-{}", std::process::id()));
-        let root = base.join("workspace");
-        std::fs::create_dir_all(&root).unwrap();
-        let mut h = Headless::with_workspace(crate::AuthorizedWorkspace::new(Some(&root), Some(&root)).unwrap());
-        h.handle("doc.new", json!({"width": 8, "height": 8, "background": "white", "name": "card"})).unwrap();
-        let inspected = h.handle("doc.inspect", json!({})).unwrap();
-        let layer = inspected["layers"][0]["id"].as_u64().expect("the layer id");
-        h.handle("engine.execute", json!({"command": "image.variables.define", "params": {"defs": [{"name": "show", "layer": layer, "type": "visibility"}]}}))
-            .unwrap();
-        h.handle(
-            "engine.execute",
-            json!({"command": "image.variables.dataSets", "params": {"dataSets": [
-                {"name": "one", "values": [{"variable": "show", "kind": "visibility", "value": true}]},
-                {"name": "two", "values": [{"variable": "show", "kind": "visibility", "value": false}]},
-            ]}}),
-        )
-        .unwrap();
-
-        let sets = root.join("sets");
-        let exported = h.handle("doc.exportDataSets", json!({"dir": sets.to_string_lossy(), "format": "png"})).unwrap();
-        assert_eq!(exported["count"].as_u64(), Some(2), "{exported}");
-        assert_eq!(std::fs::read_dir(&sets).unwrap().count(), 2, "{exported}");
-        // Colliding names are refused as in the command, before any file is written.
-        let clash = root.join("clash");
-        let refused = h.handle("doc.exportDataSets", json!({"dir": clash.to_string_lossy(), "naming": "{document}"})).unwrap_err().to_string();
-        assert!(refused.contains("{index}"), "{refused}");
-        assert_eq!(std::fs::read_dir(&clash).unwrap().count(), 0, "no file of the refused batch");
-        // A CSV from the read root, and one outside it.
-        std::fs::write(root.join("sets.csv"), "Data Set,show\none,true\ntwo,false\n").unwrap();
-        let imported = h.handle("doc.importDataSets", json!({"path": "sets.csv"})).unwrap();
-        assert_eq!(imported["imported"].as_u64(), Some(2), "{imported}");
-        std::fs::write(base.join("outside.csv"), "Data Set,show\none,true\n").unwrap();
-        let outside = h.handle("doc.importDataSets", json!({"path": base.join("outside.csv").to_string_lossy()})).unwrap_err().to_string();
-        assert!(outside.contains("must be inside the automation root"), "{outside}");
-        // Release directory capabilities before cleanup on Windows.
-        drop(h);
-        std::fs::remove_dir_all(base).unwrap();
-    }
-
-    #[test]
-    fn trusted_local_render_keeps_full_size_behavior() {
-        let mut h = Headless::trusted_local();
-        h.handle("doc.new", json!({"width": 2049, "height": 1})).unwrap();
-        let rendered = h.handle("doc.render", json!({"maxSide": 0})).unwrap();
-        let png = base64::engine::general_purpose::STANDARD.decode(rendered["base64"].as_str().unwrap()).unwrap();
-        assert_eq!(photocraft_codecs::decode(&png).unwrap().dimensions(), (2049, 1));
-    }
-
-    #[test]
-    fn methods_lists_the_job_methods_and_every_listed_name_is_served() {
-        let mut h = Headless::new();
-        let listed = h.handle("methods", Value::Null).unwrap();
-        let listed: Vec<&str> = listed.as_array().unwrap().iter().map(|m| m.as_str().unwrap()).collect();
-        assert_eq!(listed, METHODS);
-        // The job methods `engine.execute {"wait": false}` depends on are discoverable (#414).
-        assert!(listed.contains(&"jobs.list") && listed.contains(&"jobs.cancel"));
-        for m in METHODS {
-            if let Err(e) = h.handle(m, Value::Null) {
-                assert!(!e.to_string().contains("unknown method"), "{m} is listed but not served: {e}");
-            }
-        }
-        assert!(h.handle("jobs.nope", Value::Null).unwrap_err().to_string().contains("unknown method"));
-    }
-
-    #[test]
-    fn batch_response_budget_stops_later_steps_even_when_stop_on_error_is_false() {
-        let mut h = Headless::new();
-        let mut steps = vec![json!({"command": "command.list"}); MAX_BATCH_STEPS - 1];
-        steps.push(json!({"command": "file.new", "params": {"width": 8, "height": 8}}));
-        let result = h.batch(&json!({"steps": steps, "stopOnError": false})).unwrap();
-        assert_eq!(result["failed"], 1);
-        assert!(result["results"].as_array().unwrap().last().unwrap()["error"].as_str().unwrap().contains("batch response budget exceeded"));
-        assert!(h.session.documents().is_empty(), "later edit must not execute after the quota is exhausted");
-        assert!(crate::budgets::json_bytes(&result).is_ok());
-        assert!(h.handle("methods", Value::Null).is_ok());
-    }
-
-    #[test]
-    fn tcp_serves_loopback() {
-        use std::io::{BufReader, Write as _};
-        const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        let h = Arc::new(Mutex::new(Headless::new()));
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = serve_tcp("127.0.0.1:0", h, TOKEN.into(), move |a| tx.send(a).unwrap());
-        });
-        let addr = rx.recv().unwrap();
-        let mut s = std::net::TcpStream::connect(addr).unwrap();
-        writeln!(s, r#"{{"id":"auth","method":"auth","params":{{"token":"{TOKEN}"}}}}"#).unwrap();
-        let mut reader = BufReader::new(s.try_clone().unwrap());
-        let mut line = String::new();
-        reader.read_line(&mut line).unwrap();
-        let auth: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(auth["result"]["authenticated"], true);
-        writeln!(s, r#"{{"id":"a","method":"methods"}}"#).unwrap();
-        line.clear();
-        reader.read_line(&mut line).unwrap();
-        let v: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(v["id"], "a");
-        assert!(v["result"].as_array().unwrap().iter().any(|m| m == "batch"));
-    }
-
-    #[test]
-    fn tcp_repeat_auth_reports_already_authenticated_and_keeps_serving() {
-        use std::io::{BufReader, Write as _};
-        const TOKEN: &str = "0123456789abcdef0123456789abcdef0123456789abcdef0123456789abcdef";
-        let h = Arc::new(Mutex::new(Headless::new()));
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = serve_tcp("127.0.0.1:0", h, TOKEN.into(), move |a| tx.send(a).unwrap());
-        });
-        let addr = rx.recv().unwrap();
-        let mut s = std::net::TcpStream::connect(addr).unwrap();
-        let mut reader = BufReader::new(s.try_clone().unwrap());
-        let mut line = String::new();
-        for id in ["auth", "again"] {
-            writeln!(s, r#"{{"id":"{id}","method":"auth","params":{{"token":"{TOKEN}"}}}}"#).unwrap();
-            line.clear();
-            reader.read_line(&mut line).unwrap();
-        }
-        let again: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(again["id"], "again");
-        assert_eq!(again["ok"], false);
-        assert_eq!(again["error"], "already authenticated");
-        writeln!(s, r#"{{"id":"m","method":"methods"}}"#).unwrap();
-        line.clear();
-        reader.read_line(&mut line).unwrap();
-        let v: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(v["id"], "m");
-        assert_eq!(v["ok"], true);
-    }
-
-    #[test]
-    fn tcp_rejects_requests_before_authentication() {
-        use std::io::{BufReader, Write as _};
-        const TOKEN: &str = "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa";
-        let h = Arc::new(Mutex::new(Headless::new()));
-        let (tx, rx) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let _ = serve_tcp("127.0.0.1:0", h, TOKEN.into(), move |a| tx.send(a).unwrap());
-        });
-        let addr = rx.recv().unwrap();
-        let mut s = std::net::TcpStream::connect(addr).unwrap();
-        writeln!(s, r#"{{"id":1,"method":"methods"}}"#).unwrap();
-        let mut line = String::new();
-        BufReader::new(s).read_line(&mut line).unwrap();
-        let v: Value = serde_json::from_str(&line).unwrap();
-        assert_eq!(v["ok"], false);
-        assert_eq!(v["error"], "authentication required");
-        assert!(v.get("result").is_none());
-    }
-
-    #[test]
-    fn invalid_document_index_is_rejected_not_the_active_document() {
-        let h = session();
-        for _ in 0..2 {
-            assert_eq!(respond(&h, r#"{"method":"doc.new","params":{"width":8,"height":8}}"#)["ok"], true);
-        }
-        let count = |h: &Mutex<Headless>| h.lock().unwrap().session_list()["documents"].as_array().unwrap().len();
-        for index in [json!("0"), json!(-1), json!(0.5), json!(true)] {
-            for method in ["doc.close", "doc.inspect", "doc.select"] {
-                let reply = respond(&h, &json!({"method": method, "params": {"index": index}}).to_string());
-                assert_eq!(reply["ok"], false, "{method} {index}: {reply}");
-                assert!(reply["error"].as_str().unwrap().contains("`index` must be a non-negative integer"), "{reply}");
-            }
-            assert_eq!(count(&h), 2, "index {index} closed a document");
-        }
-        // Null means "the active document", like a missing `index`.
-        assert_eq!(respond(&h, r#"{"method":"doc.inspect","params":{"index":null}}"#)["ok"], true);
-        // A valid index still closes that document.
-        let reply = respond(&h, r#"{"method":"doc.close","params":{"index":0}}"#);
-        assert_eq!(reply["ok"], true, "{reply}");
-        assert_eq!(count(&h), 1);
-    }
-}
+mod tests;

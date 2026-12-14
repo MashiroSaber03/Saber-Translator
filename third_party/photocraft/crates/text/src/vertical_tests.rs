@@ -19,6 +19,15 @@ fn vertical(text: &str, family: &str, size_pt: f32) -> TextLayer {
     }
 }
 
+/// [`vertical`] with its roman text rotated along the column (PSD `BaselineDirection` 2).
+fn rotated(text: &str, family: &str, size_pt: f32) -> TextLayer {
+    let mut t = vertical(text, family, size_pt);
+    for r in &mut t.runs {
+        r.style.rotate_roman = true;
+    }
+    t
+}
+
 /// An engine with an installed Japanese font registered, and that font's family.
 fn cjk_engine() -> Option<(TextEngine, String)> {
     #[cfg(not(target_arch = "wasm32"))]
@@ -41,8 +50,8 @@ fn cjk_engine() -> Option<(TextEngine, String)> {
 fn orientation_uses_cjk_composer_rules_and_unicode_graphemes() {
     use crate::vertical::VerticalForm;
     let form = |c, japanese| VerticalForm::of(c, japanese, None, None);
-    for c in ['縦', 'か', '한', '１', '、', '。', '！', '…', '—', '·', 'ー', '（', '：', '；', '～',
-              '「', '」', '『', '』', '〝', '〞', '★', '☆', '♪', '᙮'] {
+    for c in ['縦', 'か', '한', '１', '、', '。', '！', '…', '—', '·', 'ー', '（', '：', '；', '～', '「', '」', '『', '』', '〝', '〞', '★', '☆', '♪', '᙮']
+    {
         assert_eq!(form(c, false), VerticalForm::Upright, "{c}");
     }
     for c in ['a', 'ｶ', '0', '!', '?', '.', ',', '“', '”', '‘', '’', '§', '†', '‰', '‼', '⁈', '⁇', '⁂', '⋯'] {
@@ -76,8 +85,7 @@ fn sideways_runs_keep_font_advances_and_source_carets() {
 #[test]
 fn vertical_box_can_start_a_column_with_an_ideographic_full_stop() {
     let mut engine = TextEngine::new();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
     let Ok(bytes) = std::fs::read(path) else { return };
     let families = engine.fonts.register_font_data(bytes);
     let family = &families[0];
@@ -100,22 +108,13 @@ fn font_punctuation_metrics_drive_wrap_and_carets_in_both_directions() {
     use photocraft_doc::text::FontFeature;
 
     let mut engine = TextEngine::new();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/[toolbox]宋体-简繁-Medium(v2.4).ttf");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/[toolbox]宋体-简繁-Medium(v2.4).ttf");
     let Ok(bytes) = std::fs::read(path) else { return };
     let families = engine.fonts.register_font_data(bytes);
     let fam = &families[0];
     for direction in [Orientation::Horizontal, Orientation::Vertical] {
-        let (width, height, feature) = if direction == Orientation::Horizontal {
-            (105.0, 220.0, "palt")
-        } else {
-            (220.0, 105.0, "vpal")
-        };
-        let mut text = TextLayer {
-            shape: TextShape::Box { x: 0.0, y: 0.0, width, height },
-            orientation: direction,
-            ..vertical("田、田", fam, 40.0)
-        };
+        let (width, height, feature) = if direction == Orientation::Horizontal { (105.0, 220.0, "palt") } else { (220.0, 105.0, "vpal") };
+        let mut text = TextLayer { shape: TextShape::Box { x: 0.0, y: 0.0, width, height }, orientation: direction, ..vertical("田、田", fam, 40.0) };
         let compact = engine.layout(&text, 72.0);
         assert_eq!(compact.lines.len(), 1);
         assert!((compact.clusters[1].advance - 20.0).abs() < 0.02);
@@ -148,8 +147,7 @@ fn font_punctuation_metrics_drive_wrap_and_carets_in_both_directions() {
 #[test]
 fn japanese_spacing_uses_the_shaped_edges_before_wrapping_in_both_directions() {
     let mut engine = TextEngine::new();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
     let Ok(bytes) = std::fs::read(path) else { return };
     let families = engine.fonts.register_font_data(bytes);
     let fam = &families[0];
@@ -201,11 +199,7 @@ fn japanese_spacing_uses_the_shaped_edges_before_wrapping_in_both_directions() {
 
         let available = 136.0;
         let (width, height) = if direction == Orientation::Horizontal { (available, 250.0) } else { (250.0, available) };
-        let text = TextLayer {
-            shape: TextShape::Box { x: 0.0, y: 0.0, width, height },
-            orientation: direction,
-            ..vertical("田「A」田", fam, 36.0)
-        };
+        let text = TextLayer { shape: TextShape::Box { x: 0.0, y: 0.0, width, height }, orientation: direction, ..vertical("田「A」田", fam, 36.0) };
         let wrapped = engine.layout(&text, 72.0);
         assert_eq!(wrapped.lines[0].range, 0.."田「A」".len(), "{direction:?}");
     }
@@ -240,18 +234,13 @@ fn localized_vertical_alternates_precede_cmap_fallback() {
 #[test]
 fn proportional_marks_keep_their_advance_in_a_vertical_box() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
-    for (file, sample, advance) in [
-        ("msyh.ttc", "田․田", 28.0 * 493.0 / 2048.0),
-        ("msyhbd.ttc", "田․田", 28.0 * 586.0 / 2048.0),
-        ("Arial_Unicode.ttf", "田·田", 28.0 * 569.0 / 2048.0),
-    ] {
+    for (file, sample, advance) in
+        [("msyh.ttc", "田․田", 28.0 * 493.0 / 2048.0), ("msyhbd.ttc", "田․田", 28.0 * 586.0 / 2048.0), ("Arial_Unicode.ttf", "田·田", 28.0 * 569.0 / 2048.0)]
+    {
         let Ok(bytes) = std::fs::read(directory.join(file)) else { continue };
         let mut engine = TextEngine::new();
         let families = engine.fonts.register_font_data(bytes);
-        let layer = TextLayer {
-            shape: TextShape::Box { x: 0.0, y: 0.0, width: 110.0, height: 66.0 },
-            ..vertical(sample, &families[0], 28.0)
-        };
+        let layer = TextLayer { shape: TextShape::Box { x: 0.0, y: 0.0, width: 110.0, height: 66.0 }, ..vertical(sample, &families[0], 28.0) };
         let layout = engine.layout(&layer, 72.0);
         assert_eq!(layout.lines.len(), 1, "{file}");
         assert_eq!(layout.glyphs[1].orient, GlyphOrient::Rotated, "{file}");
@@ -263,10 +252,8 @@ fn proportional_marks_keep_their_advance_in_a_vertical_box() {
 #[test]
 fn vertical_fallback_uses_the_ideographic_cell_and_authored_bearings() {
     let directory = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
-    for (file, sample, index, expected) in [
-        ("[toolbox]淡古印-简繁(v2.4).ttf", "田~田", 0, 28.0 * 0.88),
-        ("方正趣圆简体 Bold.TTF", "田（田", 1, 28.0 * 0.725),
-    ] {
+    for (file, sample, index, expected) in [("[toolbox]淡古印-简繁(v2.4).ttf", "田~田", 0, 28.0 * 0.88), ("方正趣圆简体 Bold.TTF", "田（田", 1, 28.0 * 0.725)]
+    {
         let Ok(bytes) = std::fs::read(directory.join(file)) else { continue };
         let mut engine = TextEngine::new();
         let families = engine.fonts.register_font_data(bytes);
@@ -340,8 +327,7 @@ fn vertical_symbols_keep_the_authored_advance_and_presentation() {
 
 #[test]
 fn extended_punctuation_does_not_restore_space_removed_by_font_metrics() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/ChisugaShotai_Regular0.2.12.1.ttf");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/ChisugaShotai_Regular0.2.12.1.ttf");
     let Ok(bytes) = std::fs::read(path) else { return };
     let mut engine = TextEngine::new();
     let families = engine.fonts.register_font_data(bytes);
@@ -365,8 +351,7 @@ fn encoded_vertical_forms_use_the_same_face_without_rewriting_source_text() {
     use skrifa::MetadataProvider;
 
     let mut engine = TextEngine::new();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
     let Ok(bytes) = std::fs::read(&path) else { return };
     let families = engine.fonts.register_font_data(bytes);
     for (source, form) in [('，', '\u{fe10}'), ('、', '\u{fe11}'), ('。', '\u{fe12}'), ('！', '\u{fe15}'), ('？', '\u{fe16}'), ('…', '\u{fe19}')] {
@@ -392,8 +377,7 @@ fn encoded_vertical_forms_use_the_same_face_without_rewriting_source_text() {
 #[test]
 fn narrow_japanese_text_distributes_needed_compression_across_punctuation_boundaries() {
     let mut engine = TextEngine::new();
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/ChisugaShotai_Regular0.2.12.1.ttf");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/ChisugaShotai_Regular0.2.12.1.ttf");
     let Ok(bytes) = std::fs::read(path) else { return };
     let families = engine.fonts.register_font_data(bytes);
     for direction in [Orientation::Horizontal, Orientation::Vertical] {
@@ -437,11 +421,14 @@ fn vertical_scaling_wraps_at_the_final_advance_and_centres_overflow() {
             let unscaled = reference.clusters.iter().find(|r| r.range == c.range).unwrap().advance;
             assert!((c.advance - unscaled * height).abs() < 0.02, "{c:?}");
         }
-        assert!(layout.lines.windows(2).all(|pair| {
-            let [a, b] = [&pair[0], &pair[1]];
-            b.baseline - a.baseline >= a.descent + b.ascent - 0.01
-        }), "automatic spacing must leave room for wider characters");
-        let [left, _, right, _] = crate::render::ink_bounds(&layout, &Affine::IDENTITY, None).unwrap();
+        assert!(
+            layout.lines.windows(2).all(|pair| {
+                let [a, b] = [&pair[0], &pair[1]];
+                b.baseline - a.baseline >= a.descent + b.ascent - 0.01
+            }),
+            "automatic spacing must leave room for wider characters"
+        );
+        let [left, _, right, _] = crate::render::ink_bounds(&layout).unwrap();
         assert!((left + right - 140.0).abs() < 0.001);
         if columns > 1 && width > 1.0 {
             assert!(left < 55.0 && right > 85.0);
@@ -515,19 +502,15 @@ fn comic_groups_are_upright_atomic_and_keep_source_characters() {
 
 #[test]
 fn emphasis_cells_keep_every_mark_when_the_box_wraps() {
-    let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/simhei.ttf");
+    let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/simhei.ttf");
     let mut engine = TextEngine::new();
     let families = engine.fonts.register_font_data(std::fs::read(font).unwrap());
     for parts in [["!!", "!"], ["!!", "!!"], ["!!", "??"], ["??", "?"], ["！！", "！"], ["？？", "？"], ["！！", "？？"], ["！?", "？!"]] {
         let sample = parts.concat();
         let with_break = parts.join("\n");
         for (height, narrow) in [(48.0, true), (126.0, false)] {
-            let layer = TextLayer {
-                shape: TextShape::Box { x: 0.0, y: 0.0, width: 150.0, height },
-                overflow_visible: true,
-                ..vertical(&sample, &families[0], 40.0)
-            };
+            let layer =
+                TextLayer { shape: TextShape::Box { x: 0.0, y: 0.0, width: 150.0, height }, overflow_visible: true, ..vertical(&sample, &families[0], 40.0) };
             let layout = engine.layout(&layer, 72.0);
             let groups: Vec<_> = layout.comic_groups.spans.iter().map(|g| &sample[g.range.clone()]).collect();
             let lines: Vec<_> = layout.lines.iter().map(|line| &sample[line.range.clone()]).collect();
@@ -563,24 +546,20 @@ fn upright_comic_cells_use_shaped_advances() {
             let mut reference = TextLayer { orientation: Orientation::Horizontal, ..layer.clone() };
             if vertical_form {
                 use photocraft_doc::text::FontFeature;
-                reference.runs[0].style.features.extend([
-                    FontFeature { tag: "vert".into(), value: 1 },
-                    FontFeature { tag: "palt".into(), value: 0 },
-                ]);
+                reference.runs[0].style.features.extend([FontFeature { tag: "vert".into(), value: 1 }, FontFeature { tag: "palt".into(), value: 0 }]);
             }
             let horizontal = engine.layout(&reference, 72.0);
             let layout = engine.layout(&layer, 72.0);
             let column = &layout.lines[0];
             let line = &horizontal.lines[0];
             let centre = (line.x0 + line.x1) * 0.5;
-            let [left, _, right, _] = crate::render::ink_bounds(&horizontal, &Affine::IDENTITY, None).unwrap();
+            let [left, _, right, _] = crate::render::ink_bounds(&horizontal).unwrap();
             let scale = (size * width / (right - left) as f32).min(1.0);
             assert_eq!(layout.glyphs.len(), horizontal.glyphs.len(), "{sample}");
             for (upright, shaped) in layout.glyphs.iter().zip(horizontal.glyphs.iter()) {
                 assert_eq!(upright.id, shaped.id);
                 assert!((upright.scale_x - scale).abs() < 0.01, "{file} {sample} {upright:?}");
-                assert!((upright.x + column.baseline - (shaped.x - centre) * scale).abs() < 0.03,
-                    "{file} {sample} {upright:?} {shaped:?} {centre}");
+                assert!((upright.x + column.baseline - (shaped.x - centre) * scale).abs() < 0.03, "{file} {sample} {upright:?} {shaped:?} {centre}");
             }
             assert!((column.x1 - column.x0 - size * height).abs() < 0.03, "{file} {sample}");
             let psd = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
@@ -614,8 +593,7 @@ fn tate_chu_yoko_uses_japanese_spacing_between_scripts() {
                 assert_eq!(japanese.glyphs.len(), 2, "{file} {sample}");
                 assert_eq!(unspaced.glyphs.len(), 2, "{file} {sample}");
                 assert!((japanese.glyphs[0].x - unspaced.glyphs[0].x).abs() < 0.03, "{file} {sample}");
-                assert!((japanese.glyphs[1].x - unspaced.glyphs[1].x - expected).abs() < 0.03,
-                    "{file} {sample} {width}×{height}: {:?}", japanese.glyphs);
+                assert!((japanese.glyphs[1].x - unspaced.glyphs[1].x - expected).abs() < 0.03, "{file} {sample} {width}×{height}: {:?}", japanese.glyphs);
                 assert_eq!(japanese.glyphs[1].scale_x, unspaced.glyphs[1].scale_x);
                 assert_eq!(japanese.lines[0].x1, unspaced.lines[0].x1, "{file} {sample}");
             }
@@ -625,8 +603,7 @@ fn tate_chu_yoko_uses_japanese_spacing_between_scripts() {
 
 #[test]
 fn vertical_cells_keep_the_fonts_discretionary_ligature_and_both_carets() {
-    let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/[toolbox]丸书体-简体-Medium(v2.4).ttf");
+    let font = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/[toolbox]丸书体-简体-Medium(v2.4).ttf");
     let mut engine = TextEngine::new();
     let families = engine.fonts.register_font_data(std::fs::read(font).unwrap());
     let mut layer = vertical("？？", &families[0], 40.0);
@@ -683,11 +660,11 @@ fn hidden_comic_tags_do_not_supply_glyph_styles() {
     let mut engine = TextEngine::new();
     let source = "A<E>—</E>B";
     let layer = TextLayer {
-        runs: ["A", "<E>", "—", "</E>", "B"].into_iter().zip([36.0, 72.0, 45.0, 90.0, 36.0])
-            .map(|(text, size_pt)| TextRun {
-                len: text.len(),
-                style: CharStyle { font_family: "Inter".into(), size_pt, ..Default::default() },
-            }).collect(),
+        runs: ["A", "<E>", "—", "</E>", "B"]
+            .into_iter()
+            .zip([36.0, 72.0, 45.0, 90.0, 36.0])
+            .map(|(text, size_pt)| TextRun { len: text.len(), style: CharStyle { font_family: "Inter".into(), size_pt, ..Default::default() } })
+            .collect(),
         ..vertical(source, "Inter", 36.0)
     };
     let layout = engine.layout(&layer, 72.0);
@@ -702,11 +679,7 @@ fn hidden_comic_tags_do_not_supply_glyph_styles() {
 fn frozen_psd_wraps_keep_the_source_western_phrase_sideways() {
     use crate::engine_data::Value as E;
     let mut engine = TextEngine::new();
-    let layer = TextLayer {
-        shape: TextShape::Box { x: 0.0, y: 0.0, width: 34.0, height: 54.0 },
-        overflow_visible: true,
-        ..vertical("AB CD", "Inter", 36.0)
-    };
+    let layer = TextLayer { shape: TextShape::Box { x: 0.0, y: 0.0, width: 34.0, height: 54.0 }, overflow_visible: true, ..vertical("AB CD", "Inter", 36.0) };
     let layout = engine.layout(&layer, 72.0);
     assert!(layout.lines.len() > 1 && layout.glyphs.iter().all(|glyph| glyph.orient == GlyphOrient::Rotated));
     let export = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
@@ -719,8 +692,7 @@ fn frozen_psd_wraps_keep_the_source_western_phrase_sideways() {
 
 #[test]
 fn psd_linear_fallback_prefers_a_proportional_advance() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/[toolbox]宋体-简繁-Medium(v2.4).ttf");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/[toolbox]宋体-简繁-Medium(v2.4).ttf");
     let Ok(bytes) = std::fs::read(path) else { return };
     let mut engine = TextEngine::new();
     let families = engine.fonts.register_font_data(bytes);
@@ -733,8 +705,7 @@ fn psd_linear_fallback_prefers_a_proportional_advance() {
 
 #[test]
 fn psd_linear_fallback_uses_the_open_type_glyph_metrics() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/[toolbox]丸书体-简体-Medium(v2.4).ttf");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/[toolbox]丸书体-简体-Medium(v2.4).ttf");
     let Ok(bytes) = std::fs::read(path) else { return };
     let mut engine = TextEngine::new();
     let families = engine.fonts.register_font_data(bytes);
@@ -796,12 +767,17 @@ fn psd_linear_projection_preserves_mixed_script_spacing() {
             assert_eq!(paragraphs[0].path(&["ParagraphSheet", "Properties", "MojiKumi"]).and_then(E::as_i64), preset);
             let parsed = crate::psd::text_layer_from_tysh(tysh, 72.0).unwrap();
             assert_eq!(parsed.text, display);
-            let tracking: Vec<_> = parsed.runs.iter().scan(0, |at, run| {
-                let value = run.style.tracking * run.style.horizontal_scale;
-                let range = *at..*at + run.len;
-                *at = range.end;
-                Some(parsed.text[range].chars().map(move |_| value))
-            }).flatten().collect();
+            let tracking: Vec<_> = parsed
+                .runs
+                .iter()
+                .scan(0, |at, run| {
+                    let value = run.style.tracking * run.style.horizontal_scale;
+                    let range = *at..*at + run.len;
+                    *at = range.end;
+                    Some(parsed.text[range].chars().map(move |_| value))
+                })
+                .flatten()
+                .collect();
             measured.push(tracking);
         }
         let delta: Vec<_> = measured[0].iter().zip(&measured[1]).map(|(plain, japanese)| plain - japanese).collect();
@@ -821,8 +797,7 @@ fn psd_linear_projection_preserves_mixed_script_spacing() {
 
 #[test]
 fn psd_centres_projected_comic_strokes_on_the_columns_ink_axis() {
-    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../../../../src/backend_v2/resources/fonts/ChisugaShotai_Regular0.2.12.1.ttf");
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/ChisugaShotai_Regular0.2.12.1.ttf");
     let mut engine = TextEngine::new();
     let families = engine.fonts.register_font_data(std::fs::read(path).unwrap());
     for (source, displayed, size, width, projection) in [
@@ -857,16 +832,22 @@ fn psd_leading_preserves_scaled_and_mixed_line_positions() {
                 orientation,
                 shape: TextShape::Box { x: 0.0, y: 0.0, width: 300.0, height: 300.0 },
                 overflow_visible: true,
-                runs: [32.0, 68.0, 44.0].into_iter().zip([0.8, 1.3, 0.84]).enumerate()
+                runs: [32.0, 68.0, 44.0]
+                    .into_iter()
+                    .zip([0.8, 1.3, 0.84])
+                    .enumerate()
                     .map(|(i, (size_pt, scale))| TextRun {
                         len: if i == 2 { 1 } else { 2 },
                         style: CharStyle {
-                            font_family: "Inter".into(), size_pt,
-                            horizontal_scale: scale, vertical_scale: scale,
+                            font_family: "Inter".into(),
+                            size_pt,
+                            horizontal_scale: scale,
+                            vertical_scale: scale,
                             leading_pt: fixed.then_some([90.0, 62.0, 80.0][i]),
                             ..Default::default()
                         },
-                    }).collect(),
+                    })
+                    .collect(),
                 ..vertical("A\nB\nC", "Inter", 32.0)
             };
             let layout = engine.layout(&layer, 72.0);
@@ -899,10 +880,7 @@ fn psd_tight_columns_preserve_spacing_with_native_baseline_shift() {
     layer.overflow_visible = true;
     layer.runs[0].len = 2;
     layer.runs[0].style.leading_pt = Some(12.0);
-    layer.runs.push(TextRun {
-        len: 1,
-        style: CharStyle { size_pt: 68.0, leading_pt: Some(10.0), baseline_shift_pt: 2.0, ..layer.runs[0].style.clone() },
-    });
+    layer.runs.push(TextRun { len: 1, style: CharStyle { size_pt: 68.0, leading_pt: Some(10.0), baseline_shift_pt: 2.0, ..layer.runs[0].style.clone() } });
     let layout = engine.layout(&layer, 72.0);
     let copy = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
     let parsed = crate::psd::text_layer_from_tysh(copy.psd_raw.as_deref().unwrap(), 72.0).unwrap();
@@ -941,10 +919,14 @@ fn selected_roman_modes_preserve_spelling_and_write_editable_psd_baselines() {
             let tysh = crate::psd::parse_tysh(export.psd_raw.as_ref().unwrap()).unwrap();
             let data = crate::psd::engine_data(&tysh.text).unwrap();
             let runs = data.path(&["EngineDict", "StyleRun", "RunArray"]).unwrap().as_array().unwrap();
-            let flags: Vec<_> = runs.iter().filter_map(|run| {
-                run.path(&["StyleSheet", "StyleSheetData", "BaselineDirection"])?.as_i64()
-            }).collect();
-            let expected = if combined { vec![3] } else if mode.is_some() { vec![1] } else { vec![] };
+            let flags: Vec<_> = runs.iter().filter_map(|run| run.path(&["StyleSheet", "StyleSheetData", "BaselineDirection"])?.as_i64()).collect();
+            let expected = if combined {
+                vec![3]
+            } else if mode.is_some() {
+                vec![1]
+            } else {
+                vec![]
+            };
             assert_eq!(flags, expected, "{word} {mode:?}");
         }
     }
@@ -955,7 +937,7 @@ fn comic_psd_preserves_source_text_and_native_vertical_styles() {
     let mut engine = TextEngine::new();
     let layer = vertical("甲！？乙——丙...丁", "Inter", 36.0);
     let layout = engine.layout(&layer, 72.0);
-    let tysh = crate::psd::build_layout_tysh(&layer, 72.0, &layout);
+    let tysh = crate::psd::build_layout_tysh(&layer, 72.0, &layout).unwrap();
     let parsed = crate::psd::parse_tysh(&tysh).unwrap();
     let data = crate::psd::engine_data(&parsed.text).unwrap();
     assert_eq!(data.path(&["EngineDict", "Editor", "Text"]).and_then(crate::engine_data::Value::as_str), Some("甲！？乙——丙...丁\r"));
@@ -969,10 +951,23 @@ fn comic_psd_preserves_source_text_and_native_vertical_styles() {
         let no_break = style.get("NoBreak").and_then(crate::engine_data::Value::as_bool) == Some(true);
         flags.extend(std::iter::repeat_n((cross, no_break), length.as_i64().unwrap() as usize));
     }
-    assert_eq!(flags, [
-        (false, false), (true, false), (true, false), (false, false), (false, true), (false, true),
-        (false, false), (false, true), (false, true), (false, true), (false, false), (false, false),
-    ]);
+    assert_eq!(
+        flags,
+        [
+            (false, false),
+            (true, false),
+            (true, false),
+            (false, false),
+            (false, true),
+            (false, true),
+            (false, false),
+            (false, true),
+            (false, true),
+            (false, true),
+            (false, false),
+            (false, false),
+        ]
+    );
 }
 
 #[test]
@@ -988,12 +983,17 @@ fn comic_psd_writes_visible_members_for_each_literal_cell() {
     let runs = data.path(&["EngineDict", "StyleRun"]).unwrap();
     let lengths = runs.get("RunLengthArray").and_then(crate::engine_data::Value::as_array).unwrap();
     let styles = runs.get("RunArray").and_then(crate::engine_data::Value::as_array).unwrap();
-    let spans: Vec<_> = styles.iter().zip(lengths).filter_map(|(run, length)| {
-        let style = run.path(&["StyleSheet", "StyleSheetData"])?;
-        (style.get("BaselineDirection")?.as_i64()? == 3).then(|| length.as_i64().unwrap())
-    }).collect();
+    let spans: Vec<_> = styles
+        .iter()
+        .zip(lengths)
+        .filter_map(|(run, length)| {
+            let style = run.path(&["StyleSheet", "StyleSheetData"])?;
+            (style.get("BaselineDirection")?.as_i64()? == 3).then(|| length.as_i64().unwrap())
+        })
+        .collect();
     assert_eq!(spans, [2, 2, 2, 2]);
-    assert!(crate::psd::build_composition_txt2(std::iter::once(tysh), &[(0, &export)]).is_some());
+    let numbered = crate::psd::set_text_index(tysh, 0).unwrap();
+    assert!(crate::psd::build_composition_txt2(std::iter::once(numbered.as_slice()), &[(0, &export)]).is_some());
     assert_eq!(layer.text, "甲！‼⁉乙\n丙⁈⁇...丁");
 }
 
@@ -1003,7 +1003,7 @@ fn comic_psd_keeps_same_face_fallback_from_the_layouter() {
     for (direction, expected) in [(Orientation::Vertical, "甲!\u{200c}!乙"), (Orientation::Horizontal, "甲!!乙")] {
         let layer = TextLayer { orientation: direction, ..vertical("甲❕❗乙", "Inter", 36.0) };
         let layout = engine.layout(&layer, 72.0);
-        let native = crate::psd::build_layout_tysh(&layer, 72.0, &layout);
+        let native = crate::psd::build_layout_tysh(&layer, 72.0, &layout).unwrap();
         let export = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
         assert_eq!(crate::psd::text_layer_from_tysh(&native, 72.0).unwrap().text, "甲❕❗乙");
         assert_eq!(crate::psd::text_layer_from_tysh(export.psd_raw.as_deref().unwrap(), 72.0).unwrap().text, expected);
@@ -1013,7 +1013,7 @@ fn comic_psd_keeps_same_face_fallback_from_the_layouter() {
 #[test]
 fn latin_is_rotated_and_runs_down_columns_right_to_left() {
     let mut e = TextEngine::new();
-    let l = e.layout(&vertical("abc\ndef", "Inter", 20.0), 72.0);
+    let l = e.layout(&rotated("abc\nde", "Inter", 20.0), 72.0);
     assert!(l.vertical);
     assert_eq!(l.lines.len(), 2);
     assert!(l.glyphs.iter().all(|g| g.orient == GlyphOrient::Rotated));
@@ -1027,16 +1027,106 @@ fn latin_is_rotated_and_runs_down_columns_right_to_left() {
     // Rotated text is centred on the column through the anchor (x = 0): its baseline sits left.
     assert!(a.x < 0.0 && a.x > -10.0, "{a:?}");
     // Bounds: one column for "abc" is taller than wide.
-    let one = e.layout(&vertical("abcdef", "Inter", 20.0), 72.0);
+    let one = e.layout(&rotated("abcdef", "Inter", 20.0), 72.0);
     let [x0, y0, x1, y1] = one.bounds().unwrap();
     assert!((y1 - y0) > 2.0 * (x1 - x0), "{:?}", one.bounds());
     assert!((x0 + 10.0).abs() < 1e-3 && (x1 - 10.0).abs() < 1e-3 && y0.abs() < 1e-3);
 }
 
+fn upright(text: &str, family: &str, size_pt: f32) -> TextLayer {
+    let mut t = vertical(text, family, size_pt);
+    t.runs[0].style.vertical_orientation = Some(VerticalTextMode::Upright);
+    t
+}
+
+/// #9470: Photoshop's Vertical Type tool sets roman text upright, one character per em down the
+/// column (`BaselineDirection` 1): a word is a stack of letters, not the word turned on its side.
+#[test]
+fn latin_stands_upright_one_per_em_when_requested() {
+    let mut e = TextEngine::new();
+    let l = e.layout(&upright("VERTICAL", "Inter", 36.0), 72.0);
+    assert!(l.vertical);
+    assert!(l.glyphs.iter().all(|g| g.orient == GlyphOrient::Upright), "{:?}", l.glyphs);
+    // One em (36 px) per character down a single column.
+    let steps: Vec<f32> = l.glyphs.windows(2).map(|w| w[1].y - w[0].y).collect();
+    assert!(steps.iter().all(|d| (d - 36.0).abs() < 0.5), "{steps:?}");
+    // A proportional I and W have different pen origins. Their advance boxes must be centred.
+    for glyph in &l.glyphs {
+        use skrifa::{
+            GlyphId, MetadataProvider,
+            instance::{LocationRef, Size},
+        };
+        let face = &l.faces[glyph.face as usize];
+        let font = skrifa::FontRef::from_index(face.font.data.as_ref(), face.font.index).unwrap();
+        let advance = font.glyph_metrics(Size::new(face.size_px), LocationRef::default()).advance_width(GlyphId::new(glyph.id)).unwrap();
+        assert!((glyph.x + advance * 0.5).abs() < 1e-3, "off axis: {glyph:?}");
+    }
+    // Rendered: a narrow stack about 8 em tall, much taller than the rotated word.
+    let at = Affine::translate(200.0, 40.0);
+    let (_, up) = e.render(&TextLayer { transform: at, ..upright("VERTICAL", "Inter", 36.0) }, 72.0, PixelFormat::RGBA8);
+    let (_, turned) = e.render(&TextLayer { transform: at, ..rotated("VERTICAL", "Inter", 36.0) }, 72.0, PixelFormat::RGBA8);
+    assert!(up.rect.width() < 40 && up.rect.height() > 7 * 36, "{:?}", up.rect);
+    assert!(up.rect.height() > turned.rect.height() + 50, "{:?} vs {:?}", up.rect, turned.rect);
+}
+
+/// An engine with an installed font that joins "fi" into one ligature glyph, and its family.
+fn ligature_engine() -> Option<(TextEngine, String)> {
+    #[cfg(not(target_arch = "wasm32"))]
+    for path in [
+        "/System/Library/Fonts/Supplemental/Hoefler Text.ttc",
+        "/System/Library/Fonts/Supplemental/Baskerville.ttc",
+        "/System/Library/Fonts/Supplemental/Didot.ttc",
+        "/System/Library/Fonts/Times.ttc",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSerif.ttf",
+        "/usr/share/fonts/truetype/dejavu/DejaVuSans.ttf",
+        "/usr/share/fonts/truetype/liberation/LiberationSerif-Regular.ttf",
+        "C:\\Windows\\Fonts\\calibri.ttf",
+        "C:\\Windows\\Fonts\\cambria.ttc",
+    ] {
+        let Ok(bytes) = std::fs::read(path) else { continue };
+        let mut e = TextEngine::new();
+        for fam in e.fonts.register_font_data(bytes) {
+            let flat = TextLayer { orientation: Orientation::Horizontal, ..vertical("fi", &fam, 30.0) };
+            if e.layout(&flat, 72.0).glyphs.len() == 1 {
+                return Some((e, fam));
+            }
+        }
+    }
+    eprintln!("no installed font with an fi ligature found: skipping");
+    None
+}
+
+/// CodeRabbit on #9478: upright roman letters never join into a ligature; "fi" and "ffl" are
+/// one glyph per letter, one em apart.
+#[test]
+fn upright_roman_letters_stay_apart_without_ligatures() {
+    let Some((mut e, fam)) = ligature_engine() else { return };
+    for text in ["fi", "ffl", "office"] {
+        let l = e.layout(&upright(text, &fam, 30.0), 72.0);
+        assert_eq!(l.glyphs.len(), text.chars().count(), "{fam} {text}: one glyph per letter: {:?}", l.glyphs);
+        let steps: Vec<f32> = l.glyphs.windows(2).map(|w| w[1].y - w[0].y).collect();
+        assert!(steps.iter().all(|d| (d - 30.0).abs() < 0.5), "{fam} {text}: one em apart: {steps:?}");
+    }
+}
+
+/// CodeRabbit on #9478: half-width katakana and Hangul keep their rotated setting; only roman
+/// text uses the upright control (#9470 leaves CJK as it was).
+#[test]
+fn half_width_cjk_stays_rotated_beside_upright_roman() {
+    let mut e = TextEngine::new();
+    for text in ["ｱｲｳ", "ﾡﾢﾣ"] {
+        let l = e.layout(&vertical(text, "Inter", 24.0), 72.0);
+        assert!(!l.glyphs.is_empty());
+        assert!(l.glyphs.iter().all(|g| g.orient == GlyphOrient::Rotated), "{text}: {:?}", l.glyphs);
+    }
+    let l = e.layout(&upright("A", "Inter", 24.0), 72.0);
+    assert!(l.glyphs.iter().all(|g| g.orient == GlyphOrient::Upright), "roman stays upright");
+}
+
 #[test]
 fn rotated_render_ink_is_taller_than_wide() {
     let mut e = TextEngine::new();
-    let horizontal = TextLayer { orientation: Orientation::Horizontal, ..vertical("Vertical", "Inter", 30.0) };
+    let horizontal = TextLayer { orientation: Orientation::Horizontal, ..rotated("Vertical", "Inter", 30.0) };
     let (_, h) = e.render(&TextLayer { transform: Affine::translate(100.0, 50.0), ..horizontal.clone() }, 72.0, PixelFormat::RGBA8);
     let (_, v) = e.render(&TextLayer { transform: Affine::translate(100.0, 50.0), orientation: Orientation::Vertical, ..horizontal }, 72.0, PixelFormat::RGBA8);
     assert!(h.rect.width() > h.rect.height());
@@ -1069,7 +1159,7 @@ fn caret_hit_test_and_arrow_geometry_follow_columns() {
 #[test]
 fn box_text_wraps_columns_within_the_box_height() {
     let mut e = TextEngine::new();
-    let t = TextLayer { shape: TextShape::Box { x: 10.0, y: 20.0, width: 200.0, height: 60.0 }, ..vertical("ab cd ef gh ij kl mn op", "Inter", 20.0) };
+    let t = TextLayer { shape: TextShape::Box { x: 10.0, y: 20.0, width: 200.0, height: 60.0 }, ..rotated("ab cd ef gh ij kl mn op", "Inter", 20.0) };
     let l = e.layout(&t, 72.0);
     assert!(l.lines.len() >= 3, "{}", l.lines.len());
     let [x0, y0, x1, y1] = l.bounds().unwrap();
@@ -1102,10 +1192,7 @@ fn paragraph_first_baseline_uses_nominal_ascenders_at_any_character_scale() {
         instance::{LocationRef, Size},
     };
     let mut engine = TextEngine::new();
-    for (orientation, glyph, origin, factor) in [
-        (Orientation::Horizontal, 'd', 20.0, 1.0),
-        (Orientation::Vertical, 'H', -350.0, 0.5),
-    ] {
+    for (orientation, glyph, origin, factor) in [(Orientation::Horizontal, 'd', 20.0, 1.0), (Orientation::Vertical, 'H', -350.0, 0.5)] {
         for size in [21.0, 42.0, 84.0] {
             for (width, height, leading) in [(1.0, 1.0, 1.0), (0.75, 1.25, 0.75), (1.5, 0.8, 1.5)] {
                 let mut text = vertical("Abc\nDEF", "Inter", size);
@@ -1174,7 +1261,7 @@ fn psd_tysh_round_trips_orientation_and_writing_direction() {
     use crate::engine_data::Value as E;
     for o in [Orientation::Vertical, Orientation::Horizontal] {
         let t = TextLayer { orientation: o, ..vertical("縦書きAB", "Inter", 20.0) };
-        let bytes = crate::psd::build_tysh(&t, 72.0, None);
+        let bytes = crate::psd::build_tysh(&t, 72.0, None).unwrap();
         let back = crate::psd::text_layer_from_tysh(&bytes, 72.0).unwrap();
         assert_eq!(back.orientation, o);
         let parsed = crate::psd::parse_tysh(&bytes).unwrap();
@@ -1184,9 +1271,9 @@ fn psd_tysh_round_trips_orientation_and_writing_direction() {
     }
     // A file without `Ornt` but with a vertical writing direction imports as vertical.
     let t = TextLayer { orientation: Orientation::Vertical, ..vertical("ab", "Inter", 20.0) };
-    let mut parsed = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None)).unwrap();
+    let mut parsed = crate::psd::parse_tysh(&crate::psd::build_tysh(&t, 72.0, None).unwrap()).unwrap();
     parsed.text.items.retain(|(k, _)| !k.is("Ornt"));
-    let back = crate::psd::text_layer_from_tysh(&crate::psd::write_tysh(&parsed), 72.0).unwrap();
+    let back = crate::psd::text_layer_from_tysh(&crate::psd::write_tysh(&parsed).unwrap(), 72.0).unwrap();
     assert_eq!(back.orientation, Orientation::Vertical);
 }
 
@@ -1206,7 +1293,7 @@ fn psd_tysh_persists_the_layouters_paragraph_composition() {
     for direction in [Orientation::Horizontal, Orientation::Vertical] {
         text.orientation = direction;
         let layout = engine.layout(&text, 72.0);
-        let encoded = crate::psd::build_layout_tysh(&text, 72.0, &layout);
+        let encoded = crate::psd::build_layout_tysh(&text, 72.0, &layout).unwrap();
         let parsed = crate::psd::parse_tysh(&encoded).unwrap();
         let data = crate::psd::engine_data(&parsed.text).unwrap();
         let runs = data.path(&["EngineDict", "ParagraphRun", "RunArray"]).and_then(E::as_array).unwrap();
@@ -1232,24 +1319,24 @@ fn psd_tysh_persists_the_layouters_paragraph_composition() {
 #[test]
 fn psd_tysh_preserves_an_imported_composer_and_kinsoku_choice() {
     use crate::engine_data::{self as ed, Value as E};
-    use photocraft_psd::descriptor::Value as D;
+    use craft_psd::descriptor::Value as D;
 
-    let text = TextLayer {
-        shape: TextShape::Box { x: 0.0, y: 0.0, width: 100.0, height: 110.0 },
-        ..vertical("田、田", "Inter", 24.0)
-    };
-    let mut tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&text, 72.0, None)).unwrap();
-    let template = ed::parse(br"<<
+    let text = TextLayer { shape: TextShape::Box { x: 0.0, y: 0.0, width: 100.0, height: 110.0 }, ..vertical("田、田", "Inter", 24.0) };
+    let mut tysh = crate::psd::parse_tysh(&crate::psd::build_tysh(&text, 72.0, None).unwrap()).unwrap();
+    let template = ed::parse(
+        br"<<
         /EngineDict << /ParagraphRun << /RunArray [
             << /ParagraphSheet << /Properties << /EveryLineComposer true /Kinsoku 1 /KinsokuOrder 2 >> >> >>
         ] >> >>
         /ResourceDict << /KinsokuSet [ << /Name /Other >> << /Name /Custom >> ] >>
-    >>").unwrap();
+    >>",
+    )
+    .unwrap();
     let (_, raw) = tysh.text.items.iter_mut().find(|(id, _)| id.is("EngineData")).unwrap();
     *raw = D::RawData(ed::write(&template));
-    let text = TextLayer { psd_raw: Some(std::sync::Arc::new(crate::psd::write_tysh(&tysh))), ..text };
+    let text = TextLayer { psd_raw: Some(std::sync::Arc::new(crate::psd::write_tysh(&tysh).unwrap())), ..text };
     let layout = TextEngine::new().layout(&text, 72.0);
-    let encoded = crate::psd::build_layout_tysh(&text, 72.0, &layout);
+    let encoded = crate::psd::build_layout_tysh(&text, 72.0, &layout).unwrap();
     let parsed = crate::psd::parse_tysh(&encoded).unwrap();
     let data = crate::psd::engine_data(&parsed.text).unwrap();
     let runs = data.path(&["EngineDict", "ParagraphRun", "RunArray"]).and_then(E::as_array).unwrap();

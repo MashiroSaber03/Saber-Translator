@@ -1,9 +1,15 @@
 //! Project the shared layout into editable Photoshop text on the export copy.
 
-use std::{borrow::Cow, collections::{BTreeSet, HashMap}};
+use std::{
+    borrow::Cow,
+    collections::{BTreeSet, HashMap},
+};
 
 use parley::FontData;
-use photocraft_doc::{TextLayer, text::{CharStyle, ParagraphRun, TextRun, TextShape}};
+use photocraft_doc::{
+    TextLayer,
+    text::{CharStyle, ParagraphRun, TextRun, TextShape},
+};
 use photocraft_geom::Affine;
 use skrifa::{FontRef, MetadataProvider, instance::Size};
 
@@ -15,7 +21,7 @@ use crate::{
     vertical::{VerticalForm, has_alternate, sideways_baseline},
 };
 
-use super::{japanese_style_ranges, paragraph_uses_mojikumi};
+use super::build::{japanese_style_ranges, paragraph_uses_mojikumi};
 
 struct Piece<'a> {
     len: usize,
@@ -50,12 +56,16 @@ impl SpacingMark {
 
     /// Preserve the source gap when a projected glyph changes the script boundary Photoshop sees.
     fn spacing_delta(self, next: Self, left_japanese: bool, right_japanese: bool) -> f32 {
-        if self.source == self.display && next.source == next.display { return 0.0; }
+        if self.source == self.display && next.source == next.display {
+            return 0.0;
+        }
         let left = self.class(self.source);
         let right = next.class(next.source);
         let source = if left == Class::EastAsian && left_japanese || right == Class::EastAsian && right_japanese {
             left.between_scripts(right, self.em, next.em).unwrap_or(0.0)
-        } else { 0.0 };
+        } else {
+            0.0
+        };
         let projected = self.class(self.display).between_scripts(next.class(next.display), self.em, next.em).unwrap_or(0.0);
         source - projected
     }
@@ -119,7 +129,9 @@ fn sideways_spelling(ch: char, face: &FontData, style: &CharStyle, japanese: boo
         }
         let along = (a.x_max - a.x_min) / (b.x_max - b.x_min);
         let across = (a.y_max - a.y_min) / (b.y_max - b.y_min);
-        if !(0.25..=4.0).contains(&along) || !(0.25..=4.0).contains(&across) { return None; }
+        if !(0.25..=4.0).contains(&along) || !(0.25..=4.0).contains(&across) {
+            return None;
+        }
         let scale = glyph_scale(style.vertical_scale);
         let advance = (metrics.advance_width(id)? - along * metrics.advance_width(glyph)?) * scale;
         let leading = (a.x_min - along * b.x_min) * scale;
@@ -134,21 +146,22 @@ fn sideways_spelling(ch: char, face: &FontData, style: &CharStyle, japanese: boo
     } else {
         // A narrow outline can still have a wide advance. Prefer the spelling that
         // fits with the smallest adjustment to spacing and its leading bearing.
-        aliases.filter_map(projected).min_by(|a, b| {
-            (a.advance.abs() + a.leading.abs()).total_cmp(&(b.advance.abs() + b.leading.abs()))
-        })
+        aliases.filter_map(projected).min_by(|a, b| (a.advance.abs() + a.leading.abs()).total_cmp(&(b.advance.abs() + b.leading.abs())))
     }
 }
 
 /// An editable spelling can introduce a ligature between separate source glyphs.
 /// In that case keep the source boundaries throughout the span so a different pair cannot form.
 fn sideways_boundaries(source: &str, display: &str, style: &CharStyle, fonts: &mut FontDb, shaper: &mut Layouter) -> Vec<usize> {
-    if source == display { return Vec::new(); }
+    if source == display {
+        return Vec::new();
+    }
     let display_joined = shaper.sideways_ligature_continuations(fonts, style, display);
-    if display_joined.is_empty() { return Vec::new(); }
+    if display_joined.is_empty() {
+        return Vec::new();
+    }
     let source_joined = shaper.sideways_ligature_continuations(fonts, style, source);
-    let boundaries = source.char_indices().zip(display.char_indices()).skip(1)
-        .filter(|&((offset, _), _)| source_joined.binary_search(&offset).is_err());
+    let boundaries = source.char_indices().zip(display.char_indices()).skip(1).filter(|&((offset, _), _)| source_joined.binary_search(&offset).is_err());
     if boundaries.clone().any(|(_, (offset, _))| display_joined.binary_search(&offset).is_ok()) {
         boundaries.map(|((offset, _), _)| offset).collect()
     } else {
@@ -182,18 +195,21 @@ fn line_style_changes(layout: &TextLayout, breaks: &BTreeSet<usize>) -> Vec<(usi
         // Photoshop also floors very small vertical leading based on the nominal column size.
         // Use an explicit value above that floor and carry the remainder as a baseline shift.
         let minimum = if layout.vertical { (line.nominal_size * 0.2).max(0.01) } else { 0.01 };
-        let exact = desired.filter(|step| step.is_finite()
-            && (*step < minimum || (step - line.nominal_leading).abs() > 0.01));
+        let exact = desired.filter(|step| step.is_finite() && (*step < minimum || (step - line.nominal_leading).abs() > 0.01));
         let leading_px = exact.map(|value| value.max(minimum));
         let leading_pt = leading_px.map(|value| value / layout.px_per_pt);
         let remainder = leading_px.zip(exact).map_or(0.0, |(applied, requested)| (applied - requested) / layout.px_per_pt);
-        if !layout.vertical { baseline_shift_pt += remainder; }
+        if !layout.vertical {
+            baseline_shift_pt += remainder;
+        }
         let style = LineStyle { leading_pt, baseline_shift_pt };
         if style != previous {
             changes.push((line.range.start + inserted, style));
             previous = style;
         }
-        if layout.vertical { baseline_shift_pt += remainder; }
+        if layout.vertical {
+            baseline_shift_pt += remainder;
+        }
     }
     changes
 }
@@ -206,7 +222,9 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
     let mut line_styles = line_styles.into_iter().peekable();
     let mut line_style = LineStyle::default();
     let can_substitute = |ch| (vertical && comic::compound(ch).is_some()) || !comic::equivalent_marks(ch, vertical).is_empty();
-    if line_styles.peek().is_none() && groups.is_empty() && !source.chars().any(can_substitute) { return None; }
+    if line_styles.peek().is_none() && groups.is_empty() && !source.chars().any(can_substitute) {
+        return None;
+    }
 
     let original_runs = layer.char_runs();
     let paragraph_ranges = split_paragraphs(source);
@@ -266,17 +284,16 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
             changed = true;
         }
         let japanese_style = layout.japanese_styles.get(index).copied().unwrap_or(false);
-        let spelling = if let Some(group) = group.filter(|g| g.kind == GroupKind::Linear) && let Some(face) = &face {
+        let spelling = if let Some(group) = group.filter(|g| g.kind == GroupKind::Linear)
+            && let Some(face) = &face
+        {
             let shaper = shaper.get_or_insert_with(Layouter::new);
-            let mut project = |mark| *spellings.entry(mark).or_insert_with(|| {
-                sideways_spelling(mark, face, resolved, japanese_style, fonts, shaper)
-            });
+            let mut project = |mark| *spellings.entry(mark).or_insert_with(|| sideways_spelling(mark, face, resolved, japanese_style, fonts, shaper));
             let current = project(ch);
             if at == group.range.start.max(run_start) {
                 let span = &source[at..group.range.end.min(run_end)];
                 let display: String = span.chars().map(|mark| project(mark).map_or(mark, |spelling| spelling.mark)).collect();
-                linear_boundaries = sideways_boundaries(span, &display, resolved, fonts, shaper)
-                    .into_iter().map(|offset| offset + at).collect();
+                linear_boundaries = sideways_boundaries(span, &display, resolved, fonts, shaper).into_iter().map(|offset| offset + at).collect();
             }
             current
         } else {
@@ -313,8 +330,10 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
         let display = text[start..].chars().next().unwrap_or(ch);
         let upright = group.is_some_and(|g| g.kind == GroupKind::Upright);
         let spacing = SpacingMark {
-            source: spelling.map_or(display, |spelling| spelling.source), display,
-            em: original.size_pt * glyph_scale(original.vertical_scale), ideographic: upright,
+            source: spelling.map_or(display, |spelling| spelling.source),
+            display,
+            em: original.size_pt * glyph_scale(original.vertical_scale),
+            ideographic: upright,
         };
         let mut join_cell_to_run = false;
         if mojikumi && let Some(last) = previous.as_mut() {
@@ -333,7 +352,9 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
             Some('\u{2060}') // Keep the cell and the replacement adjacent without mixed-script spacing.
         } else if next_cell || linear_boundaries.binary_search(&at).is_ok() {
             Some('\u{200C}') // Preserve separate glyphs when Adobe reshapes the editable text.
-        } else { None };
+        } else {
+            None
+        };
         let mut len = text.len() - start;
         if let Some(separator) = separator {
             text.insert(start, separator);
@@ -347,33 +368,55 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
             start = after;
             changed = true;
         }
-        if text.len() - start != end - at { offsets.record(at..end, start..text.len()); }
-        if text.len() == start { continue; }
-        if let Some(last) = previous.take() { append(last, &mut runs, &mut japanese); }
-        previous = Some(Piece { len, style, japanese: japanese_style, spacing,
-            vertical_advance: !upright && !matches!(ch, '\r' | '\n' | '\u{3}' | '\u{200C}' | '\u{2060}') });
+        if text.len() - start != end - at {
+            offsets.record(at..end, start..text.len());
+        }
+        if text.len() == start {
+            continue;
+        }
+        if let Some(last) = previous.take() {
+            append(last, &mut runs, &mut japanese);
+        }
+        previous = Some(Piece {
+            len,
+            style,
+            japanese: japanese_style,
+            spacing,
+            vertical_advance: !upright && !matches!(ch, '\r' | '\n' | '\u{3}' | '\u{200C}' | '\u{2060}'),
+        });
         previous_cross = cross;
     }
-    if !changed { return None; }
-    if let Some(last) = previous { append(last, &mut runs, &mut japanese); }
+    if !changed {
+        return None;
+    }
+    if let Some(last) = previous {
+        append(last, &mut runs, &mut japanese);
+    }
     let mut styles = layer.paragraph_runs().into_iter();
     let mut paragraph = styles.next()?;
     let mut style_end = paragraph.len;
     let mut indents = first_indents.into_iter().peekable();
-    layer.paragraphs = paragraph_ranges.into_iter().map(|range| {
-        while range.start >= style_end && let Some(next) = styles.next() {
-            style_end += next.len;
-            paragraph = next;
-        }
-        let mut style = paragraph.style.clone();
-        if let Some((_, indent)) = indents.next_if(|&(start, _)| start == range.start) {
-            style.first_line_indent_pt += indent;
-        }
-        ParagraphRun { len: offsets.display(range.end) - offsets.display(range.start), style }
-    }).collect();
+    layer.paragraphs = paragraph_ranges
+        .into_iter()
+        .map(|range| {
+            while range.start >= style_end
+                && let Some(next) = styles.next()
+            {
+                style_end += next.len;
+                paragraph = next;
+            }
+            let mut style = paragraph.style.clone();
+            if let Some((_, indent)) = indents.next_if(|&(start, _)| start == range.start) {
+                style.first_line_indent_pt += indent;
+            }
+            ParagraphRun { len: offsets.display(range.end) - offsets.display(range.start), style }
+        })
+        .collect();
     layer.text = text;
     layer.runs = runs;
-    if reserve > 0.0 && let TextShape::Box { width, height, .. } = &mut layer.shape {
+    if reserve > 0.0
+        && let TextShape::Box { width, height, .. } = &mut layer.shape
+    {
         // Keep the first edge fixed while the native composer fits the larger leading.
         if vertical {
             *width += reserve;
@@ -384,8 +427,7 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
     }
     groups.spans.retain_mut(|span| {
         span.range = offsets.display(span.range.start)..offsets.display_end(span.range.end);
-        span.cross |= span.kind == GroupKind::Upright
-            && comic::takes_cross_baseline(layer.text.get(span.range.clone()).unwrap_or_default());
+        span.cross |= span.kind == GroupKind::Upright && comic::takes_cross_baseline(layer.text.get(span.range.clone()).unwrap_or_default());
         !span.range.is_empty()
     });
     Some(japanese)

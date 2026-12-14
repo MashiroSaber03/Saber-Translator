@@ -384,6 +384,13 @@ export function calculatePageTextFit(pageId: string, command: operations['calcul
     `${API_ROOT}/pages/${encodeURIComponent(pageId)}/text-fit`, command)
 }
 
+export async function listEditorFonts() {
+  const response = await apiClient.get<operations['listEditorFonts']['responses'][200]['content']['application/json']>(
+    `${API_ROOT}/editor/fonts`,
+  )
+  return response.items
+}
+
 export async function listEditorLayerStyles() {
   const response = await apiClient.get<operations['listEditorLayerStyles']['responses'][200]['content']['application/json']>(
     `${API_ROOT}/editor/layer-styles`,
