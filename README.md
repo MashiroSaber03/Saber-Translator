@@ -203,7 +203,18 @@ saber --json jobs submit translate <chapter-id>
 saber --json jobs wait <job-id>
 ```
 
-用 `saber serve` 从本机安装启动服务。连接其他实例时在子命令前传 `--server <origin>`，账号服务通过 HTTPS 执行 `saber auth login <username>`。使用 `saber ops list` 和 `saber ops describe <operationId>` 查看可调用的能力。将 [官方 Saber Skill](skills/saber-translator/SKILL.md) 的目录交给 Agent，即可按同一套命令配置模型、校对、分析和导出。
+用 `saber serve` 从本机安装启动服务。连接其他实例时在子命令前传 `--server <origin>`，账号服务通过 HTTPS 执行 `saber auth login <username>`。使用 `saber ops list` 和 `saber ops describe <operationId> --request-only` 查看操作和参数。将 [官方 Saber Skill](skills/saber-translator/SKILL.md) 整个目录（含 `references`）交给 Agent，即可按需读取翻译、校对排字、精细编辑、任务恢复、分析、续写和角色工坊的操作指南。
+
+例如让 Agent “检查第 3 页的断句，先给我看预览”。用 `pages layers` 读取图层和页面版本，按[图层操作示例](skills/saber-translator/references/layers.md)准备修改。以下两步只读原稿并生成本地预览。
+
+```sh
+saber --json pages layers <page-id>
+saber --json pages preview <page-id> --input edits.json --output draft.png
+```
+
+确认后用 `pages edit-layers <page-id> --input edits.json` 一次保存。用 `pages image <page-id> translated --revision <新版本> --output final.png` 等待并下载该版本译图。即时操作返回的 `operationId` 用 `ops wait` 跟踪，任务中心的 `jobId` 用 `jobs wait` 跟踪。
+
+做[封面与艺术字](skills/saber-translator/references/lettering.md)或[拟声字与局部修复](skills/saber-translator/references/retouching.md)时，`pages commands <page-id> --layer <图层 ID> --filter type.` 可查询本页支持的 PhotoCraft 文字命令和参数。给预览加 `--region X Y W H` 看局部或 `--layer <图层 ID>` 单看图层。用 `pages checkpoint <page-id> --output before.zip` 留一份可恢复的编辑工程，`pages psd <page-id> --output final.psd` 交付分层文件。
 
 `saber ops list` 按当前服务挂载的接口列出操作，实际权限以登录账号为准。CLI 的设置查询、保存结果和文件输出只显示凭据状态与版本。公开模式的密钥在浏览器里管理。漫画问答和角色工坊助手需要收到完成事件才算成功，脚本应检查退出码和最终的 JSON 结果。
 
