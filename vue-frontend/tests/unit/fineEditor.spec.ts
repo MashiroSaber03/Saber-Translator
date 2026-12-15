@@ -2,15 +2,22 @@ import { mount, flushPromises } from '@vue/test-utils'
 import { createPinia, setActivePinia } from 'pinia'
 import { reactive } from 'vue'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import EditWorkspace from '@/components/edit/EditWorkspace.vue'
 import FineEditor from '@/components/edit/FineEditor.vue'
 import type { LayerStyleRecipe } from '@/api/v2/content'
 import { useImageStore } from '@/stores/imageStore'
 import { useSettingsStore } from '@/stores/settings'
+import { useProductConfirmState } from '@/composables/useProductConfirm'
 import { addTestImage } from '../helpers/imageFixtures'
 
 const mocks = vi.hoisted(() => ({
   get: vi.fn(), document: vi.fn(), register: vi.fn(), queue: vi.fn(), flush: vi.fn(),
+  save: vi.fn(), queueOrdinary: vi.fn(), discard: vi.fn(),
   render: vi.fn(), repair: vi.fn(), wait: vi.fn(), port: vi.fn(), download: vi.fn(),
+}))
+vi.mock('vue-router', async importOriginal => ({
+  ...await importOriginal<typeof import('vue-router')>(),
+  onBeforeRouteLeave: vi.fn(), onBeforeRouteUpdate: vi.fn(),
 }))
 vi.mock('@/api/client', () => ({ apiClient: { get: mocks.get } }))
 vi.mock('@/api/v2/content', async importOriginal => ({
@@ -24,7 +31,7 @@ vi.mock('@/composables/useEditRender', async () => {
   return { useEditRender: () => {
     const renderError = ref('')
     return {
-      renderError,
+      renderError, isRendering: ref(false), slowPreview: ref(false),
       refreshRenderedImage: async () => {
         renderError.value = ''
         const result = await mocks.render()
@@ -35,9 +42,10 @@ vi.mock('@/composables/useEditRender', async () => {
   } }
 })
 vi.mock('@/services/pageDocumentPersistence', () => ({
+  discardPageDocument: mocks.discard,
   flushPageDocument: mocks.flush, hasPendingPageDocument: () => false,
   queueEditorDocumentSave: mocks.queue, registerPageDocument: mocks.register,
-  registerPageEditor: mocks.port, saveEditorDocument: vi.fn(),
+  registerPageEditor: mocks.port, saveEditorDocument: mocks.save, queuePageDocumentSave: mocks.queueOrdinary,
 }))
 
 let wrappers: ReturnType<typeof mount>[] = []
@@ -56,6 +64,7 @@ beforeEach(() => {
   mocks.port.mockReturnValue(vi.fn())
   mocks.queue.mockResolvedValue(undefined)
   mocks.flush.mockResolvedValue(undefined)
+  mocks.discard.mockReturnValue(true)
   vi.stubGlobal('fetch', vi.fn().mockResolvedValue({
     ok: true, headers: new Headers({ 'X-Document-Revision': '4' }),
     arrayBuffer: async () => new ArrayBuffer(1),
@@ -75,12 +84,18 @@ async function editor(ready = true) {
   })
   wrappers.push(wrapper)
   const frame = wrapper.get('iframe').element as HTMLIFrameElement
+  return { wrapper, frame, ...await connectCanvas(frame, ready) }
+}
+
+async function connectCanvas(frame: HTMLIFrameElement, ready = true) {
   let revision = 4
   let selectionError: string | undefined
   let replaceError: string | undefined
+  const beforeSaved = vi.fn()
   const send = vi.spyOn(frame.contentWindow!, 'postMessage').mockImplementation(message => {
     const request = message.payload
     queueMicrotask(() => {
+      if (request.op === 'saved') beforeSaved()
       window.dispatchEvent(new MessageEvent('message', {
         origin: location.origin, source: frame.contentWindow,
         data: { saberEditor: true, requestId: request.requestId, revision,
@@ -97,10 +112,161 @@ async function editor(ready = true) {
     origin: location.origin, source: frame.contentWindow, data: { saberEditor: true, event: 'ready' },
   }))
   await flushPromises()
-  return { wrapper, frame, send, revise: (value: number) => { revision = value },
+  return { send, beforeSaved, revise: (value: number) => { revision = value },
     failReplace: (error?: string) => { replaceError = error },
     failSelection: (error?: string) => { selectionError = error } }
 }
+
+describe('ordinary and fine editor handoff', () => {
+  async function workspace() {
+    let revision = 5
+    const documentAtHead = () => ({ pageId: 'page', chapterId: 'chapter', documentRevision: revision, bubbles: [] })
+    const images = useImageStore()
+    images.updateCurrentImage({ documentRevision: revision })
+    mocks.document.mockImplementation(async () => documentAtHead())
+    vi.mocked(fetch).mockImplementation(async () => new Response(new ArrayBuffer(revision), {
+      headers: { 'X-Document-Revision': String(revision) },
+    }))
+    mocks.queue.mockImplementation(async () => images.updateCurrentImage({ documentRevision: ++revision }))
+    mocks.save.mockImplementation(async () => {
+      revision++
+      return { document: documentAtHead() }
+    })
+    const wrapper = mount(EditWorkspace, {
+      attachTo: document.body,
+      global: { stubs: {
+        EditToolbar: { template: '<div><slot name="workspace-tools" /></div>' },
+        EditThumbnailPanel: true, EditImageComparison: true,
+      } },
+    })
+    wrappers.push(wrapper)
+    await flushPromises()
+    async function switchMode(fine: boolean) {
+      const toolbar = fine ? wrapper : wrapper.get('.fine-editor')
+      const label = fine ? '精细编辑' : '普通编辑'
+      await toolbar.findAll('.edit-workspace__modes button').find(button => button.text() === label)!.trigger('click')
+      await flushPromises()
+    }
+    const enter = async () => {
+      await switchMode(true)
+      return connectCanvas(wrapper.get('iframe').element as HTMLIFrameElement)
+    }
+    const undo = wrapper.get('[aria-label="撤销页面操作"]')
+    const redo = wrapper.get('[aria-label="重做页面操作"]')
+    return { wrapper, enter, switchMode, undo, redo, remoteEdit: () => { revision++ } }
+  }
+
+  it('never writes the old page over a newer CLI document loaded in fine editing', async () => {
+    const { enter, switchMode, undo, redo, remoteEdit } = await workspace()
+    remoteEdit()
+    await enter()
+    expect(useImageStore().currentImage?.documentRevision).toBe(6)
+    expect(mocks.render).toHaveBeenCalledOnce()
+    await switchMode(false)
+    expect(fetch).toHaveBeenCalledTimes(2)
+    expect(mocks.queue).not.toHaveBeenCalled()
+    await undo.trigger('click')
+    await flushPromises()
+    expect(mocks.save).not.toHaveBeenCalled()
+    expect(undo.attributes('disabled')).toBeDefined()
+    expect(redo.attributes('disabled')).toBeDefined()
+  })
+
+  it('waits for matching native bytes before adopting a remote revision on retry', async () => {
+    const { wrapper, enter, switchMode, remoteEdit, undo } = await workspace()
+    remoteEdit()
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('stale', { headers: { 'X-Document-Revision': '5' } }))
+    await enter()
+    const fine = wrapper.getComponent(FineEditor)
+    expect(fine.emitted('remote-base')).toBeUndefined()
+    expect(useImageStore().currentImage?.documentRevision).toBe(5)
+    expect(mocks.render).not.toHaveBeenCalled()
+    await fine.findAll('button').find(button => button.text() === '重试')!.trigger('click')
+    await flushPromises()
+    expect(fine.emitted('remote-base')).toHaveLength(1)
+    expect(useImageStore().currentImage?.documentRevision).toBe(6)
+    await switchMode(false)
+    expect(undo.attributes('disabled')).toBeDefined()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+
+  it('rechecks a cached canvas and keeps the CLI document as the undo base for subsequent fine edits', async () => {
+    const { enter, switchMode, undo, redo, remoteEdit } = await workspace()
+    const { send, revise } = await enter()
+    await switchMode(false)
+    remoteEdit()
+    await switchMode(true)
+    expect(useImageStore().currentImage?.documentRevision).toBe(6)
+    expect(send.mock.calls.filter(([message]) => message.payload.op === 'open')).toHaveLength(2)
+    revise(5)
+    await switchMode(false)
+    await undo.trigger('click')
+    await flushPromises()
+    expect(mocks.save).toHaveBeenCalledWith('page', 7, expect.objectContaining({ size: 6 }), expect.objectContaining({ documentRevision: 6 }))
+    expect(undo.attributes('disabled')).toBeDefined()
+    await redo.trigger('click')
+    await flushPromises()
+    expect(mocks.save.mock.calls[1]![3].documentRevision).toBe(7)
+  })
+
+  it('retires a hidden canvas when the ordinary conflict handler already adopted the remote base', async () => {
+    const { wrapper, enter, switchMode, remoteEdit, undo } = await workspace()
+    await enter()
+    await switchMode(false)
+    const previous = wrapper.get('iframe').element
+    const historyPort = mocks.port.mock.calls.at(-1)![1]
+    remoteEdit()
+    const latest = await mocks.document('page')
+    await historyPort.captureBase(latest)
+    mocks.register(latest)
+    const { send } = await enter()
+    expect(wrapper.get('iframe').element).not.toBe(previous)
+    expect(send.mock.calls.some(([message]) => message.payload.op === 'open')).toBe(true)
+    await switchMode(false)
+    expect(undo.attributes('disabled')).toBeDefined()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+
+  it('does not load over a draft that is still dirty at handoff', async () => {
+    const { wrapper, enter, remoteEdit } = await workspace()
+    remoteEdit()
+    useImageStore().updateCurrentImage({ hasUnsavedChanges: true })
+    const { send } = await enter()
+    expect(wrapper.get('iframe').attributes()).toHaveProperty('inert')
+    expect(send.mock.calls.some(([message]) => message.payload.op === 'open')).toBe(false)
+    expect(useImageStore().currentImage).toMatchObject({ documentRevision: 5, hasUnsavedChanges: true })
+    expect(mocks.register).toHaveBeenCalledOnce()
+    expect(mocks.save).not.toHaveBeenCalled()
+  })
+
+  it('keeps a draft that arrives while the canvas acknowledges a remote document', async () => {
+    const { wrapper, enter, switchMode, remoteEdit } = await workspace()
+    const { beforeSaved } = await enter()
+    await switchMode(false)
+    remoteEdit()
+    beforeSaved.mockImplementationOnce(() => useImageStore().updateCurrentImage({ hasUnsavedChanges: true }))
+    await switchMode(true)
+    expect(useImageStore().currentImage).toMatchObject({ documentRevision: 5, hasUnsavedChanges: true })
+    expect(wrapper.get('iframe').attributes()).toHaveProperty('inert')
+    expect(wrapper.getComponent(FineEditor).emitted('remote-base')).toBeUndefined()
+  })
+
+  it('preserves local undo and redo across mode switches without a remote edit', async () => {
+    const { enter, switchMode, undo, redo } = await workspace()
+    const { send, revise } = await enter()
+    revise(5)
+    await switchMode(false)
+    await undo.trigger('click')
+    await flushPromises()
+    expect(mocks.save.mock.calls[0]![3].documentRevision).toBe(5)
+    await switchMode(true)
+    expect(send.mock.calls.some(([message]) => message.payload.op === 'replace')).toBe(true)
+    await switchMode(false)
+    await redo.trigger('click')
+    await flushPromises()
+    expect(mocks.save.mock.calls[1]![3].documentRevision).toBe(6)
+  })
+})
 
 describe('fine editor page lifecycle', () => {
   it('sends reactive reference-style favorites as plain data to the canvas and saves the edit', async () => {
@@ -331,6 +497,60 @@ describe('fine editor page lifecycle', () => {
     expect(mocks.queue).toHaveBeenCalledTimes(2)
     expect(send.mock.calls.filter(([message]) => message.payload.op === 'open')).toHaveLength(1)
     expect(wrapper.text()).not.toContain('disk full')
+  })
+
+  it('keeps a conflicted canvas until a matching new project is available and explicitly accepted', async () => {
+    const { wrapper, revise, send } = await editor()
+    const dialog = useProductConfirmState()
+    const click = async (label: string) => {
+      await wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
+      await flushPromises()
+    }
+    const conflict = Object.assign(new Error('revision changed'), { code: 'revision_conflict' })
+    revise(5)
+    mocks.queue.mockRejectedValueOnce(conflict)
+    mocks.flush.mockRejectedValue(conflict)
+    await click('保存')
+    expect(wrapper.text()).toContain('保存冲突')
+    await click('下载草稿')
+    expect(mocks.download).toHaveBeenCalledWith(expect.objectContaining({ size: 1 }), 'page.pcraft')
+    const latest = { pageId: 'page', chapterId: 'chapter', documentRevision: 6 }
+    mocks.document.mockResolvedValue(latest)
+    await click('处理冲突')
+    expect(dialog.activeConfirm.value?.message).toContain('草稿')
+    dialog.cancelActive()
+    await flushPromises()
+    expect(mocks.discard).not.toHaveBeenCalled()
+    await click('处理冲突')
+    dialog.confirmActive()
+    await flushPromises()
+    // GET document returned revision 6, the file is still for revision 4.
+    expect(mocks.discard).not.toHaveBeenCalled()
+    expect(wrapper.text()).toContain('下载草稿')
+    expect(wrapper.get('iframe').attributes('inert')).toBeUndefined()
+    vi.mocked(fetch).mockResolvedValue(new Response(new ArrayBuffer(7), { headers: { 'X-Document-Revision': '6' } }))
+    await click('处理冲突')
+    dialog.confirmActive()
+    await flushPromises()
+    expect(mocks.discard).toHaveBeenCalledExactlyOnceWith('page')
+    expect(mocks.register).toHaveBeenLastCalledWith(latest)
+    expect(mocks.queue).toHaveBeenCalledTimes(1)
+    expect(send.mock.calls.filter(([message]) => message.payload.op === 'open')).toHaveLength(2)
+    expect(wrapper.emitted('remote-base')?.[0]).toEqual([latest, expect.objectContaining({ size: 7 })])
+    expect(wrapper.text()).not.toContain('处理冲突')
+  })
+
+  it('retries a temporary page lock on the original base without discarding the canvas', async () => {
+    const { wrapper, revise } = await editor()
+    revise(5)
+    mocks.queue.mockRejectedValueOnce(Object.assign(new Error('busy'), { code: 'revision_conflict' }))
+    for (const label of ['保存', '处理冲突']) {
+      await wrapper.findAll('button').find(button => button.text() === label)!.trigger('click')
+      await flushPromises()
+    }
+    expect(mocks.queue).toHaveBeenCalledTimes(2)
+    expect(mocks.discard).not.toHaveBeenCalled()
+    expect(wrapper.text()).not.toContain('处理冲突')
   })
 
   it('allows repair during autosave but waits for the existing save queue before executing', async () => {

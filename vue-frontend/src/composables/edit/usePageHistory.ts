@@ -19,6 +19,7 @@ export function usePageHistory(options: {
   const busy = ref(false)
   const initializing = ref(false)
   const error = ref('')
+  const conflictCount = ref(0)
   const position = ref(-1)
   const length = ref(0)
   let entries: Snapshot[] = []
@@ -53,6 +54,11 @@ export function usePageHistory(options: {
     if (signal.aborted) return
     if (document.pageId !== page || document.documentRevision !== revision || (!base && revision !== options.revision.value))
       throw new Error('页面版本已变化，无法使用旧撤销记录')
+    appendSnapshot(document, file)
+  }
+
+  function appendSnapshot(document: V2PageDocument, file: Blob): void {
+    const revision = document.documentRevision
     // A no-op flush can leave the UI dirty; only record new committed versions.
     if (revision === lastRevision) return
     const cost = file.size + JSON.stringify(document).length * 2
@@ -65,6 +71,22 @@ export function usePageHistory(options: {
     length.value = entries.length
     lastRevision = revision
     error.value = ''
+  }
+
+  function report(token: number, reason: unknown): void {
+    if (token === generation) error.value = reason instanceof Error ? reason.message : '撤销记录加载失败'
+  }
+
+  // A conflict and a remote document opened in fine editing both start a new
+  // history. The latter already has the matching native file, even while paused.
+  async function resetToBase(document: V2PageDocument, file?: Blob): Promise<void> {
+    if (document.pageId !== options.pageId.value) return
+    const token = generation
+    resetCapture(true)
+    try {
+      if (file) appendSnapshot(document, file)
+      else await record(document.pageId, controller.signal, document)
+    } catch (reason) { report(token, reason) }
   }
 
   function capture(): Promise<void> {
@@ -81,7 +103,7 @@ export function usePageHistory(options: {
     // A background snapshot must not flush the next edit while the user is typing.
     if (!available() || busy.value || options.dirty?.value) return
     const token = generation
-    timer = setTimeout(() => { void capture().catch(reason => { if (token === generation) error.value = String(reason instanceof Error ? reason.message : reason) }) }, 800)
+    timer = setTimeout(() => { void capture().catch(reason => report(token, reason)) }, 800)
   }
 
   watch([options.pageId, options.enabled, options.ready], async ([page], previous, onCleanup) => {
@@ -92,19 +114,15 @@ export function usePageHistory(options: {
     initializing.value = available() && entries.length === 0
     const token = generation
     if (!page || !available()) return
-    const report = (reason: unknown) => {
-      if (token === generation) error.value = reason instanceof Error ? reason.message : '撤销记录加载失败'
-    }
-    // Undo restores a whole native project. It must never cross a remote edit.
     // This hook runs inside the save loop, so it cannot flush that same save.
     onCleanup(registerPageEditor(page, {
       async captureBase(document) {
         if (token !== generation) return
-        resetCapture(true)
-        await record(page, controller.signal, document).catch(report)
+        conflictCount.value++
+        await resetToBase(document)
       },
     }))
-    await capture().catch(report)
+    await capture().catch(reason => report(token, reason))
     if (token === generation) initializing.value = false
   }, { immediate: true, flush: 'sync' })
   watch([options.revision, () => options.dirty?.value], schedule)
@@ -132,7 +150,8 @@ export function usePageHistory(options: {
   }
 
   onBeforeUnmount(() => { generation++; controller.abort(); clearTimeout(timer); entries = [] })
-  return { busy, initializing, error, canUndo: computed(() => position.value > 0 || (length.value > 0 && (options.dirty?.value || options.revision.value !== lastRevision))),
+  return { busy, initializing, error, resetToBase, conflictCount,
+    canUndo: computed(() => position.value > 0 || (length.value > 0 && (options.dirty?.value || options.revision.value !== lastRevision))),
     canRedo: computed(() => !options.dirty?.value && options.revision.value === lastRevision && position.value >= 0 && position.value < length.value - 1),
     undo: () => step(-1), redo: () => step(1) }
 }

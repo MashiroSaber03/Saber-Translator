@@ -180,7 +180,20 @@
           />
         </template>
       </EditImageComparison>
-      <FineEditor v-if="fineMounted && currentImage?.id" ref="fineEditorRef" :inert="switching || !fineActive || undefined" :page-id="currentImage.id" :active="fineActive" :inpaint-method="currentImage.inpaintMethod" :fill-color="currentImage.fillColor" @busy="fineBusy = $event" @document-loaded="handleDocumentLoaded" @method="handleBubbleUpdateWithSync({ inpaintMethod: $event }, true)" @fill-color="handleBubbleUpdateWithSync({ fillColor: $event }, true)">
+      <FineEditor
+        v-if="fineMounted && currentImage?.id"
+        ref="fineEditorRef"
+        :inert="switching || !fineActive || undefined"
+        :page-id="currentImage.id"
+        :active="fineActive"
+        :inpaint-method="currentImage.inpaintMethod"
+        :fill-color="currentImage.fillColor"
+        @busy="fineBusy = $event"
+        @document-loaded="handleDocumentLoaded"
+        @remote-base="pageHistory.resetToBase"
+        @method="handleBubbleUpdateWithSync({ inpaintMethod: $event }, true)"
+        @fill-color="handleBubbleUpdateWithSync({ fillColor: $event }, true)"
+      >
         <template #toolbar-start>
           <div class="edit-workspace__modes edit-workspace__modes--inline">
             <UiButton size="sm" variant="inverse" :disabled="modeSwitching" @click="setFineMode(false)">普通编辑</UiButton>
@@ -407,6 +420,9 @@ const {
   detectAllImages,
   translateWithCurrentBubbles,
 } = useEditWorkspace(emit, computed(() => !fineActive.value))
+
+// After a conflict the hidden canvas can still undo to the pre-merge project.
+watch(pageHistory.conflictCount, () => { if (!fineActive.value) fineMounted.value = false })
 
 watch(() => `${auth.user?.id ?? 'local'}:${currentImage.value?.id}:${fineActive.value ? 'fine' :
   (selectedIndices.value.length ? selectedIndices.value : [selectedBubbleIndex.value])
