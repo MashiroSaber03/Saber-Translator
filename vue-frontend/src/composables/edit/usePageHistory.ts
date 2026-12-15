@@ -1,6 +1,6 @@
 import { computed, onBeforeUnmount, ref, watch, type Ref } from 'vue'
 import { getPageDocument, type V2PageDocument } from '@/api/v2/content'
-import { flushPageDocument, saveEditorDocument } from '@/services/pageDocumentPersistence'
+import { flushPageDocument, registerPageEditor, saveEditorDocument } from '@/services/pageDocumentPersistence'
 import { showToast } from '@/utils/toast'
 
 interface Snapshot { file: Blob; document: V2PageDocument; cost: number }
@@ -14,7 +14,7 @@ export function usePageHistory(options: {
   enabled: Readonly<Ref<boolean>>
   ready: Readonly<Ref<boolean>>
   dirty?: Readonly<Ref<boolean>>
-  onRestore: (document: V2PageDocument) => Promise<void>
+  onRestore: (document: V2PageDocument) => void
 }) {
   const busy = ref(false)
   const initializing = ref(false)
@@ -29,36 +29,49 @@ export function usePageHistory(options: {
   let capturing: Promise<void> | undefined
   const available = () => options.enabled.value && options.ready.value && !!options.pageId.value
 
-  function capture(): Promise<void> {
-    if (capturing) return capturing
-    const page = options.pageId.value, token = generation, signal = controller.signal
-    if (!page || !available() || (!options.dirty?.value && options.revision.value === lastRevision)) return Promise.resolve()
-    const work = async () => {
-      await flushPageDocument(page)
-      if (signal.aborted) return
-      const response = await fetch(`/api/v2/pages/${encodeURIComponent(page)}/editor-document`, {
-        credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
-      })
-      if (!response.ok) throw new Error('撤销记录加载失败')
-      const revision = Number(response.headers.get('X-Document-Revision'))
-      const file = await response.blob()
-      const document = await getPageDocument(page, signal)
-      if (token !== generation) return
-      if (document.pageId !== page || document.documentRevision !== revision) throw new Error('页面正在保存，撤销记录稍后更新')
-      // A no-op flush can leave the UI dirty; only record new committed versions.
-      if (revision === lastRevision) return
-      const cost = file.size + JSON.stringify(document).length * 2
-      if (cost > MAX_BYTES) throw new Error('本页文档较大，已超过 64 MiB 撤销缓存上限')
-      entries.splice(position.value + 1)
-      entries.push({ file, document, cost })
-      let bytes = entries.reduce((sum, entry) => sum + entry.cost, 0)
-      while (entries.length > MAX_ENTRIES || bytes > MAX_BYTES) bytes -= entries.shift()!.cost
-      position.value = entries.length - 1
-      length.value = entries.length
-      lastRevision = revision
+  function resetCapture(clearHistory: boolean): void {
+    controller.abort()
+    controller = new AbortController()
+    clearTimeout(timer)
+    capturing = undefined
+    if (clearHistory) {
+      entries = []; position.value = -1; length.value = 0; lastRevision = undefined
       error.value = ''
     }
-    const promise = work().finally(() => { if (capturing === promise) capturing = undefined })
+  }
+
+  async function record(page: string, signal: AbortSignal, base?: V2PageDocument): Promise<void> {
+    if (!base) await flushPageDocument(page)
+    if (signal.aborted) return
+    const response = await fetch(`/api/v2/pages/${encodeURIComponent(page)}/editor-document`, {
+      credentials: 'same-origin', cache: 'no-store', signal: AbortSignal.any([signal, AbortSignal.timeout(15_000)]),
+    })
+    if (!response.ok) throw new Error('撤销记录加载失败')
+    const revision = Number(response.headers.get('X-Document-Revision'))
+    const file = await response.blob()
+    const document = base ?? await getPageDocument(page, signal)
+    if (signal.aborted) return
+    if (document.pageId !== page || document.documentRevision !== revision || (!base && revision !== options.revision.value))
+      throw new Error('页面版本已变化，无法使用旧撤销记录')
+    // A no-op flush can leave the UI dirty; only record new committed versions.
+    if (revision === lastRevision) return
+    const cost = file.size + JSON.stringify(document).length * 2
+    if (cost > MAX_BYTES) throw new Error('本页文档较大，已超过 64 MiB 撤销缓存上限')
+    entries.splice(position.value + 1)
+    entries.push({ file, document, cost })
+    let bytes = entries.reduce((sum, entry) => sum + entry.cost, 0)
+    while (entries.length > MAX_ENTRIES || bytes > MAX_BYTES) bytes -= entries.shift()!.cost
+    position.value = entries.length - 1
+    length.value = entries.length
+    lastRevision = revision
+    error.value = ''
+  }
+
+  function capture(): Promise<void> {
+    if (capturing) return capturing
+    const page = options.pageId.value, signal = controller.signal
+    if (!page || !available() || (!options.dirty?.value && options.revision.value === lastRevision)) return Promise.resolve()
+    const promise = record(page, signal).finally(() => { if (capturing === promise) capturing = undefined })
     capturing = promise
     return promise
   }
@@ -71,23 +84,28 @@ export function usePageHistory(options: {
     timer = setTimeout(() => { void capture().catch(reason => { if (token === generation) error.value = String(reason instanceof Error ? reason.message : reason) }) }, 800)
   }
 
-  watch([options.pageId, options.enabled, options.ready], async ([page], previous) => {
+  watch([options.pageId, options.enabled, options.ready], async ([page], previous, onCleanup) => {
     generation++
-    controller.abort(); controller = new AbortController()
-    clearTimeout(timer)
-    capturing = undefined
-    if (page !== previous?.[0]) {
-      entries = []; position.value = -1; length.value = 0; lastRevision = undefined
-      error.value = ''
-    }
+    resetCapture(page !== previous?.[0])
     // A mode switch pauses observation, not the page's history. Returning from
     // fine editing captures its committed document through the same snapshot path.
     initializing.value = available() && entries.length === 0
     const token = generation
-    if (!available()) return
-    try { await capture() }
-    catch (reason) { if (token === generation) error.value = reason instanceof Error ? reason.message : '撤销记录加载失败' }
-    finally { if (token === generation) initializing.value = false }
+    if (!page || !available()) return
+    const report = (reason: unknown) => {
+      if (token === generation) error.value = reason instanceof Error ? reason.message : '撤销记录加载失败'
+    }
+    // Undo restores a whole native project. It must never cross a remote edit.
+    // This hook runs inside the save loop, so it cannot flush that same save.
+    onCleanup(registerPageEditor(page, {
+      async captureBase(document) {
+        if (token !== generation) return
+        resetCapture(true)
+        await record(page, controller.signal, document).catch(report)
+      },
+    }))
+    await capture().catch(report)
+    if (token === generation) initializing.value = false
   }, { immediate: true, flush: 'sync' })
   watch([options.revision, () => options.dirty?.value], schedule)
 
@@ -107,7 +125,7 @@ export function usePageHistory(options: {
       if (token !== generation) return
       lastRevision = response.document.documentRevision
       position.value = next
-      await options.onRestore(response.document)
+      options.onRestore(response.document)
       error.value = ''
     } catch (reason) { showToast(reason instanceof Error ? reason.message : '撤销失败，请重试', 'error') }
     finally { busy.value = false }

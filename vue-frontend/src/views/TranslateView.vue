@@ -109,8 +109,16 @@ const pageTitle = computed(() => {
   return '快速翻译 - Saber-Translator'
 })
 
+function warnBeforeUnload(event: BeforeUnloadEvent): void {
+  if (imageStore.images.some(image => image.hasUnsavedChanges)) {
+    event.preventDefault()
+    event.returnValue = ''
+  }
+}
+
 onMounted(async () => {
   window.addEventListener('keydown', handleWorkspaceKeydown)
+  window.addEventListener('beforeunload', warnBeforeUnload)
 
   imageStore.clearImages()
   bubbleStore.clearBubbles()
@@ -122,6 +130,7 @@ onMounted(async () => {
 
 onUnmounted(() => {
   window.removeEventListener('keydown', handleWorkspaceKeydown)
+  window.removeEventListener('beforeunload', warnBeforeUnload)
   void flushCurrentPageDocument().catch(() => {
     // Controlled route transitions report failures through their navigation guard.
   })
@@ -209,8 +218,8 @@ function handleWorkspaceKeydown(event: KeyboardEvent): void {
 }
 
 watch(
-  [() => currentImage.value?.id, () => imageStore.isTranslationInProgress, () => currentImage.value?.isImageTranslation],
-  ([pageId, translating, isImageTranslation], [previousPageId], onCleanup) => {
+  [() => currentImage.value?.id, () => imageStore.isTranslationInProgress, () => currentImage.value?.isImageTranslation, isEditMode],
+  ([pageId, translating, isImageTranslation, editing], [previousPageId, , , wasEditing], onCleanup) => {
     if (!pageId || isImageTranslation) {
       isEditMode.value = false
       return
@@ -219,11 +228,14 @@ watch(
       translateInit.queueLastVisitedPageWrite(currentChapterId.value, pageId)
     }
     const image = currentImage.value
-    if (translating || image?.translationStatus !== 'processing' || image.documentRevision === undefined) return
+    if (translating || image?.documentRevision === undefined) return
+    // On editor exit the document is saved, but the preview can still be in flight.
+    const pendingOnExit = wasEditing && !editing && image.renderedRevision !== image.documentRevision
+    if (image.translationStatus !== 'processing' && !pendingOnExit) return
     const controller = new AbortController()
     onCleanup(() => controller.abort())
     void waitForPageRender(pageId, image.documentRevision, controller.signal).catch(() => {
-      // The page keeps its current preview if the status request times out.
+      // Keep the last preview on a render or connection error.
     })
   },
 )

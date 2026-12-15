@@ -11,6 +11,7 @@ import { addTestImage } from '../helpers/imageFixtures'
 const mocks = vi.hoisted(() => ({ getPageDocument: vi.fn(), mutation: vi.fn(), toast: vi.fn() }))
 vi.mock('@/api/v2/content', () => ({ getPageDocument: mocks.getPageDocument }))
 vi.mock('@/services/pageDocumentPersistence', () => ({
+  registerPageEditor: () => () => {},
   queuePageDocumentMutation: mocks.mutation,
   queuePageDocumentSave: vi.fn(), flushPageDocument: vi.fn(),
   registerPageDocument: () => [],

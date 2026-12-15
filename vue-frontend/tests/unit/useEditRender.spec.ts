@@ -8,10 +8,12 @@ import { useImageStore } from '@/stores/imageStore'
 import { createBubbleState } from '@/utils/bubbleFactory'
 
 const {
+  registered,
   flushPageDocumentMock,
   getPageRenderStatusMock,
   queuePageDocumentSaveMock,
 } = vi.hoisted(() => ({
+  registered: vi.fn(() => false),
   flushPageDocumentMock: vi.fn(),
   getPageRenderStatusMock: vi.fn(),
   queuePageDocumentSaveMock: vi.fn(),
@@ -22,6 +24,7 @@ vi.mock('@/api/v2/content', () => ({
 }))
 
 vi.mock('@/services/pageDocumentPersistence', () => ({
+  isPageDocumentRegistered: registered,
   flushPageDocument: flushPageDocumentMock,
   queuePageDocumentSave: queuePageDocumentSaveMock,
 }))
@@ -156,6 +159,25 @@ describe('useEditRender backend-first orchestration', () => {
     }
   })
 
+  it('keeps tracking a slow preview until it is ready without retrying the save', async () => {
+    vi.useFakeTimers()
+    try {
+      const { useEditRender } = await import('@/composables/useEditRender')
+      getPageRenderStatusMock.mockResolvedValue({ ...readyStatus(), renderStatus: 'rendering', renderedRevision: 3 })
+      const render = useEditRender()
+      const pending = render.reRenderFullImage()
+      await vi.advanceTimersByTimeAsync(40_400)
+      expect(render.slowPreview.value).toBe(true)
+      expect(render.renderError.value).toBe('')
+      expect(getPageRenderStatusMock.mock.calls.length).toBeLessThan(90)
+      getPageRenderStatusMock.mockResolvedValue(readyStatus())
+      await vi.advanceTimersByTimeAsync(1500)
+      await expect(pending).resolves.toBe(true)
+      expect(render.slowPreview.value).toBe(false)
+      expect(queuePageDocumentSaveMock).toHaveBeenCalledOnce()
+    } finally { vi.useRealTimers() }
+  })
+
   it('rejects a render status response for another page', async () => {
     getPageRenderStatusMock.mockResolvedValue({
       ...readyStatus(),
@@ -232,6 +254,13 @@ describe('useEditRender backend-first orchestration', () => {
       cleanAssetUrl: '/api/v2/assets/clean-latest',
       translatedAssetUrl: '/api/v2/assets/translated-latest',
     })
+  })
+
+  it('does not change a registered draft base from a preview alone', async () => {
+    const { applyPageRenderStatus } = await import('@/composables/useEditRender')
+    registered.mockReturnValueOnce(true)
+    applyPageRenderStatus(readyStatus())
+    expect(useImageStore().currentImage?.documentRevision).toBe(3)
   })
 
   it('keeps newer image state when another editor has already advanced the document', async () => {

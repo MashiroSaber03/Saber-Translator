@@ -1,14 +1,22 @@
 """Exercise native font fallback and clean-image reuse against the real kernel."""
 
+from contextlib import contextmanager
 from io import BytesIO
 import json
+import os
 from pathlib import Path
+import sys
+import uuid
 
 from PIL import Image, ImageDraw
 import pytest
 from sqlalchemy import insert, select
 
+from src.backend_v2.editing import native
 from src.backend_v2.editing.native import NativeEditor
+from src.backend_v2.operations.repository import RenderRequestRepository
+from src.backend_v2.rendering.service import AuthoritativeRenderService
+from src.backend_v2.storage.epochs import EpochRegistration, ProcessEpochRepository
 from src.backend_v2.rendering.fonts import character_font_style
 from src.backend_v2.storage import font_files
 from src.backend_v2.storage.defaults import DEFAULT_FONT_ID, DEFAULT_TEXT_STYLE
@@ -31,6 +39,49 @@ def clean_pointer(engine, page):
     with engine.connect() as conn:
         return conn.execute(select(page_assets).where(page_assets.c.page_id == page,
                             page_assets.c.role == 'clean')).mappings().one_or_none()
+
+
+def test_editor_respects_locale_override(monkeypatch):
+    monkeypatch.setenv("PHOTOCRAFT_LOCALE", "ja-JP")
+    assert native._editor_env()["PHOTOCRAFT_LOCALE"] == "ja-JP"
+    monkeypatch.delenv("PHOTOCRAFT_LOCALE")
+    if os.name == "nt":
+        monkeypatch.setattr(native, "_windows_locale", lambda: "zh-TW")
+        assert native._editor_env()["PHOTOCRAFT_LOCALE"] == "zh-TW"
+        monkeypatch.setattr(native, "_windows_locale", lambda: None)
+    assert "PHOTOCRAFT_LOCALE" not in native._editor_env()
+
+
+def test_superseded_preview_releases_child_and_requeues_latest_revision(content_platform, monkeypatch):
+    page, document, *_ = _text_page(content_platform)
+    root, engine, repository, *_ = content_platform
+    epoch = str(uuid.uuid4())
+    ProcessEpochRepository(engine).register(EpochRegistration(epoch, "token", "api", os.getpid()))
+    queue = RenderRequestRepository(engine)
+    service = AuthoritativeRenderService(data_root=root, engine=engine)
+    first = queue.claim_next(api_epoch_id=epoch)
+    owned = native.owned_process
+    children = []
+
+    @contextmanager
+    def blocked_preview(cmd, **kwargs):
+        with owned([sys.executable, "-c", "import time; time.sleep(10)"], **kwargs) as process:
+            children.append(process)
+            # Commit a new save while the old preview still holds its original snapshot.
+            monkeypatch.setattr(native, "owned_process", owned)
+            repository.mutate_page_document(page_id=page, base_revision=first.rendering_revision,
+                mutations=[dict(op="patch", clientMutationId="edit", bubbleId=document["bubbles"][0]["bubbleId"],
+                                fields={"translatedText": "latest"})], idempotency_key="edit")
+            yield process
+
+    monkeypatch.setattr(native, "owned_process", blocked_preview)
+    assert not queue.complete(first, publisher=service.prepare(first))
+    assert len(children) == 1 and children[0].returncode not in (None, 0)
+    latest = queue.claim_next(api_epoch_id=epoch)
+    assert latest.rendering_revision == first.rendering_revision + 1
+    assert queue.complete(latest, publisher=service.prepare(latest))
+    assert repository.get_page_summary(page)["renderedRevision"] == latest.rendering_revision
+    assert repository.get_page_document(page)["bubbles"][0]["payload"]["translatedText"] == "latest"
 
 
 def render(platform, page):
@@ -214,7 +265,7 @@ def test_missing_clean_is_regenerated_and_failed_render_does_not_lose_document(c
                         fields={'translatedText': '保存后失败仍可重试'})], idempotency_key='saved')
     before = _project_asset(content_platform, page)
     invoke = NativeEditor.invoke
-    def fail(_request):
+    def fail(_request, **_kwargs):
         raise RuntimeError('test renderer failed')
     monkeypatch.setattr(NativeEditor, 'invoke', staticmethod(fail))
     with pytest.raises(RuntimeError, match='renderer failed'):

@@ -1931,7 +1931,7 @@ class ContentRepository:
         layer_style: dict[str, object] | None = None,
         reading_order: object = _MISSING,
     ) -> tuple[dict[str, object], bool]:
-        from src.backend_v2.editing.native import NativeEditor, NATIVE_BUBBLE_FIELDS
+        from src.backend_v2.editing.native import NativeEditor, NATIVE_BUBBLE_FIELDS, time_edit
 
         metadata: dict[str, dict[str, object]] = {}
         if editor_metadata is not None:
@@ -2198,7 +2198,7 @@ class ContentRepository:
             return page
 
         # Decode/update the native project under a read snapshot, without reserving the writer.
-        with read_transaction(self.engine) as connection:
+        with time_edit("prepare", page_id, base_revision), read_transaction(self.engine) as connection:
             replay = replayed(connection)
             if replay is not None:
                 return replay, True
@@ -2456,7 +2456,7 @@ class ContentRepository:
                 ):
                     raise ValueError("阅读顺序必须包含本页每个文本框一次")
         # Publish through the same command transaction after checking its original revision again.
-        with immediate_transaction(self.engine) as connection:
+        with time_edit("commit", page_id, base_revision), immediate_transaction(self.engine) as connection:
             replay = replayed(connection)
             if replay is not None:
                 return replay, True

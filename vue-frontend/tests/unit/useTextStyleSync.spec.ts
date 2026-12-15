@@ -39,6 +39,7 @@ vi.mock('@/api/v2/translation', () => ({
 }))
 
 vi.mock('@/services/pageDocumentPersistence', () => ({
+  isPageDocumentRegistered: () => false,
   flushPageDocument: flushPageDocumentMock,
   queuePageDocumentMutation: queueMutationMock,
   registerPageDocument: registerPageDocumentMock,
@@ -245,7 +246,7 @@ describe('useTextStyleSync backend ownership', () => {
     )
   })
 
-  it('stops preview polling after the bounded wait while backend rendering continues', async () => {
+  it('backs off for a slow preview and still applies the final result', async () => {
     vi.useFakeTimers()
     const { image, imageStore } = mountPage()
     imageStore.updateCurrentImage({ translatedAssetUrl: '/translated/old' })
@@ -262,14 +263,15 @@ describe('useTextStyleSync backend ownership', () => {
     await vi.advanceTimersByTimeAsync(30_500)
 
     expect(getPageRenderStatusMock.mock.calls.length).toBeGreaterThan(1)
-    expect(getPageRenderStatusMock.mock.calls.length).toBeLessThanOrEqual(201)
+    expect(getPageRenderStatusMock.mock.calls.length).toBeLessThan(90)
     const completedReads = getPageRenderStatusMock.mock.calls.length
+    getPageRenderStatusMock.mockResolvedValue({
+      pageId: image.id, documentRevision: 5, renderedRevision: 5, renderStatus: 'ready', translatedUrl: '/translated/new',
+    })
     await vi.advanceTimersByTimeAsync(1_500)
-    expect(getPageRenderStatusMock).toHaveBeenCalledTimes(completedReads)
-    expect(showToastMock).toHaveBeenCalledWith(
-      '文字样式已保存，后端渲染仍在继续，可稍后刷新查看结果',
-      'error',
-    )
+    expect(getPageRenderStatusMock).toHaveBeenCalledTimes(completedReads + 1)
+    expect(imageStore.currentImage?.translatedAssetUrl).toBe('/translated/new')
+    expect(showToastMock).not.toHaveBeenCalled()
   })
 
   it('stops after finite render-status read retries and reports the real error', async () => {

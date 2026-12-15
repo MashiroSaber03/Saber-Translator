@@ -52,6 +52,7 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     reRenderFullImage,
     refreshRenderedImage,
     isRendering: isPreviewRendering,
+    slowPreview,
     renderError,
   } = useEditRender({
     onRenderError: message => showToast(message, 'error')
@@ -533,10 +534,10 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     enabled: ordinaryActive,
     ready: isPageDocumentReady,
     dirty: computed(() => !!currentImage.value?.hasUnsavedChanges),
-    onRestore: async document => {
+    onRestore: document => {
       registerPageDocument(document)
       selectFirstBubbleIfExists()
-      await reRenderFullImage()
+      void refreshRenderedImage()
     },
   })
 
@@ -748,6 +749,7 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     : isSearchReplacing.value ? '替换中…'
     : renderError.value ? (currentImage.value?.hasUnsavedChanges ? '保存失败' : '出图失败')
       : currentImage.value?.hasUnsavedChanges ? '正在保存…'
+        : slowPreview.value ? '已保存·出图中'
         : isPreviewRendering.value || (bubbles.value.some(bubble => bubble.translatedText.trim())
           && currentImage.value?.renderedRevision !== currentImage.value?.documentRevision) ? '出图中…' : '已自动保存')
 
@@ -1035,11 +1037,7 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
   }
 
   async function handleExitToolbarAction(): Promise<void> {
-    await navigateAfterPersist(async () => {
-      // Unmounting cancels editor polling, so refresh the result before leaving.
-      await refreshRenderedImage()
-      emit('exit')
-    })
+    await navigateAfterPersist(() => emit('exit'))
   }
 
   function handleBubbleUpdateWithSync(updates: Partial<BubbleState>, pageOnly = false): void {

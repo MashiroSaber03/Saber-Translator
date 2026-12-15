@@ -491,7 +491,7 @@ onBeforeRouteUpdate(guardWorkspaceLeave)
 }
 .edit-workspace__modes--inline { flex-shrink: 0; flex-wrap: nowrap; padding: 0; background: transparent; border: 0; }
 .edit-workspace__save-status.edit-workspace__save-status--error { color: var(--color-status-error-bright); }
-.edit-workspace__save-status { width: 88px; max-width: 88px; flex-shrink: 0; overflow: hidden; white-space: nowrap; font-size: 11px; color: var(--color-action-success-bright); }
+.edit-workspace__save-status { --ui-button-xs-padding: 4px 5px; width: 88px; max-width: 88px; flex-shrink: 0; overflow: hidden; white-space: nowrap; font-size: 11px; color: var(--color-action-success-bright); }
 .edit-workspace__page-nav { display: flex; flex-shrink: 0; align-items: center; gap: 5px; padding: 0 10px; border-inline: 1px solid var(--color-overlay-inverse-muted); }
 .edit-workspace__page-index { min-width: 50px; text-align: center; font-variant-numeric: tabular-nums; }
 

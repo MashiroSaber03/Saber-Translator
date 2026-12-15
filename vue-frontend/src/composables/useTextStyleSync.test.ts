@@ -24,6 +24,7 @@ const toastMocks = vi.hoisted(() => ({ showToast: vi.fn() }))
 vi.mock('@/utils/toast', () => toastMocks)
 
 vi.mock('@/services/pageDocumentPersistence', () => ({
+  isPageDocumentRegistered: () => false,
   flushPageDocument: persistenceMocks.flushPageDocument,
   queuePageDocumentMutation: persistenceMocks.queuePageDocumentMutation,
   registerPageDocument: persistenceMocks.registerPageDocument,

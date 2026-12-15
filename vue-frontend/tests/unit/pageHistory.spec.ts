@@ -4,9 +4,14 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { usePageHistory } from '@/composables/edit/usePageHistory'
 import type { V2PageDocument } from '@/api/v2/content'
 
-const mocks = vi.hoisted(() => ({ get: vi.fn(), save: vi.fn(), flush: vi.fn(), toast: vi.fn() }))
+const mocks = vi.hoisted(() => ({
+  get: vi.fn(), save: vi.fn(), flush: vi.fn(), toast: vi.fn(),
+  register: vi.fn((_page: string, _port: { captureBase(doc: V2PageDocument): Promise<void> }) => () => {}),
+}))
 vi.mock('@/api/v2/content', () => ({ getPageDocument: mocks.get }))
-vi.mock('@/services/pageDocumentPersistence', () => ({ saveEditorDocument: mocks.save, flushPageDocument: mocks.flush }))
+vi.mock('@/services/pageDocumentPersistence', () => ({
+  saveEditorDocument: mocks.save, flushPageDocument: mocks.flush, registerPageEditor: mocks.register,
+}))
 vi.mock('@/utils/toast', () => ({ showToast: mocks.toast }))
 const wrappers: ReturnType<typeof mount>[] = []
 beforeEach(() => { vi.resetAllMocks(); vi.useFakeTimers() })
@@ -30,10 +35,38 @@ async function harness(bytes = 10) {
   wrappers.push(wrapper)
   await flushPromises()
   async function edit() { revision.value!++; await nextTick(); await vi.advanceTimersByTimeAsync(900); await flushPromises() }
-  return { history, pageId, revision, enabled, dirty, edit, onRestore }
+  return { history, pageId, revision, enabled, dirty, edit, onRestore, doc }
 }
 
 describe('bounded current-page history', () => {
+  it('undo and redo after merging keep the remote version as the oldest restorable document', async () => {
+    const { history, revision, dirty, edit, doc } = await harness()
+    await edit()
+    const port = mocks.register.mock.calls.at(-1)![1]
+    dirty.value = true
+    revision.value = 3
+    mocks.flush.mockClear()
+    await port.captureBase(doc())
+    expect(mocks.flush).not.toHaveBeenCalled()
+    dirty.value = false
+    await edit()
+    await history.undo()
+    expect(mocks.save.mock.calls[0]![3].documentRevision).toBe(3)
+    expect(history.canUndo.value).toBe(false)
+    await history.redo()
+    expect(mocks.save.mock.calls[1]![3].documentRevision).toBe(4)
+  })
+
+  it('never uses an unseen remote revision as the base for uploading an older undo snapshot', async () => {
+    const { history, revision, doc } = await harness()
+    revision.value = 2
+    mocks.get.mockResolvedValueOnce({ ...doc(), documentRevision: 3 })
+    vi.mocked(fetch).mockResolvedValueOnce(new Response('remote', { headers: { 'X-Document-Revision': '3' } }))
+    await history.undo()
+    expect(mocks.save).not.toHaveBeenCalled()
+    expect(mocks.toast).toHaveBeenCalledWith(expect.stringContaining('页面版本已变化'), 'error')
+  })
+
   it('does not force a pending write to take an automatic history snapshot', async () => {
     const { dirty, revision, history } = await harness()
     mocks.flush.mockClear()

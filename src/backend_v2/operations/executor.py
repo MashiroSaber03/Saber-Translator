@@ -10,6 +10,7 @@ import time
 from typing import Any
 
 from src.backend_v2.auth.ownership import owner_scope
+from src.backend_v2.editing.native import time_edit
 from src.backend_v2.operations.repository import (
     OperationFence,
     OperationFenced,
@@ -314,7 +315,8 @@ class DurableRenderExecutor:
                     publisher = self.handler(fence)
                     while True:
                         try:
-                            published = self.repository.complete(fence, publisher=publisher)
+                            with time_edit("preview_commit", fence.page_id, fence.rendering_revision):
+                                published = self.repository.complete(fence, publisher=publisher)
                             break
                         except Exception as exc:
                             if not is_sqlite_busy_error(exc):

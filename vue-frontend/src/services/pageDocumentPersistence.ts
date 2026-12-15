@@ -1,6 +1,8 @@
 import { createUuid } from '@/utils/uuid'
 import { apiClient } from '@/api/client'
+import { confirmProductAction } from '@/composables/useProductConfirm'
 import {
+  getPageDocument,
   mutatePageDocument,
   type V2PageDocument,
   type V2PageDocumentBatchMutation,
@@ -30,7 +32,6 @@ interface PersistedPageState {
   lastQueuedAt: number
   persisted: BubbleState[]
   promise: Promise<void> | null
-  saving: boolean
   flushRequested: boolean
 }
 
@@ -39,9 +40,9 @@ const CONTINUOUS_EDIT_TRAILING_MS = 350
 const PAGE_DOCUMENT_CACHE_SIZE = 3
 const states = new Map<string, PersistedPageState>()
 
-export interface PageEditorPort {
-  save(baseRevision: number): Promise<V2PageDocumentMutationResponse>
-}
+export type PageEditorPort =
+  | { save(baseRevision: number): Promise<V2PageDocumentMutationResponse> }
+  | { captureBase(document: V2PageDocument): Promise<void> }
 const editorPorts = new Map<string, PageEditorPort>()
 
 export function registerPageEditor(pageId: string, port: PageEditorPort): () => void {
@@ -117,9 +118,14 @@ function evictSettledStates(protectedPageId: string): void {
   if (states.size <= PAGE_DOCUMENT_CACHE_SIZE) return
   for (const [pageId, state] of states) {
     if (states.size <= PAGE_DOCUMENT_CACHE_SIZE) return
-    if (pageId === protectedPageId || state.promise || state.saving) continue
+    if (pageId === protectedPageId || state.promise || state.lastError) continue
     states.delete(pageId)
   }
+}
+
+function changedFields(before: V2CompleteBubbleMutationFields, fields: V2CompleteBubbleMutationFields, requested?: Set<string>) {
+  return (Object.keys(fields) as (keyof typeof fields)[]).filter(key =>
+    requested?.has(key) || canonical(before[key]) !== canonical(fields[key]))
 }
 
 function mutationsFor(
@@ -160,15 +166,13 @@ function mutationsFor(
       continue
     }
     const old = previous.get(id)
-    const before = old ? bubbleFields(old) : undefined
-    const requested = requestedFields[id] ?? new Set<string>()
-    const patch = Object.fromEntries(Object.entries(fields).filter(([key, value]) =>
-      requested.has(key) || canonical(before?.[key as keyof V2CompleteBubbleMutationFields]) !== canonical(value)))
-    if (old && Object.keys(patch).length) {
+    if (!old) continue
+    const keys = changedFields(bubbleFields(old), fields, requestedFields[id])
+    if (keys.length) {
       mutations.push({
         bubbleId: id,
         clientMutationId: createUuid(),
-        fields: patch,
+        fields: Object.fromEntries(keys.map(key => [key, fields[key]])),
         op: 'patch',
       })
     }
@@ -228,6 +232,73 @@ function isAmbiguousTransportError(error: unknown): boolean {
   )
 }
 
+function hasStyleCommand(state: PersistedPageState): boolean {
+  return state.defaultFontChanged || state.desiredPropagateStyleFields.size > 0
+    || Object.keys(state.desiredStylePatch).length > 0
+}
+
+// Apply only local edits to the latest document, preserving remote additions,
+// deletions, layer order and untouched fields. Text and its UTF-8 runs travel together.
+async function rebaseDraft(state: PersistedPageState, document: V2PageDocument): Promise<void> {
+  const saved = pageDocumentToBubbles(document)
+  const merged = new Map(cloneBubbles(saved).map(b => [b.backendBubbleId, b]))
+  const local = new Map(state.desired.map(b => [b.backendBubbleId, b]))
+  const additions = state.desired.filter(b => !b.backendBubbleId)
+  const conflicts: string[] = []
+  const version = state.desiredVersion
+  for (const [index, base] of state.persisted.entries()) {
+    const id = base.backendBubbleId!
+    const draft = local.get(id)
+    const current = merged.get(id)
+    const label = `文本框 ${index + 1}`
+    const before = bubbleFields(base)
+    if (!draft) {
+      if (current && canonical(before) !== canonical(bubbleFields(current))) conflicts.push(`${label} 已被修改，本地将删除它`)
+      merged.delete(id)
+      continue
+    }
+    const fields = bubbleFields(draft)
+    const changed = new Set(changedFields(before, fields, state.desiredBubbleFields[id]))
+    if (!changed.size) continue
+    if (!current) {
+      conflicts.push(`${label} 已被删除，本地将重新创建它`)
+      additions.push({ ...draft, backendBubbleId: undefined })
+      continue
+    }
+    if (changed.has('translatedText') || changed.has('richText')) {
+      changed.add('translatedText')
+      changed.add('richText')
+    }
+    const remote = bubbleFields(current)
+    if ([...changed].some(key => canonical(remote[key]) !== canonical(before[key])
+      && canonical(remote[key]) !== canonical(fields[key]))) {
+      conflicts.push(changed.has('translatedText') && current.translatedText !== draft.translatedText
+        ? `${label} 已保存「${current.translatedText.slice(0, 60)}」，本地为「${draft.translatedText.slice(0, 60)}」`
+        : `${label} 的相同属性已被修改`)
+    }
+    for (const key of changed) {
+      const field = key === 'fontId' ? 'fontFamily' : key
+      Object.assign(current, { [field]: draft[field] })
+    }
+  }
+  if (hasStyleCommand(state)) conflicts.push('本地将应用页面样式设置')
+  if (conflicts.length) {
+    const confirmed = await confirmProductAction({
+      title: '页面有其他修改',
+      message: `${conflicts.join('。')}。是否使用本地修改覆盖冲突部分？其他已保存内容会保留。`,
+      confirmText: '保存本地修改', cancelText: '暂不保存', tone: 'danger',
+    })
+    if (!confirmed || version !== state.desiredVersion) {
+      throw new Error('本地修改已保留，尚未写入。可继续编辑或按 Ctrl+S 处理冲突。')
+    }
+  }
+  ensureClientMutationIds(additions)
+  state.desired = [...merged.values(), ...additions]
+  state.persisted = saved
+  state.documentRevision = document.documentRevision
+  publishDocument(document, state.desired, true)
+}
+
 async function mutateWithTransportReplay(
   pageId: string,
   command: V2PageDocumentBatchMutation
@@ -269,10 +340,7 @@ export function registerPageDocument(document: V2PageDocument): BubbleState[] {
   }
   if (
     !existing ||
-    (!existing.saving &&
-      !existing.promise &&
-      ((existing.lastError && document.documentRevision !== existing.documentRevision)
-        || canonical(existing.desired) === canonical(existing.persisted)))
+    (!existing.promise && !existing.lastError && canonical(existing.desired) === canonical(existing.persisted))
   ) {
     const state: PersistedPageState = {
       nativeVersion: 0,
@@ -291,7 +359,6 @@ export function registerPageDocument(document: V2PageDocument): BubbleState[] {
       lastQueuedAt: 0,
       persisted: cloneBubbles(bubbles),
       promise: null,
-      saving: false,
       flushRequested: false,
     }
     touchState(document.pageId, state)
@@ -382,9 +449,8 @@ export function queuePageDocumentMutation(
 }
 
 async function persistLoop(pageId: string, state: PersistedPageState): Promise<void> {
-  state.saving = true
   let trailingMs = PAGE_DOCUMENT_TRAILING_MS
-  let inFlightFields: Record<string, Set<string>> = {}
+  let rebased = false
   try {
     while (true) {
       await waitForTrailingWindow(state, trailingMs)
@@ -397,11 +463,7 @@ async function persistLoop(pageId: string, state: PersistedPageState): Promise<v
       const sentPropagation = [...state.desiredPropagateStyleFields]
       const sentDefaultFont = state.desiredDefaultFontId
       const sentDefaultFontChanged = state.defaultFontChanged
-      const hasStyleCommand =
-        Object.keys(sentStylePatch).length > 0 ||
-        sentDefaultFontChanged ||
-        sentPropagation.length > 0
-      if (mutations.length === 0 && !hasStyleCommand && !nativeDirty) {
+      if (mutations.length === 0 && !hasStyleCommand(state) && !nativeDirty) {
         // A no-op preview may follow a save while native IDs/geometry are being
         // projected back. Settle on that projection just like a successful write.
         state.desired = cloneBubbles(state.persisted)
@@ -414,7 +476,7 @@ async function persistLoop(pageId: string, state: PersistedPageState): Promise<v
       // A sidebar propagation and editor bubble delta are separate domain
       // commands. Flush the bubble delta first so the backend never has to
       // guess an overwrite order for the same bubble field.
-      const sendStyleCommand = mutations.length === 0 && hasStyleCommand && !nativeDirty
+      const sendStyleCommand = mutations.length === 0 && !nativeDirty
       const command: V2PageDocumentBatchMutation = {
         baseRevision: state.documentRevision,
         mutations,
@@ -432,17 +494,35 @@ async function persistLoop(pageId: string, state: PersistedPageState): Promise<v
           : {}),
       }
       const port = editorPorts.get(pageId)
-      if (nativeDirty && !port) throw new Error('精细编辑画布已关闭，请先保存当前修改')
-      if (!nativeDirty && !sendStyleCommand) {
-        inFlightFields = state.desiredBubbleFields
-        state.desiredBubbleFields = {}
+      const inFlightFields = mutations.length ? state.desiredBubbleFields : {}
+      if (mutations.length) state.desiredBubbleFields = {}
+      let response: V2PageDocumentMutationResponse
+      try {
+        if (nativeDirty) {
+          if (!port || !('save' in port)) throw new Error('精细编辑画布已关闭，请先保存当前修改')
+          response = await port.save(state.documentRevision)
+        } else {
+          response = await mutateWithTransportReplay(pageId, command)
+        }
+      } catch (error) {
+        for (const [id, fields] of Object.entries(inFlightFields)) {
+          const pending = state.desiredBubbleFields[id] ??= new Set()
+          fields.forEach(field => pending.add(field))
+        }
+        // A native canvas owns the entire project, even for a sidebar-only
+        // change. Rebasing just its bubbles would leave the next upload stale.
+        if (rebased || (port && 'save' in port)
+          || !(error instanceof Error && 'code' in error && error.code === 'revision_conflict')) throw error
+        const latest = await getPageDocument(pageId)
+        if (latest.pageId !== pageId || latest.documentRevision <= state.documentRevision) throw error
+        await port?.captureBase(latest)
+        await rebaseDraft(state, latest)
+        rebased = true
+        continue
       }
-      const response = nativeDirty && port
-        ? await port.save(state.documentRevision)
-        : await mutateWithTransportReplay(pageId, command)
       const document = response.document
       if (nativeDirty) state.savedNativeVersion = nativeVersion
-      inFlightFields = {}
+      rebased = false
       applyCreatedBubbleIds(sent, response.mutationResults)
       applyCreatedBubbleIds(state.desired, response.mutationResults)
       const bubbleStore = useBubbleStore()
@@ -477,18 +557,12 @@ async function persistLoop(pageId: string, state: PersistedPageState): Promise<v
       publishDocument(document, state.desired, editedDuringSave)
       // Group overlapping edits without delaying an isolated preview or an explicit flush.
       if (sentVersion !== state.desiredVersion) trailingMs = CONTINUOUS_EDIT_TRAILING_MS
-      else if (
-        Object.keys(state.desiredStylePatch).length === 0 &&
-        !state.defaultFontChanged &&
-        state.desiredPropagateStyleFields.size === 0 &&
-        state.savedNativeVersion === state.nativeVersion
-      ) return
+      else if (!hasStyleCommand(state) && state.savedNativeVersion === state.nativeVersion) return
     }
   } catch (error) {
-    for (const [id, fields] of Object.entries(inFlightFields)) {
-      const pending = state.desiredBubbleFields[id] ??= new Set()
-      fields.forEach(field => pending.add(field))
-    }
+    const images = useImageStore()
+    const index = images.images.findIndex(image => image.id === pageId)
+    if (index >= 0) images.updateImageByIndex(index, { hasUnsavedChanges: true })
     state.lastError = error instanceof Error ? error : new Error('页面文档写入失败')
     throw state.lastError
   } finally {
@@ -496,7 +570,6 @@ async function persistLoop(pageId: string, state: PersistedPageState): Promise<v
     state.debounceTimer = null
     state.debounceResolve = null
     state.flushRequested = false
-    state.saving = false
   }
 }
 
@@ -532,7 +605,7 @@ export function isPageDocumentRegistered(pageId: string): boolean {
 export function discardPageDocument(pageId: string): boolean {
   const state = states.get(pageId)
   if (!state) return true
-  if (state.promise || state.saving) return false
+  if (state.promise) return false
   states.delete(pageId)
   return true
 }

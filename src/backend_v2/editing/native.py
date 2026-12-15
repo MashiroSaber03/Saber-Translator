@@ -6,21 +6,28 @@ are resolved by the existing storage/ownership services before invoking Rust.
 
 from __future__ import annotations
 
+from collections.abc import Callable
+from concurrent.futures import ThreadPoolExecutor, wait
+from contextlib import contextmanager
 from dataclasses import dataclass
 from copy import deepcopy
+from functools import cache
 import json
 import base64
 import hashlib
+import logging
 import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from time import perf_counter
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
 
 from PIL import Image, ImageOps
 from sqlalchemy import insert, select, update
 
+from src.backend_v2.local_runtime import owned_process
 from src.backend_v2.rendering.fonts import (
     character_font_style, editor_font_files, resolve_font_path,
 )
@@ -30,6 +37,68 @@ from src.backend_v2.storage.schema import assets, bubbles, page_assets, pages
 from src.backend_v2.timestamps import utcnow
 from src.core.config_models import BubbleState, validate_bubble_payload
 from src.shared.path_helpers import resource_path
+
+
+LOGGER = logging.getLogger("saber.editing")
+SLOW_EDIT_SECONDS = 2
+
+
+@contextmanager
+def time_edit(stage: str, page_id: str, revision: int | None = None):
+    started = perf_counter()
+    details = {}
+    try:
+        yield details
+    finally:
+        elapsed = perf_counter() - started
+        if elapsed >= SLOW_EDIT_SECONDS:
+            LOGGER.warning("编辑耗时 page=%s rev=%s %s=%.0fms %s", page_id, revision, stage,
+                           elapsed * 1000, " ".join(f"{key}={value}" for key, value in details.items()))
+
+
+@cache
+def _windows_locale() -> str | None:
+    # The same HKCU value as PhotoCraft, without spawning reg.exe on every edit.
+    import winreg
+
+    try:
+        with winreg.OpenKey(winreg.HKEY_CURRENT_USER, r"Control Panel\International") as key:
+            return winreg.QueryValueEx(key, "LocaleName")[0]
+    except OSError:
+        return None
+
+
+def _editor_env() -> dict[str, str]:
+    env = {**os.environ, "PHOTOCRAFT_NO_SYSTEM_FONTS": "1"}
+    if os.name == "nt" and not env.get("PHOTOCRAFT_LOCALE", "").strip():
+        locale = _windows_locale()
+        if locale:
+            env["PHOTOCRAFT_LOCALE"] = locale
+    return env
+
+
+class RenderSuperseded(Exception):
+    """A newer committed revision owns this preview."""
+
+
+def _communicate(process: subprocess.Popen, payload: bytes, superseded: Callable[[], bool] | None) -> bytes:
+    if superseded is None:
+        return process.communicate(payload, timeout=120)[0]
+    # Windows can block inside the stdin write itself. Keep the entire exchange
+    # off the polling thread, and kill the child before joining on cancellation.
+    deadline = perf_counter() + 120
+    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="preview-io") as io:
+        result = io.submit(process.communicate, payload)
+        try:
+            while not wait([result], timeout=0.75).done:
+                if superseded():
+                    raise RenderSuperseded
+                if perf_counter() >= deadline:
+                    raise subprocess.TimeoutExpired(process.args, 120)
+            return result.result()[0]
+        finally:
+            if not result.done():
+                process.kill()
 
 
 # Native layers own these fields. Everything else (OCR, source text, repair
@@ -181,19 +250,30 @@ class NativeEditor:
         return changes
 
     @staticmethod
-    def invoke(request: dict) -> dict:
+    def invoke(request: dict, *, revision: int | None = None, superseded: Callable[[], bool] | None = None) -> dict:
         executable = Path(resource_path("native/saber-editor.exe" if os.name == "nt" else "native/saber-editor"))
         if not executable.is_file():
             raise RuntimeError("缺少编辑内核，请退出后重新启动以准备内核；发行包请重新完整解压")
-        result = subprocess.run([str(executable)], input=json.dumps(request, ensure_ascii=False).encode("utf-8"),
-                                stdout=subprocess.PIPE, stderr=subprocess.PIPE, timeout=120,
-                                env={**os.environ, "PHOTOCRAFT_NO_SYSTEM_FONTS": "1"},
-                                creationflags=subprocess.CREATE_NO_WINDOW if os.name == "nt" else 0)
-        try:
-            answer = json.loads(result.stdout)
-        except (ValueError, UnicodeError) as exc:
-            raise RuntimeError("PhotoCraft 编辑内核未返回有效结果") from exc
-        if result.returncode or not answer.get("ok"):
+        with time_edit("kernel", request["pageId"], revision) as timings:
+            payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
+            env = _editor_env()
+            started = perf_counter()
+            with owned_process([str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                               stderr=subprocess.PIPE, env=env) as process:
+                spawned = perf_counter()
+                timings.update(pid=process.pid, spawn_ms=round((spawned - started) * 1000))
+                try:
+                    output = _communicate(process, payload, superseded)
+                finally:
+                    timings["communicate_ms"] = round((perf_counter() - spawned) * 1000)
+            received = perf_counter()
+            try:
+                answer = json.loads(output)
+            except (ValueError, UnicodeError) as exc:
+                raise RuntimeError("PhotoCraft 编辑内核未返回有效结果") from exc
+            finally:
+                timings["decode_ms"] = round((perf_counter() - received) * 1000)
+        if process.returncode or not answer.get("ok"):
             raise ValueError(answer.get("error", "PhotoCraft 编辑失败"))
         return answer["document"]
 
@@ -300,7 +380,8 @@ class NativeEditor:
                 render: bool = False, repair: bytes | None = None, text_only: bool = False,
                 mask_override: bytes | None = None, background: bytes | None = None, fields=None,
                 layer_style: dict[str, object] | None = None, clean_only: bool = False,
-                upscaled_asset_id: str | None = None, reuse_upscale: bool = True) -> EditingResult:
+                upscaled_asset_id: str | None = None, reuse_upscale: bool = True,
+                superseded: Callable[[], bool] | None = None) -> EditingResult:
         page = connection.execute(select(pages).where(pages.c.id == page_id)).mappings().one()
         pointer_rows = list(connection.execute(select(page_assets.c.role, page_assets.c.asset_id,
                             page_assets.c.input_source_revision, page_assets.c.input_document_revision,
@@ -332,8 +413,9 @@ class NativeEditor:
         temporary_root.mkdir(parents=True, exist_ok=True)
         with TemporaryDirectory(dir=temporary_root) as directory:
             root = Path(directory)
-            request = {"pageId": page_id, "fonts": self.font_files(connection, page_id, documents),
-                       "defaultFontId": page["default_font_id"]}
+            with time_edit("fonts", page_id, page["document_revision"]):
+                request = {"pageId": page_id, "fonts": self.font_files(connection, page_id, documents),
+                           "defaultFontId": page["default_font_id"]}
             if writing:
                 request["output"] = str(root / "document.pcraft")
             if layer_style is not None:
@@ -394,7 +476,7 @@ class NativeEditor:
                 request["clean"] = str(root / "clean.png")
             if text_only:
                 request["text"] = str(root / "text.png")
-            projection = self.invoke(request)
+            projection = self.invoke(request, revision=page["document_revision"], superseded=superseded)
             source = records["source"]
             if (projection["width"], projection["height"]) != (source.width, source.height):
                 raise ValueError("漫画页面需要保持原图尺寸，请使用图层变换调整内容")

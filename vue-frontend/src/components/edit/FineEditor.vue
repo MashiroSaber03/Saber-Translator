@@ -191,7 +191,7 @@ async function persist(revision: number): Promise<void> {
   error.value = ''
   try {
     await queueEditorDocumentSave(loadedPage, revision)
-    await render.refreshRenderedImage()
+    void render.refreshRenderedImage()
   } catch (reason) {
     saveFailed.value = true
     error.value = reason instanceof Error ? reason.message : '保存失败，修改仍保留在当前画布'

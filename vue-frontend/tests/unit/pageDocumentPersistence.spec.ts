@@ -8,11 +8,15 @@ import { useImageStore } from '@/stores/imageStore'
 import { createBubbleState } from '@/utils/bubbleFactory'
 import { addTestImage } from '../helpers/imageFixtures'
 
-const { mutateMock } = vi.hoisted(() => ({
+const { mutateMock, readMock, confirmMock } = vi.hoisted(() => ({
   mutateMock: vi.fn(),
+  readMock: vi.fn(),
+  confirmMock: vi.fn(),
 }))
 
+vi.mock('@/composables/useProductConfirm', () => ({ confirmProductAction: confirmMock }))
 vi.mock('@/api/v2/content', () => ({
+  getPageDocument: readMock,
   mutatePageDocument: mutateMock,
 }))
 
@@ -172,6 +176,8 @@ describe('page document persistence coordinator', () => {
   beforeEach(() => {
     setActivePinia(createPinia())
     mutateMock.mockReset()
+    readMock.mockReset()
+    confirmMock.mockReset()
     vi.resetModules()
   })
 
@@ -688,90 +694,95 @@ describe('page document persistence coordinator', () => {
     expect(mutateMock).not.toHaveBeenCalled()
   })
 
-  it('accepts an authoritative reload after a conflict and resumes from its revision', async () => {
-    mutateMock
-      .mockRejectedValueOnce(
-        new ApiClientError({
-          code: 'page_revision_conflict',
-          message: 'revision conflict',
-          status: 409,
-        })
-      )
-      .mockResolvedValueOnce(
-        mutationResponse(
-          serverDocument(
-            [
-              {
-                bubbleId: 'bubble-1',
-                fontId: 'font-2',
-                ordinal: 1,
-                payload: bubblePayload({ translatedText: '冲突后新编辑' }),
-                updatedRevision: 3,
-              },
-            ],
-            3
-          )
-        )
-      )
-    const { queuePageDocumentSave, registerPageDocument } =
-      await import('@/services/pageDocumentPersistence')
-    registerPageDocument(serverDocument([], 1))
+  function conflict() {
+    return new ApiClientError({ code: 'revision_conflict', message: 'revision conflict', status: 409 })
+  }
 
-    await expect(
-      queuePageDocumentSave('page-1', 1, [
-        createBubbleState({
-          translatedText: '过期编辑',
-        }),
-      ])
-    ).rejects.toThrow('revision conflict')
-    const authoritative = registerPageDocument(
-      serverDocument(
-        [
-          {
-            bubbleId: 'bubble-1',
-            fontId: 'font-2',
-            ordinal: 1,
-            payload: bubblePayload({ translatedText: '后端版本' }),
-            updatedRevision: 2,
-          },
-        ],
-        2
-      )
-    )
-    authoritative[0]!.translatedText = '冲突后新编辑'
+  function row(id: string, text: string, fields = {}) {
+    return { bubbleId: id, ordinal: 1, fontId: 'font-2', payload: bubblePayload({ translatedText: text, ...fields }) }
+  }
 
-    await queuePageDocumentSave('page-1', 2, authoritative)
-
-    expect(mutateMock).toHaveBeenNthCalledWith(
-      2,
-      'page-1',
-      expect.objectContaining({
-        baseRevision: 2,
-      }),
-      expect.any(String)
-    )
+  it('rebases only changed fields, including edits during the reload, and keeps remote additions and deletions', async () => {
+    const persistence = await import('@/services/pageDocumentPersistence')
+    const base = persistence.registerPageDocument(serverDocument([row('a', 'A'), row('b', 'B')], 1))
+    const captureBase = vi.fn().mockResolvedValue(undefined)
+    const unregister = persistence.registerPageEditor('page-1', { captureBase })
+    mutateMock.mockRejectedValueOnce(conflict())
+      .mockResolvedValueOnce(mutationResponse(serverDocument([row('a', '新', { fontSize: 33 }), row('c', 'C')], 3)))
+    let reply!: (doc: unknown) => void
+    readMock.mockImplementationOnce(() => new Promise(resolve => { reply = resolve }))
+    const save = (size: number) => persistence.queuePageDocumentSave('page-1', 1, [{ ...base[0]!, fontSize: size }, base[1]!])
+    const first = save(30)
+    const flush = persistence.flushPageDocument('page-1')
+    await vi.waitFor(() => expect(readMock).toHaveBeenCalledOnce())
+    const second = save(33)
+    reply(serverDocument([row('a', '新'), row('c', 'C')], 2))
+    await Promise.all([first, second, flush])
+    expect(captureBase).toHaveBeenCalledWith(expect.objectContaining({ documentRevision: 2 }))
+    expect(captureBase.mock.invocationCallOrder[0]).toBeLessThan(mutateMock.mock.invocationCallOrder[1]!)
+    unregister()
+    expect(mutateMock.mock.calls[1]![1]).toEqual({ baseRevision: 2,
+      mutations: [expect.objectContaining({ op: 'patch', bubbleId: 'a', fields: { fontSize: 33 } })] })
+    expect(confirmMock).not.toHaveBeenCalled()
   })
 
-  it('does not let failed settled documents grow beyond the three-page cache', async () => {
-    mutateMock.mockRejectedValueOnce(new Error('write failed'))
-    const { isPageDocumentRegistered, queuePageDocumentSave, registerPageDocument } =
-      await import('@/services/pageDocumentPersistence')
-    registerPageDocument(serverDocument([], 1))
-    await expect(queuePageDocumentSave('page-1', 1, [createBubbleState()])).rejects.toThrow(
-      'write failed'
-    )
+  it('recognises an already applied change and stops after one conflicting replay', async () => {
+    const persistence = await import('@/services/pageDocumentPersistence')
+    const [a] = persistence.registerPageDocument(serverDocument([row('a', 'A')], 1))
+    mutateMock.mockRejectedValue(conflict())
+    readMock.mockResolvedValueOnce(serverDocument([row('a', 'B')], 2))
+    await persistence.queuePageDocumentSave('page-1', 1, [{ ...a!, translatedText: 'B' }])
+    expect(mutateMock).toHaveBeenCalledOnce()
+    readMock.mockResolvedValueOnce(serverDocument([row('a', 'B', { fontSize: 34 })], 3))
+    await expect(persistence.queuePageDocumentSave('page-1', 2, [{ ...a!, translatedText: 'C' }])).rejects.toThrow('revision conflict')
+    expect(mutateMock).toHaveBeenCalledTimes(3)
+    expect(readMock).toHaveBeenCalledTimes(2)
+  })
 
-    for (let index = 2; index <= 4; index += 1) {
-      registerPageDocument({
-        ...serverDocument([], 1),
-        pageId: `page-${index}`,
-      })
-    }
+  it('keeps a declined draft across background reads and only writes overlapping fields after explicit approval', async () => {
+    const persistence = await import('@/services/pageDocumentPersistence')
+    const [a] = persistence.registerPageDocument(serverDocument([row('a', 'A')], 1))
+    const latest = serverDocument([row('a', '服务器', { strokeWidth: 3 })], 2)
+    const draft = [{ ...a!, translatedText: '本地' }]
+    readMock.mockResolvedValue(latest)
+    confirmMock.mockResolvedValueOnce(false).mockResolvedValueOnce(true)
+    mutateMock.mockRejectedValueOnce(conflict()).mockRejectedValueOnce(conflict())
+      .mockResolvedValueOnce(mutationResponse(serverDocument([row('a', '本地', { strokeWidth: 3 })], 3)))
+    await expect(persistence.queuePageDocumentSave('page-1', 1, draft)).rejects.toThrow('本地修改已保留')
+    for (let i = 2; i <= 5; i++) persistence.registerPageDocument({ ...latest, pageId: 'page-' + i })
+    expect(persistence.registerPageDocument(latest)[0]!.translatedText).toBe('本地')
+    expect(mutateMock).toHaveBeenCalledOnce()
+    await persistence.queuePageDocumentSave('page-1', 1, draft)
+    expect(confirmMock).toHaveBeenCalledTimes(2)
+    expect(mutateMock.mock.calls[2]![1]).toEqual({ baseRevision: 2,
+      mutations: [expect.objectContaining({ bubbleId: 'a', fields: { translatedText: '本地' } })] })
+  })
 
-    expect(isPageDocumentRegistered('page-1')).toBe(false)
-    expect(isPageDocumentRegistered('page-2')).toBe(true)
-    expect(isPageDocumentRegistered('page-3')).toBe(true)
-    expect(isPageDocumentRegistered('page-4')).toBe(true)
+  it('does not advance the fine editor base on a conflicting sidebar update', async () => {
+    const persistence = await import('@/services/pageDocumentPersistence')
+    persistence.registerPageDocument(serverDocument([], 1))
+    const save = vi.fn().mockRejectedValue(conflict())
+    const unregister = persistence.registerPageEditor('page-1', { save })
+    mutateMock.mockRejectedValueOnce(conflict())
+    await expect(persistence.queuePageDocumentMutation('page-1', 1, [], {
+      pageStyleDefaultsPatch: { fillColor: '#ffffff' },
+    })).rejects.toThrow('revision conflict')
+    await expect(persistence.queueEditorDocumentSave('page-1', 2)).rejects.toThrow('revision conflict')
+    expect(save.mock.calls).toEqual([[1]])
+    expect(readMock).not.toHaveBeenCalled()
+    unregister()
+  })
+
+  it('does not resurrect deleted bubbles silently', async () => {
+    const persistence = await import('@/services/pageDocumentPersistence')
+    const [a] = persistence.registerPageDocument(serverDocument([row('a', 'A')], 1))
+    mutateMock.mockRejectedValueOnce(conflict())
+    readMock.mockResolvedValueOnce(serverDocument([], 2))
+    confirmMock.mockResolvedValueOnce(false)
+    await expect(persistence.queuePageDocumentSave('page-1', 1, [{ ...a!, fontSize: 33 }])).rejects.toThrow('本地修改已保留')
+    expect(confirmMock).toHaveBeenCalledWith(expect.objectContaining({ message: expect.stringContaining('已被删除') }))
+    expect(mutateMock).toHaveBeenCalledOnce()
+    expect(readMock).toHaveBeenCalledOnce()
   })
 
   it('keeps a native edit arriving during an in-flight save and never resets it from stale bubbles', async () => {

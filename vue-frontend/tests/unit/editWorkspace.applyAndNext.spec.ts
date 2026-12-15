@@ -28,6 +28,7 @@ vi.mock('@/api/v2/content', () => ({
 }))
 
 vi.mock('@/services/pageDocumentPersistence', () => ({
+  registerPageEditor: () => () => {},
   flushPageDocument: mocks.flushPageDocument,
   queuePageDocumentSave: mocks.queuePageDocumentSave,
   registerPageDocument: mocks.registerPageDocument,
@@ -233,7 +234,7 @@ describe('EditWorkspace backend-owned navigation', () => {
     expect(source).not.toContain('saveStep')
   })
 
-  it('saves once before exit and only observes the committed result', async () => {
+  it('flushes once before handing preview observation back to the translation page on exit', async () => {
     const wrapper = await mountWorkspace([])
     try {
       const workspace = wrapper.vm as unknown as WorkspaceHarness
@@ -241,10 +242,9 @@ describe('EditWorkspace backend-owned navigation', () => {
       expect(mocks.flushPageDocument).toHaveBeenCalledWith('page-1')
       expect(mocks.reRenderFullImage).not.toHaveBeenCalled()
       expect(mocks.queuePageDocumentSave).toHaveBeenCalledOnce()
-      expect(mocks.refreshRenderedImage).toHaveBeenCalledOnce()
+      expect(mocks.refreshRenderedImage).not.toHaveBeenCalled()
       expect(mocks.exit).toHaveBeenCalledWith('exit')
-      expect(mocks.flushPageDocument.mock.invocationCallOrder[0]).toBeLessThan(mocks.refreshRenderedImage.mock.invocationCallOrder[0]!)
-      expect(mocks.refreshRenderedImage.mock.invocationCallOrder[0]).toBeLessThan(mocks.exit.mock.invocationCallOrder[0]!)
+      expect(mocks.flushPageDocument.mock.invocationCallOrder[0]).toBeLessThan(mocks.exit.mock.invocationCallOrder[0]!)
     } finally { wrapper.unmount() }
   })
 

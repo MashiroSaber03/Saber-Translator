@@ -3,6 +3,7 @@ import { storeToRefs } from 'pinia'
 import { getPageRenderStatus, type V2PageRenderStatus } from '@/api/v2/content'
 import { pageTranslationStatus } from '@/adapters/v2ContentAdapter'
 import {
+  isPageDocumentRegistered,
   queuePageDocumentSave,
 } from '@/services/pageDocumentPersistence'
 import { useImageStore } from '@/stores/imageStore'
@@ -17,6 +18,9 @@ export function applyPageRenderStatus(status: V2PageRenderStatus): void {
   const image = imageStore.images[index]
   if (
     !image || (image.documentRevision ?? 0) > status.documentRevision
+    // A preview contains no bubble data. Only a document read or save can
+    // advance a registered editor's base revision along with its contents.
+    || (image.documentRevision !== status.documentRevision && isPageDocumentRegistered(status.pageId))
     || (image.renderedRevision === status.documentRevision
       && status.renderedRevision !== status.documentRevision)
   ) return
@@ -30,8 +34,10 @@ export function applyPageRenderStatus(status: V2PageRenderStatus): void {
 }
 
 /** Observe an already submitted document. All editor entry points use this result path. */
-export async function waitForPageRender(pageId: string, minimumRevision: number, signal: AbortSignal): Promise<void> {
-  const deadline = Date.now() + 30_000
+export async function waitForPageRender(
+  pageId: string, minimumRevision: number, signal: AbortSignal, onSlow?: () => void,
+): Promise<void> {
+  const started = Date.now()
   let readFailures = 0
   while (!signal.aborted) {
     let status: V2PageRenderStatus | undefined
@@ -52,10 +58,14 @@ export async function waitForPageRender(pageId: string, minimumRevision: number,
         if (status.renderStatus === 'not_rendered') return
       }
     }
-    if (Date.now() >= deadline) throw new Error('后端渲染仍在继续，可稍后刷新查看结果')
+    const elapsed = Date.now() - started
+    if (elapsed >= 30_000 && onSlow) {
+      onSlow()
+      onSlow = undefined
+    }
     await new Promise<void>(resolve => {
       const finish = () => { clearTimeout(timer); signal.removeEventListener('abort', finish); resolve() }
-      const timer = setTimeout(finish, 150)
+      const timer = setTimeout(finish, elapsed < 3000 ? 150 : elapsed < 30_000 ? 500 : 1500)
       signal.addEventListener('abort', finish, { once: true })
     })
   }
@@ -69,12 +79,14 @@ export function useEditRender(callbacks?: EditRenderCallbacks) {
   let currentRenderController: AbortController | null = null
   let isOwnerDisposed = false
   const isRendering = ref(false)
+  const slowPreview = ref(false)
   const renderError = ref('')
 
   watch(() => currentImage.value?.id, () => {
     currentRenderController?.abort()
     currentRenderToken = null
     isRendering.value = false
+    slowPreview.value = false
     renderError.value = ''
   })
 
@@ -102,6 +114,7 @@ export function useEditRender(callbacks?: EditRenderCallbacks) {
     currentRenderController = controller
     currentRenderToken = token
     isRendering.value = true
+    slowPreview.value = false
     renderError.value = ''
 
     try {
@@ -117,6 +130,7 @@ export function useEditRender(callbacks?: EditRenderCallbacks) {
         image.id,
         committed.documentRevision,
         controller.signal,
+        () => { slowPreview.value = true },
       )
       if (controller.signal.aborted || currentRenderToken !== token || isOwnerDisposed) return false
       return true
@@ -129,6 +143,7 @@ export function useEditRender(callbacks?: EditRenderCallbacks) {
     } finally {
       if (currentRenderToken === token) {
         isRendering.value = false
+        slowPreview.value = false
         currentRenderController = null
         currentRenderToken = null
       }
@@ -139,6 +154,7 @@ export function useEditRender(callbacks?: EditRenderCallbacks) {
     reRenderFullImage: () => refresh(true),
     refreshRenderedImage: () => refresh(false),
     isRendering,
+    slowPreview,
     renderError,
   }
 }
