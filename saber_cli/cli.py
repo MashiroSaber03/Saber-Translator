@@ -24,7 +24,7 @@ CHAPTER_JOBS = {
     "upscale": "createChapterUpscaleJob",
     "detect": "createChapterDetectJob",
 }
-JOB_FINISHED = {"completed", "completed_with_errors", "failed", "cancelled", "interrupted"}
+UNSUCCESSFUL_STATES = {"completed_with_errors", "failed", "cancelled", "interrupted"}
 
 
 class Parser(argparse.ArgumentParser):
@@ -129,25 +129,101 @@ def _submit_job(client: SaberClient, args: argparse.Namespace):
                        body=body, key=args.idempotency_key)
 
 
-def _wait_job(client: SaberClient, args: argparse.Namespace):
+def _page_image(client: SaberClient, args: argparse.Namespace):
+    """Pin the requested document while waiting. A stale page can still have a translatedUrl."""
+    if args.timeout < 0:
+        usage("--timeout must be nonnegative.")
+    deadline = time.monotonic() + args.timeout
+    revision = args.revision
+    while True:
+        page = client.call("getPageSummary", arguments={"page_id": args.page_id})
+        if revision is None:
+            revision = page["documentRevision"]
+        status = page["renderStatus"]
+        details = {"pageId": args.page_id, "documentRevision": page["documentRevision"],
+                   "renderedRevision": page["renderedRevision"], "renderStatus": status}
+        if page["documentRevision"] != revision:
+            raise CommandError("revision_conflict", "Page changed. Read the current document before reviewing it.", details=details)
+        if args.kind == "source" or status not in ("stale", "rendering"):
+            break
+        if time.monotonic() >= deadline:
+            raise CommandError("wait_timeout", "Page is still rendering. No edits were submitted.", details=details)
+        time.sleep(0.3)
+    url = page.get(args.kind + "Url")
+    if not url or (args.kind == "translated" and (status != "ready" or page["renderedRevision"] != revision)):
+        raise CommandError("image_unavailable", f"No current {args.kind} image for this page.", details=details)
+    asset_id = url.rsplit("/", 1)[-1]
+    file = client.call("getImmutableAsset", arguments={"asset_id": asset_id},
+                       output=args.output, overwrite=args.overwrite)
+    return {**file, **details, "kind": args.kind, "assetId": asset_id}
+
+
+def _page_checkpoint(client: SaberClient, args: argparse.Namespace):
+    params = {"page_id": args.page_id, "checkpoint": 1}
+    if args.action == "restore":
+        return client.call("saveEditorDocument", arguments=params, files={"file": args.checkpoint},
+                           body={"baseRevision": args.revision}, key=args.idempotency_key)
+    file = client.call("getEditorDocument", arguments=params, output=args.output, overwrite=args.overwrite)
+    file["documentRevision"] = file.pop("revision")
+    return {**file, "pageId": args.page_id}
+
+
+def _inspect_layers(client: SaberClient, args: argparse.Namespace):
+    params = {"page_id": args.page_id}
+    if args.layer is not None:
+        params["layerId"] = args.layer
+    if args.action == "layers":
+        return client.call("getPageLayers", arguments=params)
+    data = client.call("listPageLayerCommands", arguments=params)
+    text = args.filter.casefold()
+    data["commands"] = [
+        {k: v for k, v in row.items() if text or k not in ("params", "disabledReason")}
+        for row in data["commands"] if text in row["command"].casefold()
+    ]
+    return data
+
+
+def _edit_layers(client: SaberClient, args: argparse.Namespace):
+    params = {"page_id": args.page_id}
+    body = _input(args.input)
+    files = {"image": args.image} if args.image is not None else None
+    if args.action == "edit-layers":
+        return client.call("updatePageLayers", arguments=params, body=body, files=files, key=args.idempotency_key)
+    if body is None:
+        revision = args.revision
+        if revision is None:
+            revision = client.call("getPageSummary", arguments=params)["documentRevision"]
+        body = {"baseRevision": revision, "edits": []}
+    if args.layer is not None:
+        params["layerId"] = args.layer
+    if args.region is not None:
+        params["region"] = ",".join(map(str, args.region))
+    if args.selection:
+        params["selection"] = 1
+    return client.call("previewPageLayers", arguments=params, body=body, files=files,
+                       output=args.output, overwrite=args.overwrite)
+
+
+def _wait(client: SaberClient, args: argparse.Namespace):
     if args.timeout is not None and args.timeout <= 0:
         usage("--timeout must be positive.")
     deadline = None if args.timeout is None else time.monotonic() + args.timeout
-    path_parameters = {"job_id": args.job_id}
+    kind = "job" if args.command == "jobs" else "operation"
+    path_parameters = {kind + "_id": args.task_id}
     previous = None
     while True:
-        job = client.call("getJob", arguments=path_parameters)
-        status = job["status"]
-        progress = {"jobId": args.job_id, "status": status, "progress": job.get("progress")}
+        task = client.call("getJob" if kind == "job" else "getOperation", arguments=path_parameters)
+        status = task["status"]
+        progress = {kind + "Id": args.task_id, "status": status, "progress": task.get("progress")}
         if progress != previous:
             print(json.dumps(progress, ensure_ascii=False), file=sys.stderr, flush=True)
             previous = progress
         if status == "completed":
-            return job
-        if status in JOB_FINISHED:
-            raise CommandError("job_" + status, f"Job ended with status {status}.", details=job)
+            return task
+        if status in UNSUCCESSFUL_STATES:
+            raise CommandError(f"{kind}_{status}", f"{kind.title()} ended with status {status}.", details=task)
         if deadline is not None and time.monotonic() >= deadline:
-            raise CommandError("wait_timeout", "Stopped waiting. Query the existing job to resume.",
+            raise CommandError("wait_timeout", f"Stopped waiting. Query the existing {kind} to resume.",
                                details=path_parameters)
         time.sleep(1)
 
@@ -177,8 +253,8 @@ def _serve(args: argparse.Namespace) -> int:
     return subprocess.call(command)
 
 
-def _output_flags(parser):
-    parser.add_argument("--output", type=Path, help="Save the response to this client-side path.")
+def _output_flags(parser, *, required=False):
+    parser.add_argument("--output", type=Path, required=required, help="Save the response to this client-side path.")
     parser.add_argument("--overwrite", action="store_true", help="Allow replacing an existing output.")
 
 
@@ -195,8 +271,14 @@ def _parser() -> Parser:
     def group(name, description):
         return sub.add_parser(name, help=description).add_subparsers(dest="action", required=True)
 
-    def named(actions, name, operation, *, parameters=(), body=False, keyed=False, download=False):
-        command = actions.add_parser(name)
+    def add_wait(actions, kind):
+        wait = actions.add_parser("wait", help=f"Watch a {kind} until it finishes.")
+        wait.add_argument("task_id", metavar=kind + "_id")
+        wait.add_argument("--timeout", type=float, help="Maximum seconds to wait without affecting the task.")
+        wait.set_defaults(run=_wait)
+
+    def named(actions, name, operation, *, parameters=(), body=False, keyed=False, download=False, help_text=None):
+        command = actions.add_parser(name, help=help_text or operation)
         command.set_defaults(run=_named, operation=operation, path_parameters=parameters,
                              input=None, idempotency_key=None, output=None, overwrite=False)
         for parameter in parameters:
@@ -260,22 +342,68 @@ def _parser() -> Parser:
     jobs = group("jobs", "Submit and track durable tasks.")
     named(jobs, "list", "listJobs")
     named(jobs, "status", "getJob", parameters=("job_id",))
+    named(jobs, "log", "downloadJobLog", parameters=("job_id",), download=True,
+          help_text="Download this task's diagnostic log with --output.")
     named(jobs, "cancel", "cancelJob", parameters=("job_id",))
-    named(jobs, "retry-failed", "retryFailedJobItems", parameters=("job_id",), body=True, keyed=True)
+    named(jobs, "retry-failed", "retryFailedJobItems", parameters=("job_id",), body=True, keyed=True,
+          help_text="Retry failed items of a completed_with_errors job.")
+    named(jobs, "retry-all", "retryFailedJob", parameters=("job_id",), body=True, keyed=True,
+          help_text="Recreate an entire failed job.")
     submit = jobs.add_parser("submit", help="Start a chapter task using the server's saved settings.")
     submit.add_argument("kind", choices=tuple(CHAPTER_JOBS))
     submit.add_argument("chapter_id")
     submit.add_argument("--idempotency-key")
     _input_flag(submit)
     submit.set_defaults(run=_submit_job)
-    wait = jobs.add_parser("wait", help="Watch a job until it finishes.")
-    wait.add_argument("job_id")
-    wait.add_argument("--timeout", type=float, help="Maximum seconds to wait without affecting the task.")
-    wait.set_defaults(run=_wait_job)
+    add_wait(jobs, "job")
 
     pages = group("pages", "Read and edit canonical page documents.")
     named(pages, "get", "getPageDocument", parameters=("page_id",))
     named(pages, "edit", "updatePageDocument", parameters=("page_id",), body="required", keyed=True)
+    layers = pages.add_parser("layers", help="List layers. Use --layer to inspect effects and rendered bounds.")
+    commands = pages.add_parser(
+        "commands", help="Discover PhotoCraft commands available on this page.",
+        description="Use op=command with the returned command ID. In Saber, supply layerId outside params "
+                    "instead of native layer/layers. Omit it for canvas and create commands. "
+                    "Use params.fontId from listEditorFonts instead of font.",
+    )
+    commands.add_argument("--filter", default="", help="Match a command ID substring and include native parameter docs.")
+    for command in (layers, commands):
+        command.add_argument("page_id")
+        command.add_argument("--layer", type=int, help="Inspect a specific layer ID.")
+        command.set_defaults(run=_inspect_layers)
+    preview = pages.add_parser("preview", help="Preview a page or an edit batch as a PNG without saving.")
+    source = preview.add_mutually_exclusive_group()
+    source.add_argument("--input", help="JSON edit batch or - for stdin. Omit to inspect the saved page.")
+    source.add_argument("--revision", type=int, help="Require this version when viewing the saved page.")
+    preview.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"), help="Show a region at original resolution.")
+    preview.add_argument("--layer", type=int, help="Isolate one layer or group on transparency.")
+    preview.add_argument("--selection", action="store_true", help="Export a full-page binary selection mask.")
+    _output_flags(preview, required=True)
+    edit = pages.add_parser("edit-layers", help="Commit the reviewed edit batch atomically.")
+    _input_flag(edit, required=True)
+    edit.add_argument("--idempotency-key")
+    for command in (preview, edit):
+        command.add_argument("page_id")
+        command.add_argument("--image", type=Path, help="Local PNG, JPEG or WebP for the place edit.")
+        command.set_defaults(run=_edit_layers)
+    checkpoint = pages.add_parser("checkpoint", help="Back up a page's project and matching business fields locally.")
+    checkpoint.add_argument("page_id")
+    _output_flags(checkpoint, required=True)
+    checkpoint.set_defaults(run=_page_checkpoint)
+    restore = pages.add_parser("restore", help="Restore a checkpoint to its original page and source.")
+    restore.add_argument("page_id")
+    restore.add_argument("checkpoint", type=Path)
+    restore.add_argument("--revision", type=int, required=True, help="Expected current document revision.")
+    restore.add_argument("--idempotency-key")
+    restore.set_defaults(run=_page_checkpoint)
+    image = pages.add_parser("image", help="Download one page image, waiting for the matching revision.")
+    image.add_argument("page_id")
+    image.add_argument("kind", choices=("source", "clean", "translated", "upscaled"))
+    image.add_argument("--revision", type=int, help="Require this document revision.")
+    image.add_argument("--timeout", type=float, default=30, help="Seconds to wait for rendering (default 30).")
+    _output_flags(image, required=True)
+    image.set_defaults(run=_page_image)
     named(pages, "psd", "exportPagePsd", parameters=("page_id",), download=True)
 
     exports = group("export", "Create and download chapter exports.")
@@ -285,12 +413,14 @@ def _parser() -> Parser:
     named(exports, "asset", "getImmutableAsset", parameters=("asset_id",), download=True)
 
     ops = group("ops", "Discover and invoke a current OpenAPI business operation.")
+    add_wait(ops, "operation")
     listing = ops.add_parser("list")
     listing.add_argument("--tag")
     listing.set_defaults(run=_list_operations)
     describe = ops.add_parser("describe")
     describe.add_argument("operation")
-    describe.set_defaults(run=lambda client, args: client.describe(args.operation))
+    describe.add_argument("--request-only", action="store_true", help="Omit response schemas.")
+    describe.set_defaults(run=lambda client, args: client.describe(args.operation, request_only=args.request_only))
     call = ops.add_parser("call")
     call.add_argument("operation")
     call.add_argument("--params", default="{}", help="JSON object with path and query parameters.")

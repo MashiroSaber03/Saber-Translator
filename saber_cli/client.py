@@ -239,7 +239,7 @@ class SaberClient:
         return result
 
     def request(
-        self, method: str, path: str, *, query=None, body=None, files=None,
+        self, method: str, path: str, *, query=None, body=None, files=None, multipart=False,
         headers=None, key=None, output=None, overwrite=False,
     ):
         headers = dict(headers or {})
@@ -254,10 +254,12 @@ class SaberClient:
                         name: (file_path.name, stack.enter_context(file_path.open("rb")))
                         for name, file_path in (files or {}).items()
                     }
-                    if uploads:
+                    if uploads or multipart:
                         data = {name: value if isinstance(value, str) else _json(value)
                                 for name, value in (body or {}).items()}
-                        arguments = {"data": data, "files": uploads}
+                        # A bubble repair has only form fields, but shares the multipart mask endpoint.
+                        arguments = ({"data": data, "files": uploads} if uploads else
+                                     {"files": {name: (None, value) for name, value in data.items()}})
                     else:
                         arguments = {"json": body}
                     with self.http.stream(method, "/api/v2" + path, params=query,
@@ -265,7 +267,7 @@ class SaberClient:
                         response_started = True
                         if not response.is_success:
                             raise _api_error(response)
-                        settings = path in {"/settings", "/settings/transactions"}
+                        settings = path in {"/settings", "/settings/transactions", "/translation/bootstrap"}
                         if output is not None and not settings:
                             return _download(response, output, overwrite=overwrite)
                         if response.status_code == 204:
@@ -278,7 +280,7 @@ class SaberClient:
                             except ValueError as error:
                                 raise CommandError("invalid_response", "Saber returned invalid JSON.") from error
                             if settings:
-                                _strip_settings_secrets(document)
+                                _strip_settings_secrets(document["settings"] if path == "/translation/bootstrap" else document)
                                 if output is not None:
                                     return _download(httpx.Response(200, json=document), output, overwrite=overwrite)
                             return document
@@ -332,12 +334,14 @@ class SaberClient:
         except KeyError as error:
             raise CommandError("operation_unavailable", f"Saber does not expose {operation_id}.") from error
 
-    def describe(self, operation_id: str) -> dict:
+    def describe(self, operation_id: str, *, request_only=False) -> dict:
         operation = self.operation(operation_id)
         contract = {"parameters": operation.parameters}
-        for name in ("summary", "description", "requestBody", "responses"):
+        for name in ("summary", "description", "requestBody"):
             if name in operation.contract:
                 contract[name] = operation.contract[name]
+        if not request_only:
+            contract["responses"] = operation.contract["responses"]
 
         def expand(node, ancestors=frozenset()):
             if isinstance(node, list) or isinstance(node, tuple):
@@ -370,5 +374,7 @@ class SaberClient:
             usage(f"{operation_id} does not accept an idempotency key.")
         if operation.idempotent and key is None:
             key = uuid4().hex
+        content = operation.contract.get("requestBody", {}).get("content", {})
         return self.request(operation.method, path, query=query, body=body, files=files,
+                            multipart=content.keys() == {"multipart/form-data"},
                             headers=request_headers, key=key, output=output, overwrite=overwrite)
