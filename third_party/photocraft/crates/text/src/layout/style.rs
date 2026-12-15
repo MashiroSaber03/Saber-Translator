@@ -160,31 +160,31 @@ pub(crate) fn synthetic_bold(matcher_says: bool, requested: u16, face_weight: f3
     matcher_says && requested >= 600 && face_weight <= 500.0
 }
 
+/// Nominal height above the Roman baseline for the actual face and variation.
+pub(crate) fn nominal_ascent(fd: &parley::FontData, coords: &[i16], ascender: char, size: f32) -> Option<f32> {
+    use skrifa::MetadataProvider;
+    let font = skrifa::FontRef::from_index(fd.data.as_ref(), fd.index).ok()?;
+    let coords: Vec<_> = coords.iter().map(|&c| skrifa::instance::NormalizedCoord::from_bits(c)).collect();
+    let loc = skrifa::instance::LocationRef::new(&coords);
+    let size = skrifa::instance::Size::new(size);
+    let height = font.charmap().map(ascender).and_then(|g| font.glyph_metrics(size, loc).bounds(g)).map(|b| b.y_max);
+    Some(height.unwrap_or_else(|| {
+        let m = font.metrics(size, loc);
+        m.cap_height.unwrap_or(m.ascent * 0.75)
+    }))
+}
+
 /// The tallest nominal ascender: lowercase 'd' horizontally, uppercase 'H' vertically.
 /// Character proportions change the ink and advances, but not the frame's first baseline.
 pub(super) fn first_ascent(line: &parley::Line<'_, RunBrush>, ascender: char, styles: &[CharStyle], px_per_pt: f32) -> Option<f32> {
-    use skrifa::MetadataProvider;
-    let mut best: Option<f32> = None;
-    for item in line.items() {
-        let PositionedLayoutItem::GlyphRun(glyphs) = item else { continue };
-        let run = glyphs.run();
-        let fd = run.font();
-        let Ok(font) = skrifa::FontRef::from_index(fd.data.as_ref(), fd.index) else {
-            continue;
-        };
-        let coords: Vec<skrifa::instance::NormalizedCoord> = run.normalized_coords().iter().map(|&c| skrifa::instance::NormalizedCoord::from_bits(c)).collect();
-        let loc = skrifa::instance::LocationRef::new(&coords);
-        let size = styles.get(glyphs.style().brush.0 as usize).map_or(run.font_size(), |st| st.size_pt * px_per_pt);
-        let size = skrifa::instance::Size::new(size);
-        let h = font.charmap().map(ascender).and_then(|g| font.glyph_metrics(size, loc).bounds(g)).map(|b| b.y_max).or_else(|| {
-            let m = font.metrics(size, loc);
-            m.cap_height.or(Some(m.ascent * 0.75))
-        });
-        if let Some(h) = h {
-            best = Some(best.map_or(h, |b: f32| b.max(h)));
-        }
-    }
-    best
+    line.items()
+        .filter_map(|item| {
+            let PositionedLayoutItem::GlyphRun(glyphs) = item else { return None };
+            let run = glyphs.run();
+            let size = styles.get(glyphs.style().brush.0 as usize).map_or(run.font_size(), |st| st.size_pt * px_per_pt);
+            nominal_ascent(run.font(), run.normalized_coords(), ascender, size)
+        })
+        .reduce(f32::max)
 }
 
 /// Hangul (syllables and jamo).

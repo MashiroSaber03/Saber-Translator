@@ -1228,6 +1228,146 @@ fn postscript_name_of_a_variable_instance_lays_out_at_that_instance() {
 }
 
 #[test]
+fn editable_psd_keeps_the_face_that_filled_a_gap_in_the_selected_font() {
+    let mut e = TextEngine::new();
+    // The bundled Inter face covers the circled digit missing from JetBrains Mono.
+    let t = TextLayer { font_family: "JetBrains Mono".into(), ..point("A①B", 30.0) };
+    let layout = e.layout(&t, 72.0);
+    let fitted = crate::psd::prepare_text_for_psd(&t, 72.0, &layout, &mut e.fonts, true).unwrap();
+    let exported = crate::psd::text_layer_from_tysh(fitted.psd_raw.as_ref().unwrap(), 72.0).unwrap();
+    assert_eq!(exported.text, t.text);
+    let runs = exported.char_runs();
+    assert_eq!(runs.iter().map(|r| r.len).collect::<Vec<_>>(), [1, "①".len(), 1]);
+    assert_eq!(runs[0].style.postscript_name, runs[2].style.postscript_name);
+    assert_eq!(runs[1].style.postscript_name.as_deref(), Some("Inter-Regular"));
+    assert_eq!(t.char_runs().len(), 1);
+}
+
+#[test]
+fn psd_projects_the_last_visible_tracking_of_each_paragraph_without_editing_the_text() {
+    let mut e = TextEngine::new();
+    let style = |tracking| CharStyle { font_family: "Inter".into(), size_pt: 40.0, tracking, ..Default::default() };
+    let mut t = point("AB\nCD", 40.0);
+    t.shape = TextShape::Box { x: 0.0, y: 0.0, width: 320.0, height: 320.0 };
+    t.runs = vec![TextRun { len: 1, style: style(0.0) }, TextRun { len: 1, style: style(100.0) }, TextRun { len: 3, style: style(-50.0) }];
+    t.paragraphs = vec![ParagraphRun { len: t.text.len(), style: ParagraphStyle { align: TextAlign::Right, end_indent_pt: 5.0, ..Default::default() } }];
+    for orientation in [Orientation::Horizontal, Orientation::Vertical] {
+        t.orientation = orientation;
+        let layout = e.layout(&t, 144.0);
+        let copy = crate::psd::prepare_text_for_psd(&t, 144.0, &layout, &mut e.fonts, true).unwrap();
+        let exported = crate::psd::text_layer_from_tysh(copy.psd_raw.as_ref().unwrap(), 144.0).unwrap();
+        assert_eq!(exported.text, t.text);
+        let indents: Vec<_> = exported.paragraph_runs().iter().map(|p| p.style.end_indent_pt).collect();
+        assert_eq!(indents, [5.0 + 4.0, 5.0 - 2.0]);
+        assert_eq!(t.paragraphs[0].style.end_indent_pt, 5.0);
+        assert_eq!(exported.char_runs().last().unwrap().style.tracking, -50.0);
+    }
+}
+
+#[test]
+fn psd_point_alignment_accounts_for_scaled_tracking_at_the_anchor() {
+    let mut e = TextEngine::new();
+    let mut t = styled("Edit", CharStyle { font_family: "Inter".into(), size_pt: 40.0, tracking: 100.0, horizontal_scale: 1.5, ..Default::default() });
+    for (align, expected) in [(TextAlign::Left, 0.0), (TextAlign::Center, -3.0), (TextAlign::Right, -6.0)] {
+        t.paragraphs = vec![ParagraphRun { len: t.text.len(), style: ParagraphStyle { align, ..Default::default() } }];
+        let layout = e.layout(&t, 72.0);
+        let copy = crate::psd::prepare_text_for_psd(&t, 72.0, &layout, &mut e.fonts, true).unwrap();
+        let exported = crate::psd::text_layer_from_tysh(copy.psd_raw.as_ref().unwrap(), 72.0).unwrap();
+        assert_eq!(exported.paragraphs[0].style.first_line_indent_pt, expected);
+        assert_eq!(exported.paragraphs[0].style.align, align);
+        assert_eq!(exported.transform, t.transform);
+    }
+}
+
+#[test]
+fn psd_warp_frame_tracks_the_original_line_bounds_and_preserves_wrap_width() {
+    use photocraft_doc::text::TextWarp;
+    let mut e = TextEngine::new();
+    for orientation in [Orientation::Horizontal, Orientation::Vertical] {
+        let mut t = point("Hi\nHey", 24.0);
+        t.orientation = orientation;
+        t.shape = TextShape::Box { x: 12.0, y: 20.0, width: 240.0, height: 180.0 };
+        t.block_align = photocraft_doc::text::BlockAlign::Center;
+        t.paragraphs = vec![ParagraphRun { len: t.text.len(), style: ParagraphStyle { align: TextAlign::Center, ..Default::default() } }];
+        t.warp = Some(TextWarp { style: "warpArc".into(), value: -20.0, horizontal: true, ..Default::default() });
+        let layout = e.layout(&t, 144.0);
+        let copy = crate::psd::prepare_text_for_psd(&t, 144.0, &layout, &mut e.fonts, true).unwrap();
+        let exported = crate::psd::parse_tysh(copy.psd_raw.as_ref().unwrap()).unwrap();
+        let [x, y, right, bottom] = layout.bounds().unwrap();
+        let close = |a: f32, b: f32| assert!((a - b).abs() < 0.001, "{a} vs {b}");
+        close(exported.transform.m[4] as f32, x);
+        close(exported.transform.m[5] as f32, y);
+        close(exported.bounds[2], right - x);
+        close(exported.bounds[3], bottom - y);
+        let style = &copy.paragraphs[0].style;
+        let inline = if layout.vertical { bottom - y } else { right - x };
+        close(inline - (style.start_indent_pt + style.end_indent_pt) * layout.px_per_pt, if layout.vertical { 180.0 } else { 240.0 });
+        assert_eq!(copy.text, t.text);
+    }
+}
+
+#[test]
+fn editable_upward_arc_preserves_the_centre_and_radius_at_the_baseline() {
+    use photocraft_doc::text::TextWarp;
+    use skrifa::raw::TableProvider;
+    let mut engine = TextEngine::new();
+    for shape in [TextShape::Point, TextShape::Box { x: 12.0, y: 20.0, width: 240.0, height: 180.0 }] {
+        let mut text = point("Ag", 24.0);
+        text.shape = shape;
+        text.warp = Some(TextWarp { style: "warpArc".into(), value: 50.0, horizontal: true, ..Default::default() });
+        text.runs = text.char_runs();
+        text.runs[0].style.baseline_shift_pt = -2.0;
+        let layout = engine.layout(&text, 144.0);
+        let [l, top, r, bottom] = layout.bounds().unwrap();
+        let face = &layout.faces[0];
+        let font = skrifa::FontRef::from_index(face.font.data.as_ref(), face.font.index).unwrap();
+        let head = font.head().unwrap();
+        let depth = -face.size_px * f32::from(head.y_min()) / f32::from(head.units_per_em()) - text.runs[0].style.baseline_shift_pt * layout.px_per_pt;
+        let descent = layout.lines[0].descent;
+        assert!(depth > descent);
+        let copy = crate::psd::prepare_text_for_psd(&text, 144.0, &layout, &mut engine.fonts, true).unwrap();
+        let stored = crate::psd::parse_tysh(copy.psd_raw.as_ref().unwrap()).unwrap();
+        let [left, _, right, _] = stored.bounds;
+        let (sin, cos) = std::f32::consts::FRAC_PI_4.sin_cos();
+        let radius = (r - l) / (2.0 * sin);
+        let projected = (right - left) / (2.0 * sin);
+        let close = |a: f32, b: f32| assert!((a - b).abs() < 0.001, "{a} vs {b}");
+        close(projected + depth, radius + descent);
+        close(stored.transform.m[4] as f32 + (left + right) * 0.5, (l + r) * 0.5);
+        let origin = if matches!(text.shape, TextShape::Box { .. }) { top } else { 0.0 };
+        close(stored.transform.m[5] as f32 + bottom - origin + depth - descent + projected * cos, bottom + radius * cos);
+        close(copy.char_runs()[0].style.horizontal_scale, projected / radius);
+        assert_eq!(copy.char_runs()[0].style.size_pt, text.size_pt);
+        assert_eq!(text.char_runs()[0].style.horizontal_scale, 1.0);
+        assert_eq!(copy.warp, text.warp);
+    }
+}
+
+#[test]
+fn downward_point_arc_keeps_the_anchor_and_uses_the_font_em_box() {
+    use photocraft_doc::text::TextWarp;
+    let mut engine = TextEngine::new();
+    let mut text = point("Story", 60.0);
+    text.paragraphs = vec![ParagraphRun { len: text.text.len(), style: ParagraphStyle { align: TextAlign::Right, ..Default::default() } }];
+    text.warp = Some(TextWarp { style: "warpArc".into(), value: -50.0, horizontal: true, ..Default::default() });
+    let layout = engine.layout(&text, 72.0);
+    let [l, top, r, _] = layout.bounds().unwrap();
+    let face = &layout.faces[0];
+    let cap = crate::layout::nominal_ascent(&face.font, &face.coords, 'H', face.size_px).unwrap();
+    let em_top = -(face.size_px + cap) * 0.5;
+    assert!(top < em_top);
+    let copy = crate::psd::prepare_text_for_psd(&text, 72.0, &layout, &mut engine.fonts, true).unwrap();
+    let stored = crate::psd::parse_tysh(copy.psd_raw.as_ref().unwrap()).unwrap();
+    let [left, _, right, _] = stored.bounds;
+    let chord_gain = (right - left) - (r - l);
+    assert!((chord_gain - (em_top - top) * std::f32::consts::SQRT_2).abs() < 0.001);
+    assert!((stored.transform.m[4] as f32 + (left + right - l - r) * 0.5).abs() < 0.001);
+    assert!(matches!(copy.shape, TextShape::Point));
+    assert_eq!(copy.text, text.text);
+    assert_eq!(copy.warp, text.warp);
+}
+
+#[test]
 fn warp_bends_rendered_text_and_outlines() {
     use photocraft_doc::text::TextWarp;
     let mut e = TextEngine::new();
@@ -1379,6 +1519,21 @@ fn txt2_carries_opentype_features() {
         [(1, "/85 1".to_string()), (1, "/85 (x) /20 (x) /25 (true)".to_string()), (1, "/85 -1".to_string()), (4, "/85 99999999999 /999 true".to_string())];
     crate::psd::apply_txt2(&mut t, &tysh, &crate::psd::parse_txt2(&txt2_with_styles(text, &odd)).unwrap());
     assert_eq!(feats(&t), vec![vec![f("ss01", 0)]]);
+}
+
+#[test]
+fn editable_psd_paragraph_frames_keep_the_composers_first_baseline() {
+    let mut horizontal = point("Hi", 24.0);
+    horizontal.shape = TextShape::Box { x: 0.0, y: 0.0, width: 160.0, height: 120.0 };
+    let vertical = TextLayer { orientation: Orientation::Vertical, ..horizontal.clone() };
+    assert!(crate::psd::needs_txt2(&[(0, &horizontal)]));
+    let layers = [(0, &horizontal), (1, &vertical)];
+    let tysh = layers.map(|(index, layer)| with_text_index(&crate::psd::build_tysh(layer, 72.0, None).unwrap(), index));
+    let bytes = crate::psd::build_composition_txt2(tysh.iter().map(Vec::as_slice), &layers).unwrap();
+    let data = crate::psd::parse_txt2(&bytes).unwrap();
+    let frames = data.path(&["0", "8", "0"]).unwrap().as_array().unwrap();
+    let baseline = |frame: &crate::engine_data::Value| frame.path(&["0", "2", "10", "0"]).unwrap().as_i64().unwrap();
+    assert_eq!(frames.iter().map(baseline).collect::<Vec<_>>(), [1, 2]);
 }
 
 #[test]
@@ -3180,6 +3335,7 @@ fn tysh_trailing_bounds_are_f32() {
     assert_eq!(tail(&bytes), ink);
     let parsed = crate::psd::parse_tysh(&bytes).unwrap();
     assert_eq!(parsed.bounds, ink);
+    assert_eq!(parsed.warp.as_ref().unwrap().name.0, [0]);
     assert_eq!(crate::psd::write_tysh(&parsed).unwrap(), bytes);
 }
 

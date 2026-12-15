@@ -11,17 +11,17 @@ use photocraft_doc::{
     text::{CharStyle, ParagraphRun, TextRun, TextShape},
 };
 use photocraft_geom::Affine;
-use skrifa::{FontRef, MetadataProvider, instance::Size};
+use skrifa::{FontRef, MetadataProvider, instance::Size, string::StringId};
 
 use crate::{
     FontDb, TextLayout,
     comic::{self, GroupKind, Groups, LinearFamily, SourceOffsets},
-    layout::{Layouter, glyph_scale, split_paragraphs, variation_axes},
+    layout::{Layouter, glyph_scale, shaping_scale, split_paragraphs, variation_axes},
     mojikumi::Class,
     vertical::{VerticalForm, has_alternate, sideways_baseline},
 };
 
-use super::build::{japanese_style_ranges, paragraph_uses_mojikumi};
+use super::build::{alignment_fraction, japanese_style_ranges, paragraph_uses_mojikumi};
 
 struct Piece<'a> {
     len: usize,
@@ -214,6 +214,44 @@ fn line_style_changes(layout: &TextLayout, breaks: &BTreeSet<usize>) -> Vec<(usi
     changes
 }
 
+/// A missing glyph can be shaped with a different font than the one named in the run.
+/// Tell the PSD composer which face drew it. Keep missing families and shaped clusters
+/// intact rather than turning substitutions, ligatures or alternate forms into font edits.
+fn fallback_faces(source: &str, layout: &TextLayout, fonts: &mut FontDb, breaks: &BTreeSet<usize>) -> HashMap<usize, String> {
+    let mut pairs = HashMap::new();
+    let mut names = HashMap::new();
+    let breaks: Vec<_> = breaks.iter().copied().collect();
+    for (glyph, span) in layout.glyphs.iter().zip(&layout.glyph_ranges) {
+        if glyph.id == 0 || span.is_empty() {
+            continue;
+        }
+        let pair = pairs.entry((glyph.style, glyph.face)).or_insert_with(|| {
+            let style = layout.styles.get(glyph.style as usize)?;
+            if !fonts.has_family(&style.font_family) {
+                return None;
+            }
+            let requested = fonts.selected_face(&style.font_family, style.weight, style.italic)?;
+            let used = &layout.faces.get(glyph.face as usize)?.font;
+            if (used.data.id(), used.index) == (requested.data.id(), requested.index) {
+                return None;
+            }
+            let face = FontRef::from_index(used.data.as_ref(), used.index).ok()?;
+            let name = face.localized_strings(StringId::POSTSCRIPT_NAME).english_or_first()?.to_string();
+            Some((requested, name))
+        });
+        let Some((requested, name)) = pair else { continue };
+        let at = span.start + breaks.partition_point(|&offset| offset <= span.start);
+        if let Some(ch) = source.get(at..).and_then(|s| s.chars().next())
+            && ch.len_utf8() == span.len()
+            && let Ok(face) = FontRef::from_index(requested.data.as_ref(), requested.index)
+            && face.charmap().map(ch).is_none_or(|id| id.to_u32() == 0)
+        {
+            names.insert(at, name.clone());
+        }
+    }
+    names
+}
+
 pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut FontDb, groups: &mut Groups, breaks: &BTreeSet<usize>) -> Option<Vec<bool>> {
     let source = &layer.text;
     let vertical = layout.vertical;
@@ -222,7 +260,9 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
     let mut line_styles = line_styles.into_iter().peekable();
     let mut line_style = LineStyle::default();
     let can_substitute = |ch| (vertical && comic::compound(ch).is_some()) || !comic::equivalent_marks(ch, vertical).is_empty();
-    if line_styles.peek().is_none() && groups.is_empty() && !source.chars().any(can_substitute) {
+    let mut fallbacks = fallback_faces(source, layout, fonts, breaks);
+    let tracked = matches!(layer.shape, TextShape::Point | TextShape::Box { .. }) && layout.styles.iter().any(|s| s.tracking != 0.0);
+    if !tracked && fallbacks.is_empty() && line_styles.peek().is_none() && groups.is_empty() && !source.chars().any(can_substitute) {
         return None;
     }
 
@@ -232,6 +272,7 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
     let japanese_ranges = japanese_style_ranges(&original_runs, &layout.japanese_styles);
     let mut mojikumi = false;
     let mut first_indents = Vec::new();
+    let mut end_spacing = Vec::new();
     let mut text = String::with_capacity(source.len());
     let mut runs = Vec::new();
     let mut japanese = Vec::new();
@@ -247,10 +288,13 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
     let mut shaper = None;
     let mut spellings = HashMap::new();
     let mut linear_boundaries = Vec::new();
-    let mut changed = false;
+    let mut changed = tracked;
     while let Some((at, ch)) = chars.next() {
         while let Some(range) = paragraph_ranges_at.next_if(|range| range.start <= at) {
             mojikumi = paragraph_uses_mojikumi(&japanese_ranges, range.start, range.end);
+            if tracked {
+                end_spacing.push(0.0);
+            }
         }
         while at >= run_end && index + 1 < original_runs.len() {
             run_start = run_end;
@@ -260,7 +304,16 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
         let group = groups.at(at);
         let original = &original_runs[index].style;
         let resolved = layout.styles.get(index).unwrap_or(original);
+        if let Some(tail) = end_spacing.last_mut()
+            && !ch.is_whitespace()
+        {
+            *tail = resolved.tracking * resolved.size_pt * shaping_scale(resolved, vertical) / 1000.0;
+        }
         let mut style = Cow::Borrowed(original);
+        if let Some(name) = fallbacks.remove(&at) {
+            style.to_mut().postscript_name = Some(name);
+            changed = true;
+        }
         while let Some((_, style)) = line_styles.next_if(|&(start, _)| start <= at) {
             line_style = style;
         }
@@ -396,6 +449,7 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
     let mut paragraph = styles.next()?;
     let mut style_end = paragraph.len;
     let mut indents = first_indents.into_iter().peekable();
+    let mut end_spacing = end_spacing.into_iter();
     layer.paragraphs = paragraph_ranges
         .into_iter()
         .map(|range| {
@@ -408,6 +462,15 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
             let mut style = paragraph.style.clone();
             if let Some((_, indent)) = indents.next_if(|&(start, _)| start == range.start) {
                 style.first_line_indent_pt += indent;
+            }
+            // Photoshop omits the final advance from tracking. Reserve it at the far edge
+            // of a box, or move the line relative to its anchor for unbounded point type.
+            if let Some(tail) = end_spacing.next() {
+                if matches!(layer.shape, TextShape::Point) {
+                    style.first_line_indent_pt -= alignment_fraction(style.align) * tail;
+                } else {
+                    style.end_indent_pt += tail;
+                }
             }
             ParagraphRun { len: offsets.display(range.end) - offsets.display(range.start), style }
         })

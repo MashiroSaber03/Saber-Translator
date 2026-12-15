@@ -38,11 +38,11 @@ fn process(request: Value) -> Result<Value, String> {
         photocraft_saber::repair(&mut session, &read("repair")?)?;
     }
     if let Some(commands) = request.get("commands").and_then(Value::as_array) {
-        for command in commands {
-            session
-                .execute(command.get("id").and_then(Value::as_str).ok_or("command id required")?, command.get("params").cloned().unwrap_or(json!({})))
-                .map_err(|e| e.to_string())?;
-        }
+        photocraft_saber::lettering::execute(&mut session, commands, &fonts)?;
+    }
+    let layer_id = request["layerId"].as_u64();
+    if request["inspectCommands"] == true {
+        return Ok(json!({"commands":photocraft_saber::lettering::commands(&mut session, layer_id)?}));
     }
     let upscale = request.get("upscaledBase").is_some();
     let write = |key: &str, bytes: Vec<u8>| -> Result<(), String> {
@@ -51,7 +51,16 @@ fn process(request: Value) -> Result<Value, String> {
     };
     for (key, bytes) in [
         ("output", request.get("output").is_some().then(|| photocraft_saber::snapshot(&session))),
-        ("png", (request.get("png").is_some() && !upscale).then(|| photocraft_saber::png(&session, false))),
+        (
+            "png",
+            (request.get("png").is_some() && !upscale).then(|| {
+                if let Some(view) = request.get("preview") {
+                    photocraft_saber::lettering::preview(&session, view)
+                } else {
+                    photocraft_saber::png(&session, false)
+                }
+            }),
+        ),
         ("clean", request.get("clean").is_some().then(|| photocraft_saber::png(&session, true))),
         ("text", request.get("text").is_some().then(|| photocraft_saber::text_png(&session))),
         ("psd", request.get("psd").is_some().then(|| photocraft_saber::psd(&session))),
@@ -61,6 +70,9 @@ fn process(request: Value) -> Result<Value, String> {
         }
     }
     let mut projection = photocraft_saber::project(&session)?;
+    if request["inspectLayers"] == true {
+        projection["layers"] = photocraft_saber::lettering::layers(&mut session, layer_id)?;
+    }
     if let Some(ids) = request.get("fitText").and_then(Value::as_array) {
         let ids = ids.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
         let minimum = request.get("minFontSize").and_then(Value::as_u64).unwrap_or(1).clamp(1, 1000) as u32;

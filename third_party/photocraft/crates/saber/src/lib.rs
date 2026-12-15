@@ -13,6 +13,8 @@ use skrifa::{MetadataProvider, string::StringId};
 
 mod manga_styles;
 pub use manga_styles::{apply_bubble_style, manga_styles};
+#[cfg(not(target_arch = "wasm32"))]
+pub mod lettering;
 
 const KEY: &str = "saber.page";
 type Result<T> = std::result::Result<T, String>;
@@ -83,8 +85,11 @@ pub fn page_fonts<'a>(doc: Option<&Document>, request: &'a Value) -> Vec<&'a Val
     use std::collections::HashSet;
 
     let catalog = request.get("fonts").and_then(Value::as_array).map(Vec::as_slice).unwrap_or_default();
-    if request.get("commands").is_some() {
-        // Arbitrary fine-editor commands can select a font not used by this document yet.
+    if request["commands"]
+        .as_array()
+        .is_some_and(|commands| commands.iter().any(|c| ["font", "postscriptName", "runs"].iter().any(|key| c["params"].get(*key).is_some())))
+    {
+        // A type command may introduce a face not present on the page yet.
         return catalog.iter().collect();
     }
     let mut names: HashSet<_> = fonts::fallback_candidates(&cjk::ui_script_order()).into_iter().map(str::to_lowercase).collect();
@@ -98,6 +103,9 @@ pub fn page_fonts<'a>(doc: Option<&Document>, request: &'a Value) -> Vec<&'a Val
         }
     }
     let mut ids: HashSet<_> = request.get("defaultFontId").and_then(Value::as_str).into_iter().collect();
+    for command in request["commands"].as_array().into_iter().flatten() {
+        ids.extend(command["params"]["fontId"].as_str());
+    }
     for bubble in request.get("bubbles").and_then(Value::as_array).into_iter().flatten() {
         ids.extend(bubble.get("fontId").and_then(Value::as_str));
         for run in bubble.pointer("/payload/richText/runs").and_then(Value::as_array).into_iter().flatten() {
@@ -154,6 +162,15 @@ fn register_font_paths(fonts: &[&Value]) -> Result<Value> {
 
 fn font_family(font: &Value) -> Option<&str> {
     font.as_str().or_else(|| font.get("family").and_then(Value::as_str))
+}
+
+fn apply_face(style: &mut Value, font: &Value) {
+    style["font"] = json!(font_family(font).unwrap_or("Inter"));
+    for key in ["fontStyle", "postscriptName", "weight", "italic"] {
+        if let Some(value) = font.get(key) {
+            style[key] = value.clone();
+        }
+    }
 }
 
 pub fn set_fonts(session: &mut Session, fonts: &Value) -> Result<()> {
@@ -431,12 +448,7 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
         // A document patch may restore the font ID and its exact character runs together.
         let keep_rich_faces = rich.is_some() && (existing.is_none() || requested("richText"));
         if font_changed && !keep_rich_faces {
-            style["font"] = json!(family);
-            for key in ["fontStyle", "postscriptName", "weight", "italic"] {
-                if let Some(value) = font.get(key) {
-                    style[key] = value.clone();
-                }
-            }
+            apply_face(&mut style, font);
         }
         if style.as_object().is_some_and(|s| s.len() > 1) {
             if let Some(size) = style.get("size").and_then(Value::as_f64) {

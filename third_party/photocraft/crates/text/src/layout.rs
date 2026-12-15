@@ -44,12 +44,12 @@ pub use navigate::{byte_index, char_index, hit_char, line_edge, line_index, line
 use paragraphs::next_tab_stop;
 pub use paragraphs::{DEFAULT_TAB_STOP_PT, split_paragraphs};
 use shaping::{Para, resolve_run_styles, running_starts, small_caps_modes};
-pub(crate) use style::variation_axes;
 #[cfg(test)]
 use style::{SMCP_PROBES, feature_list, variation_list};
 use style::{SmallCapsMode, probe_smcp, small_caps_mode, style_props};
 #[cfg(test)]
 pub(crate) use style::{hangul_runs, synthetic_bold};
+pub(crate) use style::{nominal_ascent, variation_axes};
 use vertical::VerticalForm;
 
 /// Index of the run containing byte offset `off`, given each run's start offset (non-decreasing):
@@ -67,7 +67,7 @@ pub(crate) fn glyph_scale(scale: f32) -> f32 {
     if scale.is_finite() && scale > 0.0 { scale } else { 1.0 }
 }
 
-fn shaping_scale(style: &CharStyle, vertical: bool) -> f32 {
+pub(crate) fn shaping_scale(style: &CharStyle, vertical: bool) -> f32 {
     glyph_scale(if vertical { style.vertical_scale } else { style.horizontal_scale })
 }
 

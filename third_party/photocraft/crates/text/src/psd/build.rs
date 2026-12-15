@@ -674,14 +674,14 @@ pub(super) fn txt2_only_opentype(style: &CharStyle) -> bool {
 
 /// Whether the document `Txt2` block is needed for `objects`: a non-Metrics auto-kern mode
 /// (`Optical`) is exclusive to `Txt2` — EngineData's `AutoKerning` cannot distinguish Metrics from
-/// Optical — and so are Stylistic Sets and the other [`TXT2_FEATURES`] flags (#10308). A fresh
-/// document of ordinary Metrics text with no such OpenType settings has nothing to put in the
-/// block. Writing Photoshop's empty `<< /0 << >> >>` stub anyway makes some readers (Photopea)
-/// fail (#3514); the export omits the block for such a document. Type on a path needs it too: its
-/// path and range live only in the block's frame (see `psd_path`).
+/// Optical — and so are Stylistic Sets and the other [`TXT2_FEATURES`] flags (#10308). The frame
+/// holds the first-baseline rule for horizontal paragraph text and the path for type on a path.
+/// Don't emit an empty stub for plain point type, which breaks some readers (#3514).
 pub fn needs_txt2(objects: &[(i32, &TextLayer)]) -> bool {
     objects.iter().any(|(_, l)| {
-        matches!(l.shape, TextShape::Path { .. }) || l.char_runs().iter().any(|r| r.style.kerning == Kerning::Optical || txt2_only_opentype(&r.style))
+        matches!(l.shape, TextShape::Path { .. })
+            || (l.orientation == Orientation::Horizontal && matches!(l.shape, TextShape::Box { .. }))
+            || l.char_runs().iter().any(|r| r.style.kerning == Kerning::Optical || txt2_only_opentype(&r.style))
     })
 }
 
@@ -1061,10 +1061,45 @@ fn pair_runs(ed_text: &str, runs: &[TextRun], groups: &Groups) -> Vec<(usize, En
     out
 }
 
+// PSD area type uses the path's enclosing rectangle. Point and path type have no box.
+fn frame_bounds(shape: &TextShape) -> Option<[f32; 4]> {
+    match shape {
+        TextShape::Box { x, y, width, height } => Some([*x, *y, x + width, y + height]),
+        TextShape::Area { path } => crate::area::path_bounds(path).map(|(x0, y0, x1, y1)| [x0 as f32, y0 as f32, x1 as f32, y1 as f32]),
+        TextShape::Point | TextShape::Path { .. } => None,
+    }
+}
+
+pub(super) fn alignment_fraction(align: TextAlign) -> f32 {
+    match align {
+        TextAlign::Center | TextAlign::JustifyCenter => 0.5,
+        TextAlign::Right | TextAlign::JustifyRight => 1.0,
+        _ => 0.0,
+    }
+}
+
+/// Photoshop warps the paragraph frame. The shared renderer warps the laid-out lines.
+/// Fit the export frame to those lines, retaining their original wrap width and baselines.
+fn fit_warp_frame(copy: &mut TextLayer, [l, t, r, b]: [f32; 4], vertical: bool, k: f32) {
+    let TextShape::Box { x, y, width, height } = copy.shape else { return };
+    let (start, end, shift) = if vertical { (y - t, b - y - height, x + width - r) } else { (x - l, r - x - width, t - y) };
+    copy.paragraphs = copy.paragraph_runs();
+    for p in &mut copy.paragraphs {
+        p.style.start_indent_pt += start / k;
+        p.style.end_indent_pt += end / k;
+    }
+    copy.runs = copy.char_runs();
+    for run in &mut copy.runs {
+        run.style.baseline_shift_pt += shift / k;
+    }
+    copy.shape = TextShape::Box { x: l, y: t, width: r - l, height: b - t };
+}
+
 /// Fit an export copy around visible overflow and preserve breaks between vertical cells.
 fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextLayer, std::collections::BTreeSet<usize>)> {
     let TextShape::Box { x, y, width, height } = layer.shape else { return None };
-    if !layer.overflow_visible && layer.block_align == photocraft_doc::text::BlockAlign::Start {
+    let warped = crate::render::layout_warp(layout, layer.warp.as_ref()).is_some();
+    if !warped && !layer.overflow_visible && layer.block_align == photocraft_doc::text::BlockAlign::Start {
         return None;
     }
     let mut bounds = layout.bounds()?;
@@ -1107,6 +1142,9 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
     copy.psd_raw = None;
     copy.overflow_visible = false;
     let finish = |mut copy: TextLayer| {
+        if warped {
+            fit_warp_frame(&mut copy, bounds, layout.vertical, k);
+        }
         // Photoshop reanchors an offset paragraph frame on edit. Store a zero-based
         // box and apply its origin and the block alignment once in the layer transform.
         if let TextShape::Box { x, y, .. } = &mut copy.shape {
@@ -1133,7 +1171,7 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
                 && layout.comic_groups.at(at).is_some_and(|group| group.kind == GroupKind::Upright && group.range.start == at)
         });
     if fits && !cell_breaks {
-        return (layout.block_offset != 0.0 || x != 0.0 || y != 0.0).then(|| (finish(copy), Default::default()));
+        return (warped || layout.block_offset != 0.0 || x != 0.0 || y != 0.0).then(|| (finish(copy), Default::default()));
     }
     // Photoshop uses the font's vertical advance; some CJK faces use more than one em.
     let vertical_advance = if layout.vertical && !fits {
@@ -1191,11 +1229,7 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
                 }
                 next.range.start
             });
-            let factor = match style.align {
-                TextAlign::Center | TextAlign::JustifyCenter => 0.5,
-                TextAlign::Right | TextAlign::JustifyRight => 1.0,
-                _ => 0.0,
-            };
+            let factor = alignment_fraction(style.align);
             style.start_indent_pt -= factor * delta / k;
             style.end_indent_pt += factor * delta / k;
             let added = breaks.range((std::ops::Bound::Excluded(line.range.start), std::ops::Bound::Included(end))).count();
@@ -1388,19 +1422,9 @@ fn engine_data_for_layout(layer: &TextLayer, template: Option<E>, dpi: f32, japa
     if dict.get("UseFractionalGlyphWidths").is_none() {
         dict.set("UseFractionalGlyphWidths", E::Bool(true));
     }
-    let (shape_type, box_bounds) = match &layer.shape {
-        // Type on a path: the path goes into the layer's `Txt2` frame ([`build_txt2`], #7962),
-        // which only a file that already has a `Txt2` object for the layer gets; EngineData
-        // keeps it as point text, one line for readers (and files) without that frame.
-        TextShape::Point | TextShape::Path { .. } => (0, None),
-        TextShape::Box { x, y, width, height } => (1, Some([*x, *y, x + width, y + height])),
-        // PSD area type is not written yet: the layer saves as paragraph text over the path's
-        // bounds, so Photoshop opens it with the same text wrapping in a rectangle.
-        TextShape::Area { path } => match crate::area::path_bounds(path) {
-            Some((x0, y0, x1, y1)) => (1, Some([x0 as f32, y0 as f32, x1 as f32, y1 as f32])),
-            None => (0, None),
-        },
-    };
+    // Type on a path keeps the path in its Txt2 frame and uses point type in EngineData.
+    let box_bounds = frame_bounds(&layer.shape);
+    let shape_type = i64::from(box_bounds.is_some());
     let mut photoshop = E::Dict(vec![("ShapeType".into(), E::Int(shape_type))]);
     match box_bounds {
         None => photoshop.set("PointBase", E::Array(vec![real(0.0), real(0.0)])),
@@ -1497,6 +1521,73 @@ pub fn build_layout_tysh(layer: &TextLayer, dpi: f32, layout: &crate::TextLayout
     tysh_for_layout(layer, dpi, layout.bounds(), &layout.japanese_styles, &layout.comic_groups)
 }
 
+/// Arc keeps the chord at its inner edge (geom::warp::arc_grid). On reflow
+/// Photoshop uses the font's lowest extent for an upward arc and the top of
+/// the em box for a downward one. Paragraph type also includes its frame.
+fn fit_arc_chord(copy: &mut TextLayer, layout: &crate::TextLayout, bounds: &mut [f32; 4]) {
+    use crate::layout::{glyph_scale, nominal_ascent, vertical::sideways_baseline};
+    use skrifa::raw::TableProvider;
+    let Some(w) = &copy.warp else { return };
+    if layout.vertical || !w.horizontal || w.style != "warpArc" || w.value == 0.0 || w.horizontal_distortion != 0.0 || w.vertical_distortion != 0.0 {
+        return;
+    }
+    let [l, t, r, b] = *bounds;
+    let delta = layout
+        .glyphs
+        .chunk_by(|a, b| a.face == b.face)
+        .filter_map(|run| {
+            let g = &run[0];
+            let face = &layout.faces[g.face as usize];
+            let style = &layout.styles[g.style as usize];
+            let size = face.size_px * glyph_scale(style.vertical_scale);
+            let baseline = g.y - style.baseline_shift_pt * layout.px_per_pt;
+            if w.value > 0.0 {
+                let font = skrifa::FontRef::from_index(face.font.data.as_ref(), face.font.index).ok()?;
+                let head = font.head().ok()?;
+                Some(baseline - size * f32::from(head.y_min()) / f32::from(head.units_per_em()).max(1.0) - b)
+            } else {
+                let cap = nominal_ascent(&face.font, &face.coords, 'H', size)?;
+                let centre = sideways_baseline(&face.font, size, cap * 0.5);
+                Some(t - baseline + centre + size * 0.5)
+            }
+        })
+        .reduce(f32::max)
+        .unwrap_or_default();
+    // Keep the glyph radii and arc centre fixed by adjusting the chord on the export copy.
+    let extra = if matches!(copy.shape, TextShape::Box { .. }) { delta.max(0.0) } else { delta };
+    let (sin, cos) = (w.value.abs() * std::f32::consts::PI / 200.0).sin_cos();
+    let inset = extra * sin;
+    if inset == 0.0 || r <= l || 2.0 * inset >= r - l {
+        return;
+    }
+    let scale = 1.0 - 2.0 * inset / (r - l);
+    let shift = match &mut copy.shape {
+        TextShape::Box { width, .. } => {
+            *width *= scale;
+            inset
+        }
+        TextShape::Point => {
+            bounds[0] *= scale;
+            bounds[2] *= scale;
+            (l + r) * 0.5 * (1.0 - scale)
+        }
+        _ => return,
+    };
+    let dy = w.value.signum() * extra * (cos - 1.0);
+    copy.transform = copy.transform.mul(&Affine::translate(f64::from(shift), f64::from(dy)));
+    for p in &mut copy.paragraphs {
+        p.style.start_indent_pt *= scale;
+        p.style.end_indent_pt *= scale;
+        p.style.first_line_indent_pt *= scale;
+    }
+    if copy.runs.is_empty() {
+        copy.runs = copy.char_runs();
+    }
+    for run in &mut copy.runs {
+        run.style.horizontal_scale = glyph_scale(run.style.horizontal_scale) * scale;
+    }
+}
+
 /// Apply the measured paragraph fit and the editable styles to the same export copy.
 pub fn prepare_text_for_psd(layer: &TextLayer, dpi: f32, layout: &crate::TextLayout, fonts: &mut crate::FontDb, build_composition: bool) -> Option<TextLayer> {
     let (mut fitted, breaks) =
@@ -1504,7 +1595,11 @@ pub fn prepare_text_for_psd(layer: &TextLayer, dpi: f32, layout: &crate::TextLay
     let mut groups = layout.comic_groups.clone();
     groups.insert_breaks(&breaks);
     let projected = if build_composition { presentation::apply(&mut fitted, layout, fonts, &mut groups, &breaks) } else { None };
-    let tysh = tysh_for_layout(&fitted, dpi, layout.bounds(), projected.as_deref().unwrap_or(&layout.japanese_styles), &groups)?;
+    let mut ink = layout.bounds();
+    if let Some(bounds) = &mut ink {
+        fit_arc_chord(&mut fitted, layout, bounds);
+    }
+    let tysh = tysh_for_layout(&fitted, dpi, ink, projected.as_deref().unwrap_or(&layout.japanese_styles), &groups)?;
     fitted.psd_raw = Some(std::sync::Arc::new(tysh));
     Some(fitted)
 }
@@ -1539,16 +1634,7 @@ fn tysh_for_layout(layer: &TextLayer, dpi: f32, ink: Option<[f32; 4]>, japanese_
             },
         ),
     );
-    let area = match &layer.shape {
-        TextShape::Area { path } => crate::area::path_bounds(path).map(|(x0, y0, x1, y1)| [x0 as f32, y0 as f32, x1 as f32, y1 as f32]),
-        _ => None,
-    };
-    let [l, t, r, b] = match (&layer.shape, area, ink) {
-        (&TextShape::Box { x, y, width, height }, _, _) => [x, y, x + width, y + height],
-        (_, Some(a), _) => a,
-        (_, _, Some(i)) => i,
-        _ => [0.0; 4],
-    };
+    let [l, t, r, b] = frame_bounds(&layer.shape).or(ink).unwrap_or_default();
     let rect = |cls: &str| {
         D::Descriptor(
             Descriptor::new(cls)
@@ -1563,7 +1649,8 @@ fn tysh_for_layout(layer: &TextLayer, dpi: f32, ink: Option<[f32; 4]>, japanese_
     set(&mut text, "EngineData", D::RawData(ed::write(&e)));
     let warp = match (&layer.warp, old.as_ref().and_then(|o| o.warp.clone())) {
         (Some(w), _) => Some(
-            Descriptor::new("warp")
+            // Photoshop can discard the warp on reflow if the empty class name lacks its UTF-16 terminator.
+            Descriptor { name: UnicodeString::new_nul(""), ..Descriptor::new("warp") }
                 .with("warpStyle", enumv("warpStyle", &w.style))
                 .with("warpValue", D::Double(f64::from(w.value)))
                 .with("warpPerspective", D::Double(f64::from(w.horizontal_distortion)))

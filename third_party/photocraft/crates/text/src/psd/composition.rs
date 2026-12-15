@@ -150,7 +150,10 @@ fn frame(child: &E) -> Option<E> {
                 .collect();
             info.set("0", E::Int(1));
             info.set("6", E::Array(vec![real(-2.0), real(-2.0)]));
-            info.set("10", dict([("0", E::Int(2)), ("1", real(0.0))]));
+            // Match the layouter's first baseline. Without a frame Photoshop uses cap height
+            // for horizontal text too, moving the paragraph when the user edits it.
+            let first_baseline = if vertical { 2 } else { 1 }; // cap height / ascender
+            info.set("10", dict([("0", E::Int(first_baseline)), ("1", real(0.0))]));
             info.set("11", dict([("4", E::Int(-2)), ("18", real(-2.0)), ("22", real(0.025))]));
             entry.set("1", list("0", path));
         }
