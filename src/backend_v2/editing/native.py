@@ -1,7 +1,7 @@
 """Small, filesystem-only adapter to the pinned PhotoCraft Rust engine.
 
-HTTP callers never provide engine commands or filesystem paths. Assets and fonts
-are resolved by the existing storage/ownership services before invoking Rust.
+Page scripts can only request the registered page commands. Saber resolves
+the project's assets, fonts and filesystem paths before invoking Rust.
 """
 
 from __future__ import annotations
@@ -122,6 +122,8 @@ class EditingResult:
     user_mask: bytes | None = None
     clean_asset_id: str | None = None
     upscaled_asset_id: str | None = None
+    layers: list[dict] | None = None
+    commands: list[dict] | None = None
 
     @property
     def translated_size(self) -> tuple[int, int]:
@@ -380,16 +382,23 @@ class NativeEditor:
                 render: bool = False, repair: bytes | None = None, text_only: bool = False,
                 mask_override: bytes | None = None, background: bytes | None = None, fields=None,
                 layer_style: dict[str, object] | None = None, clean_only: bool = False,
+                layer_edits: list[dict] | None = None, layer_image: bytes | None = None,
+                inspect_layers: bool = False, inspect_commands: bool = False,
+                layer_id: int | None = None, preview_view: dict | None = None,
                 upscaled_asset_id: str | None = None, reuse_upscale: bool = True,
                 superseded: Callable[[], bool] | None = None) -> EditingResult:
         page = connection.execute(select(pages).where(pages.c.id == page_id)).mappings().one()
         pointer_rows = list(connection.execute(select(page_assets.c.role, page_assets.c.asset_id,
                             page_assets.c.input_source_revision, page_assets.c.input_document_revision,
-                            page_assets.c.parent_asset_id, assets.c.relative_path, assets.c.width, assets.c.height)
+                            page_assets.c.parent_asset_id, assets.c.relative_path, assets.c.width, assets.c.height,
+                            is_image_translation_pointer(page_assets).label("image_translation"))
                     .join(assets, assets.c.id == page_assets.c.asset_id)
                     .where(page_assets.c.page_id == page_id)))
         pointers = {row.role: self.storage.resolve_relative_path(row.relative_path) for row in pointer_rows}
         records = {row.role: row for row in pointer_rows}
+        inspect = inspect_layers or inspect_commands
+        if (inspect or layer_edits is not None) and any(row.image_translation for row in pointer_rows):
+            raise ValueError("生图翻译成品是整张图片，不能作为可编辑图层操作")
         current = pointers["editor_document"].read_bytes() if "editor_document" in pointers else None
         current_document = self._project_document(current) if current is not None else None
         legacy = self._legacy_document(current_document) if current_document is not None else None
@@ -398,10 +407,16 @@ class NativeEditor:
                             and clean.input_source_revision == page["source_revision"]
                             and clean.input_document_revision == page["document_revision"]
                             and pointers["clean"].is_file())
-        writing = (documents is not None or uploaded is not None or repair is not None
-                   or mask_override is not None or background is not None or layer_style is not None
-                   or current is None or legacy is not None)
-        stored = self.page_bubbles(connection, page_id) if current is None or documents is None and (writing or not render and not text_only) else []
+        preview = layer_edits is not None and render
+        writing = not (preview or inspect) and (
+            documents is not None or uploaded is not None or repair is not None or layer_edits is not None
+            or mask_override is not None or background is not None or layer_style is not None
+            or current is None or legacy is not None
+        )
+        needs_stored = current is None or (documents is None and (
+            legacy == "text" or writing or not (render or text_only or inspect)
+        ))
+        stored = self.page_bubbles(connection, page_id) if needs_stored else []
         if documents is None and uploaded is None and (current is None or legacy == "text"):
             documents = stored
         if current is None and documents is not None:
@@ -420,6 +435,17 @@ class NativeEditor:
                 request["output"] = str(root / "document.pcraft")
             if layer_style is not None:
                 request["layerStyle"] = layer_style
+            if inspect:
+                request["inspectCommands" if inspect_commands else "inspectLayers"] = True
+                request["layerId"] = layer_id
+            if preview_view:
+                request["preview"] = preview_view
+            if layer_edits is not None:
+                from src.backend_v2.editing.layer_edits import layer_commands
+
+                source = records["source"]
+                request["commands"] = layer_commands(layer_edits, source.width, source.height,
+                                                     root=root, image=layer_image, preview=preview)
             if uploaded is not None:
                 (root / "input.pcraft").write_bytes(uploaded)
                 request["project"] = str(root / "input.pcraft")
@@ -472,14 +498,18 @@ class NativeEditor:
                       and uploaded is None and repair is None and background is None and layer_style is None):
                     upscaled_asset_id = upscaled_clean.asset_id
                     request["upscaledBase"] = str(pointers["upscaled_clean"])
-            if clean_only or (render and upscaled_asset_id is None and (writing or not clean_is_current)):
+            if clean_only or (render and not preview and upscaled_asset_id is None and (writing or not clean_is_current)):
                 request["clean"] = str(root / "clean.png")
             if text_only:
                 request["text"] = str(root / "text.png")
             projection = self.invoke(request, revision=page["document_revision"], superseded=superseded)
             source = records["source"]
+            if inspect_commands:
+                return EditingResult(None, [], source.width, source.height, commands=projection["commands"])
             if (projection["width"], projection["height"]) != (source.width, source.height):
                 raise ValueError("漫画页面需要保持原图尺寸，请使用图层变换调整内容")
+            if inspect_layers:
+                return EditingResult(None, [], source.width, source.height, layers=projection["layers"])
             projected = []
             for bubble in projection["bubbles"]:
                 defaults = BubbleState().to_dict()
@@ -524,7 +554,7 @@ class NativeEditor:
                                  clean_asset_id, upscaled_asset_id)
 
     def publish(self, connection, page_id: str, revision: int, result: EditingResult,
-                *, render_request_id=None, operation_id=None, job_step_id=None):
+                *, render_request_id=None, operation_id=None, job_step_id=None, checkpoint=None):
         source_revision = connection.execute(select(pages.c.source_revision).where(pages.c.id == page_id)).scalar_one()
         if result.clean_asset_id is not None and result.clean is None:
             connection.execute(update(page_assets).where(page_assets.c.page_id == page_id,
@@ -536,16 +566,20 @@ class NativeEditor:
             connection.execute(page_assets.delete().where(
                 page_assets.c.page_id == page_id, page_assets.c.role == "upscaled_clean",
             ))
-        current_mask = connection.execute(select(page_assets.c.asset_id, assets.c.checksum).join(
-            assets, assets.c.id == page_assets.c.asset_id).where(page_assets.c.page_id == page_id,
-                                                              page_assets.c.role == "user_mask")).first()
-        checksum = hashlib.sha256(result.user_mask).hexdigest() if result.user_mask is not None else None
-        if result.document is not None and checksum != (current_mask.checksum if current_mask else None):
-            connection.execute(page_assets.delete().where(page_assets.c.page_id == page_id, page_assets.c.role == "user_mask"))
-            if result.user_mask is not None:
-                mask = self.storage.publish_bytes(result.user_mask, extension="png", mime_type="image/png",
+        masks = {"user_mask": result.user_mask} if result.document is not None else {}
+        if checkpoint is not None:
+            masks["text_mask"] = checkpoint.text_mask
+        for role, data in masks.items():
+            pointer = (page_assets.c.page_id == page_id) & (page_assets.c.role == role)
+            current = connection.scalar(select(assets.c.checksum).join(
+                page_assets, assets.c.id == page_assets.c.asset_id).where(pointer))
+            if (hashlib.sha256(data).hexdigest() if data is not None else None) == current:
+                continue
+            connection.execute(page_assets.delete().where(pointer))
+            if data is not None:
+                mask = self.storage.publish_bytes(data, extension="png", mime_type="image/png",
                                                   width=result.width, height=result.height, connection=connection)
-                connection.execute(insert(page_assets).values(page_id=page_id, role="user_mask", asset_id=mask.id,
+                connection.execute(insert(page_assets).values(page_id=page_id, role=role, asset_id=mask.id,
                     input_source_revision=source_revision, input_document_revision=revision,
                     producer_operation_id=operation_id, producer_job_step_id=job_step_id,
                     producer_render_request_id=render_request_id))

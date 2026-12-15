@@ -1883,6 +1883,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/pages/{page_id}/layer-commands": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** @description Discover the registered PhotoCraft commands enabled for scripting on this page. Availability reflects the selected layer before a batch starts. */
+        get: operations["listPageLayerCommands"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pages/{page_id}/layers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        /** @description Inspect the editable canvas in top-to-bottom Layers panel order. Coordinates are original image pixels. */
+        get: operations["getPageLayers"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /** @description Apply all layer edits in order as one revision. Reread the layers after structural changes. */
+        patch: operations["updatePageLayers"];
+        trace?: never;
+    };
+    "/pages/{page_id}/layers/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Preview at original resolution without saving. Empty edits inspect the current page. Use layerId to isolate a layer or group with its effects. Selection output cannot be cropped or isolated. */
+        post: operations["previewPageLayers"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/pages/{page_id}/export.psd": {
         parameters: {
             query?: never;
@@ -2070,6 +2124,7 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
+        /** @description Supply bookId and chapterId together for a library chapter. Omit both for the quick workspace. */
         get: operations["getTranslationBootstrap"];
         put?: never;
         post?: never;
@@ -4856,6 +4911,211 @@ export interface components {
             clientMutationId: string;
             bubbleId: components["schemas"]["Uuid"];
         };
+        PageLayerCommands: {
+            pageId: components["schemas"]["Uuid"];
+            documentRevision: number;
+            commands: {
+                command: string;
+                label: string;
+                /** @enum {string} */
+                scope: "canvas" | "create" | "layer" | "text" | "pixel" | "shape";
+                params: string;
+                enabled: boolean;
+                disabledReason: string | null;
+            }[];
+        };
+        PageLayers: {
+            pageId: components["schemas"]["Uuid"];
+            documentRevision: number;
+            width: number;
+            height: number;
+            layers: {
+                id: number;
+                name: string;
+                /** @description Pixel, Type, Group, Shape, Smart Object, Fill or Adjustment. */
+                kind: string;
+                parent: number | null;
+                depth: number;
+                visible: boolean;
+                /** @description Ink bounds [x,y,width,height] or null for empty content. Bubble coords use [x1,y1,x2,y2]. */
+                bounds: number[] | null;
+                /** @description The repair background may only be hidden, shown or duplicated. */
+                background: boolean;
+                /** Format: uuid */
+                bubbleId: string | null;
+                opacity: number;
+                fill: number;
+                blend: string;
+                clipped: boolean;
+                locks: {
+                    [key: string]: boolean;
+                };
+                hasMask: boolean;
+                maskEnabled: boolean | null;
+                hasVectorMask: boolean;
+                effectsEnabled: boolean;
+                /** @description Native shape.info with vector path and paint settings when inspecting a single shape. */
+                shape?: {
+                    [key: string]: unknown;
+                };
+                transform?: number[];
+                warp?: {
+                    [key: string]: unknown;
+                } | null;
+                /** @description Isolated alpha bounds [x,y,width,height] with effects inside the canvas. Available when querying one layer, null if empty. */
+                visualBounds?: number[] | null;
+                effects: {
+                    index: number;
+                    kind: string;
+                    enabled: boolean;
+                    /** @description Native snapshot for inspection only. Patch with command parameters. */
+                    settings?: {
+                        [key: string]: unknown;
+                    };
+                }[];
+            }[];
+        };
+        /** @description Use a page-local ID or "last" for the most recently created layer in this batch. */
+        PageLayerTarget: number | "last";
+        PageLayerImageEdits: {
+            baseRevision: number;
+            /** @description JSON array from PageLayerEdits with at least one place edit. */
+            edits: string;
+            /**
+             * Format: binary
+             * @description One PNG/JPEG/WebP up to 128 MiB for all place edits. EXIF orientation is applied.
+             */
+            image: string;
+        };
+        PageLayerEdits: {
+            baseRevision: number;
+            /** @description Use page-local IDs from getPageLayers. Each edit sees earlier edits. Use original pixels even on upscaled pages. */
+            edits: ({
+                /** @constant */
+                op: "command";
+                command: string;
+                layerId?: components["schemas"]["PageLayerTarget"];
+                params?: {
+                    [key: string]: unknown;
+                };
+            } | {
+                /** @constant */
+                op: "effect";
+                layerId: components["schemas"]["PageLayerTarget"];
+                index: number;
+                kind: string;
+                params: {
+                    [key: string]: unknown;
+                };
+            } | {
+                /** @constant */
+                op: "place";
+                name?: string;
+                center?: number[];
+                scale?: number;
+            } | {
+                /** @constant */
+                op: "create";
+                name: string;
+                /**
+                 * @default raster
+                 * @enum {string}
+                 */
+                kind: "raster" | "group";
+            } | {
+                /** @constant */
+                op: "set";
+                layerId: components["schemas"]["PageLayerTarget"];
+                name?: string;
+                visible?: boolean;
+                opacity?: number;
+                fill?: number;
+                blend?: string;
+                clipped?: boolean;
+            } | {
+                /** @constant */
+                op: "move";
+                layerId: components["schemas"]["PageLayerTarget"];
+                /** @description Signed horizontal pixels up to the page width. */
+                dx: number;
+                /** @description Signed vertical pixels up to the page height. */
+                dy: number;
+            } | ({
+                /** @constant */
+                op: "transform";
+                layerId: components["schemas"]["PageLayerTarget"];
+                scaleX?: number;
+                scaleY?: number;
+                rotate?: number;
+                matrix?: number[];
+                quad?: number[][];
+                /** @constant */
+                asSmartCopy?: true;
+            } & (unknown | unknown | unknown)) | {
+                /** @constant */
+                op: "reorder";
+                layerId: components["schemas"]["PageLayerTarget"];
+                target: components["schemas"]["PageLayerTarget"];
+                /** @enum {string} */
+                position: "above" | "below" | "into";
+            } | {
+                /** @constant */
+                op: "duplicate";
+                layerId: components["schemas"]["PageLayerTarget"];
+                name?: string;
+            } | {
+                /** @constant */
+                op: "delete";
+                layerId: components["schemas"]["PageLayerTarget"];
+            } | ({
+                /** @constant */
+                op: "paint";
+                layerId?: components["schemas"]["PageLayerTarget"];
+                newLayer?: string;
+                points: number[][];
+                size: number;
+                /** @description Required unless erasing. */
+                color?: string;
+                erase?: boolean;
+                opacity?: number;
+                hardness?: number;
+            } & ({
+                layerId: components["schemas"]["PageLayerTarget"];
+                color: string;
+                /** @constant */
+                erase?: false;
+            } | {
+                layerId: components["schemas"]["PageLayerTarget"];
+                /** @constant */
+                erase: true;
+            } | {
+                newLayer: string;
+                color: string;
+                /** @constant */
+                erase?: false;
+            })) | {
+                /** @constant */
+                op: "replace";
+                layerId: components["schemas"]["PageLayerTarget"];
+                range: components["schemas"]["LayerCharacterRange"];
+                text: string;
+            } | {
+                /** @constant */
+                op: "style";
+                layerId: components["schemas"]["PageLayerTarget"];
+                range?: components["schemas"]["LayerCharacterRange"];
+                size?: number;
+                color?: string;
+                tracking?: number;
+                /** @enum {string} */
+                verticalOrientation?: "auto" | "combined" | "upright";
+                fauxBold?: boolean;
+                fauxItalic?: boolean;
+                underline?: boolean;
+            })[];
+        };
+        /** @description Zero-based [start,end) in Unicode code points of the current text, including line breaks. */
+        LayerCharacterRange: number[];
         PageDocumentBatchMutation: {
             baseRevision: number;
             mutations: components["schemas"]["BubbleMutation"][];
@@ -6853,6 +7113,8 @@ export interface components {
     };
     parameters: {
         PageId: components["schemas"]["Uuid"];
+        /** @description A numeric layer ID on this revision. On getPageLayers this includes native effects and isolated visual bounds for just this layer. */
+        LayerId: number;
         BubbleId: components["schemas"]["Uuid"];
         OperationId: components["schemas"]["Uuid"];
         JobId: components["schemas"]["Uuid"];
@@ -10591,7 +10853,10 @@ export interface operations {
     };
     getEditorDocument: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Return a restorable page ZIP from one read transaction, including the native project, page fields and detection mask. */
+                checkpoint?: 1;
+            };
             header?: never;
             path: {
                 page_id: components["parameters"]["PageId"];
@@ -10608,14 +10873,20 @@ export interface operations {
                 };
                 content: {
                     "application/x-photocraft": string;
+                    "application/zip": string;
                 };
             };
             404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
         };
     };
     saveEditorDocument: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Restore a page ZIP from getEditorDocument to the same page and source version. Omit snapshot in this mode. */
+                checkpoint?: 1;
+            };
             header: {
                 /** @description Stable key for this normalized command and target scope. */
                 "Idempotency-Key": components["parameters"]["IdempotencyKey"];
@@ -10629,7 +10900,10 @@ export interface operations {
             content: {
                 "multipart/form-data": {
                     baseRevision: number;
-                    /** Format: binary */
+                    /**
+                     * Format: binary
+                     * @description Native project or page checkpoint up to 128 MiB.
+                     */
                     file: string;
                     /** @description Optional JSON PageDocument accompanying an undo snapshot. Only business metadata and page defaults are restored; native layers remain authoritative for text and style. */
                     snapshot?: string;
@@ -10650,6 +10924,134 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
             423: components["responses"]["Locked"];
+        };
+    };
+    listPageLayerCommands: {
+        parameters: {
+            query?: {
+                /** @description A numeric layer ID on this revision. On getPageLayers this includes native effects and isolated visual bounds for just this layer. */
+                layerId?: components["parameters"]["LayerId"];
+            };
+            header?: never;
+            path: {
+                page_id: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Supported commands and their native parameter documentation. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayerCommands"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    getPageLayers: {
+        parameters: {
+            query?: {
+                /** @description A numeric layer ID on this revision. On getPageLayers this includes native effects and isolated visual bounds for just this layer. */
+                layerId?: components["parameters"]["LayerId"];
+            };
+            header?: never;
+            path: {
+                page_id: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Page-local layer IDs, text bubble mappings, locks and ink bounds. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageLayers"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    updatePageLayers: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                page_id: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageLayerEdits"];
+                "multipart/form-data": components["schemas"]["PageLayerImageEdits"];
+            };
+        };
+        responses: {
+            /** @description Updated page and projected bubbles. Rendering uses the normal page queue. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageDocumentMutationResponse"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+            423: components["responses"]["Locked"];
+        };
+    };
+    previewPageLayers: {
+        parameters: {
+            query?: {
+                /** @description A numeric layer ID on this revision. On getPageLayers this includes native effects and isolated visual bounds for just this layer. */
+                layerId?: components["parameters"]["LayerId"];
+                /** @description x,y,width,height in original pixels, inside the page. */
+                region?: string;
+                /** @description Export the selection as a full-resolution binary repair mask. */
+                selection?: 1;
+            };
+            header?: never;
+            path: {
+                page_id: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PageLayerEdits"] | {
+                    baseRevision: number;
+                    edits: unknown[];
+                };
+                "multipart/form-data": components["schemas"]["PageLayerImageEdits"];
+            };
+        };
+        responses: {
+            /** @description Unsaved composite. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "image/png": string;
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
         };
     };
     exportPagePsd: {

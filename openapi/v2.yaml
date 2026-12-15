@@ -2572,6 +2572,10 @@ paths:
       operationId: getEditorDocument
       parameters:
         - $ref: '#/components/parameters/PageId'
+        - name: checkpoint
+          in: query
+          description: Return a restorable page ZIP from one read transaction, including the native project, page fields and detection mask.
+          schema: {type: integer, enum: [1]}
       responses:
         '200':
           description: Native PhotoCraft document with generated text projections.
@@ -2581,13 +2585,21 @@ paths:
           content:
             application/x-photocraft:
               schema: {type: string, format: binary}
+            application/zip:
+              schema: {type: string, format: binary}
         '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '422': {$ref: '#/components/responses/ValidationError'}
     put:
       tags: [pages]
       operationId: saveEditorDocument
       parameters:
         - $ref: '#/components/parameters/PageId'
         - $ref: '#/components/parameters/IdempotencyKey'
+        - name: checkpoint
+          in: query
+          description: Restore a page ZIP from getEditorDocument to the same page and source version. Omit snapshot in this mode.
+          schema: {type: integer, enum: [1]}
       requestBody:
         required: true
         content:
@@ -2598,7 +2610,7 @@ paths:
               required: [baseRevision, file]
               properties:
                 baseRevision: {type: integer, minimum: 1}
-                file: {type: string, format: binary}
+                file: {type: string, format: binary, description: Native project or page checkpoint up to 128 MiB.}
                 snapshot:
                   type: string
                   description: Optional JSON PageDocument accompanying an undo snapshot. Only business metadata and page defaults are restored; native layers remain authoritative for text and style.
@@ -2611,6 +2623,103 @@ paths:
         '404': {$ref: '#/components/responses/NotFound'}
         '409': {$ref: '#/components/responses/Conflict'}
         '423': {$ref: '#/components/responses/Locked'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /pages/{page_id}/layer-commands:
+    get:
+      tags: [pages]
+      operationId: listPageLayerCommands
+      description: Discover the registered PhotoCraft commands enabled for scripting on this page. Availability reflects the selected layer before a batch starts.
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/LayerId'
+      responses:
+        '200':
+          description: Supported commands and their native parameter documentation.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageLayerCommands'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /pages/{page_id}/layers:
+    parameters:
+      - $ref: '#/components/parameters/PageId'
+    get:
+      tags: [pages]
+      operationId: getPageLayers
+      description: Inspect the editable canvas in top-to-bottom Layers panel order. Coordinates are original image pixels.
+      parameters:
+        - $ref: '#/components/parameters/LayerId'
+      responses:
+        '200':
+          description: Page-local layer IDs, text bubble mappings, locks and ink bounds.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageLayers'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+    patch:
+      tags: [pages]
+      operationId: updatePageLayers
+      description: Apply all layer edits in order as one revision. Reread the layers after structural changes.
+      parameters:
+        - $ref: '#/components/parameters/IdempotencyKey'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: '#/components/schemas/PageLayerEdits'}
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/PageLayerImageEdits'}
+      responses:
+        '200':
+          description: Updated page and projected bubbles. Rendering uses the normal page queue.
+          content:
+            application/json:
+              schema: {$ref: '#/components/schemas/PageDocumentMutationResponse'}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
+        '423': {$ref: '#/components/responses/Locked'}
+        '422': {$ref: '#/components/responses/ValidationError'}
+  /pages/{page_id}/layers/preview:
+    post:
+      tags: [pages]
+      operationId: previewPageLayers
+      x-command-mode: transient
+      description: Preview at original resolution without saving. Empty edits inspect the current page. Use layerId to isolate a layer or group with its effects. Selection output cannot be cropped or isolated.
+      parameters:
+        - $ref: '#/components/parameters/PageId'
+        - $ref: '#/components/parameters/LayerId'
+        - name: region
+          in: query
+          description: "x,y,width,height in original pixels, inside the page."
+          schema: {type: string, pattern: '^[0-9]+,[0-9]+,[0-9]+,[0-9]+$'}
+        - name: selection
+          in: query
+          description: Export the selection as a full-resolution binary repair mask.
+          schema: {type: integer, const: 1}
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              oneOf:
+                - $ref: '#/components/schemas/PageLayerEdits'
+                - type: object
+                  additionalProperties: false
+                  required: [baseRevision, edits]
+                  properties:
+                    baseRevision: {type: integer, minimum: 1}
+                    edits: {type: array, maxItems: 0, items: {}}
+          multipart/form-data:
+            schema: {$ref: '#/components/schemas/PageLayerImageEdits'}
+      responses:
+        '200':
+          description: Unsaved composite.
+          content:
+            image/png:
+              schema: {type: string, format: binary}
+        '404': {$ref: '#/components/responses/NotFound'}
+        '409': {$ref: '#/components/responses/Conflict'}
         '422': {$ref: '#/components/responses/ValidationError'}
   /pages/{page_id}/export.psd:
     get:
@@ -2955,6 +3064,7 @@ paths:
     get:
       tags: [content]
       operationId: getTranslationBootstrap
+      description: Supply bookId and chapterId together for a library chapter. Omit both for the quick workspace.
       parameters:
         - name: bookId
           in: query
@@ -5480,6 +5590,11 @@ components:
       required: true
       schema:
         $ref: "#/components/schemas/Uuid"
+    LayerId:
+      name: layerId
+      in: query
+      description: A numeric layer ID on this revision. On getPageLayers this includes native effects and isolated visual bounds for just this layer.
+      schema: {type: integer, minimum: 1}
     BubbleId:
       name: bubble_id
       in: path
@@ -7694,6 +7809,280 @@ components:
           minLength: 1
         bubbleId:
           $ref: "#/components/schemas/Uuid"
+    PageLayerCommands:
+      type: object
+      additionalProperties: false
+      required: [pageId, documentRevision, commands]
+      properties:
+        pageId: {$ref: "#/components/schemas/Uuid"}
+        documentRevision: {type: integer, minimum: 1}
+        commands:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [command, label, scope, params, enabled, disabledReason]
+            properties:
+              command: {type: string}
+              label: {type: string}
+              scope: {type: string, enum: [canvas, create, layer, text, pixel, shape]}
+              params: {type: string}
+              enabled: {type: boolean}
+              disabledReason: {type: [string, "null"]}
+    PageLayers:
+      type: object
+      additionalProperties: false
+      required: [pageId, documentRevision, width, height, layers]
+      properties:
+        pageId: {$ref: "#/components/schemas/Uuid"}
+        documentRevision: {type: integer, minimum: 1}
+        width: {type: integer, minimum: 1}
+        height: {type: integer, minimum: 1}
+        layers:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [id, name, kind, parent, depth, visible, bounds, background, bubbleId, opacity, fill, blend, clipped, locks, hasMask, maskEnabled, hasVectorMask, effectsEnabled, effects]
+            properties:
+              id: {type: integer, minimum: 1}
+              name: {type: string}
+              kind: {type: string, description: "Pixel, Type, Group, Shape, Smart Object, Fill or Adjustment."}
+              parent: {type: [integer, "null"]}
+              depth: {type: integer, minimum: 0}
+              visible: {type: boolean}
+              bounds:
+                description: "Ink bounds [x,y,width,height] or null for empty content. Bubble coords use [x1,y1,x2,y2]."
+                type: [array, "null"]
+                minItems: 4
+                maxItems: 4
+                items: {type: integer}
+              background: {type: boolean, description: "The repair background may only be hidden, shown or duplicated."}
+              bubbleId: {type: [string, "null"], format: uuid}
+              opacity: {type: number}
+              fill: {type: number}
+              blend: {type: string}
+              clipped: {type: boolean}
+              locks:
+                type: object
+                additionalProperties: {type: boolean}
+              hasMask: {type: boolean}
+              maskEnabled: {type: [boolean, "null"]}
+              hasVectorMask: {type: boolean}
+              effectsEnabled: {type: boolean}
+              shape: {type: object, additionalProperties: true, description: Native shape.info with vector path and paint settings when inspecting a single shape.}
+              transform: {type: array, minItems: 6, maxItems: 6, items: {type: number}}
+              warp: {type: [object, "null"], additionalProperties: true}
+              visualBounds:
+                description: "Isolated alpha bounds [x,y,width,height] with effects inside the canvas. Available when querying one layer, null if empty."
+                type: [array, "null"]
+                minItems: 4
+                maxItems: 4
+                items: {type: integer}
+              effects:
+                type: array
+                items:
+                  type: object
+                  additionalProperties: false
+                  required: [index, kind, enabled]
+                  properties:
+                    index: {type: integer, minimum: 0}
+                    kind: {type: string}
+                    enabled: {type: boolean}
+                    settings: {type: object, additionalProperties: true, description: Native snapshot for inspection only. Patch with command parameters.}
+    PageLayerTarget:
+      description: Use a page-local ID or "last" for the most recently created layer in this batch.
+      oneOf:
+        - {type: integer, minimum: 1}
+        - {type: string, const: last}
+    PageLayerImageEdits:
+      type: object
+      additionalProperties: false
+      required: [baseRevision, edits, image]
+      properties:
+        baseRevision: {type: integer, minimum: 1}
+        edits: {type: string, description: JSON array from PageLayerEdits with at least one place edit.}
+        image: {type: string, format: binary, description: One PNG/JPEG/WebP up to 128 MiB for all place edits. EXIF orientation is applied.}
+    PageLayerEdits:
+      type: object
+      additionalProperties: false
+      required: [baseRevision, edits]
+      properties:
+        baseRevision: {type: integer, minimum: 1}
+        edits:
+          type: array
+          minItems: 1
+          maxItems: 64
+          description: Use page-local IDs from getPageLayers. Each edit sees earlier edits. Use original pixels even on upscaled pages.
+          items:
+            oneOf:
+              - type: object
+                additionalProperties: false
+                required: [op, command]
+                description: See listPageLayerCommands. Supply layerId for layer, text, pixel or shape commands only. Target and file paths cannot be set inside params. Select a typeface by fontId.
+                properties:
+                  op: {const: command}
+                  command: {type: string, minLength: 1}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  params: {type: object, additionalProperties: true}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId, index, kind, params]
+                description: Patch one existing effect at its zero-based index using native parameters in pixels. Other settings and effects are retained.
+                properties:
+                  op: {const: effect}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  index: {type: integer, minimum: 0}
+                  kind: {type: string, minLength: 1}
+                  params: {type: object, minProperties: 1, additionalProperties: true}
+              - type: object
+                additionalProperties: false
+                required: [op]
+                description: Place the multipart image as an embedded layer at an optional center and percent scale.
+                properties:
+                  op: {const: place}
+                  name: {type: string, minLength: 1}
+                  center: {type: array, minItems: 2, maxItems: 2, items: {type: number, minimum: 0}}
+                  scale: {type: number, minimum: 1, maximum: 400}
+              - type: object
+                additionalProperties: false
+                required: [op, name]
+                properties:
+                  op: {const: create}
+                  name: {type: string, minLength: 1}
+                  kind: {type: string, enum: [raster, group], default: raster}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId]
+                minProperties: 3
+                properties:
+                  op: {const: set}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  name: {type: string, minLength: 1}
+                  visible: {type: boolean}
+                  opacity: {type: number, minimum: 0, maximum: 1}
+                  fill: {type: number, minimum: 0, maximum: 1}
+                  blend: {type: string, minLength: 1}
+                  clipped: {type: boolean}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId, dx, dy]
+                properties:
+                  op: {const: move}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  dx: {type: integer, description: Signed horizontal pixels up to the page width.}
+                  dy: {type: integer, description: Signed vertical pixels up to the page height.}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId]
+                minProperties: 3
+                description: "Scale and rotate about the center, or use a six-number affine matrix, or four destination corners clockwise from top left. For perspective on text, asSmartCopy hides the original and creates an independent smart copy."
+                oneOf:
+                  - required: [matrix]
+                    maxProperties: 3
+                  - required: [quad]
+                    not: {anyOf: [{required: [matrix]}, {required: [scaleX]}, {required: [scaleY]}, {required: [rotate]}]}
+                  - not: {anyOf: [{required: [matrix]}, {required: [quad]}, {required: [asSmartCopy]}]}
+                properties:
+                  op: {const: transform}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  scaleX: {type: number, minimum: 1, maximum: 400}
+                  scaleY: {type: number, minimum: 1, maximum: 400}
+                  rotate: {type: number, minimum: -360, maximum: 360}
+                  matrix: {type: array, minItems: 6, maxItems: 6, items: {type: number}}
+                  quad:
+                    type: array
+                    minItems: 4
+                    maxItems: 4
+                    items: {type: array, minItems: 2, maxItems: 2, items: {type: number, minimum: 0}}
+                  asSmartCopy: {type: boolean, const: true}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId, target, position]
+                properties:
+                  op: {const: reorder}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  target: {$ref: "#/components/schemas/PageLayerTarget"}
+                  position: {type: string, enum: [above, below, into]}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId]
+                properties:
+                  op: {const: duplicate}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  name: {type: string, minLength: 1}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId]
+                properties:
+                  op: {const: delete}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+              - type: object
+                additionalProperties: false
+                description: Paint on a named new layer or an existing Pixel layer. Erasing requires an existing layer.
+                required: [op, points, size]
+                oneOf:
+                  - required: [layerId, color]
+                    properties:
+                      layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                      color: {type: string}
+                      erase: {const: false}
+                  - required: [layerId, erase]
+                    properties:
+                      layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                      erase: {const: true}
+                  - required: [newLayer, color]
+                    properties:
+                      newLayer: {type: string, minLength: 1}
+                      color: {type: string}
+                      erase: {const: false}
+                not: {required: [newLayer, layerId]}
+                properties:
+                  op: {const: paint}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  newLayer: {type: string, minLength: 1}
+                  points:
+                    type: array
+                    minItems: 1
+                    maxItems: 1024
+                    items: {type: array, minItems: 2, maxItems: 2, items: {type: number, minimum: 0}}
+                  size: {type: number, minimum: 0.5, maximum: 512}
+                  color: {type: string, pattern: "^#[0-9A-Fa-f]{6}$", description: Required unless erasing.}
+                  erase: {type: boolean}
+                  opacity: {type: number, minimum: 0, maximum: 1}
+                  hardness: {type: number, minimum: 0, maximum: 1}
+              - type: object
+                additionalProperties: false
+                description: Replace a Type layer range, preserving surrounding formatting. Equal offsets insert text.
+                required: [op, layerId, range, text]
+                properties:
+                  op: {const: replace}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  range: {$ref: "#/components/schemas/LayerCharacterRange"}
+                  text: {type: string}
+              - type: object
+                additionalProperties: false
+                required: [op, layerId]
+                description: Apply one or more type properties to a non-empty range or the whole text if omitted.
+                minProperties: 3
+                not: {required: [range], maxProperties: 3}
+                properties:
+                  op: {const: style}
+                  layerId: {$ref: "#/components/schemas/PageLayerTarget"}
+                  range: {$ref: "#/components/schemas/LayerCharacterRange"}
+                  size: {type: number, minimum: 1, maximum: 1296}
+                  color: {type: string, pattern: "^#[0-9A-Fa-f]{6}$"}
+                  tracking: {type: integer, minimum: -1000, maximum: 10000}
+                  verticalOrientation: {type: string, enum: [auto, combined, upright]}
+                  fauxBold: {type: boolean}
+                  fauxItalic: {type: boolean}
+                  underline: {type: boolean}
+    LayerCharacterRange:
+      description: "Zero-based [start,end) in Unicode code points of the current text, including line breaks."
+      type: array
+      minItems: 2
+      maxItems: 2
+      items: {type: integer, minimum: 0}
     PageDocumentBatchMutation:
       type: object
       additionalProperties: false

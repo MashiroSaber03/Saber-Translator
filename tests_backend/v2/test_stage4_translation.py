@@ -1169,6 +1169,12 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
 
         output = client.get(f"/api/v2/pages/{page}").get_json()
         assert output["isImageTranslation"] is True and output["renderStatus"] == "ready"
+        layers = f"/api/v2/pages/{page}/layers"
+        edit = {"baseRevision": output["documentRevision"], "edits": [{"op": "create", "name": "review"}]}
+        assert client.get(layers).status_code == 422
+        assert client.post(layers + "/preview", json=edit).status_code == 422
+        assert client.patch(layers, json=edit, headers={"Idempotency-Key": "no-flat-layer-edit"}).status_code == 422
+        assert client.get(f"/api/v2/pages/{page}").get_json() == output
         assert output["sourceUrl"] == before["sourceUrl"] and output["cleanUrl"] == before["cleanUrl"]
         assert content.get_page_document(page)["bubbles"] == bubbles_before
         assert content.get_page_summary(other_page)["translatedUrl"] is None

@@ -867,6 +867,21 @@ def test_page_document_cannot_reference_another_users_uploaded_font(
     assert foreign_font.status_code == 404
     assert foreign_font.get_json()["error"]["message"] == "font not found"
 
+    # Opening the editor and requesting a preview obey the same page ownership as saving.
+    page_url = f"/api/v2/pages/{page_id}"
+    for suffix in ("layers", "layer-commands"):
+        assert alice_client.get(f"{page_url}/{suffix}", base_url=PUBLIC_BASE).status_code == 404
+    assert alice_client.post(
+        f"{page_url}/layers/preview", base_url=PUBLIC_BASE,
+        headers={"X-CSRF-Token": alice_csrf}, json={"baseRevision": 1, "edits": []},
+    ).status_code == 404
+    assert bob_client.patch(
+        f"{page_url}/layers", base_url=PUBLIC_BASE,
+        headers={"Idempotency-Key": "bob-private-typeface", "X-CSRF-Token": bob_csrf},
+        json={"baseRevision": 1, "edits": [{"op": "command", "command": "type.create",
+              "params": {"x": 1, "y": 1, "text": "A", "fontId": alice_font_id}}]},
+    ).status_code == 422
+
 
 def test_invite_registration_is_single_use_and_returns_recovery_codes(
     public_platform,
@@ -1033,6 +1048,12 @@ def test_admin_can_control_public_user_features_and_admin_is_unrestricted(
     ).get_json()["publicUserPolicy"] == policy
 
     blocked_requests = (
+        alice_client.get(f"/api/v2/pages/{page_id}/layer-commands", base_url=PUBLIC_BASE),
+        alice_client.get(f"/api/v2/pages/{page_id}/layers", base_url=PUBLIC_BASE),
+        alice_client.post(
+            f"/api/v2/pages/{page_id}/layers/preview", base_url=PUBLIC_BASE,
+            headers={"X-CSRF-Token": alice_csrf}, json={"baseRevision": 1, "edits": []},
+        ),
         alice_client.get(
             f"/api/v2/chapters/{chapter_id}/text-export",
             base_url=PUBLIC_BASE,

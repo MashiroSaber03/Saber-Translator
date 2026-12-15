@@ -32,6 +32,7 @@ from src.backend_v2.content.repository import (
     ContentRepository,
     IdempotencyConflict,
 )
+from src.backend_v2.editing.checkpoint import EDITOR_UPLOAD_LIMIT, PageCheckpoint
 from src.backend_v2.storage.assets import AssetStorageService
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.platform_repositories import (
@@ -354,11 +355,102 @@ def create_content_blueprint(
 
         public_access.require_feature("editMode")
         with read_transaction(engine) as connection:
-            revision = repository._page_document_revision(connection, page_id)
-            payload = NativeEditor(repository.storage).read_document(connection, page_id)
-        response = Response(payload, mimetype="application/x-photocraft")
+            if request.args.get("checkpoint") == "1":
+                checkpoint = repository.page_checkpoint(connection, page_id)
+                revision = checkpoint.document["documentRevision"]
+                response = Response(checkpoint.encode(), mimetype="application/zip")
+            else:
+                revision = repository._page_document_revision(connection, page_id)
+                payload = NativeEditor(repository.storage).read_document(connection, page_id)
+                response = Response(payload, mimetype="application/x-photocraft")
         response.headers["X-Document-Revision"] = str(revision)
         response.headers["Cache-Control"] = "no-store"
+        return response
+
+    def query_layer_id() -> int | None:
+        if "layerId" in request.args:
+            return _integer_value(request.args["layerId"], "layerId", minimum=1)
+        return None
+
+    def inspect_page(page_id: str, *, commands: bool):
+        from src.backend_v2.editing.native import NativeEditor
+
+        public_access.require_feature("editMode")
+        with read_transaction(engine) as connection:
+            revision = repository._page_document_revision(connection, page_id)
+            page = NativeEditor(storage).prepare(connection, page_id, layer_id=query_layer_id(),
+                                                 inspect_layers=not commands, inspect_commands=commands)
+        return revision, page
+
+    @blueprint.get("/pages/<page_id>/layer-commands")
+    def list_page_layer_commands(page_id: str) -> Response:
+        revision, page = inspect_page(page_id, commands=True)
+        return jsonify(pageId=page_id, documentRevision=revision, commands=page.commands)
+
+    @blueprint.get("/pages/<page_id>/layers")
+    def get_page_layers(page_id: str) -> Response:
+        revision, page = inspect_page(page_id, commands=False)
+        return jsonify(pageId=page_id, documentRevision=revision, width=page.width, height=page.height, layers=page.layers)
+
+    def read_editor_upload(field: str) -> bytes:
+        upload = request.files.get(field)
+        if upload is None:
+            raise ValueError(f"{field} is required")
+        payload = upload.stream.read(EDITOR_UPLOAD_LIMIT + 1)
+        if not payload or len(payload) > EDITOR_UPLOAD_LIMIT:
+            raise ValueError("编辑文件为空或超过 128 MiB")
+        return payload
+
+    def layer_edit_request():
+        public_access.require_feature("editMode")
+        keys = {"baseRevision", "edits"}
+        if request.mimetype == "multipart/form-data":
+            _validate_multipart_fields(allowed_form_keys=keys, allowed_file_keys={"image"})
+            image = read_editor_upload("image")
+            revision = _integer_value(request.form.get("baseRevision"), "baseRevision", minimum=1)
+            edits = json.loads(request.form.get("edits", "null"))
+        else:
+            body = _json_body(allowed_keys=keys)
+            image = None
+            revision = _required_integer(body, "baseRevision", minimum=1)
+            edits = body.get("edits")
+        if not isinstance(edits, list):
+            raise ValueError("edits must be an array")
+        return revision, edits, image
+
+    @blueprint.post("/pages/<page_id>/layers/preview")
+    def preview_page_layers(page_id: str) -> Response:
+        from src.backend_v2.editing.native import NativeEditor
+
+        revision, edits, image = layer_edit_request()
+        view = {}
+        if (layer := query_layer_id()) is not None:
+            view["layerId"] = layer
+        if "region" in request.args:
+            view["region"] = [_integer_value(n, "region", minimum=0) for n in request.args["region"].split(",")]
+        if "selection" in request.args:
+            if view or request.args["selection"] != "1":
+                raise ValueError("selection=1 exports the whole selection mask without region or layerId")
+            view["selection"] = True
+        with read_transaction(engine) as connection:
+            page = repository._editing_state(connection, page_id)
+            if page["document_revision"] != revision:
+                raise ContentConflict("page document revision changed")
+            if page["render_status"] in ("awaiting_repair", "repair_failed"):
+                raise ContentConflict("请先完成底图修复或恢复页面备份")
+            preview = NativeEditor(storage).prepare(connection, page_id, layer_edits=edits, layer_image=image,
+                                                    render=True, reuse_upscale=False, preview_view=view)
+        return Response(preview.translated, mimetype="image/png", headers={"Cache-Control": "no-store"})
+
+    @blueprint.patch("/pages/<page_id>/layers")
+    def update_page_layers(page_id: str) -> Response:
+        revision, edits, image = layer_edit_request()
+        result, replayed = repository.mutate_page_document(
+            page_id=page_id, base_revision=revision, mutations=[], layer_edits=edits, layer_image=image,
+            idempotency_key=_require_idempotency_key(),
+        )
+        response = jsonify(result)
+        response.headers["Idempotency-Replayed"] = "true" if replayed else "false"
         return response
 
     @blueprint.get("/editor/fonts")
@@ -455,20 +547,20 @@ def create_content_blueprint(
     def save_editor_document(page_id: str) -> Response:
         public_access.require_feature("editMode")
         _validate_multipart_fields(allowed_form_keys={"baseRevision", "snapshot"}, allowed_file_keys={"file"})
-        upload = request.files.get("file")
-        if upload is None:
-            raise ValueError("editor document is required")
-        payload = upload.stream.read(128 * 1024 * 1024 + 1)
-        if not payload or len(payload) > 128 * 1024 * 1024:
-            raise ValueError("编辑文档为空或超过 128 MiB")
+        payload = read_editor_upload("file")
         snapshot = json.loads(request.form["snapshot"]) if "snapshot" in request.form else None
         if snapshot is not None and not isinstance(snapshot, dict):
             raise ValueError("snapshot must be an object")
+        checkpoint = None
+        if request.args.get("checkpoint") == "1":
+            if snapshot is not None:
+                raise ValueError("恢复页面备份时不能另传快照")
+            checkpoint = PageCheckpoint.decode(payload)
         result, replayed = repository.mutate_page_document(
             page_id=page_id,
             base_revision=_integer_value(request.form.get("baseRevision"), "baseRevision", minimum=1),
-            mutations=[], editor_document=payload, idempotency_key=_require_idempotency_key(),
-            editor_metadata=snapshot,
+            mutations=[], editor_document=payload if checkpoint is None else None,
+            idempotency_key=_require_idempotency_key(), editor_metadata=snapshot, checkpoint=checkpoint,
         )
         response = jsonify(result)
         response.headers["Idempotency-Replayed"] = "true" if replayed else "false"

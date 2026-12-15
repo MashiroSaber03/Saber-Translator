@@ -714,6 +714,13 @@ def test_native_routes_keep_public_ownership_and_csrf_checks(public_platform):
     loaded = alice.get(f'/api/v2/pages/{page}/editor-document', base_url=PUBLIC_BASE)
     assert loaded.status_code == 200
     assert bob.get(f'/api/v2/pages/{page}/editor-document', base_url=PUBLIC_BASE).status_code == 404
+    layers = f'/api/v2/pages/{page}/layers'
+    body = {'baseRevision': 1, 'edits': [{'op': 'create', 'name': 'Review'}]}
+    assert bob.get(layers, base_url=PUBLIC_BASE).status_code == 404
+    assert bob.post(layers + '/preview', base_url=PUBLIC_BASE, json=body, headers={'X-CSRF-Token': csrf}).status_code == 404
+    assert bob.patch(layers, base_url=PUBLIC_BASE, json=body,
+                     headers={'X-CSRF-Token': csrf, 'Idempotency-Key': 'unauthorized'}).status_code == 404
+    assert alice.patch(layers, base_url=PUBLIC_BASE, json=body, headers={'Idempotency-Key': 'no-csrf'}).status_code == 403
     denied = bob.put(f'/api/v2/pages/{page}/editor-document', base_url=PUBLIC_BASE,
         headers={'X-CSRF-Token': csrf, 'Idempotency-Key': 'not-owned'},
         data={'baseRevision': '1', 'file': (BytesIO(loaded.data), 'page.pcraft')})
@@ -760,6 +767,274 @@ def _text_page(platform):
         result = NativeEditor(storage).prepare(conn, page)
         fonts = NativeEditor(storage).font_files(conn)
     return page, saved['document'], result, fonts
+
+
+def test_layer_commands_only_load_used_fonts(tmp_path):
+    source = tmp_path / 'source.png'
+    source.write_bytes(_image_bytes((160, 160)))
+    font = Path(__file__).resolve().parents[2] / 'src/backend_v2/resources/fonts/simhei.ttf'
+    result = NativeEditor.invoke(dict(pageId='layers', source=str(source), inspectLayers=True,
+        fonts=[dict(id='main', path=str(font), names=['simhei']),
+               dict(id='unused', path=str(tmp_path / 'absent.ttf'), names=['unused face'])],
+        bubbles=[dict(bubbleId='word', fontId='main', payload=_bubble_fields(translatedText='漫画'))],
+        commands=[dict(id='layer.new.layer', params={'name': 'ink'})]))
+    assert result['bubbles'][0]['fontId'] == 'main'
+    assert any(layer['name'] == 'ink' for layer in result['layers'])
+
+
+def test_layer_first_edit_does_not_require_translated_text(content_platform):
+    _, engine, repository, storage, *_ = content_platform
+    page = import_page(content_platform)
+    native = NativeEditor(storage)
+    paint = [{'op': 'paint', 'newLayer': '补线', 'points': [[10, 80], [60, 80]], 'size': 5, 'color': '#abcdef'}]
+    with engine.connect() as conn:
+        background, = native.prepare(conn, page, inspect_layers=True).layers
+        assert background['background'] and background['bubbleId'] is None
+        preview = native.prepare(conn, page, render=True, layer_edits=paint)
+        assert conn.execute(select(page_assets.c.role).where(page_assets.c.page_id == page,
+            page_assets.c.role.in_(['translated', 'editor_document', 'clean']))).first() is None
+    saved, _ = repository.mutate_page_document(page_id=page, base_revision=1, mutations=[],
+                                               layer_edits=paint, idempotency_key='ink')
+    assert saved['document']['bubbles'] == []
+    assert saved['document']['renderStatus'] == 'stale'
+    with engine.connect() as conn:
+        rendered = native.prepare(conn, page, render=True)
+        assert rendered.translated == preview.translated
+        assert rendered.clean is not None
+
+
+@pytest.fixture
+def layer_page(content_platform):
+    root, engine, *_ = content_platform
+    page, document, _, _ = _text_page(content_platform)
+    app = create_api_app(ApiSettings(data_root=root, engine=engine,
+        identity=RuntimeIdentity(epoch_id='layer-http', epoch_token='test', test_mode=True)))
+    try:
+        yield app.test_client(), page, document
+    finally:
+        app.extensions['saber_v2_runtime'].close()
+
+
+def test_checkpoint_restores_detection_and_can_recover_failed_repair(layer_page, content_platform, monkeypatch):
+    from src.backend_v2.editing import checkpoint
+
+    client, _, _ = layer_page
+    _, engine, repo, storage, *_ = content_platform
+    page = import_page(content_platform)
+    url = f'/api/v2/pages/{page}/editor-document?checkpoint=1'
+
+    def restore(data, revision, key):
+        return client.put(url, headers={'Idempotency-Key': key},
+                          data={'baseRevision': str(revision), 'file': (BytesIO(data), 'before.zip')})
+
+    before = client.get(url)
+    assert before.status_code == 200 and before.mimetype == 'application/zip'
+    assert before.headers['X-Document-Revision'] == '1'
+    repo.mutate_page_document(page_id=page, base_revision=1, idempotency_key='detect',
+        mutations=[dict(op='create', clientMutationId='text', fields=_bubble_fields(originalText='初见'))])
+    mask = BytesIO()
+    Image.new('L', (200, 200), 255).save(mask, 'PNG')
+    with engine.begin() as conn:
+        asset = storage.publish_bytes(mask.getvalue(), extension='png', mime_type='image/png', width=200, height=200, connection=conn)
+        conn.execute(insert(page_assets).values(page_id=page, role='text_mask', asset_id=asset.id,
+                                                input_source_revision=1, input_document_revision=2))
+    detected = client.get(url)
+    assert checkpoint.PageCheckpoint.decode(detected.data).text_mask == mask.getvalue()
+    with engine.begin() as conn:
+        conn.execute(update(pages).where(pages.c.id == page).values(render_status='awaiting_repair'))
+    assert client.get(url).status_code == 409
+    assert client.post(f'/api/v2/pages/{page}/layers/preview', json={'baseRevision': 2, 'edits': []}).status_code == 409
+    assert restore(before.data, 2, 'pending').status_code == 409
+    with engine.begin() as conn:
+        conn.execute(update(pages).where(pages.c.id == page).values(render_status='repair_failed'))
+    assert client.patch(f'/api/v2/pages/{page}/layers', headers={'Idempotency-Key': 'blocked'},
+        json={'baseRevision': 2, 'edits': [{'op': 'create', 'name': '待修复'}]}).status_code == 409
+    assert restore(before.data, 1, 'stale').status_code == 409
+    undone = restore(before.data, 2, 'undo').get_json()['document']
+    assert undone['documentRevision'] == 3 and undone['renderStatus'] == 'stale'
+    assert not undone['bubbles'] and not undone['isManuallyAnnotated']
+    assert repo.get_page_summary(page)['detectionState'] == 'unprocessed'
+    assert checkpoint.PageCheckpoint.decode(client.get(url).data).text_mask is None
+    assert restore(before.data, 2, 'undo').headers['Idempotency-Replayed'] == 'true'
+    assert restore(detected.data, 3, 'redo').status_code == 200
+    restored = checkpoint.PageCheckpoint.decode(client.get(url).data)
+    assert restored.detection_state == 'processed' and restored.text_mask == mask.getvalue()
+    assert restored.document['bubbles'][0]['payload']['originalText'] == '初见'
+    assert restore(b'bad data', 4, 'invalid').status_code == 422
+    with engine.begin() as conn:
+        conn.execute(update(pages).where(pages.c.id == page).values(source_revision=2))
+    assert restore(before.data, 4, 'wrong-source').status_code == 409
+    monkeypatch.setattr(checkpoint, 'EDITOR_UPLOAD_LIMIT', 512)
+    assert client.get(url).status_code == 422
+
+
+@pytest.mark.parametrize('change', ['project', 'flat'])
+def test_layer_commit_rechecks_project_and_flat_image_at_same_revision(layer_page, content_platform, monkeypatch, change):
+    from src.backend_v2.storage.database import immediate_transaction
+
+    client, page, doc = layer_page
+    _, engine, repo, storage, *_ = content_platform
+    revision = doc['documentRevision']
+    prefix = f'/api/v2/pages/{page}'
+    url = prefix + '/editor-document?checkpoint=1'
+    backup = client.get(url).data
+    prepare = NativeEditor.prepare
+    with engine.connect() as conn:
+        fresh = prepare(NativeEditor(storage), conn, page, background=_image_bytes((200, 200), color=(245, 190, 70)))
+
+    def concurrent_publish(*args, **kwargs):
+        result = prepare(*args, **kwargs)
+        with immediate_transaction(engine) as writer:
+            if change == 'project':
+                NativeEditor(storage).publish(writer, page, revision, fresh)
+            else:
+                source = writer.scalar(select(page_assets.c.asset_id).where(page_assets.c.page_id == page, page_assets.c.role == 'source'))
+                writer.execute(insert(page_assets).values(page_id=page, role='translated', asset_id=source,
+                                                          parent_asset_id=source, input_source_revision=1))
+        return result
+
+    monkeypatch.setattr(NativeEditor, 'prepare', concurrent_publish)
+    if change == 'project':
+        response = client.patch(prefix + '/layers', headers={'Idempotency-Key': 'edit'},
+            json={'baseRevision': revision, 'edits': [{'op': 'create', 'name': '新建'}]})
+        assert response.status_code == 409
+        assert _project_asset(content_platform, page)[1] == fresh.document
+    else:
+        response = client.put(url, headers={'Idempotency-Key': 'restore'},
+            data={'baseRevision': str(revision), 'file': (BytesIO(backup), 'undo.zip')})
+        assert response.status_code == 422
+        assert repo.get_page_summary(page)['isImageTranslation']
+        assert client.get(url).status_code == 422
+    assert repo.get_page_document(page)['documentRevision'] == revision
+
+
+def test_layer_preview_commit_and_ordinary_edit_round_trip(layer_page, content_platform):
+    client, page, document = layer_page
+    prefix = f'/api/v2/pages/{page}'
+    url = prefix + '/layers'
+    initial = client.get(url).get_json()
+    assert initial['width'] == initial['height'] == 200
+    text, background = initial['layers']
+    assert background['background'] and background['kind'] == 'Pixel' and background['locks']['position']
+    bubble = document['bubbles'][0]
+    assert text['kind'] == 'Type' and text['bubbleId'] == bubble['bubbleId'] and text['bounds']
+    assert initial['documentRevision'] == document['documentRevision']
+    layer = text['id']
+    body = {'baseRevision': initial['documentRevision'], 'edits': [
+        {'op': 'move', 'layerId': layer, 'dx': 3, 'dy': -4},
+        {'op': 'replace', 'layerId': layer, 'range': [1, 3], 'text': '甲\n乙'},
+        {'op': 'style', 'layerId': layer, 'range': [3, 4], 'color': '#d03040', 'size': 29},
+        {'op': 'set', 'layerId': layer, 'name': '跨行', 'opacity': 0.75},
+        {'op': 'paint', 'newLayer': '标记', 'points': [[5, 8], [70, 8]], 'color': '#ff0000', 'size': 6, 'hardness': 1},
+    ]}
+    before = _project_asset(content_platform, page)
+    preview = client.post(url + '/preview', json=body)
+    assert preview.status_code == 200, preview.get_json()
+    with Image.open(BytesIO(preview.data)) as image:
+        assert image.size == (200, 200)
+        assert image.convert('RGB').getpixel((36, 8)) == (255, 0, 0)
+    assert _project_asset(content_platform, page) == before
+    assert client.get(prefix + '/document').get_json() == document
+    headers = {'Idempotency-Key': 'review'}
+    saved = client.patch(url, json=body, headers=headers)
+    assert saved.status_code == 200, saved.get_json()
+    changed = saved.get_json()['document']
+    assert changed['documentRevision'] == initial['documentRevision'] + 1
+    assert changed['renderStatus'] == 'stale' and changed['isManuallyAnnotated']
+    assert client.get(prefix + '/document').get_json() == changed
+    new = changed['bubbles'][0]
+    assert new['bubbleId'] == bubble['bubbleId']
+    assert new['payload']['coords'] == [13, 6, 193, 186]
+    assert new['payload']['translatedText'] == 'A甲\n乙D'
+    assert new['payload']['originalText'] == bubble['payload']['originalText']
+    runs = new['payload']['richText']['runs']
+    assert any(r['len'] == 3 and r['style']['size_pt'] == 29 for r in runs)
+    again = client.patch(url, json=body, headers=headers)
+    assert again.headers['Idempotency-Replayed'] == 'true' and again.get_json() == saved.get_json()
+    assert client.patch(url, json=body, headers={'Idempotency-Key': 'stale'}).status_code == 409
+    assert client.post(url + '/preview', json=body).status_code == 409
+    assert client.patch(url, json={**body, 'edits': body['edits'][1:]}, headers=headers).status_code == 409
+    layers = client.get(url).get_json()['layers']
+    assert len(layers) == 3
+    assert any(item['name'] == '跨行' and item['opacity'] == 0.75 for item in layers)
+    with content_platform[1].connect() as conn:
+        result = NativeEditor(content_platform[3]).prepare(conn, page, render=True)
+    with Image.open(BytesIO(result.translated)) as rendered, Image.open(BytesIO(preview.data)) as image:
+        assert rendered.tobytes() == image.tobytes()
+    ordinary = client.patch(prefix + '/document', headers={'Idempotency-Key': 'ordinary'},
+        json={'baseRevision': changed['documentRevision'], 'mutations': [
+            {'op': 'patch', 'clientMutationId': 'color', 'bubbleId': bubble['bubbleId'], 'fields': {'strokeWidth': 2}}]})
+    assert ordinary.status_code == 200, ordinary.get_json()
+    assert ordinary.get_json()['document']['bubbles'][0]['payload']['richText']['runs'] == runs
+    assert any(item['name'] == '标记' for item in client.get(url).get_json()['layers'])
+    assert client.get(prefix + '/export.psd').data.startswith(b'8BPS')
+
+
+def test_layer_transform_stack_group_and_erase(layer_page, content_platform):
+    client, page, document = layer_page
+    url = f'/api/v2/pages/{page}/layers'
+
+    def composite():
+        with content_platform[1].connect() as conn:
+            result = NativeEditor(content_platform[3]).prepare(conn, page, render=True)
+        with Image.open(BytesIO(result.translated)) as image:
+            return image.convert('RGB')
+
+    def edit(*actions):
+        resp = client.patch(url, headers={'Idempotency-Key': str(uuid.uuid4())},
+                            json={'baseRevision': current['documentRevision'], 'edits': actions})
+        assert resp.status_code == 200, resp.get_json()
+        current.update(client.get(url).get_json())
+        return {item['name']: item for item in current['layers']}
+
+    current = client.get(url).get_json()
+    text_id = current['layers'][0]['id']
+    with composite() as original:
+        underlying_pixel = original.getpixel((20, 20))
+    rows = edit({'op': 'duplicate', 'layerId': text_id, 'name': '副本'},
+                {'op': 'create', 'name': '校稿', 'kind': 'group'},
+                {'op': 'paint', 'newLayer': '笔迹', 'size': 8, 'color': '#ff0000', 'points': [[20, 20], [80, 20]]})
+    copy, group, mark = (rows[name]['id'] for name in ('副本', '校稿', '笔迹'))
+    assert rows['副本']['bubbleId'] != document['bubbles'][0]['bubbleId']
+    rows = edit({'op': 'transform', 'layerId': copy, 'rotate': 8, 'scaleX': 90, 'scaleY': 90},
+                {'op': 'reorder', 'layerId': copy, 'position': 'into', 'target': group},
+                {'op': 'set', 'layerId': copy, 'visible': False, 'blend': 'multiply'},
+                {'op': 'paint', 'layerId': mark, 'erase': True, 'size': 24, 'points': [[20, 20], [37, 20]]})
+    assert not rows['副本']['visible'] and rows['副本']['parent'] == group
+    assert rows['副本']['blend'].lower() == 'multiply'
+    assert rows['笔迹']['bounds'][0] > 20
+    with composite() as image:
+        assert image.getpixel((20, 20)) == underlying_pixel
+        assert image.getpixel((65, 20)) == (255, 0, 0)
+    page_doc = client.get(f'/api/v2/pages/{page}/document').get_json()
+    duplicate = next(b for b in page_doc['bubbles'] if b['bubbleId'] == rows['副本']['bubbleId'])
+    assert abs(duplicate['payload']['rotationAngle']) == pytest.approx(8, abs=0.01)
+    rows = edit({'op': 'delete', 'layerId': copy})
+    assert '副本' not in rows
+    assert any(item['id'] == text_id for item in current['layers'])
+
+
+def test_failed_layer_batch_never_publishes_partial_changes(layer_page, content_platform):
+    client, page, document = layer_page
+    url = f'/api/v2/pages/{page}/layers'
+    text, bg = client.get(url).get_json()['layers']
+    old = _project_asset(content_platform, page)
+    first = {'op': 'set', 'layerId': text['id'], 'visible': False}
+    for bad in (
+        {'op': 'file.open', 'path': 'test'},
+        {'op': 'duplicate', 'layerId': text['id'], 'document': 'new'},
+        {'op': 'delete', 'layerId': bg['id']},
+        {'op': 'delete', 'layerId': 99999},
+        {'op': 'move', 'layerId': True, 'dx': 1, 'dy': 1},
+        {'op': 'paint', 'layerId': bg['id'], 'size': 2, 'color': '#000000', 'points': [[1, 1]]},
+        {'op': 'style', 'layerId': text['id'], 'range': [1, 8], 'size': 14},
+        {'op': 'replace', 'layerId': text['id'], 'range': [1, 5], 'text': '不可写入'},
+    ):
+        response = client.patch(url, json={'baseRevision': document['documentRevision'], 'edits': [first, bad]},
+                                headers={'Idempotency-Key': 'unchanged'})
+        assert response.status_code == 422, (bad, response.get_json())
+    assert _project_asset(content_platform, page) == old
+    assert client.get(f'/api/v2/pages/{page}/document').get_json() == document
 
 
 def _native_edit(platform, page, result, fonts, tmp_path, params):
@@ -1433,6 +1708,13 @@ def test_legacy_native_metadata_is_read_compatibly_and_converted_only_on_save(co
     before = _project_asset(content_platform, page)
     with engine.connect() as conn:
         converted = NativeEditor(storage).read_document(conn, page)
+        editor = NativeEditor(storage)
+        layers = editor.prepare(conn, page, inspect_layers=True).layers
+        assert layers[0]['bubbleId'] == document['bubbles'][0]['bubbleId']
+        preview = editor.prepare(conn, page, render=True, layer_edits=[
+            {'op': 'replace', 'layerId': layers[0]['id'], 'range': [0, 2], 'text': '修改'},
+        ])
+        assert preview.bubbles[0]['payload']['translatedText'] == '修改CD'
     assert _project_asset(content_platform, page) == before
     assert not NativeEditor._legacy_document(_manifest(converted)['document'])
     saved, _ = repository.mutate_page_document(page_id=page, base_revision=document['documentRevision'],

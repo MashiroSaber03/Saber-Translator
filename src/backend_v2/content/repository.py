@@ -28,6 +28,7 @@ from src.backend_v2.content.page_style import (
     resolve_new_page_style,
     validate_text_style_defaults,
 )
+from src.backend_v2.editing.checkpoint import PageCheckpoint
 from src.backend_v2.insight.repository import (
     mark_book_insight_derived_stale,
 )
@@ -1915,6 +1916,37 @@ class ContentRepository:
         with read_transaction(self.engine) as connection:
             return self._get_page_document(connection, page_id)
 
+    @staticmethod
+    def _editing_state(connection, page_id: str):
+        page = connection.execute(select(
+            pages.c.chapter_id, pages.c.document_revision, pages.c.rendered_revision, pages.c.render_status,
+            pages.c.default_font_id, pages.c.page_style_defaults_json, pages.c.source_revision, pages.c.detection_state,
+            select(page_assets.c.asset_id).where(
+                page_assets.c.page_id == page_id, page_assets.c.role == "editor_document",
+            ).scalar_subquery().label("project_id"),
+            exists().where(page_assets.c.page_id == page_id, is_image_translation_pointer(page_assets)).label("flat"),
+        ).where(pages.c.id == page_id)).mappings().one_or_none()
+        if page is None:
+            raise ContentNotFound("page not found")
+        return page
+
+    def page_checkpoint(self, connection, page_id: str) -> PageCheckpoint:
+        from src.backend_v2.editing.native import NativeEditor
+
+        page = self._editing_state(connection, page_id)
+        if page["flat"]:
+            raise ValueError("生图翻译成品没有可恢复的分层工程")
+        if page["render_status"] in ("awaiting_repair", "repair_failed"):
+            raise ContentConflict("请在底图修复完成后备份")
+        mask = connection.scalar(select(assets.c.relative_path).join(
+            page_assets, page_assets.c.asset_id == assets.c.id,
+        ).where(page_assets.c.page_id == page_id, page_assets.c.role == "text_mask"))
+        return PageCheckpoint(
+            self._get_page_document(connection, page_id), NativeEditor(self.storage).read_document(connection, page_id),
+            page["source_revision"], page["detection_state"],
+            self.storage.resolve_relative_path(mask).read_bytes() if mask else None,
+        )
+
     def mutate_page_document(
         self,
         *,
@@ -1928,11 +1960,16 @@ class ContentRepository:
         user_mask: bytes | None = None,
         editor_document: bytes | None = None,
         editor_metadata: dict[str, object] | None = None,
+        checkpoint: PageCheckpoint | None = None,
+        layer_edits: list[dict] | None = None,
+        layer_image: bytes | None = None,
         layer_style: dict[str, object] | None = None,
         reading_order: object = _MISSING,
     ) -> tuple[dict[str, object], bool]:
         from src.backend_v2.editing.native import NativeEditor, NATIVE_BUBBLE_FIELDS, time_edit
 
+        if checkpoint is not None:
+            editor_document, editor_metadata = checkpoint.project, checkpoint.document
         metadata: dict[str, dict[str, object]] = {}
         if editor_metadata is not None:
             if editor_document is None or editor_metadata.get("pageId") != page_id:
@@ -1954,7 +1991,8 @@ class ContentRepository:
             page_style_defaults_patch = editor_metadata.get("pageStyleDefaults")
             reading_order = editor_metadata.get("readingOrder")
 
-        if user_mask is not None and self.storage is None:
+        native_edit = editor_document is not None or layer_edits is not None
+        if (user_mask is not None or native_edit) and self.storage is None:
             raise ValueError("editing assets are unavailable")
         style_patch = dict(page_style_defaults_patch or {})
         propagation = list(propagate_style_fields or [])
@@ -1963,7 +2001,7 @@ class ContentRepository:
                 raise ValueError("editing assets are unavailable")
             if (
                 mutations or default_font_id is not _MISSING or style_patch or propagation
-                or user_mask is not None or editor_document is not None or reading_order is not _MISSING
+                or user_mask is not None or native_edit or reading_order is not _MISSING
             ):
                 raise ValueError("layerStyle must be submitted as a separate page mutation")
             if set(layer_style) not in ({"bubbleIds", "presetName"}, {"bubbleIds", "recipe"}):
@@ -1989,7 +2027,7 @@ class ContentRepository:
             and not style_patch
             and not propagation
             and user_mask is None
-            and editor_document is None
+            and not native_edit
             and layer_style is None
             and reading_order is _MISSING
         ):
@@ -2137,8 +2175,18 @@ class ContentRepository:
         }
         if editor_document is not None:
             request_payload["editorDocumentChecksum"] = hashlib.sha256(editor_document).hexdigest()
+        if layer_edits is not None:
+            request_payload["layerEdits"] = layer_edits
+        if layer_image is not None:
+            request_payload["layerImageChecksum"] = hashlib.sha256(layer_image).hexdigest()
         if editor_metadata is not None:
             request_payload["editorMetadata"] = metadata
+        if checkpoint is not None:
+            request_payload["checkpoint"] = {
+                "sourceRevision": checkpoint.source_revision, "detectionState": checkpoint.detection_state,
+                "manual": checkpoint.document["isManuallyAnnotated"],
+                "mask": hashlib.sha256(checkpoint.text_mask).hexdigest() if checkpoint.text_mask is not None else None,
+            }
         if user_mask is not None:
             request_payload["userMaskChecksum"] = hashlib.sha256(user_mask).hexdigest()
         if layer_style is not None:
@@ -2172,29 +2220,19 @@ class ContentRepository:
             return None
 
         def checked_page(connection):
-            page = connection.execute(
-                select(
-                    pages.c.chapter_id,
-                    pages.c.document_revision,
-                    pages.c.rendered_revision,
-                    pages.c.render_status,
-                    pages.c.default_font_id,
-                    pages.c.page_style_defaults_json,
-                    pages.c.source_revision,
-                ).where(pages.c.id == page_id)
-            ).mappings().one_or_none()
-            if page is None:
-                raise ContentNotFound("page not found")
+            page = self._editing_state(connection, page_id)
             if page["document_revision"] != base_revision:
                 raise ContentConflict("page document revision changed")
+            if checkpoint is not None and checkpoint.source_revision != page["source_revision"]:
+                raise ContentConflict("备份与当前原图版本不匹配")
+            if native_edit and page["flat"]:
+                raise ValueError("生图翻译成品是整张图片，不能作为可编辑图层操作")
+            if native_edit and page["render_status"] == "awaiting_repair":
+                raise ContentConflict("请等待底图修复完成")
+            if layer_edits is not None and page["render_status"] == "repair_failed":
+                raise ContentConflict("底图修复失败，请先重试修复或恢复页面备份")
             self.assert_chapter_writable(connection, str(page["chapter_id"]))
-            if connection.execute(
-                select(operations.c.id).where(
-                    operations.c.page_id == page_id,
-                    operations.c.status.in_(ACTIVE_OPERATION_STATUSES),
-                )
-            ).scalar_one_or_none() is not None:
-                raise ContentConflict("page has an active operation")
+            self.assert_page_operation_idle(connection, page_id)
             return page
 
         # Decode/update the native project under a read snapshot, without reserving the writer.
@@ -2262,11 +2300,12 @@ class ContentRepository:
             auto_fit_ids = []
             native_editor = None
             native_result = None
-            if editor_document is not None:
-                if self.storage is None:
-                    raise ValueError("editing assets are unavailable")
+            if native_edit:
                 native_editor = NativeEditor(self.storage)
-                native_result = native_editor.prepare(connection, page_id, uploaded=editor_document)
+                native_result = native_editor.prepare(connection, page_id, uploaded=editor_document,
+                                                      layer_edits=layer_edits, layer_image=layer_image)
+                if checkpoint is not None:
+                    checkpoint.validate_mask((native_result.width, native_result.height))
                 projected = native_result.bubbles
                 ids = [str(item["bubbleId"]) for item in projected]
                 if len(ids) != len(set(ids)):
@@ -2439,7 +2478,7 @@ class ContentRepository:
             if layer_style is not None and not set(layer_style["bubbleIds"]).issubset(documents):
                 raise ContentNotFound("text layer not found on this page")
             renderable_change |= layer_style is not None
-            if self.storage is not None and editor_document is None and (renderable_change or user_mask is not None):
+            if self.storage is not None and not native_edit and (renderable_change or user_mask is not None):
                 native_editor = NativeEditor(self.storage)
                 native_result = native_editor.prepare(
                     connection, page_id,
@@ -2460,7 +2499,12 @@ class ContentRepository:
             replay = replayed(connection)
             if replay is not None:
                 return replay, True
+            # A remove-text job may have replaced the background without changing the
+            # bubble revision while the editor was preparing this batch.
+            prepared = page
             page = checked_page(connection)
+            if page["project_id"] != prepared["project_id"] or page["source_revision"] != prepared["source_revision"]:
+                raise ContentConflict("编辑工程已更新，请重新读取页面")
             has_current_translated = (
                 connection.execute(
                     select(page_assets.c.asset_id).where(
@@ -2482,7 +2526,7 @@ class ContentRepository:
                 is not None
             )
             if native_editor is not None and native_result is not None:
-                native_editor.publish(connection, page_id, new_revision, native_result)
+                native_editor.publish(connection, page_id, new_revision, native_result, checkpoint=checkpoint)
             elif reading_order is not _MISSING and not mutations and not propagation:
                 connection.execute(
                     update(bubbles)
@@ -2496,9 +2540,9 @@ class ContentRepository:
                 for document in documents.values()
             )
             needs_render = renderable_change and (
-                has_current_translated or has_drawable_text or editor_document is not None
+                has_current_translated or has_drawable_text or native_edit
             )
-            repair_blocks_render = page["render_status"] in {
+            repair_blocks_render = checkpoint is None and page["render_status"] in {
                 "awaiting_repair",
                 "repair_failed",
             }
@@ -2510,7 +2554,10 @@ class ContentRepository:
                 "updated_at": _utcnow(),
                 "is_manually_annotated": True,
             }
-            if mutations:
+            if checkpoint is not None:
+                page_values["detection_state"] = checkpoint.detection_state
+                page_values["is_manually_annotated"] = checkpoint.document["isManuallyAnnotated"]
+            elif mutations:
                 page_values["detection_state"] = "processed"
             if default_font_id is not _MISSING:
                 page_values["default_font_id"] = default_font_id
