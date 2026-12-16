@@ -2005,6 +2005,7 @@ class TranslationPipelineService:
                 auto_direction=directions[index],
                 textlines=textlines[index],
                 style=style_defaults,
+                source_asset_id=source_asset_id,
             )
             for index, value in enumerate(coords)
         ], snapshot.bubbles)
@@ -3808,6 +3809,7 @@ class TranslationPipelineService:
         auto_direction: object,
         textlines: object,
         style: Mapping[str, Any],
+        source_asset_id: str | None = None,
     ) -> dict[str, Any]:
         direction = auto_direction
         if direction == "v":
@@ -3848,6 +3850,8 @@ class TranslationPipelineService:
             "textlines": textlines,
             "ocrResult": None,
         }
+        if source_asset_id:
+            payload["sourceRegion"] = {"assetId": source_asset_id, "coords": coords, "rotationAngle": angle}
         try:
             return validate_bubble_payload(payload, render=False)
         except (TypeError, ValueError) as exc:

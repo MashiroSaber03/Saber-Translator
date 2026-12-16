@@ -59,22 +59,17 @@ export function cloneBubbleTextlines(textlines: BubbleTextline[]): BubbleTextlin
   }))
 }
 
-export function createBubbleState(overrides?: BubbleStateOverrides): BubbleState {
-  const state: BubbleState = {
-    ...DEFAULT_BUBBLE_STATE,
-    ...overrides,
-  }
+export function sourceAssetId(sourceUrl: string) {
+  return sourceUrl.split(/[?#]/)[0]?.split('/').pop()
+}
 
-  return {
-    ...state,
-    coords: [...state.coords] as BubbleCoords,
-    polygon: clonePolygon(state.polygon),
-    textlines: cloneBubbleTextlines(state.textlines),
-    position: { ...state.position },
-    autoFgColor: cloneColorTuple(state.autoFgColor),
-    autoBgColor: cloneColorTuple(state.autoBgColor),
-    ocrResult: state.ocrResult ? { ...state.ocrResult } : null,
-  }
+export function originalRegion(sourceUrl: string, coords: BubbleCoords, rotationAngle: number) {
+  const assetId = sourceAssetId(sourceUrl)
+  return assetId ? { assetId, coords: [...coords] as BubbleCoords, rotationAngle } : undefined
+}
+
+export function createBubbleState(overrides?: BubbleStateOverrides): BubbleState {
+  return cloneBubbleStateFields({ ...DEFAULT_BUBBLE_STATE, ...overrides })
 }
 
 export function detectTextDirection(coords: BubbleCoords): ResolvedTextDirection {
@@ -88,6 +83,7 @@ function cloneBubbleStateFields(state: BubbleState): BubbleState {
   return {
     ...state,
     coords: [...state.coords] as BubbleCoords,
+    ...(state.sourceRegion && { sourceRegion: { ...state.sourceRegion, coords: [...state.sourceRegion.coords] as BubbleCoords } }),
     polygon: clonePolygon(state.polygon),
     position: { ...state.position },
     textlines: cloneBubbleTextlines(state.textlines),

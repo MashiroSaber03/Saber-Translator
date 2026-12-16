@@ -4499,6 +4499,13 @@ def _translation_result_snapshot(
                 .order_by(bubbles.c.ordinal)
             ).scalars()
         ]
+        # Each run imports its own source. Verify that binding before comparing
+        # the two runs' geometry and all other translation output.
+        source_id = connection.scalar(select(page_assets.c.asset_id).where(
+            page_assets.c.page_id == page_id, page_assets.c.role == "source",
+        ))
+        for payload in bubble_payloads:
+            assert payload["sourceRegion"].pop("assetId") == source_id
         asset_structure = [
             tuple(row)
             for row in connection.execute(

@@ -83,6 +83,7 @@ def test_worker_expires_only_unused_font_match_cache_files(maintenance_platform)
     cache = data_root / CACHE_DIRECTORY / "test-owner"
     expired = [cache / "samples" / ("a" * 64 + ".png"), cache / "profiles" / ("b" * 64 + ".json")]
     unrelated = [cache / "samples" / "manual.png", cache / "profiles" / ("c" * 64 + ".tmp")]
+    unrelated.append(data_root / "font-profiles" / "test-owner" / "model" / ("e" * 64 + ".json"))
     active = cache / "profiles" / ("d" * 64 + ".json")
     old = (utcnow() - timedelta(days=31)).timestamp()
     for path in [*expired, *unrelated, active]:

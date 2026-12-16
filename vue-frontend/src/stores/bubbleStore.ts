@@ -9,6 +9,7 @@ import { useImageStore } from '@/stores/imageStore'
 
 import {
   createBubbleState,
+  originalRegion,
   cloneBubbleStates,
   detectTextDirection
 } from '@/utils/bubbleFactory'
@@ -105,6 +106,7 @@ export const useBubbleStore = defineStore('bubble', () => {
       position: { x: 0, y: 0 },
       ...overrides,
       coords: integerCoords,
+      sourceRegion: originalRegion(textStyle.sourceAssetUrl, integerCoords, overrides?.rotationAngle ?? 0),
     })
     const pageBubbles = textStyle.bubbleStates ??= []
     pageBubbles.push(newBubble)
@@ -196,6 +198,9 @@ export const useBubbleStore = defineStore('bubble', () => {
 
     const bubble = bubbles.value[index]
     if (bubble) {
+      if (!bubble.sourceRegion && imageStore.currentImage && (updates.coords || updates.rotationAngle !== undefined)) {
+        bubble.sourceRegion = originalRegion(imageStore.currentImage.sourceAssetUrl, bubble.coords, bubble.rotationAngle)
+      }
       Object.assign(bubble, updates)
       markDirty()
       return true

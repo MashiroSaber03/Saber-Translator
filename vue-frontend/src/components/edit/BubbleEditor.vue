@@ -122,6 +122,7 @@
             <template #label-actions>
               <FontMatchButton
                 :font-id="localFontFamily" :scope="fontMatchScope"
+                target="bubble" :target-label="textScope" :selected-text="selectedMatchText"
                 :disabled="disabled || !bubble || fontMatchActive === false" :select-font="applyFontMatch"
                 @open-settings="emit('openFontMatchingSettings')"
               />
@@ -647,6 +648,7 @@ const {
   setFontSize,
   handleFontFamilyChange,
   fontMatchScope,
+  selectedMatchText,
   applyFontMatch,
   setTextDirection,
   openColorPopover,

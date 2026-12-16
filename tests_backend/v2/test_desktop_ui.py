@@ -37,7 +37,7 @@ from src.backend_v2.desktop.window import (
     OverviewPage,
     SettingsPage,
     TaskCenterPage,
-    _progress_summary,
+    _job_summary,
 )
 from src.shared.user_logging import (
     CATEGORY_FIELD,
@@ -891,6 +891,25 @@ def test_overview_keeps_paused_task_visible() -> None:
     assert page.current_progress.value() == 40
 
 
+def test_font_archive_progress_counts_processed_faces_in_both_desktop_views() -> None:
+    _app()
+    overview = OverviewPage()
+    tasks = TaskCenterPage()
+    queue = [{
+        "kind": "font_matching",
+        "status": "running",
+        "target": {"fontProfiles": {"completed": 12, "total": 48}},
+        "progress": {"totalItems": 1, "completedItems": 0},
+    }]
+    overview.update_jobs(queue)
+    tasks.set_jobs(queue, [], queue_paused=False, worker_online=True, executor_busy=True, waiting_reason=None)
+    assert overview.current_title.text() == "字体建档"
+    assert overview.current_detail.text() == "运行中 · 已处理 12 / 48 款"
+    assert overview.current_progress.value() == 25
+    assert tasks.tables[0].item(0, 2).text() == "已处理 12 / 48 款"
+    assert tasks.tables[0].item(0, 3).text() == "25%"
+
+
 def test_degraded_service_offers_restart_instead_of_an_inert_start_button() -> None:
     _app()
     page = OverviewPage()
@@ -902,13 +921,10 @@ def test_degraded_service_offers_restart_instead_of_an_inert_start_button() -> N
 
 
 def test_progress_summary_treats_invalid_counts_as_empty() -> None:
-    assert _progress_summary(
-        {
-            "totalItems": "10",
-            "completedItems": True,
-            "currentStep": {},
-        }
-    ) == (0, "等待调度")
+    assert _job_summary({
+        "kind": "translation",
+        "progress": {"totalItems": "10", "completedItems": True, "currentStep": {}},
+    }) == ("漫画翻译", 0, "等待调度")
 
 
 def test_log_view_and_backing_buffer_share_the_same_bound() -> None:

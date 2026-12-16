@@ -113,7 +113,11 @@
           v-show="activeTab === 'font-matching'"
           class="settings-modal__tab-pane"
         >
-          <FontMatchingSettings />
+          <FontMatchingSettings
+            :active="isOpen && activeTab === 'font-matching' && contentReady"
+            :saving="hasUnsavedChanges || globalSaving"
+            @open-models="setActiveTab($event)"
+          />
         </div>
 
         <div

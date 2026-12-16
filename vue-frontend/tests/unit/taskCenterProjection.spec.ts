@@ -83,6 +83,18 @@ describe('task center projection', () => {
     expect(percent).toBeGreaterThan(0)
   })
 
+  it('projects the number of fonts instead of a single worker step when profiling', () => {
+    const building = job({
+      kind: 'font_matching', target: { fontProfiles: { completed: 24, total: 80 } },
+      progress: progress({ totalItems: 1, currentStep: {
+        kind: 'font_matching_local', itemId: 'i', stepId: 's', itemOrdinal: 1, stepOrdinal: 1, pageId: null,
+      } }),
+    })
+    expect(progressPercent(building)).toBe(30)
+    expect(currentStepLabel(building)).toBe('本地建档')
+    expect(progressCounts(job({ ...building, target: {} }))).toEqual({ completed: 0, total: 1 })
+  })
+
   it('counts only page items for Insight analysis jobs', () => {
     const running = job({
       kind: 'insight_analysis',

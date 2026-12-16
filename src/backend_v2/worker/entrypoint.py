@@ -96,6 +96,7 @@ def run_worker(args: object) -> int:
         )
     identity = RuntimeIdentity.for_worker(test_mode=args.test_mode)
     engine = None
+    valen = None
     if not identity.test_mode:
         engine = create_sqlite_engine(database_path_for(data_root))
         repository = ProcessEpochRepository(engine)
@@ -362,8 +363,21 @@ def run_worker(args: object) -> int:
             )
             job_handlers["plugin_agent_execute"] = plugin_agent.handle
             from src.backend_v2.font_matching.jobs import FontMatching, LOCAL_STEP, ONLINE_STEP
+            from src.backend_v2.font_matching.valen_runtime import ValenSession
+            from src.backend_v2.jobs import DEEP_LEARNING_STEP_KINDS
 
-            font_matching = FontMatching(engine, data_root, profile)
+            valen = ValenSession()
+
+            def other_local_model(handler):
+                def run(fence, item):
+                    valen.release()
+                    return handler(fence, item)
+
+                return run
+
+            for kind in DEEP_LEARNING_STEP_KINDS:
+                job_handlers[kind] = other_local_model(job_handlers[kind])
+            font_matching = FontMatching(engine, data_root, profile, session=valen)
             job_handlers.update({kind: font_matching.handle for kind in (LOCAL_STEP, ONLINE_STEP)})
             operation_repository = OperationRepository(engine)
             plugin_operation_runtime = PluginOperationRuntime(
@@ -387,10 +401,10 @@ def run_worker(args: object) -> int:
                 operation_repository,
                 worker_epoch_id=identity.epoch_id,
                 handlers={
-                    "bubble_ocr": interactive.handle,
-                    "bubble_color": interactive.handle,
-                    "page_detect": interactive.handle,
-                    "page_repair": repairs.handle,
+                    "bubble_ocr": other_local_model(interactive.handle),
+                    "bubble_color": other_local_model(interactive.handle),
+                    "page_detect": other_local_model(interactive.handle),
+                    "page_repair": other_local_model(repairs.handle),
                 },
             )
             qa_runner = InsightQAWorkerService(
@@ -409,6 +423,7 @@ def run_worker(args: object) -> int:
                 release_callbacks=(
                     plugin_job_runtime.release_cached_instances,
                     plugin_operation_runtime.release_cached_instances,
+                    valen.release,
                 ),
                 resident_models=resident_models,
             )
@@ -518,6 +533,8 @@ def run_worker(args: object) -> int:
                 job_loop.run(stop_event)
     finally:
         LOGGER.debug("Worker 正在关闭")
+        if valen is not None:
+            valen.release()
         if parent_monitor is not None:
             parent_monitor.stop()
         if engine is not None:

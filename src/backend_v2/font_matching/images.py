@@ -1,24 +1,31 @@
-"""Fixed vertical font specimens and direction-preserving reference views."""
+"""Safe source images and deterministic specimens from the actual menu face."""
 
 from __future__ import annotations
 
 import hashlib
 import json
-from contextlib import suppress
 from functools import lru_cache
 from io import BytesIO
-import os
 from pathlib import Path
 from statistics import median
-from tempfile import NamedTemporaryFile
+import struct
 
 from fontTools.ttLib import TTFont, TTLibError
 from PIL import Image, ImageChops, ImageDraw, ImageFont, ImageOps, UnidentifiedImageError, __version__ as pillow_version
 
-SAMPLE_TEXT = "永明日月山川大小天地人心春雨星空"
-SAMPLE_LAYOUT = (448, 43, 50, 8, 0)  # Canvas, font size, cell size, rows, font face
-SAMPLE_VERSION = 1
-REFERENCE_VERSION = 2
+TEXTS = (
+    "永明日月山川大小天地人心春雨星空",
+    "左右上下弓刀水火木石光竹雨女九之",
+    "冬雪松林心火溪水日落春意百花盛放",
+    "太好啦快看那方真的很美好像一幅画",
+)
+# The editor menu resolves the first face of a collection at its default axes.
+FACE_INDEX = 0
+SPECIMEN_LAYOUT = (
+    (448, 448, 43, 249, 49, 50),
+    (212, 736, 76, 151, 53, 90),
+)
+SAMPLE_VERSION = 2
 MAX_UPLOAD_BYTES = 12 * 1024 * 1024
 MAX_PIXELS = 20_000_000
 
@@ -26,11 +33,6 @@ MAX_PIXELS = 20_000_000
 def cache_key(*parts: object) -> str:
     serialized = json.dumps(parts, ensure_ascii=False, sort_keys=True, separators=(",", ":"))
     return hashlib.sha256(serialized.encode("utf-8")).hexdigest()
-
-
-def mark_cache_used(path: Path) -> None:
-    with suppress(OSError):
-        os.utime(path)
 
 
 def png(image: Image.Image) -> bytes:
@@ -78,8 +80,7 @@ def reference_views(image: Image.Image) -> tuple[bytes, ...]:
     window = max(1, (length + 1) // 2)
     offsets = (0, (length - window) // 2, length - window)
     crops = [
-        image.crop((start, 0, start + window, height) if horizontal
-                   else (0, start, width, start + window))
+        image.crop((start, 0, start + window, height) if horizontal else (0, start, width, start + window))
         for start in offsets
     ]
     return tuple(
@@ -89,72 +90,104 @@ def reference_views(image: Image.Image) -> tuple[bytes, ...]:
 
 
 class UnsupportedSample(ValueError):
-    """The first face cannot produce the complete fixed specimen."""
+    """The font lacks required lettering or cannot be decoded."""
 
 
-def sample_for_font(path: Path, cache: Path) -> tuple[str, Path]:
-    info = path.stat()
-    state = (info.st_dev, info.st_ino, info.st_size, info.st_mtime_ns, info.st_ctime_ns)
-    sample = _sample_for_font(path, cache, state)
-    if not sample[1].is_file():
-        _sample_for_font.cache_clear()
-        return _sample_for_font(path, cache, state)
-    mark_cache_used(sample[1])
-    return sample
+def font_key(path: Path) -> str:
+    stat = path.stat()
+    return _font_key(path, (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns))
 
 
-@lru_cache(maxsize=256)
-def _sample_for_font(path: Path, cache: Path, _file_state: tuple[int, ...]) -> tuple[str, Path]:
-    canvas, size, cell, rows, face = SAMPLE_LAYOUT
-    # Read a single snapshot so the hash, cmap and rendered pixels all have the
-    # same origin even when a font file is replaced manually.
+@lru_cache(maxsize=2048)
+def _font_key(path: Path, _state: tuple[int, ...]) -> str:
+    # Default variation coordinates are part of the file hash. Explicit axes must
+    # replace "default" if the catalog ever exposes named variable instances.
+    with path.open("rb") as file:
+        digest = hashlib.file_digest(file, "sha256").hexdigest()
+    return cache_key(
+        digest,
+        FACE_INDEX,
+        "default",
+        TEXTS,
+        SPECIMEN_LAYOUT,
+        SAMPLE_VERSION,
+        pillow_version,
+        ImageFont.core.freetype2_version,
+    )
+
+
+def _font_file(path: Path) -> tuple[bytes, dict]:
     data = path.read_bytes()
-    fingerprint = hashlib.sha256(data).hexdigest()
     try:
-        with TTFont(BytesIO(data), fontNumber=face, lazy=True) as definition:
+        with TTFont(BytesIO(data), fontNumber=FACE_INDEX, lazy=True) as definition:
             cmap = definition.getBestCmap() or {}
-            if any(cmap.get(ord(char)) in (None, ".notdef") for char in SAMPLE_TEXT):
-                raise UnsupportedSample("不支持完整的固定样本文字")
-            axes = {axis.axisTag: axis.defaultValue for axis in definition["fvar"].axes} if "fvar" in definition else {}
-            key = cache_key(
-                fingerprint, SAMPLE_TEXT, SAMPLE_LAYOUT, SAMPLE_VERSION,
-                pillow_version, ImageFont.core.freetype2_version, axes,
-            )
-            target = cache / (key + ".png")
-            if target.is_file():
-                return key, target
             if definition.flavor is not None:
-                # Pillow's FreeType loader expects an SFNT, not a web wrapper.
                 definition.flavor = None
                 unpacked = BytesIO()
                 definition.save(unpacked)
                 data = unpacked.getvalue()
-        font = ImageFont.truetype(BytesIO(data), size=size, index=face)
-    except (TTLibError, OSError, ImportError) as exc:
-        raise UnsupportedSample("无法用该字体渲染固定样张") from exc
+    # fontTools checks the declared table length with an assertion on truncated files.
+    except (TTLibError, OSError, ImportError, KeyError, ValueError, struct.error, AssertionError) as exc:
+        raise UnsupportedSample("字体文件损坏或格式不支持") from exc
+    return data, cmap
 
-    image = Image.new("RGB", (canvas, canvas), "white")
-    draw = ImageDraw.Draw(image)
-    for index, char in enumerate(SAMPLE_TEXT):
-        if font.getmask(char).getbbox() is None:
-            raise UnsupportedSample("固定样本文字包含空字形")
-        column, row = divmod(index, rows)
-        x = canvas // 2 + cell // 2 - column * cell
-        y = (canvas - rows * cell) // 2 + cell // 2 + row * cell
-        draw.text((x, y), char, fill="black", font=font, anchor="mm")
-    if image.getextrema()[0] == (255, 255):
-        raise UnsupportedSample("固定样张没有可见文字")
-    cache.mkdir(parents=True, exist_ok=True)
-    with NamedTemporaryFile(dir=cache, suffix=".tmp", delete=False) as pending:
-        path_to_publish = Path(pending.name)
-        try:
-            pending.write(png(image))
-        except BaseException:
-            pending.close()
-            path_to_publish.unlink(missing_ok=True)
-            raise
+
+def _face(binary: bytes, size: int):
     try:
-        path_to_publish.replace(target)
-    finally:
-        path_to_publish.unlink(missing_ok=True)
-    return key, target
+        return ImageFont.truetype(BytesIO(binary), size=size, index=FACE_INDEX)
+    except (OSError, ValueError) as exc:
+        raise UnsupportedSample("无法渲染此字款") from exc
+
+
+def _missing(font, cmap, text):
+    return [
+        char
+        for char in dict.fromkeys(text)
+        if not char.isspace() and (cmap.get(ord(char)) in (None, ".notdef") or not font.getmask(char).getbbox())
+    ]
+
+
+def specimens(path: Path) -> list[Image.Image | None]:
+    data, cmap = _font_file(path)
+    images = []
+    for n, text in enumerate(TEXTS):
+        if n < 2:
+            width, height, size, x, y, step = SPECIMEN_LAYOUT[n]
+        else:
+            size = (68, 80)[n - 2]
+            step = round(size * 1.23)
+            pad = round(0.27 * size)
+            width, height = 2 * step + 2 * pad, 8 * step + 2 * pad
+            x, y = pad + 1.5 * step, pad + 0.5 * step
+        face = _face(data, size)
+        missing = _missing(face, cmap, text)
+        if missing:
+            if n == 2:  # C contributes only auxiliary optical measurements.
+                images.append(None)
+                continue
+            raise UnsupportedSample(f"样张{'ABCD'[n]}缺字或字形为空（{''.join(missing[:4])}）")
+        image = Image.new("RGB", (width, height), "white")
+        draw = ImageDraw.Draw(image)
+        for index, char in enumerate(text):
+            column, row = divmod(index, 8)
+            draw.text((x - column * step, y + row * step), char, fill="black", font=face, anchor="mm")
+        images.append(image)
+    return images
+
+
+def preview(path: Path, text: str) -> tuple[bytes | None, str]:
+    """Render locally to avoid web-font fallbacks or exposing private font files."""
+    data, cmap = _font_file(path)
+    font = _face(data, 52)
+    text = text.strip() or "明月山川春雨星空"
+    missing = _missing(font, cmap, text)
+    if missing:
+        return None, "".join(missing[:6])
+    # Show the same legible excerpt while checking coverage of the entire target.
+    sample = " ".join(text.splitlines()[0].split())[:12]
+    left, top, right, bottom = font.getbbox(sample)
+    if not (0 < right - left <= 2048 and 0 < bottom - top <= 512):
+        raise UnsupportedSample("无法预览该文字")
+    image = Image.new("RGB", (right - left + 8, bottom - top + 8), "white")
+    ImageDraw.Draw(image).text((4 - left, 4 - top), sample, font=font, fill="black")
+    return png(image), ""

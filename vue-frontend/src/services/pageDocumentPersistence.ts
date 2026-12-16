@@ -73,6 +73,7 @@ function bubbleFields(bubble: BubbleState): V2CompleteBubbleMutationFields {
     translatedText: bubble.translatedText,
     textboxText: bubble.textboxText,
     coords: [...bubble.coords],
+    ...(bubble.sourceRegion && { sourceRegion: { ...bubble.sourceRegion, coords: [...bubble.sourceRegion.coords] } }),
     polygon: bubble.polygon.map(point => [...point]),
     fontSize: bubble.fontSize,
     textDirection: bubble.textDirection,

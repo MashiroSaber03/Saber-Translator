@@ -514,11 +514,22 @@ class NativeEditor:
             for bubble in projection["bubbles"]:
                 defaults = BubbleState().to_dict()
                 defaults.pop("fontFamily")
-                if bubble["bubbleId"] not in business:
+                origin = business.get(bubble["bubbleId"])
+                if origin is None:
                     defaults["autoTextDirection"] = bubble["payload"].get("textDirection", defaults["autoTextDirection"])
-                defaults.update({key: value for key, value in business.get(bubble["bubbleId"], {}).items()
+                defaults.update({key: value for key, value in (origin or {}).items()
                                  if key not in NATIVE_BUBBLE_FIELDS})
                 defaults.update(bubble["payload"])
+                # New layers start at their projected position. On a legacy
+                # layer's first native move retain the position before the edit.
+                if writing and "sourceRegion" not in defaults and (
+                    origin is None or origin["coords"] != defaults["coords"]
+                    or origin["rotationAngle"] != defaults["rotationAngle"]
+                ):
+                    original = origin or defaults
+                    defaults["sourceRegion"] = {
+                        "assetId": source.asset_id, "coords": original["coords"], "rotationAngle": original["rotationAngle"],
+                    }
                 bubble["payload"] = validate_bubble_payload(defaults, render=False)
                 projected.append(bubble)
             user_mask = base64.b64decode(projection["userMask"], validate=True) if projection.get("userMask") else None

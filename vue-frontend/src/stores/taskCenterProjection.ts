@@ -71,6 +71,7 @@ export function progressPercent(job: V2Job): number {
 }
 
 export function progressCounts(job: V2Job): JobProgressCounts {
+  if (job.target.fontProfiles) return job.target.fontProfiles
   const progress = job.progress
   const total = progress.totalItems
   const completed =
@@ -111,6 +112,7 @@ export function batchStatusCounts(jobs: V2Job[]): Array<[V2Job['status'], number
 export function currentStepLabel(job: V2Job): string {
   const current = job.progress.currentStep
   if (!current) return ''
+  if (job.target.fontProfiles) return current.kind === 'font_matching_local' ? '本地建档' : '在线建档'
   return `第 ${current.itemOrdinal} 项 · ${stepKindLabel(current.kind)}`
 }
 

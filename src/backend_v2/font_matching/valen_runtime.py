@@ -3,8 +3,7 @@
 from __future__ import annotations
 
 from collections.abc import Callable
-from contextlib import contextmanager, suppress
-from functools import lru_cache
+from contextlib import ExitStack, contextmanager, suppress
 import json
 import os
 from pathlib import Path
@@ -12,34 +11,75 @@ import queue
 import subprocess
 from tempfile import TemporaryDirectory
 import threading
+import time
 
+from src.backend_v2.checksums import sha256_file
 from src.backend_v2.font_matching.config import VALEN_IDS
 from src.backend_v2.font_matching.decisions import Decision, DecisionError, decode_response
 from src.backend_v2.local_runtime import application_command, owned_process
-from src.shared.model_catalog import MODELS_BY_ID, ModelFile, file_matches, installed_root, models_root
+from src.shared.model_catalog import MODELS_BY_ID, installed_root, models_root
 from src.storage_migrator.control import DataRootAlreadyLocked, DataRootLock, reject_links
 
 
-@lru_cache(maxsize=48)
-def _verified_file(path: Path, file: ModelFile, _file_state: tuple[int, ...]) -> bool:
-    return file_matches(path, file)
+class ValenSession:
+    """Keep a single worker-owned model hot between adjacent requests, never its images."""
+
+    def __init__(self):
+        self._stack = ExitStack()
+        self.verified: dict[Path, tuple] = {}
+        self._active: ValenDecisions | None = None
+        self._lock = threading.Lock()
+
+    def release(self):
+        if self._active is None:
+            return
+        with self._lock:
+            self._active = None
+            self._stack.close()
+
+    @contextmanager
+    def use(self, requested: ValenDecisions):
+        with self._lock:
+            live = self._active
+            self._active = None
+            if (not live or live.model != requested.model or live.scratch != requested.scratch
+                    or live.process.poll() is not None):
+                self._stack.close()
+                live = self._stack.enter_context(requested.spawn())
+            live.check = requested.check
+            try:
+                yield live
+                for file in live.images.glob("*.png"):
+                    file.unlink()
+            except BaseException:
+                self._stack.close()
+                raise
+            live.check = lambda: None
+            self._active = live
 
 
 class ValenDecisions:
     provider = "valen"
     batch_size = 1
+    protocol = "valen-native-single-v1"
 
-    def __init__(self, model: str, check: Callable[[], None], *, scratch: Path) -> None:
+    def __init__(self, model: str, check: Callable[[], None], *, scratch: Path,
+                 session: ValenSession | None = None) -> None:
         self.model = model
         self.check = check
         self.root = models_root()
         self.scratch = scratch
+        self.session = session
+
+    def open(self):
+        return self.session.use(self) if self.session else self.spawn()
 
     @contextmanager
-    def open(self):
+    def spawn(self):
         model_id = VALEN_IDS[self.model]
         model = MODELS_BY_ID[model_id]
         source = installed_root(model_id)
+        verified = self.session.verified if self.session else {}
         # Verify imported checkpoints as well as installer downloads before
         # Transformers is allowed to execute their pinned Python code.
         for file in model.files:
@@ -50,9 +90,12 @@ class ValenDecisions:
             if not path.is_file():
                 raise DecisionError("Valen 目录不完整或版本不符，请在模型管理中校验或修复")
             stat = path.stat()
-            state = (stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
-            if not _verified_file(path, file, state):
+            state = (file.sha256, stat.st_dev, stat.st_ino, stat.st_size, stat.st_mtime_ns, stat.st_ctime_ns)
+            if verified.get(path) == state:
+                continue
+            if stat.st_size != file.size or sha256_file(path, check=self.check) != file.sha256:
                 raise DecisionError("Valen 目录不完整或版本不符，请在模型管理中校验或修复")
+            verified[path] = state
         lock = DataRootLock(self.root / ".valen-inference")
         try:
             lock.acquire()
@@ -87,15 +130,13 @@ class ValenDecisions:
                     reader.start()
                     try:
                         ready = self._reply()
-                        self.cache_identity = (model.revision, "valen-native-single-v1", ready["transformers"],
+                        self.cache_identity = (model.revision, self.protocol, ready["transformers"],
                                                ready["device"], ready["precision"], ready["torch"])
                         yield self
                     finally:
                         if process.stdin:
                             with suppress(BrokenPipeError):
                                 process.stdin.close()
-                        with suppress(subprocess.TimeoutExpired):
-                            process.wait(timeout=1)
         finally:
             lock.release()
 
@@ -106,10 +147,13 @@ class ValenDecisions:
         self.replies.put(None)
 
     def _reply(self) -> dict:
+        deadline = time.monotonic() + 300
         while True:
             self.check()
+            if time.monotonic() > deadline:
+                raise DecisionError("等待 Valen 本地推理超时，请检查设备资源后重试")
             try:
-                raw = self.replies.get(timeout=0.5)
+                raw = self.replies.get(timeout=0.25)
             except queue.Empty:
                 continue
             if raw is None:
@@ -123,32 +167,25 @@ class ValenDecisions:
             return reply
 
     def score(self, views, questions, context, check) -> Decision:
-        answers, usage = {}, {}
-        base = [{"type": "text", "text": context}]
-
-        def media(index: int, image: bytes) -> dict:
-            path = self.images / f"{index}.png"
-            path.write_bytes(image)
-            return {"type": "image_url", "image_url": {"url": str(path)}}
-
-        base.extend(media(index, image) for index, image in enumerate(views))
-        for question in questions:
-            check()
-            state = base + ([media(len(views), question.image)] if question.image else [])
-            request = {
-                "state": {"messages": [{"role": "user", "content": state}]},
-                "questions": {
-                    question.name: {"type": "score", "instructions": question.instruction, "criteria": question.levels},
-                },
-            }
-            try:
-                self.process.stdin.write(json.dumps(request, ensure_ascii=True) + "\n")
-                self.process.stdin.flush()
-            except OSError:
-                raise DecisionError("Valen 推理进程连接中断") from None
-            result = decode_response(self._reply(), self.provider, self.model)
-            answers.update(result.answers)
-            for key, value in result.usage.items():
-                if type(value) is int:
-                    usage[key] = usage.get(key, 0) + value
-        return Decision(self.model, answers, usage)
+        # The scheduler splits Valen into native single-question requests so
+        # cancellation, usage and the displayed counts describe actual calls.
+        question, = questions
+        check()
+        content = [{"type": "text", "text": context}]
+        for index, image in enumerate((*views, question.image)):
+            if image is not None:
+                path = self.images / f"{index}.png"
+                path.write_bytes(image)
+                content.append({"type": "image_url", "image_url": {"url": str(path)}})
+        request = {
+            "state": {"messages": [{"role": "user", "content": content}]},
+            "questions": {
+                question.name: {"type": "score", "instructions": question.instruction, "criteria": question.levels},
+            },
+        }
+        try:
+            self.process.stdin.write(json.dumps(request, ensure_ascii=True) + "\n")
+            self.process.stdin.flush()
+        except OSError:
+            raise DecisionError("Valen 推理进程连接中断") from None
+        return decode_response(self._reply(), self.provider, self.model)

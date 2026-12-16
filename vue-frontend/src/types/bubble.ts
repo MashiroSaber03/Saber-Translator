@@ -42,6 +42,8 @@ export interface BubbleState {
   textboxText: string
 
   coords: BubbleCoords
+  /** Original source pixels, independent of translated typesetting and offsets. */
+  sourceRegion?: { assetId: string; coords: BubbleCoords; rotationAngle: number }
   polygon: PolygonCoords
 
   fontSize: number

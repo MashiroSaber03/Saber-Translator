@@ -34,6 +34,7 @@
       <template #font-actions>
         <FontMatchButton
           :font-id="draftDefaults.fontFamily" scope="text-style-defaults"
+          target="defaults" target-label="文本默认值"
           :disabled="active === false || isLoading || isUploadingFont" :select-font="applyMatch"
           @open-settings="emit('openFontMatchingSettings')"
         />

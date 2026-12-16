@@ -714,6 +714,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/font-matching/profiles": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["buildFontProfiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/font-matching/profiles/clear": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["clearFontProfiles"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/font-matching/jobs": {
         parameters: {
             query?: never;
@@ -740,6 +772,22 @@ export interface paths {
         get: operations["getFontMatch"];
         put?: never;
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/font-matching/jobs/{job_id}/previews": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["previewMatchedFonts"];
         delete?: never;
         options?: never;
         head?: never;
@@ -4365,23 +4413,61 @@ export interface components {
         };
         /** @enum {string} */
         JobStatus: "queued" | "running" | "paused" | "cancelled" | "completed" | "completed_with_errors" | "failed" | "interrupted";
+        FontMatchPreview: {
+            fontId: components["schemas"]["Uuid"];
+            name: string;
+            png?: string;
+            problem?: string;
+        };
+        FontProfileCoverage: {
+            catalogToken: string;
+            revision: string;
+            total: number;
+            ready: number;
+            pending: number;
+            failed: number;
+            unsupported: number;
+            /** Format: date-time */
+            updatedAt: string | null;
+            active: {
+                jobId: components["schemas"]["Uuid"];
+                status: components["schemas"]["JobStatus"];
+            } | null;
+            estimatedRequests: number;
+            retryRequests: number;
+            issues: {
+                name: string;
+                message: string;
+            }[];
+        };
         FontMatchConfiguration: {
             ready: boolean;
             message?: string;
+            provider?: string;
+            model?: string;
+            onlineModelId?: string | null;
+            serviceHost?: string | null;
+            profiles?: components["schemas"]["FontProfileCoverage"];
         };
         FontMatchStatus: {
             status: components["schemas"]["JobStatus"];
             error?: string;
             progress: {
                 /** @enum {string} */
-                phase: "samples" | "loading_model" | "style" | "attributes";
+                phase: "samples" | "loading_model" | "style" | "attributes" | "profiles" | "reference" | "shortlist" | "whole" | "matched";
+                current?: string;
+                stage?: number;
                 done: number;
                 total: number;
             } | null;
             result?: {
                 fontId: components["schemas"]["Uuid"];
                 /** @enum {string} */
-                method: "m7" | "style_only";
+                method: "m7" | "style_only" | "dual";
+                candidateIds?: components["schemas"]["Uuid"][];
+                revision?: string;
+                questionCount?: number;
+                requestCount?: number;
                 validCandidateCount: number;
                 elapsedSeconds: number;
             };
@@ -4447,6 +4533,11 @@ export interface components {
             target: {
                 /** @description 暂停时原翻译渠道的供应商和模型名称。 */
                 translationChannel?: string;
+                /** @description 本次建档任务已处理的字款数及总数。一个建档步骤可处理多款字体。 */
+                fontProfiles?: {
+                    completed: number;
+                    total: number;
+                };
             } & {
                 [key: string]: unknown;
             };
@@ -4770,8 +4861,14 @@ export interface components {
                 [key: string]: unknown;
             };
         };
+        BubbleSourceRegion: {
+            assetId: string;
+            coords: number[];
+            rotationAngle: number;
+        };
         BubblePayload: {
             richText?: components["schemas"]["RichText"];
+            sourceRegion?: components["schemas"]["BubbleSourceRegion"];
             originalText: string;
             translatedText: string;
             textboxText: string;
@@ -4807,6 +4904,7 @@ export interface components {
         };
         BubbleMutationFields: {
             richText?: components["schemas"]["RichText"];
+            sourceRegion?: components["schemas"]["BubbleSourceRegion"];
             originalText?: string;
             translatedText?: string;
             textboxText?: string;
@@ -4841,6 +4939,7 @@ export interface components {
         };
         CompleteBubbleMutationFields: {
             richText?: components["schemas"]["RichText"];
+            sourceRegion?: components["schemas"]["BubbleSourceRegion"];
             originalText: string;
             translatedText: string;
             textboxText: string;
@@ -8523,6 +8622,67 @@ export interface operations {
             };
         };
     };
+    buildFontProfiles: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @enum {string} */
+                    action: "update" | "retry" | "rebuild";
+                    revision: string;
+                };
+            };
+        };
+        responses: {
+            /** @description New or existing build. Pause, resume or cancel through jobs. */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        jobId: components["schemas"]["Uuid"];
+                    };
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    clearFontProfiles: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    revision: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Only this user's current model profiles were cleared. */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     startFontMatch: {
         parameters: {
             query?: never;
@@ -8538,6 +8698,9 @@ export interface operations {
                 "multipart/form-data": {
                     /** Format: binary */
                     reference: string;
+                    revision: string;
+                    /** @default false */
+                    partial?: boolean;
                 };
             };
         };
@@ -8551,6 +8714,7 @@ export interface operations {
                     "application/json": components["schemas"]["JobBatchAccepted"];
                 };
             };
+            409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
         };
     };
@@ -8583,6 +8747,38 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorEnvelope"];
                 };
             };
+        };
+    };
+    previewMatchedFonts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                job_id: components["parameters"]["JobId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    text?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Owner-scoped PNG previews rendered locally, never sent to a model. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        items: components["schemas"]["FontMatchPreview"][];
+                    };
+                };
+            };
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
         };
     };
     streamJobEvents: {

@@ -3139,6 +3139,7 @@ class JobQueueRepository:
         step_id: str,
         checkpoint: Mapping[str, Any],
         publisher: Callable[[Connection], None] | None = None,
+        target_display: Mapping[str, Any] | None = None,
     ) -> None:
         """Persist an intra-step safe point for retry and crash recovery."""
 
@@ -3186,7 +3187,11 @@ class JobQueueRepository:
                     jobs.c.attempt_id == fence.attempt_id,
                     jobs.c.status == job_status,
                 )
-                .values(latest_progress_json=_json(snapshot), updated_at=now)
+                .values(
+                    latest_progress_json=_json(snapshot),
+                    updated_at=now,
+                    **({"target_display_json": _json(target_display)} if target_display is not None else {}),
+                )
             )
             self._append_event(
                 connection,

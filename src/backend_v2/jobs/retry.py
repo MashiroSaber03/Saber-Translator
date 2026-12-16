@@ -91,6 +91,8 @@ class JobRetryService:
         source, selected_items = self._source(job_id, failed_only=failed_only)
         kind = str(source["kind"])
         self._require_feature(kind)
+        if kind == FONT_MATCHING and source["config_json"].get("action") == "profiles":
+            raise JobConflict("请在设置 → 字体匹配中确认范围后继续建档或重试失败项")
         if page_ids is not None:
             if not failed_only or kind != "translation" or strategy != "current":
                 raise ValueError("pageIds requires a failed translation retry with current settings")

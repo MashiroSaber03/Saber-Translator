@@ -380,12 +380,10 @@ class OverviewPage(QWidget):
             )
             self.current_progress.setValue(0)
             return
-        kind = str(active.get("kind") or "")
         status = str(active.get("status") or "")
-        progress = active.get("progress")
-        percent, detail = _progress_summary(progress)
-        self.task_value.setText(job_label(kind))
-        self.current_title.setText(job_label(kind))
+        title, percent, detail = _job_summary(active)
+        self.task_value.setText(title)
+        self.current_title.setText(title)
         self.current_detail.setText(f"{STATUS_LABELS.get(status, status)} · {detail}")
         self.current_progress.setValue(percent)
 
@@ -393,28 +391,32 @@ class OverviewPage(QWidget):
         self.connection_pill.setText("事件流已连接" if connected else "事件流未连接")
 
 
-def _progress_summary(progress: object) -> tuple[int, str]:
-    if not isinstance(progress, Mapping):
-        return 0, "等待进度数据"
-    counts = []
-    for key in (
-        "totalItems",
-        "completedItems",
-        "failedItems",
-        "skippedItems",
-        "cancelledItems",
-    ):
-        value = progress.get(key)
-        counts.append(
-            value if isinstance(value, int) and not isinstance(value, bool) and value >= 0 else 0
-        )
-    total, completed, failed, skipped, cancelled = counts
-    done = completed + failed + skipped + cancelled
+def _job_summary(job: Mapping[str, object]) -> tuple[str, int, str]:
+    def count(value: object) -> int:
+        return value if type(value) is int and value >= 0 else 0
+
+    target = job.get("target")
+    profiles = target.get("fontProfiles") if isinstance(target, Mapping) else None
+    if isinstance(profiles, Mapping):
+        # The whole library is one queue step, so report the actual face count.
+        title = "字体建档"
+        total, done = count(profiles.get("total")), count(profiles.get("completed"))
+        detail = f"已处理 {done} / {total} 款"
+    else:
+        title = job_label(str(job.get("kind") or ""))
+        progress = job.get("progress")
+        if not isinstance(progress, Mapping):
+            return title, 0, "等待进度数据"
+        total = count(progress.get("totalItems"))
+        done = sum(count(progress.get(key)) for key in (
+            "completedItems", "failedItems", "skippedItems", "cancelledItems",
+        ))
+        current = progress.get("currentStep")
+        kind = current.get("kind") if isinstance(current, Mapping) else None
+        step = kind if isinstance(kind, str) and kind else "等待调度"
+        detail = f"{step} · {done} / {total}" if total else step
     percent = min(100, round(done * 100 / total)) if total else 0
-    current = progress.get("currentStep")
-    current_kind = current.get("kind") if isinstance(current, Mapping) else None
-    step = current_kind if isinstance(current_kind, str) and current_kind else "等待调度"
-    return percent, f"{step} · {done} / {total}" if total else step
+    return title, percent, detail
 
 
 class TaskCenterPage(QWidget):
@@ -517,12 +519,10 @@ class TaskCenterPage(QWidget):
     def _populate(self, table: QTableWidget, jobs: list[Mapping[str, object]]) -> None:
         table.setRowCount(len(jobs))
         for row, job in enumerate(jobs):
-            kind = str(job.get("kind") or "")
             status = str(job.get("status") or "")
-            progress = job.get("progress")
-            percent, detail = _progress_summary(progress)
+            title, percent, detail = _job_summary(job)
             values = (
-                job_label(kind),
+                title,
                 STATUS_LABELS.get(status, status),
                 detail,
                 f"{percent}%",

@@ -990,6 +990,53 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/FontMatchConfiguration"}
+  /font-matching/profiles:
+    post:
+      tags: [jobs]
+      operationId: buildFontProfiles
+      parameters:
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [action, revision]
+              properties:
+                action: {type: string, enum: [update, retry, rebuild]}
+                revision: {type: string}
+      responses:
+        "202":
+          description: New or existing build. Pause, resume or cancel through jobs.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [jobId]
+                properties:
+                  jobId: {$ref: "#/components/schemas/Uuid"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /font-matching/profiles/clear:
+    post:
+      tags: [settings]
+      operationId: clearFontProfiles
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [revision]
+              properties:
+                revision: {type: string}
+      responses:
+        "204": {description: Only this user's current model profiles were cleared.}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /font-matching/jobs:
     post:
       tags: [jobs]
@@ -1003,10 +1050,13 @@ paths:
             schema:
               type: object
               additionalProperties: false
-              required: [reference]
+              required: [reference, revision]
               properties:
                 reference: {type: string, format: binary}
+                revision: {type: string}
+                partial: {type: boolean, default: false}
       responses:
+        "409": {$ref: "#/components/responses/Conflict"}
         "202":
           description: Match admitted to the regular job queue. Cancel with the existing jobs endpoint.
           content:
@@ -1030,6 +1080,37 @@ paths:
           content:
             application/json:
               schema: {$ref: "#/components/schemas/ErrorEnvelope"}
+  /font-matching/jobs/{job_id}/previews:
+    post:
+      tags: [jobs]
+      operationId: previewMatchedFonts
+      x-command-mode: transient
+      parameters:
+        - $ref: "#/components/parameters/JobId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                text: {type: string, maxLength: 32768}
+      responses:
+        "200":
+          description: Owner-scoped PNG previews rendered locally, never sent to a model.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [items]
+                properties:
+                  items:
+                    type: array
+                    maxItems: 3
+                    items: {$ref: "#/components/schemas/FontMatchPreview"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /jobs/events:
     get:
       tags: [jobs]
@@ -6659,6 +6740,44 @@ components:
         - completed_with_errors
         - failed
         - interrupted
+    FontMatchPreview:
+      type: object
+      additionalProperties: false
+      required: [fontId, name]
+      properties:
+        fontId: {$ref: "#/components/schemas/Uuid"}
+        name: {type: string}
+        png: {type: string, contentEncoding: base64, contentMediaType: image/png}
+        problem: {type: string}
+    FontProfileCoverage:
+      type: object
+      additionalProperties: false
+      required: [catalogToken, revision, total, ready, pending, failed, unsupported, updatedAt, active, estimatedRequests, retryRequests, issues]
+      properties:
+        catalogToken: {type: string}
+        revision: {type: string}
+        total: {type: integer, minimum: 0}
+        ready: {type: integer, minimum: 0}
+        pending: {type: integer, minimum: 0}
+        failed: {type: integer, minimum: 0}
+        unsupported: {type: integer, minimum: 0}
+        updatedAt: {type: [string, "null"], format: date-time}
+        active:
+          type: [object, "null"]
+          required: [jobId, status]
+          properties:
+            jobId: {$ref: "#/components/schemas/Uuid"}
+            status: {$ref: "#/components/schemas/JobStatus"}
+        estimatedRequests: {type: integer, minimum: 0}
+        retryRequests: {type: integer, minimum: 0}
+        issues:
+          type: array
+          items:
+            type: object
+            required: [name, message]
+            properties:
+              name: {type: string}
+              message: {type: string}
     FontMatchConfiguration:
       type: object
       additionalProperties: false
@@ -6666,6 +6785,11 @@ components:
       properties:
         ready: {type: boolean}
         message: {type: string}
+        provider: {type: string}
+        model: {type: string}
+        onlineModelId: {type: [string, "null"]}
+        serviceHost: {type: [string, "null"]}
+        profiles: {$ref: "#/components/schemas/FontProfileCoverage"}
     FontMatchStatus:
       type: object
       additionalProperties: false
@@ -6677,7 +6801,9 @@ components:
           type: [object, "null"]
           required: [phase, done, total]
           properties:
-            phase: {type: string, enum: [samples, loading_model, style, attributes]}
+            phase: {type: string, enum: [samples, loading_model, style, attributes, profiles, reference, shortlist, whole, matched]}
+            current: {type: string}
+            stage: {type: integer, minimum: 0, maximum: 4}
             done: {type: integer, minimum: 0}
             total: {type: integer, minimum: 1}
         result:
@@ -6685,7 +6811,14 @@ components:
           required: [fontId, method, validCandidateCount, elapsedSeconds]
           properties:
             fontId: {$ref: "#/components/schemas/Uuid"}
-            method: {type: string, enum: [m7, style_only]}
+            method: {type: string, enum: [m7, style_only, dual]}
+            candidateIds:
+              type: array
+              maxItems: 3
+              items: {$ref: "#/components/schemas/Uuid"}
+            revision: {type: string}
+            questionCount: {type: integer, minimum: 0}
+            requestCount: {type: integer, minimum: 0}
             validCandidateCount: {type: integer, minimum: 1}
             elapsedSeconds: {type: number, minimum: 0}
     JobKind:
@@ -6859,6 +6992,13 @@ components:
             translationChannel:
               type: string
               description: 暂停时原翻译渠道的供应商和模型名称。
+            fontProfiles:
+              type: object
+              description: 本次建档任务已处理的字款数及总数。一个建档步骤可处理多款字体。
+              required: [completed, total]
+              properties:
+                completed: {type: integer, minimum: 0}
+                total: {type: integer, minimum: 1}
           additionalProperties: true
         createdAt:
           type: string
@@ -7534,6 +7674,18 @@ components:
       properties:
         len: {type: integer, minimum: 0, description: UTF-8 byte length}
         style: {type: object, additionalProperties: true}
+    BubbleSourceRegion:
+      type: object
+      additionalProperties: false
+      required: [assetId, coords, rotationAngle]
+      properties:
+        assetId: {type: string, minLength: 1}
+        coords:
+          type: array
+          minItems: 4
+          maxItems: 4
+          items: {type: integer}
+        rotationAngle: {type: number}
     BubblePayload:
       type: object
       additionalProperties: false
@@ -7564,6 +7716,7 @@ components:
         - ocrResult
       properties:
         richText: {$ref: "#/components/schemas/RichText"}
+        sourceRegion: {$ref: "#/components/schemas/BubbleSourceRegion"}
         originalText: {type: string}
         translatedText: {type: string}
         textboxText: {type: string}
@@ -7615,6 +7768,7 @@ components:
       minProperties: 1
       properties:
         richText: {$ref: "#/components/schemas/RichText"}
+        sourceRegion: {$ref: "#/components/schemas/BubbleSourceRegion"}
         originalText: {type: string}
         translatedText: {type: string}
         textboxText: {type: string}
@@ -7692,6 +7846,7 @@ components:
         - ocrResult
       properties:
         richText: {$ref: "#/components/schemas/RichText"}
+        sourceRegion: {$ref: "#/components/schemas/BubbleSourceRegion"}
         originalText: {type: string}
         translatedText: {type: string}
         textboxText: {type: string}

@@ -945,6 +945,10 @@ def test_layer_preview_commit_and_ordinary_edit_round_trip(layer_page, content_p
     new = changed['bubbles'][0]
     assert new['bubbleId'] == bubble['bubbleId']
     assert new['payload']['coords'] == [13, 6, 193, 186]
+    origin = new['payload']['sourceRegion']
+    assert origin['coords'] == bubble['payload']['coords']
+    assert origin['rotationAngle'] == bubble['payload']['rotationAngle']
+    assert content_platform[2].get_page_summary(page)['sourceUrl'].endswith(origin['assetId'])
     assert new['payload']['translatedText'] == 'A甲\n乙D'
     assert new['payload']['originalText'] == bubble['payload']['originalText']
     runs = new['payload']['richText']['runs']

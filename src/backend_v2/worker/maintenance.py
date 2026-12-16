@@ -134,6 +134,7 @@ class WorkerMaintenance:
         return cleanup_expired_browser_sessions(self.engine, data_root=self.data_root)
 
     def _prune_font_match_cache(self) -> int:
+        """Expire legacy M7 scratch files only. Font archives live outside runtime."""
         root = filesystem_path(self.data_root / CACHE_DIRECTORY)
         reject_links(root.parent)
         reject_links(root)

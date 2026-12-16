@@ -19,6 +19,7 @@ STORED_BUBBLE_FIELDS = frozenset(
         "translatedText",
         "textboxText",
         "coords",
+        "sourceRegion",
         "polygon",
         "fontSize",
         "textDirection",
@@ -241,8 +242,8 @@ def validate_bubble_payload(
         raise ValueError(
             "unknown bubble payload fields: " + ", ".join(sorted(unknown))
         )
-    if not partial and fields - keys - {"richText"}:
-        missing = fields - keys - {"richText"}
+    missing = fields - keys - {"richText", "sourceRegion"}
+    if not partial and missing:
         raise ValueError(
             "bubble payload is missing fields: " + ", ".join(sorted(missing))
         )
@@ -269,6 +270,15 @@ def validate_bubble_payload(
             result[name] = _string(result[name], field_name=name)
     if "coords" in result:
         result["coords"] = _coords(result["coords"])
+    if "sourceRegion" in result:
+        region = result["sourceRegion"]
+        if not isinstance(region, Mapping) or set(region) != {"assetId", "coords", "rotationAngle"}:
+            raise ValueError("sourceRegion must contain assetId, coords and rotationAngle")
+        result["sourceRegion"] = {
+            "assetId": _string(region["assetId"], field_name="sourceRegion.assetId", non_empty=True),
+            "coords": _coords(region["coords"]),
+            "rotationAngle": _finite_number(region["rotationAngle"], field_name="sourceRegion.rotationAngle"),
+        }
     if "polygon" in result:
         result["polygon"] = _integer_polygon(
             result["polygon"],
@@ -382,6 +392,7 @@ class BubbleState:
     textlines: list[BubbleTextline] = field(default_factory=list)
     ocr_result: OcrResult | None = None
     rich_text: dict[str, Any] | None = None
+    source_region: dict[str, Any] | None = None
 
     def to_dict(self) -> dict[str, Any]:
         return {
@@ -411,6 +422,7 @@ class BubbleState:
             "textlines": [textline.to_dict() for textline in self.textlines],
             "ocrResult": self.ocr_result.to_dict() if self.ocr_result else None,
             "richText": self.rich_text,
+            **({"sourceRegion": self.source_region} if self.source_region else {}),
         }
 
     @classmethod
@@ -457,4 +469,5 @@ class BubbleState:
                 else None
             ),
             rich_text=payload["richText"],
+            source_region=payload.get("sourceRegion"),
         )

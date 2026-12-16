@@ -27,6 +27,7 @@ UNKEYED_STATE_COMMANDS = frozenset(
         "cancelQueuedJobBatchMembers",
         "cancelQueuedJobs",
         "clearChapterPages",
+        "clearFontProfiles",
         "clearJobHistory",
         "continueInterruptedJob",
         "continueJobBatchMembers",

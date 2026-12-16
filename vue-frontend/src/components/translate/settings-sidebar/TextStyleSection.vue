@@ -84,7 +84,7 @@ function applyMatch(fontId: string): (() => void | Promise<void>) | null {
           <template v-if="fontMatchScope && selectMatchedFont" #label-actions>
             <FontMatchButton
               :font-id="textStyle.fontFamily" :scope="fontMatchScope"
-              :apply-current-font="hasImages"
+              target="page" :target-label="hasImages ? '当前页全部文本框' : '快速翻译默认值'"
               :disabled="disabled || fontMatchActive === false || !isTextStyleExpanded" :select-font="applyMatch"
               @open-settings="emit('openFontMatchingSettings')"
             />

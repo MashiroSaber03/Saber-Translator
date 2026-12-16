@@ -1,52 +1,63 @@
 <script setup lang="ts">
-import { computed, onBeforeUnmount, ref } from 'vue'
+import { computed, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
 import UiFileInput from '@/components/ui/UiFileInput.vue'
 
-defineProps<{ disabled?: boolean }>()
+import UiIconButton from '@/components/ui/UiIconButton.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import { cropReference, toPng, type ReferenceSelection, type Region } from './referenceImage'
+
+const props = defineProps<{ disabled?: boolean; initial?: ReferenceSelection; adjustable?: boolean }>()
 const emit = defineEmits<{ change: [ready: boolean]; busy: [capturing: boolean] }>()
 const upload = ref<InstanceType<typeof UiFileInput>>()
 const preview = ref<HTMLImageElement>()
+const viewport = ref<HTMLElement>()
 const reference = ref('')
 const capturing = ref(false)
 const error = ref('')
 type Point = { x: number; y: number }
-type Region = Point & { w: number; h: number }
+const zoom = ref(1)
+let source: string | Blob | undefined
 const region = ref<Region>()
+watch(zoom, scale => {
+  const box = viewport.value
+  const area = region.value
+  if (!box || !area || scale === 1) return
+  box.scrollLeft = (area.x + area.w / 2) * box.scrollWidth - box.clientWidth / 2
+  box.scrollTop = (area.y + area.h / 2) * box.scrollHeight - box.clientHeight / 2
+}, { flush: 'post' })
 const regionStyle = computed(() => region.value && ({
   left: region.value.x * 100 + '%', top: region.value.y * 100 + '%',
   width: region.value.w * 100 + '%', height: region.value.h * 100 + '%',
 }))
-let drag: Point | undefined
+let drag: { start: Point; move?: Region; previous?: Region } | undefined
 let stream: MediaStream | undefined
 let disposed = false
 
 function releaseReference(): void {
-  if (reference.value) URL.revokeObjectURL(reference.value)
+  if (source instanceof Blob) URL.revokeObjectURL(reference.value)
+  source = undefined
+  zoom.value = 1
   reference.value = ''
   region.value = undefined
   drag = undefined
 }
 
-function replace(file: Blob, needsCrop: boolean): void {
+function load(selection: ReferenceSelection): void {
   releaseReference()
   error.value = ''
-  reference.value = URL.createObjectURL(file)
-  region.value = needsCrop ? undefined : { x: 0, y: 0, w: 1, h: 1 }
-  emit('change', !needsCrop)
+  source = selection.source
+  reference.value = typeof source === 'string' ? source : URL.createObjectURL(source)
+  region.value = selection.region
+  emit('change', Boolean(region.value))
 }
+
+onMounted(() => { if (props.initial) load(props.initial) })
 
 function uploadReference(files: File[]): void {
   const [file] = files
   upload.value?.clear()
-  if (file) replace(file, false)
-}
-
-function toPng(canvas: HTMLCanvasElement): Promise<Blob> {
-  return new Promise((resolve, reject) => canvas.toBlob(blob => {
-    if (blob) resolve(blob)
-    else reject(new Error('无法读取参考图片'))
-  }, 'image/png'))
+  if (file) load({ source: file, region: { x: 0, y: 0, w: 1, h: 1 } })
 }
 
 function stopCapture(): void {
@@ -81,7 +92,7 @@ async function captureScreen(): Promise<void> {
     if (!context) throw new Error('canvas unavailable')
     context.drawImage(video, 0, 0)
     const image = await toPng(canvas)
-    if (!disposed) replace(image, true)
+    if (!disposed) load({ source: image })
   } catch (cause) {
     if (!disposed) error.value = cause instanceof DOMException && cause.name === 'NotAllowedError'
       ? '截图已取消或授权被拒绝，可以上传图片'
@@ -103,15 +114,27 @@ function beginCrop(event: PointerEvent): void {
   if (capturing.value || event.button !== 0) return
   const target = event.currentTarget as HTMLElement
   target.setPointerCapture(event.pointerId)
-  drag = pointer(event)
-  region.value = undefined
+  const previous = region.value
+  const start = pointer(event)
+  const kind = (event.target as HTMLElement).dataset.corner
+  if (props.adjustable && previous && kind) {
+    start.x = previous.x + (kind.includes('w') ? previous.w : 0)
+    start.y = previous.y + (kind.includes('n') ? previous.h : 0)
+  }
+  const move = !kind && (event.target as HTMLElement).dataset.move ? previous : undefined
+  drag = { start, move, previous }
+  if (!move && !kind) region.value = undefined
   emit('change', false)
 }
 
 function moveCrop(event: PointerEvent): void {
   if (!drag) return
   const { x, y } = pointer(event)
-  region.value = { x: Math.min(x, drag.x), y: Math.min(y, drag.y), w: Math.abs(x - drag.x), h: Math.abs(y - drag.y) }
+  const { start, move } = drag
+  region.value = move ? {
+    ...move, x: Math.min(1 - move.w, Math.max(0, move.x + x - start.x)),
+    y: Math.min(1 - move.h, Math.max(0, move.y + y - start.y)),
+  } : { x: Math.min(x, start.x), y: Math.min(y, start.y), w: Math.abs(x - start.x), h: Math.abs(y - start.y) }
 }
 
 function endCrop(event: PointerEvent): void {
@@ -129,20 +152,15 @@ async function read(): Promise<Blob> {
   if (!image || !area || drag) throw new Error('请框选参考文字')
   await image.decode()
   if (disposed || region.value !== area) throw new Error('参考选区已变更')
-  const left = Math.floor(area.x * image.naturalWidth)
-  const top = Math.floor(area.y * image.naturalHeight)
-  const width = Math.ceil((area.x + area.w) * image.naturalWidth) - left
-  const height = Math.ceil((area.y + area.h) * image.naturalHeight) - top
-  if (width < 2 || height < 2 || width * height > 20_000_000) throw new Error('请选择不超过 2000 万像素的文字区域')
-  const canvas = document.createElement('canvas')
-  canvas.width = width
-  canvas.height = height
-  const context = canvas.getContext('2d')
-  if (!context) throw new Error('无法读取文字选区')
-  context.drawImage(image, left, top, width, height, 0, 0, width, height)
-  const blob = await toPng(canvas)
-  if (blob.size > 12 * 1024 ** 2) throw new Error('文字选区超过 12 MiB，请缩小选区')
-  return blob
+  if (typeof source === 'string' && area.w * area.h >= 0.9) throw new Error('请只框选一段原文，避免提交整页')
+  return cropReference(image, area)
+}
+
+function cancelDrag(): void {
+  if (!drag) return
+  region.value = drag.previous
+  drag = undefined
+  emit('change', Boolean(region.value))
 }
 
 function badImage(): void {
@@ -152,37 +170,49 @@ function badImage(): void {
 }
 
 onBeforeUnmount(() => { disposed = true; stopCapture(); releaseReference() })
-defineExpose({ read })
+defineExpose({ read, load, selection: () => source && { source, region: region.value } })
 </script>
 
 <template>
   <div class="reference-image-input">
-    <div class="reference-image-input__preview">
+    <div ref="viewport" class="reference-image-input__preview" :class="{ 'reference-image-input__preview--zoom': zoom > 1 }">
       <div
         v-if="reference"
-        class="reference-image-input__image"
+        class="reference-image-input__image" :style="zoom > 1 ? { width: zoom * 100 + '%' } : undefined"
         @pointerdown.prevent="!disabled && beginCrop($event)"
         @pointermove="moveCrop"
         @pointerup="drag && endCrop($event)"
-        @pointercancel="drag = undefined; region = undefined; emit('change', false)"
+        @pointercancel="cancelDrag" @lostpointercapture="cancelDrag"
       >
         <img ref="preview" :src="reference" alt="参考图片" draggable="false" @error="badImage">
-        <span v-if="regionStyle" class="reference-image-input__region" :style="regionStyle" />
+        <span
+          v-if="regionStyle && region" class="reference-image-input__region" :style="regionStyle"
+          :data-move="adjustable && (region.w < 1 || region.h < 1) ? 'true' : undefined"
+        >
+          <template v-if="adjustable">
+            <span v-for="corner in ['nw', 'ne', 'sw', 'se']" :key="corner" :data-corner="corner" />
+          </template>
+        </span>
       </div>
       <span v-else>选择一张参考文字图片</span>
     </div>
-    <p v-if="reference" class="reference-image-input__hint">{{ region ? '可拖动重新框选文字' : '请拖动框选参考文字' }}</p>
+    <p v-if="reference" class="reference-image-input__hint">{{ region ? adjustable ? '拖动选区或四角调整，框外拖动可重选' : '可拖动重新框选文字' : '请拖动框选参考文字' }}</p>
     <div v-if="!disabled" class="reference-image-input__actions">
+      <template v-if="reference && adjustable">
+        <UiIconButton label="缩小原图" size="sm" :disabled="zoom <= 1 || capturing" @click="zoom--"><UiIcon name="minus" size="14" /></UiIconButton>
+        <UiIconButton label="放大原图" size="sm" :disabled="zoom >= 5 || capturing" @click="zoom++"><UiIcon name="plus" size="14" /></UiIconButton>
+      </template>
       <UiFileInput ref="upload" accept="image/png,image/jpeg,image/webp,image/bmp,image/gif" hidden @files-change="uploadReference" />
       <UiButton size="sm" variant="secondary" :disabled="capturing" @click="upload?.click()">{{ reference ? '更换图片' : '上传图片' }}</UiButton>
       <UiButton size="sm" variant="secondary" :disabled="capturing" @click="captureScreen">{{ capturing ? '正在截图…' : '截图' }}</UiButton>
+      <slot name="actions" />
     </div>
     <p v-if="error" class="reference-image-input__error" role="alert">{{ error }}</p>
   </div>
 </template>
 
 <style scoped>
-.reference-image-input { display: grid; gap: 8px; }
+.reference-image-input { display: grid; min-width: 0; gap: 8px; grid-template-columns: minmax(0, 1fr); }
 
 .reference-image-input__preview {
   display: grid;
@@ -205,7 +235,32 @@ defineExpose({ read })
   box-shadow: 0 0 0 999px var(--color-overlay-scrim-subtle);
   pointer-events: none;
 }
-.reference-image-input__actions { display: flex; gap: 6px; }
+.reference-image-input__region[data-move] { pointer-events: auto; cursor: move; }
+
+.reference-image-input__region [data-corner] {
+  position: absolute;
+  width: 11px;
+  height: 11px;
+  border-radius: 3px;
+  background: var(--color-action-brand);
+  border: 1px solid var(--color-surface-base);
+  pointer-events: auto;
+  cursor: nwse-resize;
+}
+.reference-image-input__region [data-corner^="n"] { top: -6px; }
+.reference-image-input__region [data-corner^="s"] { bottom: -6px; }
+.reference-image-input__region [data-corner$="w"] { left: -6px; }
+.reference-image-input__region [data-corner$="e"] { right: -6px; }
+.reference-image-input__region [data-corner="ne"], .reference-image-input__region [data-corner="sw"] { cursor: nesw-resize; }
+
+.reference-image-input__preview--zoom {
+  display: block;
+  place-items: start;
+  overflow: auto;
+  max-height: min(42dvh, 320px);
+}
+.reference-image-input__preview--zoom img { width: 100%; max-height: none; }
+.reference-image-input__actions { display: flex; gap: 6px; align-items: center; flex-wrap: wrap; }
 .reference-image-input__hint, .reference-image-input__error { margin: 0; font-size: 12px; line-height: 1.5; }
 .reference-image-input__hint { color: var(--color-text-supporting); }
 .reference-image-input__error { color: var(--color-status-error); }

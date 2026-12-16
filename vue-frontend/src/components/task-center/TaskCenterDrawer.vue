@@ -821,8 +821,11 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                       >
                         下移
                       </UiButton>
+                      <span v-if="job.target.fontProfiles && (job.status === 'failed' || job.status === 'completed_with_errors')">
+                        请在设置 → 字体匹配中重试失败项
+                      </span>
                       <UiButton
-                        v-if="job.status === 'failed' || job.status === 'completed_with_errors'"
+                        v-else-if="job.status === 'failed' || job.status === 'completed_with_errors'"
                         size="xs"
                         variant="primary"
                         @click="retryJob(job, job.kind === 'style_apply' ? 'original' : 'current')"
@@ -832,7 +835,7 @@ function analysisCreated(result: V2InsightAnalysisJobAccepted) {
                       <UiButton
                         v-if="
                           (job.status === 'failed' || job.status === 'completed_with_errors') &&
-                            job.kind !== 'style_apply'
+                            job.kind !== 'style_apply' && !job.target.fontProfiles
                         "
                         size="xs"
                         variant="ghost"

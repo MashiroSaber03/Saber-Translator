@@ -1,10 +1,9 @@
-"""Exercise native Score contracts, M7 rules and the real job boundary offline."""
+"""Exercise native Score contracts, dual profiles and the real job boundary offline."""
 
 from io import BytesIO, StringIO
 from contextlib import contextmanager, nullcontext
 import base64
 import json
-import os
 from pathlib import Path
 from threading import Event
 from types import SimpleNamespace
@@ -18,9 +17,9 @@ from sqlalchemy import select
 from src.backend_v2.auth.ownership import owner_scope
 from src.backend_v2.font_matching.config import DOMAIN, GEMINI_DECISIONS
 from src.backend_v2.font_matching.decisions import Decision, DecisionError, OnlineDecisions, Question, native_score
-from src.backend_v2.font_matching.images import UnsupportedSample, png, reference_views, sample_for_font, trim_reference
+from src.backend_v2.font_matching.images import UnsupportedSample, png, reference_views, specimens, trim_reference
 from src.backend_v2.font_matching.jobs import FontMatching, ONLINE_STEP, create_font_matching_blueprint
-from src.backend_v2.font_matching.m7 import compare_library, fuse
+from src.backend_v2.font_matching.ranking import finalize, shortlist
 from src.backend_v2.font_matching import valen_runtime
 from src.backend_v2.jobs.repository import AttemptFenced
 from src.backend_v2.jobs.retry import JobRetryService
@@ -153,26 +152,35 @@ def test_gemini_card_probes_and_matches_through_the_same_native_endpoint(small_f
     with Image.open(BytesIO(reference)) as image:
         expected_views = reference_views(image)
 
+    info = service.describe()["profiles"]
+    build_id = service.build("update", info["revision"], "build")
+    worker._run_attempt(queue.claim_next(worker_epoch_id=worker_epoch_id), Event())
+    assert service.status(build_id)["status"] == "completed", queue.get_job(build_id)["items"]
+    info = service.describe()["profiles"]
+    assert info["unsupported"] and info["ready"] >= 2
+    assert [len(names) for names, _ in requests[1:]] == [9,7,9,7] * info["ready"]
     for warm in (False, True):
         start = len(requests)
-        job_id = service.submit(reference, "warm" if warm else "cold")["jobIds"][0]
+        job_id = service.submit(reference, "warm" if warm else "cold", revision=info["revision"])["jobIds"][0]
         worker._run_attempt(queue.claim_next(worker_epoch_id=worker_epoch_id), Event())
         job = queue.get_job(job_id)
         assert job["status"] == "completed", job["items"]
         checkpoint = job["items"][0]["steps"][0]["checkpoint"]
         count = checkpoint["validCandidateCount"]
-        assert count >= 2 and len(checkpoint["ranks"]) == count
-        assert checkpoint["cachedProfiles"] == (count if warm else 0)
-        assert all(result["score"] == 1.32 for result in checkpoint["overall"].values())
-        assert checkpoint["requests"][0]["usage"]["input_tokens_by_modality"] == {"image": 150}
+        assert count == checkpoint["cachedProfiles"] == info["ready"]
+        assert checkpoint["stages"]["overall"]["usage"]["input_tokens_by_modality"] == {"image": 150}
         assert key not in json.dumps(job)
         sent = requests[start:]
-        assert len(sent) == count * (1 if warm else 2) + 1
+        assert len(sent) == 2 + 2 * count == checkpoint["requestCount"]
+        assert checkpoint["questionCount"] == 16 + 2 * count
+        assert sent[0][1] == expected_views and len(sent[0][0]) == 9
+        assert len(sent[1][1]) == 1 and len(sent[1][0]) == 7
         comparisons = [media for names, media in sent if names == {"candidate_0"}]
-        assert len(comparisons) == count
-        assert all(len(media) == 5 and media[:4] == expected_views for media in comparisons)
-        assert len({media[-1] for media in comparisons}) >= 2
-        assert sent[-1][1] == expected_views and len(sent[-1][0]) == 9
+        assert all(len(media) == 5 and media[:4] == expected_views for media in comparisons[:count])
+        assert len({media[-1] for media in comparisons[:count]}) == count
+        assert all(len(media) == 2 and Image.open(BytesIO(media[-1])).size == (448,448) for media in comparisons[count:])
+        assert len({media[0] for media in comparisons[count:]}) == 1
+        assert len({media[-1] for media in comparisons[count:]}) == count
 
     reject_probe = True
     failure = diagnostics.connection_test("online_model", diagnostics_request)
@@ -207,10 +215,11 @@ def test_reference_trimming_keeps_faint_ink_and_rejects_uniform_background():
     assert cropped.width < image.width and cropped.height < image.height
 
 
-def test_valen_starts_with_the_saber_executable_and_existing_weights(tmp_path, monkeypatch):
-    model = SimpleNamespace(directory="Valen-0.8B", revision="pinned", files=())
+@pytest.mark.parametrize("model_name", ["Valen-0.8B", "Valen-2B"])
+def test_valen_starts_with_the_saber_executable_and_existing_weights(tmp_path, monkeypatch, model_name):
+    model = SimpleNamespace(directory=model_name, revision="pinned", files=())
     (tmp_path / model.directory).mkdir()
-    monkeypatch.setitem(valen_runtime.MODELS_BY_ID, "valen_08b", model)
+    monkeypatch.setitem(valen_runtime.MODELS_BY_ID, valen_runtime.VALEN_IDS[model_name], model)
     monkeypatch.setenv("SABER_MODELS_DIR", str(tmp_path))
     monkeypatch.setattr(valen_runtime, "application_command", lambda: ["Saber-Translator.exe"])
 
@@ -223,7 +232,7 @@ def test_valen_starts_with_the_saber_executable_and_existing_weights(tmp_path, m
         yield SimpleNamespace(stdin=StringIO(), stdout=StringIO(json.dumps(ready) + "\n"), wait=lambda **_: 0)
 
     monkeypatch.setattr(valen_runtime, "owned_process", child)
-    with valen_runtime.ValenDecisions("Valen-0.8B", lambda: None, scratch=tmp_path).open() as adapter:
+    with valen_runtime.ValenDecisions(model_name, lambda: None, scratch=tmp_path).open() as adapter:
         assert adapter.cache_identity == ("pinned", "valen-native-single-v1", "5.17.0", "cpu", "float32", "2.11.0+cpu")
 
 def test_reference_views_preserve_direction_and_fixed_sample_is_vertical(tmp_path, small_font_bundle):
@@ -235,14 +244,15 @@ def test_reference_views_preserve_direction_and_fixed_sample_is_vertical(tmp_pat
     rotated = Image.open(BytesIO(reference_views(original.transpose(Image.Transpose.ROTATE_90))[0]))
     assert png(rotated) == png(Image.open(BytesIO(views[0])).transpose(Image.Transpose.ROTATE_90))
     fonts = bundled_font_files()
-    _, sample = sample_for_font(fonts[0].path, tmp_path)
-    sample_image = Image.open(sample).convert("L").point(lambda v: 255 - v)
+    a, b, c, d = specimens(fonts[0].path)
+    assert [img.size for img in (a,b,c,d)] == [(448,448),(212,736),(204,708),(240,828)]
+    sample_image = a.convert("L").point(lambda v: 255 - v)
     for column in (174, 224):
         for row in range(8):
             assert sample_image.crop((column, 24 + row * 50, column + 50, 74 + row * 50)).getbbox()
     latin = next(font for font in fonts if font.path.name == "ALGER.TTF")
     with pytest.raises(UnsupportedSample):
-        sample_for_font(latin.path, tmp_path)
+        specimens(latin.path)
 
 
 class ContractModel:
@@ -265,52 +275,36 @@ class ContractModel:
         return Decision(self.model, answers, {"input_tokens": 25})
 
 
-def test_fusion_sequential_ties_and_overall_tiebreak():
-    overall = {"a": {"score": 1.6}, "b": {"score": 1.6}, "c": {"score": 0.6}}
-    winner, ranks = fuse(overall, {"a": 0.2, "b": 0.2, "c": 0.1}, {"b": 0, "a": 1, "c": 2})
-    assert winner == "b"
-    assert ranks["b"]["styleRank"] == 0 and ranks["b"]["attributeRank"] == 1
-    winner, _ = fuse({"a": {"score": 1.3}, "b": {"score": 1.5}}, {"a": 0.1, "b": 0.2}, {"a": 0, "b": 1})
-    assert winner == "b"
-    with pytest.raises(DecisionError):
-        fuse(overall, {"a": 0}, {"a": 0})
+def test_fusion_keeps_shortlist_ties_but_rejects_stroke_conflicts():
+    keys = ["a","b","c"]
+    same = dict.fromkeys(keys, 0.1)
+    whole = {k:answer(3) for k in keys}
+    matched = {k:answer(5) for k in keys}
+    assert finalize((keys,same,same,1),whole,matched)==keys
+    whole["a"] = {"score":2, "probabilities":{"2":1}}
+    matched["a"] = {"score":4, "probabilities":{"3":0, "4":1}}
+    stroke = {**same,"a":0.95}
+    assert finalize((keys,same,stroke,0),whole,matched)==keys
+    assert finalize((keys,same,stroke,1),whole,matched)==["b","c","a"]
+    with pytest.raises(ValueError):
+        finalize((keys,same,same,1),whole,{})
+    with pytest.raises(ValueError,match="建立"):
+        shortlist({}, {}, {}, {})
 
 
-def test_full_catalog_never_promotes_a_partial_score_and_cache_respects_model(tmp_path):
-    specimen = tmp_path / "font.png"
-    specimen.write_bytes(reference_image())
-    candidates = {name: (name + "-fingerprint", specimen) for name in "abcde"}
-    views = (reference_image(),) * 4
-    args = (candidates, views, tmp_path, lambda: None, lambda *_: None)
-    evidence = {}
-    broken = ContractModel("style")
-    with pytest.raises(DecisionError, match="原生拒绝"):
-        compare_library(broken, *args, evidence)
-    assert evidence["overall"] == {} and evidence["requests"][0]["error"]
-    fresh = ContractModel()
-    result = compare_library(fresh, *args, evidence)
-    assert result["method"] == "m7" and len(evidence["ranks"]) == 5
-    assert fresh.seen[:3] == [("style", 2), ("style", 2), ("style", 1)]
-    assert fresh.seen.count(("candidate", 9)) == 5
-    profile_paths = list((tmp_path / "profiles").glob("*.json"))
-    assert len(profile_paths) == 5
-    for path in profile_paths:
-        os.utime(path, (1, 1))
-    fallback = ContractModel("reference")
-    assert compare_library(fallback, *args, evidence)["method"] == "style_only"
-    assert evidence["cachedProfiles"] == 5 and ("candidate", 9) not in fallback.seen
-    assert all(path.stat().st_mtime > 1 for path in profile_paths)
-    another = ContractModel()
-    another.model = "jev-1.13.0"
-    compare_library(another, *args, evidence)
-    assert evidence["cachedProfiles"] == 0
-    changed_font = ContractModel()
-    candidates["a"] = ("changed-font-fingerprint", specimen)
-    compare_library(changed_font, *args, evidence)
-    assert evidence["cachedProfiles"] == 4
+def prepare(service, queue, epoch, monkeypatch, name):
+    from src.backend_v2.font_matching import jobs as matching_jobs
+    model = ContractModel()
+    model.model = service.configuration()["model"]
+    monkeypatch.setattr(matching_jobs, "OnlineDecisions", lambda *_:model)
+    build_id = service.build("update", service.catalog().revision, name)
+    worker = JobWorkerLoop(queue, worker_epoch_id=epoch, handlers={ONLINE_STEP: service.handle})
+    worker._run_attempt(queue.claim_next(worker_epoch_id=epoch), Event())
+    assert service.status(build_id)["status"] == "completed", queue.get_job(build_id)["items"]
+    return service.catalog().revision
 
 
-def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform, monkeypatch):
+def test_image_match_job_freezes_settings_and_owner_and_uses_worker(small_font_bundle,job_platform, monkeypatch):
     from src.backend_v2.font_matching import jobs as matching_jobs
     from tests_backend.v2.online_model_fixture import add_model_card
 
@@ -323,6 +317,8 @@ def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform
         idempotency_key="settings", request_body={},
         settings=(SettingMutation(DOMAIN, {"provider": card}, 0),),
     )
+    monkeypatch.setattr(platform_repositories, "bundled_font_files", font_files.bundled_font_files)
+    revision = prepare(service,queue,worker_epoch_id,monkeypatch,"build")
     app = Flask(__name__)
     app.register_blueprint(create_font_matching_blueprint(engine=engine, data_root=root, profile=profile))
     user = app.test_client()
@@ -330,7 +326,7 @@ def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform
 
     def submit(key):
         return user.post("/api/v2/font-matching/jobs", headers={"Idempotency-Key": key},
-                         data={"reference": (BytesIO(reference_image()), "text.png")})
+                         data={"reference": (BytesIO(reference_image()), "text.png"),"revision":revision})
 
     accepted = submit("match")
     assert accepted.status_code == 202, accepted.json
@@ -357,13 +353,19 @@ def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform
     detail = queue.get_job(job_id)
     assert detail["items"][0]["pageId"] is None
     checkpoint = detail["items"][0]["steps"][0]["checkpoint"]
-    assert len(checkpoint["overall"]) == outcome["result"]["validCandidateCount"]
-    assert checkpoint["excluded"] and checkpoint["requests"][0]["usage"]["input_tokens"] == 25
+    assert len(checkpoint["order"]) == min(5,outcome["result"]["validCandidateCount"])
+    assert checkpoint["stages"]["overall"]["usage"]["input_tokens"] == 25
+    assert outcome["result"]["candidateIds"] == checkpoint["order"][:3]
     assert "test-only-credential" not in json.dumps(detail)
     service.settings.save_transaction_idempotent(
         idempotency_key="reset-settings", request_body={},
         settings=(SettingMutation(DOMAIN, {"provider": card}, 2),),
     )
+    rows = user.post(status_url+"/previews",json={"text":"星空"}).json["items"]
+    assert rows[0]["fontId"] == outcome["result"]["fontId"]
+    assert all(base64.b64decode(row["png"]).startswith(b"\x89PNG")for row in rows)
+    with owner_scope("another-owner"):
+        assert user.post(status_url+"/previews",json={"text":"星空"}).status_code == 404
     cancel_id = submit("cancel-match").json["jobIds"][0]
     next_fence = queue.claim_next(worker_epoch_id=worker_epoch_id)
     queue.request_cancel(cancel_id)
@@ -371,7 +373,7 @@ def test_image_match_job_freezes_settings_and_owner_and_uses_worker(job_platform
         queue.assert_attempt_active(next_fence)
 
 
-def test_font_match_retry_uses_current_settings_or_original_snapshot(job_platform, monkeypatch):
+def test_font_match_retry_uses_current_settings_or_original_snapshot(small_font_bundle,job_platform, monkeypatch):
     from tests_backend.v2.online_model_fixture import add_model_card
 
     engine, queue, _, _, worker_epoch_id = job_platform
@@ -388,7 +390,8 @@ def test_font_match_retry_uses_current_settings_or_original_snapshot(job_platfor
         )
 
     configure("openai", "gpt-6-luna", 0)
-    source_id = service.submit(reference_image(), "match")["jobIds"][0]
+    revision = prepare(service,queue,worker_epoch_id,monkeypatch,"openai-build")
+    source_id = service.submit(reference_image(), "match",revision=revision)["jobIds"][0]
 
     def fail(fence, step):
         queue.fail_step(fence, step_id=step["stepId"], code="TEST_FAILURE", message="test failure")
@@ -399,6 +402,7 @@ def test_font_match_retry_uses_current_settings_or_original_snapshot(job_platfor
     assert queue.get_job(source_id)["status"] == "completed_with_errors"
 
     configure("jev", "jev-1.14.0", 1)
+    prepare(service,queue,worker_epoch_id,monkeypatch,"jev-build")
     retry = JobRetryService(engine, profile=profile)
     command = {"job_id": source_id, "failed_only": True}
     current = retry.retry(**command, strategy="current", idempotency_key="current")

@@ -513,6 +513,7 @@ class InteractivePageOperationService:
                 auto_direction=directions[index],
                 textlines=textlines[index],
                 style=style,
+                source_asset_id=source_asset_id,
             )
             for index, value in enumerate(coords)
         ], tuple(row["payload"] for row in _rows))

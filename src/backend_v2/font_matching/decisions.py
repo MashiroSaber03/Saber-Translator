@@ -32,6 +32,14 @@ class DecisionError(RuntimeError):
     """The provider could not return a complete native decision."""
 
 
+class InvalidScore(DecisionError):
+    """A single specimen did not yield valid answers. Other fonts may still work."""
+
+
+def protocol_version(provider: str) -> str:
+    return _ONLINE_PROTOCOLS[provider][1]
+
+
 @dataclass(frozen=True)
 class Question:
     name: str
@@ -53,12 +61,12 @@ def _number(value, low: int, high: int) -> bool:
 
 def native_score(answer: object, question: Question, provider: str, *, cached: bool = False) -> dict:
     if not isinstance(answer, dict):
-        raise DecisionError(f"模型缺少 Score 回答（{question.name}）")
+        raise InvalidScore(f"模型缺少 Score 回答（{question.name}）")
     kind = answer.get("type")
     if kind == "refusal":
-        raise DecisionError(f"模型原生拒绝回答（{question.name}）")
+        raise InvalidScore(f"模型原生拒绝回答（{question.name}）")
     if kind != "score":
-        raise DecisionError(f"模型返回非 Score 回答（{question.name}）")
+        raise InvalidScore(f"模型返回非 Score 回答（{question.name}）")
     n = len(question.levels)
     score = answer.get("score")
     probabilities = answer.get("probabilities")
@@ -75,7 +83,7 @@ def native_score(answer: object, question: Question, provider: str, *, cached: b
             or len(probabilities) != n or set(values) != set(range(n))
             or any(not _number(value, 0, 1) for value in values.values())
             or not math.isclose(math.fsum(values.values()), 1.0, abs_tol=0.025)):
-        raise DecisionError(f"模型返回无效的 Score 或档位概率（{question.name}）")
+        raise InvalidScore(f"模型返回无效的 Score 或档位概率（{question.name}）")
     # Preserve the numeric values exactly. Labels come from our own rubric.
     result = {"type": "score", "score": score, "probabilities": {str(i): values[i] for i in range(n)}}
     confidence = answer.get("confidence")

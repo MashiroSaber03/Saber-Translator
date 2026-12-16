@@ -17,6 +17,7 @@ const BUBBLE_PAYLOAD_KEYS = [
   'translatedText',
   'textboxText',
   'coords',
+  'sourceRegion',
   'polygon',
   'fontSize',
   'textDirection',
@@ -196,9 +197,11 @@ type PersistedBubbleState = Omit<
 >
 
 function currentBubblePayload(value: unknown, label: string): PersistedBubbleState {
-  const withRichText = value && typeof value === 'object' && !Array.isArray(value)
-    ? { ...value, richText: (value as { richText?: unknown }).richText ?? null } : value
-  const payload = exactObject(withRichText, BUBBLE_PAYLOAD_KEYS, label)
+  const normalized = value && typeof value === 'object' && !Array.isArray(value)
+    ? { richText: null, sourceRegion: undefined, ...value } : value
+  const payload = exactObject(normalized, BUBBLE_PAYLOAD_KEYS, label)
+  const region = payload.sourceRegion === undefined ? undefined
+    : exactObject(payload.sourceRegion, ['assetId', 'coords', 'rotationAngle'], `${label}.sourceRegion`)
   const position = exactObject(payload.position, ['x', 'y'], `${label}.position`)
   const fontSize = integerValue(payload.fontSize, `${label}.fontSize`, 1)
   const strokeWidth = finiteNumber(payload.strokeWidth, `${label}.strokeWidth`)
@@ -226,6 +229,11 @@ function currentBubblePayload(value: unknown, label: string): PersistedBubbleSta
     translatedText: stringValue(payload.translatedText, `${label}.translatedText`),
     textboxText: stringValue(payload.textboxText, `${label}.textboxText`),
     coords: coordsValue(payload.coords, `${label}.coords`),
+    ...(region && { sourceRegion: {
+      assetId: stringValue(region.assetId, `${label}.sourceRegion.assetId`, true),
+      coords: coordsValue(region.coords, `${label}.sourceRegion.coords`),
+      rotationAngle: finiteNumber(region.rotationAngle, `${label}.sourceRegion.rotationAngle`),
+    } }),
     polygon: polygonValue(payload.polygon, `${label}.polygon`, true),
     fontSize,
     textDirection: enumValue<ResolvedTextDirection>(

@@ -927,6 +927,11 @@ async function mockApi(route: Route, options: VisualFixtureOptions = {}) {
     return
   }
 
+  if (path === '/api/v2/font-matching/configuration') {
+    await fulfillJson({ ready: false, message: '请先选择本地 Valen 或在线决策模型' })
+    return
+  }
+
   if (path === '/api/v2/fonts') {
     await fulfillJson({
       items: [
@@ -2910,6 +2915,9 @@ test('translation settings modal keeps every tab layout contract', async ({ page
     }
     if (tab.label === '在线模型') {
       await expect(settingsModal.locator('.online-models__card')).toHaveCount(4)
+    }
+    if (tab.label === '字体匹配') {
+      await expect(settingsModal.getByText('请先选择本地 Valen 或在线决策模型')).toBeVisible()
     }
     await settingsModal.evaluate(element => {
       element.querySelector<HTMLElement>('[data-testid="base-dialog-body"]')?.scrollTo(0, 0)

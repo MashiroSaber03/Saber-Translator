@@ -110,6 +110,8 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
   const textScope = computed(() => textSelection.value.active
     ? `已选 ${textSelection.value.count} 个字`
     : (props.selectedBubbles?.length ?? 0) > 1 ? `已选 ${props.selectedBubbles!.length} 个框` : '整框文字')
+  const selectedMatchText = computed(() => textSelection.value.active
+    ? translatedTextInput.value?.getSelectedText?.() : undefined)
   const pasteLabel = computed(() => textSelection.value.active
     ? '粘贴到选字'
     : (props.selectedCount ?? 1) > 1 ? `粘贴到 ${props.selectedCount} 个框` : '粘贴样式')
@@ -671,6 +673,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     setFontSize,
     handleFontFamilyChange,
     fontMatchScope,
+    selectedMatchText,
     applyFontMatch,
     setTextDirection,
     openColorPopover,

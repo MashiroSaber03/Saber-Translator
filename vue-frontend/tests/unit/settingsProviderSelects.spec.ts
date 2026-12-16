@@ -141,7 +141,10 @@ describe('settings provider select contracts', () => {
 
   it('builds the complete provider configuration when selecting Valen for the first time', () => {
     const settings = useSettingsStore()
-    const wrapper = mount(FontMatchingSettings, globalMountOptions(pinia))
+    const wrapper = mount(FontMatchingSettings, {
+      ...globalMountOptions(pinia),
+      props: { active: true, saving: true },
+    })
 
     wrapper.getComponent(OnlineModelSelect).vm.$emit('local', 'Valen-0.8B')
 
