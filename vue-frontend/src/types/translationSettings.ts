@@ -129,6 +129,7 @@ export interface TranslationSettings {
   showDetectionDebug: boolean
   parallel: ParallelSettings
   removeTextWithOcr: boolean
+  aiLineBreaks: boolean
   compressVisionImages: boolean
   lamaDisableResize: boolean
   lamaRegionalInpainting: boolean

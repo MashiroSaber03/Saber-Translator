@@ -470,6 +470,7 @@ class SettingsResolver:
             "ocr": ocr,
             "translation": translation,
             "proofreadingRounds": proofreading_rounds,
+            "aiLineBreaks": effective["aiLineBreaks"],
             "removeTextWithOcr": effective["removeTextWithOcr"],
             **(
                 {"upscale2x": True, "upscaleModel": effective["upscaleModel"]}
@@ -706,6 +707,7 @@ class SettingsResolver:
                     mode="standard",
                 ),
                 "translation_mode": selected_translation["translationMode"],
+                "aiLineBreaks": effective["aiLineBreaks"],
                 "use_textbox_prompt": effective["useTextboxPrompt"],
                 "textbox_prompt_content": effective["textboxPrompt"],
                 "target_language": effective["targetLanguage"],

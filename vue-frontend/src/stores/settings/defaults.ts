@@ -189,6 +189,7 @@ export function createDefaultSettings(): TranslationSettings {
     showDetectionDebug: false,
     parallel: deepClone(DEFAULT_PARALLEL),
     removeTextWithOcr: false,
+    aiLineBreaks: false,
     compressVisionImages: true,
     lamaDisableResize: false,
     lamaRegionalInpainting: false

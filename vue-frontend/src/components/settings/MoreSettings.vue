@@ -45,6 +45,21 @@
     </ProductFormSection>
 
     <ProductFormSection>
+      <template #title>译文排版</template>
+      <UiField
+        variant="settings"
+        control="checkbox"
+        hint="普通 AI 翻译、高质量翻译和 AI 校对会参考原文行数或列数，按译文语义自然换行。可在编辑时调整。"
+      >
+        <UiCheckbox
+          :model-value="settingsStore.settings.aiLineBreaks"
+          label="AI 自动断句"
+          @change="settingsStore.setAiLineBreaks"
+        />
+      </UiField>
+    </ProductFormSection>
+
+    <ProductFormSection>
       <template #title>消除文字模式</template>
       <UiField
         variant="settings"

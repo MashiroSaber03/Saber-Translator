@@ -31,6 +31,10 @@ export function useMiscSettings(
     settings.value.removeTextWithOcr = enabled
   }
 
+  function setAiLineBreaks(enabled: boolean): void {
+    settings.value.aiLineBreaks = enabled
+  }
+
   function setCompressVisionImages(enabled: boolean): void {
     settings.value.compressVisionImages = enabled
   }
@@ -46,6 +50,7 @@ export function useMiscSettings(
     updateParallel,
     setShowDetectionDebug,
     setRemoveTextWithOcr,
+    setAiLineBreaks,
     setCompressVisionImages,
     setLamaDisableResize
   }

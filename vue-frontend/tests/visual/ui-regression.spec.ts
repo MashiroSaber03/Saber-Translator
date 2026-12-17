@@ -452,6 +452,7 @@ function createFixtureSettings() {
       deepLearningLockSize: 1,
     },
     removeTextWithOcr: false,
+    aiLineBreaks: false,
     compressVisionImages: true,
     lamaDisableResize: false,
     lamaRegionalInpainting: false,
@@ -2918,6 +2919,11 @@ test('translation settings modal keeps every tab layout contract', async ({ page
     }
     if (tab.label === '字体匹配') {
       await expect(settingsModal.getByText('请先选择本地 Valen 或在线决策模型')).toBeVisible()
+    }
+    if (tab.label === '更多') {
+      const lineBreaks = settingsModal.getByRole('checkbox', { name: 'AI 自动断句' })
+      await expect(lineBreaks).toBeVisible()
+      await expect(lineBreaks).not.toBeChecked()
     }
     await settingsModal.evaluate(element => {
       element.querySelector<HTMLElement>('[data-testid="base-dialog-body"]')?.scrollTo(0, 0)

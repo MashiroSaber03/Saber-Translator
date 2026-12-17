@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import json
 import logging
 from types import SimpleNamespace
 from unittest import mock
@@ -528,6 +529,54 @@ def test_sakura_memory_failure_is_not_retried(
             openai_options=options,
         )
     assert execute.call_count == 1
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+def test_line_break_hints_follow_filtered_ids_and_keep_real_breaks(monkeypatch, json_mode):
+    hints = [{"textDirection": "vertical", "lineCount": 3}, {}, {"textDirection": "horizontal", "lineCount": 2}]
+    executor = mock.Mock(return_value=mock.Mock(parsed=["上午\n去了\n书店", "还有\n公园"]))
+    monkeypatch.setattr(translation._sync_executor, "execute", executor)
+    options = translation._build_translation_openai_options(
+        openai_options=None, default_force_json_output=json_mode,
+    )
+    result = translation.translate_text_list(
+        ["a", "", "b"], "zh", "siliconflow", api_key="test", model_name="model",
+        line_hints=hints, openai_options=options, prompt_content="保留语气",
+    )
+    assert result == ["上午\n去了\n书店", "", "还有\n公园"]
+    executor.assert_called_once()
+    messages = executor.call_args.args[0].messages
+    assert messages[0]["content"].startswith("保留语气")
+    assert messages[0]["content"].count("【译文断句】") == 1
+    source = messages[-1]["content"]
+    if json_mode:
+        assert json.loads(source[source.index("{"):])["texts"] == [
+            {"id": 1, "text": "a", **hints[0]}, {"id": 2, "text": "b", **hints[2]},
+        ]
+    else:
+        assert "第1条 3列，第2条 2行" in source
+        assert source.endswith("<|1|>a\n<|2|>b")
+    sample = translation._parse_batch_translation_response(
+        messages[2]["content"], texts=["a", "b"], use_json_format=json_mode,
+    )
+    assert len(sample) == 2 and "\n" in sample[0]
+    assert translation._assemble_batch_prompt(["a"], use_json_format=json_mode, line_hints=[{}]) == (
+        translation._assemble_batch_prompt(["a"], use_json_format=json_mode)
+    )
+
+
+def test_single_line_hint_keeps_source_and_response_intact(monkeypatch):
+    execute = mock.Mock(return_value=mock.Mock(parsed="下雨了，\n带把伞。"))
+    monkeypatch.setattr(translation._sync_executor, "execute", execute)
+    result = translation.translate_single_text(
+        "It's raining. Take an umbrella.", "zh", "siliconflow", api_key="test", model_name="model",
+        line_hint={"textDirection": "horizontal", "lineCount": 2},
+    )
+    execute.assert_called_once()
+    messages = execute.call_args.args[0].messages
+    assert '"lineCount": 2' in messages[0]["content"]
+    assert messages[-1]["content"] == "It's raining. Take an umbrella."
+    assert result == "下雨了，\n带把伞。"
 
 
 def test_single_translation_uses_provider_default_for_empty_custom_base_url(

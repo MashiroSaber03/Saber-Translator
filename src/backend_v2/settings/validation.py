@@ -413,6 +413,7 @@ def _validate_proofreading_rounds(payload: dict[str, Any], model_defaults: Mappi
 def _validate_translation(payload: dict[str, Any]) -> None:
     payload["upscaleModel"] = upscale_model_id(payload)
     defaults = default_translation_settings()
+    payload.setdefault("aiLineBreaks", defaults["aiLineBreaks"])
     image = _object(payload.get("imageTranslation", defaults["imageTranslation"]), "translation.imageTranslation")
     image.update(image_translation_options(image))
     payload["imageTranslation"] = image

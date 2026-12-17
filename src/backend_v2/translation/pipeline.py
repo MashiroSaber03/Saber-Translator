@@ -57,6 +57,7 @@ from src.backend_v2.storage.schema import (
 )
 from src.core.config_models import validate_bubble_payload
 from src.core.ocr_types import OcrResult
+from src.core.translation_layout import break_instruction, line_hint
 from src.shared.repair_methods import INPAINT_METHODS, LAMA_METHODS
 from src.shared.image_helpers import encode_vision_image
 from src.shared.ai_image_transport import ImageGenClient
@@ -277,10 +278,10 @@ def _validate_hq_request_pages(
         raw_bubbles = page["bubbles"]
         if not isinstance(raw_bubbles, list):
             raise ValueError(f"HQ request page {page_id} bubbles must be an array")
-        bubbles: list[dict[str, str]] = []
+        bubbles: list[dict[str, Any]] = []
         bubble_ids: set[str] = set()
         for bubble_index, bubble in enumerate(raw_bubbles):
-            if not isinstance(bubble, Mapping) or set(bubble) != {
+            if not isinstance(bubble, Mapping) or set(bubble) - {"lineCount"} != {
                 "bubbleId",
                 "originalText",
                 "translatedText",
@@ -310,15 +311,10 @@ def _validate_hq_request_pages(
                 raise ValueError("HQ request bubble texts must be strings")
             if text_direction not in {"vertical", "horizontal"}:
                 raise ValueError("HQ request bubble textDirection is invalid")
+            if "lineCount" in bubble and (type(bubble["lineCount"]) is not int or bubble["lineCount"] < 1):
+                raise ValueError("HQ request lineCount must be a positive integer")
             bubble_ids.add(bubble_id)
-            bubbles.append(
-                {
-                    "bubbleId": bubble_id,
-                    "originalText": original_text,
-                    "translatedText": translated_text,
-                    "textDirection": text_direction,
-                }
-            )
+            bubbles.append(dict(bubble))
         request_pages.append({"pageId": page_id, "bubbles": bubbles})
     return request_pages
 
@@ -1221,7 +1217,7 @@ class CoreTranslationAlgorithms:
         )
         use_textbox_prompt = _config_boolean(config, "use_textbox_prompt")
 
-        def run(prompt: object, options: object) -> list[str]:
+        def run(prompt: object, options: object, hints=None) -> list[str]:
             arguments = {
                 "target_language": target_language,
                 "model_provider": str(provider),
@@ -1234,16 +1230,17 @@ class CoreTranslationAlgorithms:
             }
             if translation_mode == "single":
                 result = [
-                    translate_single_text(text, **arguments)
-                    for text in texts
+                    translate_single_text(text, line_hint=hints[i] if hints else None, **arguments)
+                    for i, text in enumerate(texts)
                 ]
             else:
-                result = translate_text_list(texts, **arguments)
+                result = translate_text_list(texts, line_hints=hints, **arguments)
             return result
 
         translated = run(
             prompt_content,
             openai_options,
+            config.get("line_hints"),
         )
         textbox: list[str] = []
         if use_textbox_prompt and textbox_prompt:
@@ -1284,19 +1281,12 @@ class CoreTranslationAlgorithms:
         for page_index, page in enumerate(request_pages, start=1):
             wire_page_id = f"p{page_index}"
             page_ids[wire_page_id] = page["pageId"]
-            wire_bubbles: list[dict[str, str]] = []
+            wire_bubbles: list[dict[str, Any]] = []
             page_bubble_ids: dict[str, str] = {}
             for bubble_index, bubble in enumerate(page["bubbles"], start=1):
                 wire_bubble_id = f"b{bubble_index}"
                 page_bubble_ids[wire_bubble_id] = bubble["bubbleId"]
-                wire_bubbles.append(
-                    {
-                        "bubbleId": wire_bubble_id,
-                        "originalText": bubble["originalText"],
-                        "translatedText": bubble["translatedText"],
-                        "textDirection": bubble["textDirection"],
-                    }
-                )
+                wire_bubbles.append({**bubble, "bubbleId": wire_bubble_id})
             bubble_ids[wire_page_id] = page_bubble_ids
             wire_pages.append(
                 {
@@ -1352,6 +1342,8 @@ class CoreTranslationAlgorithms:
             "完整返回输入中的每一个 pageId 和 bubbleId，各出现一次；"
             "不得遗漏、增加、重复或修改 ID，不得增加其他字段。"
         )
+        if any("lineCount" in b for page in wire_pages for b in page["bubbles"]):
+            system_prompt += break_instruction(json_output=True, proofread=mode == "proofread")
         content: list[dict[str, Any]] = [
             {
                 "type": "text",
@@ -1668,6 +1660,7 @@ class TranslationPipelineService:
                         "originalText": original_text,
                         "translatedText": translated_text,
                         "textDirection": text_direction,
+                        **(line_hint(payload) if config.get("aiLineBreaks") else {}),
                     }
                 )
             if kind == "proofread" and not bubble_payloads:
@@ -2615,6 +2608,8 @@ class TranslationPipelineService:
             )
             protected_texts.append(protected)
             restore_by_index.append(restore)
+        if config.get("aiLineBreaks"):
+            section["line_hints"] = [line_hint(payload) for _, payload in requested_bubbles]
         result = self.algorithms.translate(protected_texts, section, mode=mode)
         result = _require_result_mapping(result, label="translation result")
         raw_translated = _require_text_list(

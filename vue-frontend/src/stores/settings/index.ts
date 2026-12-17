@@ -971,6 +971,7 @@ export const useSettingsStore = defineStore('settings', () => {
     updateParallel: miscModule.updateParallel,
     setShowDetectionDebug: miscModule.setShowDetectionDebug,
     setRemoveTextWithOcr: miscModule.setRemoveTextWithOcr,
+    setAiLineBreaks: miscModule.setAiLineBreaks,
     setCompressVisionImages: miscModule.setCompressVisionImages,
     setLamaDisableResize: miscModule.setLamaDisableResize,
 

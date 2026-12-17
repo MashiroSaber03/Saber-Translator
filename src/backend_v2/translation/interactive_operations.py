@@ -46,6 +46,7 @@ from src.backend_v2.translation.pipeline import (
     _validate_ocr_results,
 )
 from src.core.config_models import validate_bubble_payload
+from src.core.translation_layout import line_hint
 from src.shared.user_logging import inline_log_text, log_result
 
 
@@ -231,6 +232,8 @@ class InteractivePageOperationService:
         if not original_text:
             raise ValueError("bubble has no original text")
         config = self._with_credential(self._payload(operation))
+        if config.get("aiLineBreaks"):
+            config["line_hints"] = [line_hint(payload)]
         translated = self.algorithms.translate(
             [original_text],
             config,

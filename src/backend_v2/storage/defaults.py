@@ -299,6 +299,7 @@ def default_translation_settings() -> dict[str, object]:
             "stageConcurrency": dict.fromkeys(PARALLEL_STAGE_KINDS, 1),
         },
         "removeTextWithOcr": False,
+        "aiLineBreaks": False,
         "compressVisionImages": True,
         "lamaDisableResize": False,
         "lamaRegionalInpainting": False,

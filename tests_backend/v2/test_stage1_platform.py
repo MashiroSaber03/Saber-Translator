@@ -968,6 +968,15 @@ def test_translation_detection_percentages_accept_decimal_values() -> None:
     ) == payload
 
 
+def test_ai_line_breaks_are_opt_in_for_existing_translation_settings() -> None:
+    payload = default_translation_settings()
+    assert payload.pop("aiLineBreaks") is False
+    assert validate_setting_payload("translation", payload)["aiLineBreaks"] is False
+    payload["aiLineBreaks"] = "false"
+    with pytest.raises(ValueError, match="aiLineBreaks"):
+        validate_setting_payload("translation", payload)
+
+
 def test_translation_settings_validate_paddleocr_vl_prompt_language() -> None:
     payload = default_translation_settings()
     assert payload["paddleOcrVl"] == {"sourceLanguage": "japanese"}

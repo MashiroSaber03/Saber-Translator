@@ -29,6 +29,7 @@ const mocks = vi.hoisted(() => ({
     settings: {
       upscaleModel: 'waifu2x_art_scan',
       removeTextWithOcr: false,
+      aiLineBreaks: false,
       compressVisionImages: true,
       lamaDisableResize: false,
     },
@@ -37,6 +38,7 @@ const mocks = vi.hoisted(() => ({
     hydrateResourceCatalogs: vi.fn(),
     upsertFont: vi.fn(),
     setRemoveTextWithOcr: vi.fn(),
+    setAiLineBreaks: vi.fn(),
     setCompressVisionImages: vi.fn(),
     setLamaDisableResize: vi.fn(),
   },
@@ -205,6 +207,17 @@ describe('MoreSettings backend controls', () => {
     await checkbox?.setValue(true)
 
     expect(mocks.settings.exportPreferences.preserveOriginalFilenames).toBe(true)
+  })
+
+  it('keeps AI line breaks opt-in and changes only that preference', async () => {
+    const wrapper = mountSettings()
+    const checkbox = wrapper.findAll<HTMLInputElement>('input[type="checkbox"]').find(input =>
+      input.element.parentElement?.textContent?.includes('AI 自动断句')
+    )!
+    expect(checkbox.element.checked).toBe(false)
+    await checkbox.setValue(true)
+    expect(mocks.settings.setAiLineBreaks).toHaveBeenCalledWith(true)
+    expect(mocks.settings.setCompressVisionImages).not.toHaveBeenCalled()
   })
 
   it('updates vision image compression through the settings store', async () => {

@@ -5,6 +5,7 @@ import time
 
 import requests
 
+from src.core.translation_layout import break_instruction
 from src.shared import constants
 from src.shared.ai_adapters import (
     translate_with_baidu,
@@ -169,6 +170,7 @@ def translate_single_text(
     custom_base_url=None,
     openai_options: OpenAICompatibleOptions | None = None,
     credential_version_id: str | None = None,
+    line_hint: dict | None = None,
 ):
     """
     使用指定的大模型翻译单段文本。
@@ -238,12 +240,13 @@ def translate_single_text(
         if manifest.requires_base_url and not custom_base_url:
             raise ValueError(f"{manifest.display_name}需要 Base URL")
 
-        messages = _build_text_chat_messages(prompt_content, text)
         if canonical_provider == "sakura":
-            messages = _build_text_chat_messages(
-                "你是一个轻小说翻译模型，可以流畅通顺地以日本轻小说的风格将日文翻译成简体中文，并联系上下文正确使用人称代词，不擅自添加原文中没有的代词。",
-                f"将下面的日文文本翻译成中文：{text}",
-            )
+            prompt_content = "你是一个轻小说翻译模型，可以流畅通顺地以日本轻小说的风格将日文翻译成简体中文，并联系上下文正确使用人称代词，不擅自添加原文中没有的代词。"
+            text = f"将下面的日文文本翻译成中文：{text}"
+        if line_hint:
+            prompt_content += break_instruction(json_output=use_json_format)
+            prompt_content += "\n本框排版参考：" + json.dumps(line_hint)
+        messages = _build_text_chat_messages(prompt_content, text)
 
         result = _sync_executor.execute(
             UnifiedChatRequest(
@@ -368,65 +371,54 @@ def _assemble_batch_prompt(
     texts: list[str],
     custom_prompt: str | None = None,
     use_json_format: bool = False,
+    line_hints: list[dict] | None = None,
 ) -> tuple[list[dict[str, str]], int]:
-    """
-    将多个文本组装成批量翻译的 prompt
-    
-    Args:
-        texts: 待翻译的文本列表
-        custom_prompt: 自定义提示词 (如果为 None，使用默认批量翻译模板)
-        use_json_format: 是否使用 JSON 输出格式
-        
-    Returns:
-        tuple: (messages_list, batch_size) - 消息列表和批次大小
-    """
-    # 构建消息列表
-    messages: list[dict[str, str]] = []
-
+    """Keep the example and current request in the same wire format."""
     if use_json_format:
-        # --- JSON 模式 ---
-        # 1. System prompt
-        if custom_prompt:
-            system_prompt = custom_prompt
-        else:
-            system_prompt = constants.BATCH_TRANSLATE_JSON_SYSTEM_TEMPLATE
-        messages.append({"role": "system", "content": system_prompt})
-        # 2. Few-shot learning: JSON 格式示例
-        messages.append({"role": "user", "content": constants.BATCH_TRANSLATE_JSON_SAMPLE_INPUT})
-        messages.append({"role": "assistant", "content": constants.BATCH_TRANSLATE_JSON_SAMPLE_OUTPUT})
-        logger.debug("已添加 JSON 模式翻译示例")
-        # 3. User prompt：构建 JSON 格式的输入
-        texts_json = {
-            "texts": [
-                {"id": index + 1, "text": text}
-                for index, text in enumerate(texts)
-            ]
-        }
-        user_prompt = (
-            constants.BATCH_TRANSLATE_JSON_USER_TEMPLATE
-            + "\n"
-            + json.dumps(texts_json, ensure_ascii=False, indent=2)
-        )
-        messages.append({"role": "user", "content": user_prompt})
+        system = custom_prompt or constants.BATCH_TRANSLATE_JSON_SYSTEM_TEMPLATE
+        example_input = constants.BATCH_TRANSLATE_JSON_SAMPLE_INPUT
+        example_output = constants.BATCH_TRANSLATE_JSON_SAMPLE_OUTPUT
+        template = constants.BATCH_TRANSLATE_JSON_USER_TEMPLATE
     else:
-        # --- 纯文本模式 (默认) ---
-        # 1. System prompt
-        if custom_prompt:
-            system_prompt = custom_prompt
-        else:
-            system_prompt = constants.BATCH_TRANSLATE_SYSTEM_TEMPLATE
-        messages.append({"role": "system", "content": system_prompt})
-        # 2. Few-shot learning: 添加翻译示例
-        messages.append({"role": "user", "content": constants.BATCH_TRANSLATE_SAMPLE_INPUT})
-        messages.append({"role": "assistant", "content": constants.BATCH_TRANSLATE_SAMPLE_OUTPUT})
-        logger.debug("已添加翻译示例")
-        # 3. User prompt：将所有文本编号并合并
-        user_prompt = constants.BATCH_TRANSLATE_USER_TEMPLATE
-        for index, text in enumerate(texts):
-            user_prompt += f"\n<|{index + 1}|>{text}"
-        messages.append({"role": "user", "content": user_prompt})
+        system = custom_prompt or constants.BATCH_TRANSLATE_SYSTEM_TEMPLATE
+        example_input = constants.BATCH_TRANSLATE_SAMPLE_INPUT
+        example_output = constants.BATCH_TRANSLATE_SAMPLE_OUTPUT
+        template = constants.BATCH_TRANSLATE_USER_TEMPLATE
 
-    return messages, len(texts)
+    def source(items: list[str], hints: list[dict] | None) -> str:
+        if use_json_format:
+            rows = [
+                {"id": i, "text": text, **(hints[i - 1] if hints else {})}
+                for i, text in enumerate(items, 1)
+            ]
+            return json.dumps({"texts": rows}, ensure_ascii=False, indent=2)
+        numbered = "\n".join(f"<|{i}|>{text}" for i, text in enumerate(items, 1))
+        if not hints:
+            return numbered
+        layout = "，".join(
+            f"第{i}条 {hint['lineCount']}{'列' if hint['textDirection'] == 'vertical' else '行'}"
+            for i, hint in enumerate(hints, 1) if hint
+        )
+        return f"排版参考：{layout}\n待翻译原文：\n{numbered}"
+
+    if line_hints and any(line_hints):
+        system += break_instruction(json_output=use_json_format)
+        example_input = source(
+            ["もう遅いから気をつけて帰ってね。", "うん！"],
+            [{"textDirection": "vertical", "lineCount": 2}, {"textDirection": "horizontal", "lineCount": 1}],
+        )
+        example_output = (
+            r'{"translations":[{"id":1,"text":"已经很晚了，\n回去路上小心。"},{"id":2,"text":"好！"}]}'
+            if use_json_format else "<|1|>已经很晚了，\n回去路上小心。\n<|2|>好！"
+        )
+    else:
+        line_hints = None
+    return [
+        {"role": "system", "content": system},
+        {"role": "user", "content": example_input},
+        {"role": "assistant", "content": example_output},
+        {"role": "user", "content": template + "\n" + source(texts, line_hints)},
+    ], len(texts)
 
 
 def _parse_batch_response(response_text: str, expected_count: int) -> list[str]:
@@ -524,6 +516,7 @@ def _translate_batch_with_llm(
     custom_base_url: str | None = None,
     openai_options: OpenAICompatibleOptions | None = None,
     credential_version_id: str | None = None,
+    line_hints: list[dict] | None = None,
 ) -> list[str]:
     """
     使用 LLM 进行批量翻译
@@ -555,7 +548,7 @@ def _translate_batch_with_llm(
     )
     use_json_format = effective_options.request.force_json_output
     # 组装消息列表 (包含 system prompt、few-shot 示例、user prompt)
-    messages, batch_size = _assemble_batch_prompt(texts, custom_prompt, use_json_format)
+    messages, batch_size = _assemble_batch_prompt(texts, custom_prompt, use_json_format, line_hints)
     
     logger.debug("批量翻译请求：%s 个文本片段（消息数=%s）", batch_size, len(messages))
     
@@ -608,6 +601,7 @@ def translate_text_list(
     custom_base_url=None,
     openai_options: OpenAICompatibleOptions | None = None,
     credential_version_id: str | None = None,
+    line_hints: list[dict] | None = None,
 ):
     """
     翻译文本列表 - 使用批量翻译策略
@@ -686,6 +680,7 @@ def translate_text_list(
             custom_base_url=custom_base_url,
             openai_options=effective_options,
             credential_version_id=credential_version_id,
+            line_hints=[line_hints[i] for i in non_empty_indices] if line_hints else None,
         )
         if len(all_translations) != len(non_empty_indices):
             raise RuntimeError(

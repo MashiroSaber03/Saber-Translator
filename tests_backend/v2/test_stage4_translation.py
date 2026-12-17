@@ -97,6 +97,7 @@ from tests_backend.v2.online_model_fixture import add_model_card
 LOCAL_PROFILE = resolve_runtime_profile("local")
 from src.shared.ai_providers import VISION_OCR_CAPABILITY
 from src.core.config_models import BubbleState
+from src.core.translation_layout import line_hint
 from src.shared.text_style_defaults import get_text_style_factory_defaults
 
 
@@ -761,6 +762,28 @@ def test_core_repair_adapter_rejects_incomplete_configuration() -> None:
         image.close()
 
 
+def test_line_hint_counts_body_columns_not_ruby_or_fragments():
+    def column(x, width, y=0):
+        return {"direction": "v", "polygon": [[x, y], [x + width, y], [x + width, y + 50], [x, y + 50]]}
+
+    bubble = BubbleState(text_direction="vertical", auto_text_direction="vertical").to_dict()
+    assert not line_hint(bubble)
+    bubble["textlines"] = [column(80, 20), column(105, 9), column(80, 20, 60), column(51, 20)]
+    assert line_hint(bubble) == {"lineCount": 2, "textDirection": "vertical"}
+    assert not line_hint({**bubble, "textDirection": "horizontal"})
+    assert line_hint({**bubble, "rotationAngle": 90, "sourceRegion": {"rotationAngle": 0}}) == line_hint(bubble)
+
+
+def test_line_hint_counts_rotated_rows_on_the_source_axis():
+    bubble = BubbleState(text_direction="horizontal", auto_text_direction="horizontal").to_dict()
+    bubble["sourceRegion"] = {"rotationAngle": 45}
+    bubble["textlines"] = [
+        {"direction": "h", "polygon": [[30, 0], [70, 40], [60, 50], [20, 10]]},
+        {"direction": "h", "polygon": [[10, 20], [50, 60], [40, 70], [0, 30]]},
+    ]
+    assert line_hint(bubble) == {"lineCount": 2, "textDirection": "horizontal"}
+
+
 def test_core_translation_adapter_honors_batch_textbox_prompt(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -796,6 +819,7 @@ def test_core_translation_adapter_honors_batch_textbox_prompt(
                     },
                 },
             "prompt_content": "primary",
+            "line_hints": [{"lineCount": 2, "textDirection": "vertical"}, {}],
             "provider": "custom",
             "target_language": "zh",
             "textbox_prompt_content": "textbox",
@@ -813,6 +837,8 @@ def test_core_translation_adapter_honors_batch_textbox_prompt(
     ]
     assert calls[0]["openai_options"].request.force_json_output is True
     assert calls[1]["openai_options"].request.force_json_output is False
+    assert calls[0]["line_hints"][0]["lineCount"] == 2
+    assert calls[1]["line_hints"] is None
 
 
 def test_translation_step_builder_skips_only_detection() -> None:
@@ -4927,6 +4953,7 @@ def test_batch_transport_uses_the_same_page_ids_for_constraints_and_text(
                     "originalText": "一ページ",
                     "translatedText": "",
                     "textDirection": "vertical",
+                    "lineCount": 3,
                 }
             ],
         },
@@ -5001,6 +5028,10 @@ def test_batch_transport_uses_the_same_page_ids_for_constraints_and_text(
     assert "imageIndex" in user_content[0]["text"]
     assert json.loads(user_content[1]["text"])["pageId"] == "p1"
     assert json.loads(user_content[3]["text"])["pageId"] == "p2"
+    assert json.loads(user_content[1]["text"])["bubbles"][0]["lineCount"] == 3
+    assert "lineCount" not in json.loads(user_content[3]["text"])["bubbles"][0]
+    assert "【译文断句】" in request.messages[0]["content"]
+    assert ("保留已经合理的分行" in request.messages[0]["content"]) == (mode == "proofread")
     assert captured["rules"] == [
         {"pageId": "p1", "glossary": first_constraints["glossary"]["entries"], "nonTranslate": []},
         {"pageId": "p2", "glossary": [], "nonTranslate": second_constraints["nonTranslate"]["entries"]},
