@@ -41,7 +41,7 @@ RUN apt-get update && apt-get install -y --no-install-recommends \
     ca-certificates libfontconfig1 libgl1 libglib2.0-0 libgomp1 \
     && rm -rf /var/lib/apt/lists/*
 WORKDIR /app
-COPY requirements-common.txt requirements-flux3.txt ./
+COPY requirements-common.txt ./
 # PyMuPDF and Chroma require the CPU distribution. Install the CUDA wheel last so it supplies the shared module.
 RUN --mount=from=installer,source=/uv,target=/usr/local/bin/uv \
     --mount=type=cache,target=/root/.cache/uv \

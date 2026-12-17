@@ -1,7 +1,7 @@
 **
 !Dockerfile
 !LICENSE
-!requirements-*.txt
+!requirements-common.txt
 !version.json
 !editor-runtime.json
 !saber_v2.py

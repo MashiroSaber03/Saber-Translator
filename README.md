@@ -452,7 +452,7 @@ Worker 进程（翻译、分析、导入、导出、插件、模型）
 
 ### 源码部署与开发
 
-以下以 Windows、Python 3.12 为例，在项目根目录执行。CPU 与 GPU 依赖二选一。
+以下以 Windows、Python 3.12 为例，在项目根目录执行。CPU 与 GPU 依赖二选一。两者都会自动安装 `requirements-common.txt` 中的通用依赖，包括 FLUX.3 的运行依赖。使用模型时只需在模型管理中下载模型。
 
 ```powershell
 # 创建环境
@@ -508,7 +508,14 @@ npm ci
 npm run dev
 ```
 
-生产前端由 `npm run build:check` 输出到 `src/backend_v2/static/vue`，PyInstaller 使用 `app.spec` 打包统一桌面入口；API 与 Worker 仍由同一可执行文件以独立角色启动。
+生产前端由 `npm run build:check` 输出到 `src/backend_v2/static/vue`。仅在自行构建 Windows 发行包时，需要在已安装 CPU 或 GPU 依赖、准备好编辑内核和生产前端后，回到项目根目录执行以下命令。发布工作流会自动完成这一步。
+
+```powershell
+.\venv\Scripts\python.exe -m pip install "pyinstaller==6.19.0"
+.\venv\Scripts\python.exe -m PyInstaller app.spec --noconfirm
+```
+
+打包后，API 与 Worker 仍由同一可执行文件以独立角色启动。
 
 普通编辑和精细编辑共用 [PhotoCraft 内核](third_party/photocraft/UPSTREAM.json)。同步上游时按这里记录的提交核对补入的改动，并按 `craft-i18n.rev` 同步 `assets/craft-i18n` 的翻译。页面和气泡的转换集中在 `crates/saber`，原生入口在 `apps/saber-editor`，浏览器与页面的通信在 `apps/photocraft-web/src/saber_bridge.rs`。
 

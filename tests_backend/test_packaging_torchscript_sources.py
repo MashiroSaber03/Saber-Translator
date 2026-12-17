@@ -13,23 +13,31 @@ class PackagingTorchscriptSourceTests(unittest.TestCase):
         self.assertIn("'litelama': 'pyz+py'", spec_text)
         self.assertIn("'kornia': 'pyz+py'", spec_text)
 
-    def test_requirements_pin_packaging_regression_dependencies(self) -> None:
+    def test_runtime_requirements_share_model_dependencies_without_build_tools(self) -> None:
         cpu_text = (REPO_ROOT / "requirements-cpu.txt").read_text(encoding="utf-8")
         gpu_text = (REPO_ROOT / "requirements-gpu.txt").read_text(encoding="utf-8")
         common_text = (REPO_ROOT / "requirements-common.txt").read_text(encoding="utf-8")
 
         self.assertIn("torch==2.11.0", cpu_text)
         self.assertIn("torchvision==0.26.0", cpu_text)
-        self.assertIn("litelama==0.1.7", common_text)
-        self.assertIn("kornia==0.8.2", common_text)
+        requirements = {line.partition("#")[0].strip() for line in common_text.splitlines()}
+        for dependency in (
+            "litelama==0.1.7", "kornia==0.8.2",
+            "comfy-kitchen==0.2.37", "comfy-aimdo==0.5.6", "gguf==0.19.0", "torchsde==0.2.6",
+            "aiohttp>=3.11.8", "av>=17.0.0", "simpleeval>=1.0.0", "blake3>=1.0.0",
+        ):
+            self.assertIn(dependency, requirements)
         for manifest in (cpu_text, gpu_text):
             self.assertIn("-r requirements-common.txt", manifest)
-            self.assertIn("pyinstaller==6.19.0", manifest)
+        for manifest in (cpu_text, gpu_text, common_text):
+            self.assertNotIn("pyinstaller", manifest.lower())
 
     def test_release_workflow_verifies_torchscript_source_files_in_bundle(self) -> None:
         workflow_text = (REPO_ROOT / ".github" / "workflows" / "release.yml").read_text(encoding="utf-8")
 
         self.assertIn("PYTHON_VERSION: '3.12'", workflow_text)
+        self.assertIn('python -m pip install "pyinstaller==6.19.0"', workflow_text)
+        self.assertIn("python -m PyInstaller app.spec", workflow_text)
         self.assertIn("Verify TorchScript source files", workflow_text)
         self.assertIn("dist\\Saber-Translator\\_internal\\litelama\\litelama.py", workflow_text)
         self.assertIn("dist\\Saber-Translator\\_internal\\kornia\\geometry\\epipolar\\_metrics.py", workflow_text)

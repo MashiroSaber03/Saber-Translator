@@ -1,7 +1,7 @@
 # -*- mode: python ; coding: utf-8 -*-
 """Backend-first production PyInstaller specification.
 
-Build with ``pyinstaller app.spec --noconfirm`` after the Vue production build.
+Build with ``python -m PyInstaller app.spec --noconfirm`` after the Vue production build.
 The resulting executable defaults to the native desktop shell, which owns the
 same isolated API and Worker lifecycle used by the terminal Launcher role.
 """
@@ -226,7 +226,7 @@ hiddenimports += [
     'src.shared.openai_helpers',  # OpenAI 客户端辅助函数
     
     # PyTorch
-    'torch', 'torch.nn', 'torch.nn.functional', 'torch.utils', 'torch.utils.data', 'torch.jit', 'torch.cuda',
+    'torch',  # hook-torch collects the submodules, source files and native libraries.
     'torchvision', 'torchvision.transforms', 'torchvision.models', 'torchvision.ops',
     
     # RapidOCR (PaddleOCR ONNX 版本)
@@ -241,7 +241,7 @@ hiddenimports += [
     # 其他
     'litelama', 'openai', 'httpx', 'yaml', 'colorama', 'loguru', 'requests', 'urllib3', 'certifi',
     'tqdm', 'regex', 'filelock', 'packaging', 'psutil',
-    'fugashi', 'unidic_lite', 'jaconv', 'einops', 'kornia', 'omegaconf', 'polars',
+    'fugashi', 'unidic_lite', 'jaconv', 'einops', 'kornia', 'omegaconf',
     'shapely', 'pyclipper', 'networkx', 'multiprocessing', 'concurrent.futures',
     'freetype',  # 字体回退支持 (rendering.py)
     
@@ -266,7 +266,7 @@ hiddenimports += [
 
 # Collect hidden imports for packages outside the full collection above.
 print("[SPEC] Collecting submodules...")
-for mod in ['src.backend_v2', 'flask', 'werkzeug', 'jinja2', 'torch', 'torchvision', 'networkx', 'kornia', 'litelama']:
+for mod in ['src.backend_v2', 'flask', 'werkzeug', 'jinja2', 'torchvision', 'networkx', 'kornia', 'litelama']:
     hiddenimports += collect_submodules(mod)
 
 # ===================== 排除项 =====================

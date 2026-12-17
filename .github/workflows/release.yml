@@ -306,8 +306,8 @@ jobs:
       - name: Build with PyInstaller
         run: |
           $PSNativeCommandUseErrorActionPreference = $true
-          Write-Host "Building with PyInstaller..."
-          pyinstaller app.spec --noconfirm
+          python -m pip install "pyinstaller==6.19.0"
+          python -m PyInstaller app.spec --noconfirm
           
           Write-Host "Build completed. Output directory:"
           Get-ChildItem -Path dist/ | Select-Object Name

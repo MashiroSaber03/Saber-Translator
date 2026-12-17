@@ -2,4 +2,3 @@
 -r requirements-common.txt
 onnxruntime-gpu>=1.27,<2  # CUDA 13 ONNX runtime; also includes CPU fallback
 PySide6-Essentials==6.11.2  # 6.12.0 crashes during Windows test-process shutdown
-pyinstaller==6.19.0

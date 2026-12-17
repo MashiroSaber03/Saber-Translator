@@ -21,7 +21,15 @@ fonttools
 img2pdf
 reportlab
 
--r requirements-flux3.txt
+# FLUX.3 (ComfyUI and ComfyUI-GGUF) uses Saber's CPU or cu130 PyTorch build.
+comfy-kitchen==0.2.37
+comfy-aimdo==0.5.6
+gguf==0.19.0
+torchsde==0.2.6
+aiohttp>=3.11.8
+av>=17.0.0
+simpleeval>=1.0.0
+blake3>=1.0.0
 
 openai
 manga-ocr==0.1.16  # Transformers 5 tokenizer compatibility
