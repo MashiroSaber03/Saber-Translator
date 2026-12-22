@@ -17,7 +17,7 @@ from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.storage.assets import AssetStorageService
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.schema import assets, books, bubbles, chapters, page_assets, pages
-from src.core.bubble_geometry import rotated_box_polygon
+from src.core.bubble_geometry import rotated_box_polygon, source_bubbles
 from src.core.repair_mask import apply_user_mask, build_automatic_mask_layers
 from src.shared.repair_methods import LAMA_METHODS
 
@@ -53,7 +53,7 @@ class PageMaskService:
         with read_transaction(self.engine) as connection:
             page = connection.execute(select(
                 pages.c.document_revision, pages.c.source_revision, pages.c.rendered_revision,
-                assets.c.width, assets.c.height,
+                pages.c.is_manually_annotated, assets.c.width, assets.c.height,
             ).select_from(pages).join(chapters, chapters.c.id == pages.c.chapter_id)
                 .join(books, books.c.id == chapters.c.book_id)
                 .join(page_assets, (page_assets.c.page_id == pages.c.id) & (page_assets.c.role == "source"))
@@ -90,11 +90,11 @@ class PageMaskService:
                 alpha = np.zeros((overlay.height, overlay.width), dtype=np.uint8)
             elif 'text_mask' in asset_ids:
                 precise = opened.enter_context(self.open_mask(asset_ids['text_mask'], overlay.size))
-                alpha = np.where(np.asarray(precise) >= 128, 255, 0).astype(np.uint8)
+                alpha = (np.asarray(precise) >= 128).astype(np.uint8) * 255
             else:
                 boxes = opened.enter_context(Image.new('L', overlay.size, 0))
                 draw = ImageDraw.Draw(boxes)
-                for payload in payloads:
+                for payload in source_bubbles(payloads, asset_ids["source"], manually_annotated=page["is_manually_annotated"]):
                     draw.polygon([tuple(point) for point in rotated_box_polygon(
                         payload['coords'], payload['rotationAngle'])], fill=255)
                 alpha = np.array(boxes)
@@ -143,9 +143,14 @@ class PageMaskService:
             precise = (opened.enter_context(self.open_mask(asset_ids["text_mask"], size))
                        if "text_mask" in asset_ids else None)
             user = opened.enter_context(self.open_mask(asset_ids.get("user_mask"), size))
-            coords = [value["coords"] for value in payloads]
-            polygons = [rotated_box_polygon(value["coords"], value["rotationAngle"]) for value in payloads]
+            inputs = source_bubbles(payloads, asset_ids["source"], manually_annotated=page["is_manually_annotated"])
+            coords = [value["coords"] for value in inputs]
+            polygons = [rotated_box_polygon(value["coords"], value["rotationAngle"]) for value in inputs]
             precise_array = np.array(precise) if precise is not None else None
+            source = None
+            if precise is not None and settings["maskDilateSize"]:
+                record = self.storage.get_record(asset_ids["source"])
+                source = opened.enter_context(Image.open(self.storage.resolve_relative_path(record.relative_path)))
             box, automatic = build_automatic_mask_layers(
                 (size[1], size[0]), coords, polygons,
                 precise_mask=precise_array,
@@ -153,6 +158,7 @@ class PageMaskService:
                 mask_box_expand_ratio=settings["maskBoxExpandRatio"],
                 method="lama" if method in LAMA_METHODS else method,
                 regional_inpainting=settings["regionalInpainting"],
+                source=source,
             )
             manual = np.array(user)
             final = apply_user_mask(automatic, manual)

@@ -9,8 +9,8 @@ from PIL import Image
 
 # 导入路径助手
 from src.shared.model_catalog import model_directory, require_local_models
-from src.shared.memory_errors import is_memory_allocation_error
 from src.shared.user_logging import user_log
+from src.utils.image_rearrange import check_needs_rearrange
 
 logger = logging.getLogger("LAMAInterface")
 
@@ -268,7 +268,7 @@ class LamaMangaInpainter:
         if torch.cuda.is_available():
             torch.cuda.empty_cache()
 
-    def inpaint(self, image, mask, disable_resize=False):
+    def inpaint(self, image, mask, disable_resize=False, *, inpainting_size=1024):
         from src.interfaces.lama_mpe_interface import inpaint_with_model
 
         if self._model is None:
@@ -276,7 +276,7 @@ class LamaMangaInpainter:
         with image.convert("RGB") as rgb, mask.convert("L") as gray:
             result = inpaint_with_model(
                 self._model, self._device, np.array(rgb), np.array(gray),
-                disable_resize=disable_resize,
+                inpainting_size=inpainting_size, disable_resize=disable_resize,
             )
         return Image.fromarray(result)
 
@@ -339,12 +339,17 @@ def lama_clean_object(image, mask, lama_model='lama_mpe', disable_resize=False):
     if lama_model not in {'lama_mpe', 'litelama', 'lama_manga'}:
         raise ValueError(f"未知的 LaMA 模型: {lama_model}")
     inpainter = _loaded_lama_inpainter(lama_model)
+    # 超长条图若只按长边缩放，短边可能只剩几十像素。沿用方图的像素预算，
+    # 保持比例和单次整页推理，分区域修复仍使用自己的局部尺寸。
+    limit = 1024
+    if not disable_resize and check_needs_rearrange(image.size)[0]:
+        limit = round(limit * math.sqrt(max(image.size) / min(image.size)))
     if lama_model != 'lama_mpe':
-        return inpainter.inpaint(image, mask, disable_resize=disable_resize)
+        return inpainter.inpaint(image, mask, inpainting_size=limit, disable_resize=disable_resize)
     with image.convert("RGB") as converted_image, mask.convert("L") as converted_mask:
         image_np = np.array(converted_image, dtype=np.uint8)
         mask_np = np.array(converted_mask, dtype=np.uint8)
-    result = inpainter.inpaint(image_np, mask_np, disable_resize=disable_resize)
+    result = inpainter.inpaint(image_np, mask_np, inpainting_size=limit, disable_resize=disable_resize)
     if not isinstance(result, np.ndarray) or result.dtype != np.uint8 or result.shape != image_np.shape:
         raise RuntimeError("LAMA MPE 返回了无效图像")
     return Image.fromarray(result)

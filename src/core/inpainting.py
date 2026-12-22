@@ -77,6 +77,26 @@ def repair_image(
     raise ValueError(f"不支持的修复方法: {method}")
 
 
+def _restore_uniform_backgrounds(source, repaired, mask):
+    """Restore known solid paper colours where LaMa can invent faint strokes."""
+    for contour in cv2.findContours(mask, cv2.RETR_EXTERNAL, cv2.CHAIN_APPROX_SIMPLE)[0]:
+        x, y, w, h = cv2.boundingRect(contour)
+        if x == 0 or y == 0 or x + w == source.width or y + h == source.height:
+            continue
+        # Require a complete, unmasked border. A neighbouring repair must not
+        # be treated as evidence, nor may we paint over part of its selection.
+        bounds = (x - 1, y - 1, x + w + 1, y + h + 1)
+        region = mask[y - 1:y + h + 1, x - 1:x + w + 1]
+        if region[0].any() or region[-1].any() or region[:, 0].any() or region[:, -1].any():
+            continue
+        with source.crop(bounds).convert("RGB") as patch, Image.fromarray(region) as selection:
+            colour = patch.getpixel((0, 0))
+            patch.paste(colour, mask=selection)
+            # Every visible pixel including holes must agree, down to the last bit.
+            if patch.getcolors(1):
+                repaired.paste(colour, bounds, selection)
+
+
 def inpaint_bubbles(
     image_pil, bubble_coords, method=constants.DEFAULT_INPAINT_METHOD, fill_color=None,
     bubble_polygons=None, precise_mask=None, user_mask=None, mask_dilate_size=0,
@@ -100,7 +120,7 @@ def inpaint_bubbles(
                                 白色(255)=用户标记需要修复的区域
                                 黑色(0)=用户标记需要保留的区域
                                 灰色(127)=未修改，使用自动检测结果
-        mask_dilate_size (int): 掩膜膨胀大小（像素），用于扩大修复区域。
+        mask_dilate_size (int): 自动掩膜膨胀上限（像素），小块文字贴近边线时可收窄。
         mask_box_expand_ratio (int): 标注框区域扩大比例（%），用于扩大标注框的收录范围。
         lama_model (str): 'lama_mpe' (速度优化)、'litelama' (通用) 或 'lama_manga' (漫画)
         disable_resize (bool): 是否禁止 LaMA 自动缩放。
@@ -139,11 +159,14 @@ def inpaint_bubbles(
     repair_mask = build_repair_mask(
         (image_pil.height, image_pil.width), bubble_coords, bubble_polygons,
         precise_mask, user_mask, mask_dilate_size, mask_box_expand_ratio,
-        method, regional_inpainting,
+        method, regional_inpainting, source=image_pil,
     )
     with Image.fromarray(repair_mask) as mask:
-        return repair_image(
+        result = repair_image(
             image_pil, mask, lama_model if method == "lama" else method,
             fill_color=fill_color, disable_resize=disable_resize,
             regional_inpainting=regional_inpainting, check_active=check_active,
         )
+    if method == "lama" and precise_mask is not None and user_mask is None:
+        _restore_uniform_backgrounds(image_pil, result, repair_mask)
+    return result

@@ -50,6 +50,30 @@ def decoded(value):
         return np.array(image)
 
 
+def test_automatic_layout_does_not_widen_the_erase_region(operation_platform):
+    import json
+    from sqlalchemy import update
+
+    p = operation_platform
+    service, _ = services(p)
+    page_id = p["page_id"]
+    with p["engine"].begin() as c:
+        source = c.scalar(select(page_assets.c.asset_id).where(
+            page_assets.c.page_id == page_id, page_assets.c.role == "source",
+        ))
+        payload = json.loads(c.scalar(select(bubbles.c.payload_json).where(bubbles.c.id == p["bubble_id"])))
+        payload.update(coords=[8, 6, 56, 58], sourceRegion={
+            "assetId": source, "coords": [24, 6, 40, 58], "rotationAngle": 0,
+        })
+        c.execute(update(bubbles).where(bubbles.c.id == p["bubble_id"]).values(payload_json=json.dumps(payload)))
+    automatic = decoded(service.preview(page_id=page_id, method="solid")["finalMask"])
+    assert automatic[30, 32] and not automatic[30, 12]
+    with p["engine"].begin() as c:
+        c.execute(update(pages).where(pages.c.id == page_id).values(is_manually_annotated=True))
+    manual = decoded(service.preview(page_id=page_id, method="solid")["finalMask"])
+    assert manual[30, 32] and manual[30, 12]
+
+
 @pytest.mark.parametrize('direction,angle,color,stroke', [
     ('horizontal', 0, '#000000', '#ffffff'),
     ('vertical', -17, '#ffffff', '#ffffff'),
@@ -304,6 +328,88 @@ def test_automatic_dilation_never_overwrites_user_protection():
     manual[28,28]=255
     mask=build_repair_mask((32,32),[[8,8,18,18]],precise_mask=precise,user_mask=manual,mask_dilate_size=3,regional_inpainting=True)
     assert mask[12,12]==0 and mask[28,28]==255 and mask[8,12]==255
+
+
+def test_expansion_keeps_attached_ink_without_erasing_detached_art():
+    precise = np.zeros((90, 240), np.uint8)
+    precise[28:33, 57:67] = 255
+    precise[28:33, 51:54] = 255  # A separate stroke, joined after dilation.
+    precise[27:30, 32:43] = 255  # Outside the frame but inside its extended range.
+    boxes = [[60, 20, 180, 50]]
+    options = dict(precise_mask=precise, mask_box_expand_ratio=60, mask_dilate_size=2)
+    box, auto = build_automatic_mask_layers(precise.shape, boxes, **options)
+    assert box[28, 35] and not auto[28, 35]
+    assert auto[30, 52] and auto[30, 57] and auto[30, 64]
+    manual = np.full_like(precise, 127)
+    manual[28, 35], manual[30, 64] = 255, 0
+    final = build_repair_mask(precise.shape, boxes, user_mask=manual, **options)
+    assert final[28, 35] and not final[30, 64]
+    assert build_repair_mask(precise.shape, boxes + [[30, 25, 40, 31]], **options)[28, 35]
+
+
+@pytest.mark.parametrize("paper, ink", [(255, 0), (0, 255)])
+def test_small_lettering_protects_nearby_borders_but_not_flat_margins(paper, ink):
+    precise = np.zeros((80, 150), np.uint8)
+    precise[30:42, 24:46] = precise[30:42, 104:126] = 255
+    boxes = [[22, 28, 48, 44], [102, 28, 128, 44]]
+    image = np.full_like(precise, paper)
+    image[precise != 0] = ink
+    image[21:24, :70] = ink
+    manual = np.full_like(precise, 127)
+    manual[22, 33] = 255
+    manual[35, 115] = 0
+    with Image.fromarray(image) as source:
+        options = dict(precise_mask=precise, mask_dilate_size=10, source=source)
+        _, auto = build_automatic_mask_layers(image.shape, boxes, **options)
+        final = build_repair_mask(image.shape, boxes, user_mask=manual, **options)
+    assert auto[22, 33] == 0 and auto[22, 115] == 255
+    assert auto[25, 33] and np.all(auto[precise != 0] == 255)
+    assert final[22, 33] == 255 and final[35, 115] == 0
+
+
+def test_border_guard_also_handles_small_ink_surrounded_by_a_larger_outline():
+    mask = np.zeros((190, 190), np.uint8)
+    mask[20:170, 20:170] = 255
+    mask[23:167, 23:167] = 0
+    mask[92:104, 80:102] = 255
+    pixels = 255 - mask
+    pixels[83:86, 65:120] = 0
+    with Image.fromarray(pixels) as page:
+        final = build_repair_mask(
+            mask.shape, [[10, 10, 180, 180]], precise_mask=mask, mask_dilate_size=10, source=page,
+        )
+    assert final[84, 92] == 0 and final[88, 92] == 255
+    assert final[12, 92] == 255 and np.all(final[mask > 0] == 255)
+
+
+def test_preview_and_repair_use_the_same_original_edges(operation_platform):
+    from sqlalchemy import update
+    from src.core.inpainting import inpaint_bubbles
+
+    p = operation_platform
+    service, _ = services(p)
+    precise = np.zeros((64, 64), np.uint8)
+    precise[9:16, 8:16] = 255
+    image = np.full_like(precise, 255)
+    image[precise != 0] = 0
+    image[22:25] = 0
+    with Image.fromarray(precise) as mask, Image.fromarray(image) as source:
+        text = publish_mask(service, mask)
+        original = publish_mask(service, source)
+        with p["engine"].begin() as c:
+            c.execute(update(page_assets).where(page_assets.c.page_id == p["page_id"],
+                      page_assets.c.role == "source").values(asset_id=original.id))
+            c.execute(page_assets.insert().values(page_id=p["page_id"], role="text_mask",
+                      asset_id=text.id, input_source_revision=1, input_document_revision=1))
+        preview = service.preview(page_id=p["page_id"], method="solid")
+        region = decoded(preview["finalMask"])
+        options = preview["processing"]
+        with inpaint_bubbles(source, [[4, 4, 20, 20]], method="solid", fill_color="#ff0000",
+                             precise_mask=precise, mask_dilate_size=options["dilateSize"],
+                             mask_box_expand_ratio=options["boxExpandRatio"]) as cleaned:
+            applied = np.all(np.asarray(cleaned) == (255, 0, 0), axis=2)
+    assert region[12, 12] == 255 and not region[22].any()
+    assert np.array_equal(applied, region != 0)
 
 
 def test_mask_stages_explain_clipping_before_dilation_and_manual_override():

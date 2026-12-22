@@ -10,6 +10,29 @@ import torch
 from src.interfaces import lama_interface, lama_mpe_interface
 
 
+@pytest.mark.parametrize("size, expected", [
+    ((1200, 1800), (688, 1024)),
+    ((512, 8192), (256, 4096)),
+    ((8192, 512), (4096, 256)),
+])
+def test_page_repair_keeps_strip_detail_within_a_square_pixel_budget(monkeypatch, size, expected):
+    model = mock.Mock(side_effect=lambda image, mask: torch.ones_like(image))
+    inpainter = lama_interface.LamaMangaInpainter()
+    inpainter._model = model
+    inpainter._device = "cpu"
+    monkeypatch.setattr(lama_interface, "_lama_manga_inpainter", inpainter)
+    with Image.new("RGB", size) as page, Image.new("L", size, 255) as mask:
+        mask.paste(0, (100, 100, 140, 140))
+        with lama_interface.clean_image_with_lama(page, mask, "lama_manga") as result:
+            assert result.size == size
+            assert result.getpixel((100, 100)) == (255, 255, 255)
+            assert result.getpixel((99, 100)) == (0, 0, 0)
+    model.assert_called_once()
+    image, mask_tensor = model.call_args.args
+    assert image.shape[-2:] == mask_tensor.shape[-2:] == expected[::-1]
+    assert mask_tensor.any()
+
+
 @pytest.mark.parametrize("disable_resize", [False, True])
 def test_manga_routes_masks_and_preserves_original_pixels(monkeypatch, disable_resize):
     class WhiteModel:

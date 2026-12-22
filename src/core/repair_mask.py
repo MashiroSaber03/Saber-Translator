@@ -4,6 +4,7 @@ import math
 import cv2
 import numpy as np
 
+
 def _validate_bubble_geometry(bubble_coords, bubble_polygons=None):
     if not isinstance(bubble_coords, list):
         raise ValueError("气泡坐标必须是数组")
@@ -43,38 +44,53 @@ def _validate_bubble_geometry(bubble_coords, bubble_polygons=None):
             raise ValueError(f"气泡 {index} 多边形必须包含四个整数点")
 
 
-def create_bubble_mask(image_size, bubble_coords, bubble_polygons=None):
-    """创建黑色为修复区域的二值掩膜。
-
-    Args:
-        image_size: 图像尺寸 (height, width, channels) 或 (height, width)
-        bubble_coords: 当前文本框坐标列表 [(x1, y1, x2, y2), ...]
-        bubble_polygons: 可选，气泡多边形坐标列表 [[[x1,y1], [x2,y2], [x3,y3], [x4,y4]], ...]
-                        如果提供，将使用多边形而不是矩形来创建掩码
-    """
-    if len(image_size) < 2 or image_size[0] <= 0 or image_size[1] <= 0:
-        raise ValueError("图像尺寸无效")
-    if not bubble_coords:
-        return np.ones(image_size[:2], dtype=np.uint8) * 255
-    _validate_bubble_geometry(bubble_coords, bubble_polygons)
-
-    # 创建全白掩码（全部保留）
-    mask = np.ones(image_size[:2], dtype=np.uint8) * 255
-
-    for i, coords in enumerate(bubble_coords):
-        x1, y1, x2, y2 = coords
-        # 有解析后的当前多边形时，不再混入轴对齐边缘。
-        if bubble_polygons is not None:
-            polygon = bubble_polygons[i]
-            if polygon:
-                pts = np.array(polygon, dtype=np.int32)
-                cv2.fillPoly(mask, [pts], 0)
-            else:
-                cv2.rectangle(mask, (x1, y1), (x2, y2), 0, -1)
-        else:
-            cv2.rectangle(mask, (x1, y1), (x2, y2), 0, -1)
-
+def _box_mask(shape, coords, polygons, expand_ratio=0):
+    mask = np.zeros(shape, dtype=np.uint8)
+    for i, (x, y, right, bottom) in enumerate(coords):
+        polygon = polygons[i] if polygons is not None else None
+        points = np.asarray(polygon or [[x, y], [right, y], [right, bottom], [x, bottom]], dtype=np.int32)
+        if expand_ratio:
+            points = points.astype(np.float32)
+            center = points.mean(axis=0)
+            points = np.rint(center + (points - center) * (1 + expand_ratio / 100)).astype(np.int32)
+        cv2.fillPoly(mask, [points], 255)
     return mask
+
+
+def _dilate_text(mask, radius, source):
+    """Limit growth where a small label's clear margin gives way to a border."""
+    def kernel(r):
+        return cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * r + 1,) * 2)
+
+    grown = cv2.dilate(mask, kernel(radius))
+    if source is None or radius < 2:
+        return grown
+
+    # 长图只在小块内标出连通像素。内孔跳过，孔中的独立文字仍有自己的外轮廓。
+    half = kernel(radius // 2)
+    contours, hierarchy = cv2.findContours(grown, cv2.RETR_CCOMP, cv2.CHAIN_APPROX_SIMPLE)
+    for i, contour in enumerate(contours):
+        x, y, w, h = cv2.boundingRect(contour)
+        if hierarchy[0, i, 3] >= 0 or min(w, h) > 6 * radius:
+            continue
+        region = np.s_[y:y+h, x:x+w]
+        ink = mask[region]
+        core = cv2.dilate(ink, half)
+        component = grown[region].copy()
+        cv2.floodFill(component, None, tuple(contour[0, 0] - (x, y)), 1, flags=8)
+        added = (component == 1) & (ink == 0)
+        inner, outer = added & (core != 0), added & (core == 0)
+        if not inner.any() or not outer.any():
+            continue
+        with source.crop((x, y, x+w, y+h)) as patch:
+            gray = np.asarray(patch.convert('L'))
+        near, far = gray[inner], gray[outer]
+        # A colour shift alone may just be a thick outline. Require a sharp
+        # increase in local contrast as well, on either light or dark paper.
+        if abs(far.mean() - near.mean()) > 16 and far.std() - near.std() > 32:
+            grown[region][outer] = 0
+    return grown
+
 
 def build_automatic_mask_layers(
     image_size,
@@ -85,6 +101,8 @@ def build_automatic_mask_layers(
     mask_box_expand_ratio=0,
     method='lama',
     regional_inpainting=False,
+    *,
+    source=None,
 ):
     """Return box range and processed automatic mask (255=selected).
 
@@ -105,48 +123,52 @@ def build_automatic_mask_layers(
     if precise_mask is not None and (not isinstance(precise_mask, np.ndarray) or precise_mask.ndim != 2
                                     or precise_mask.dtype != np.uint8 or precise_mask.shape != shape):
         raise ValueError("精确文字掩膜必须是与原图同尺寸的 uint8 单通道数组")
-    if precise_mask is None:
-        box_mask = result = 255 - create_bubble_mask(image_size, bubble_coords, bubble_polygons)
-    else:
-        box_mask = np.zeros(shape, dtype=np.uint8)
-        for index, (x1, y1, x2, y2) in enumerate(bubble_coords):
-            polygon = (bubble_polygons[index] if bubble_polygons is not None and bubble_polygons[index]
-                       else [[x1, y1], [x2, y1], [x2, y2], [x1, y2]])
-            points = np.asarray(polygon, dtype=np.float32)
-            center = points.mean(axis=0)
-            points = center + (points - center) * (1 + mask_box_expand_ratio / 100)
-            cv2.fillPoly(box_mask, [np.rint(points).astype(np.int32)], 255)
-        result = np.where((precise_mask >= 128) & (box_mask > 0), 255, 0).astype(np.uint8)
-        if mask_dilate_size:
-            kernel = cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (mask_dilate_size * 2 + 1,) * 2)
-            result = cv2.dilate(result, kernel)
-        if method == 'lama' and regional_inpainting:
-            radius = max(1, round(2 * min(shape) / 1024))
-            result = cv2.morphologyEx(np.pad(result, radius), cv2.MORPH_CLOSE,
-                                     cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2))
-            result = result[radius:-radius, radius:-radius]
+    ratio = mask_box_expand_ratio if precise_mask is not None else 0
+    box_mask = _box_mask(shape, bubble_coords, bubble_polygons, ratio)
+    if precise_mask is None or not bubble_coords:
+        return box_mask, box_mask
+
+    result = box_mask * (precise_mask >= 128)
+    if mask_dilate_size:
+        result = _dilate_text(result, mask_dilate_size, source)
+    if method == 'lama' and regional_inpainting:
+        radius = max(1, round(2 * min(shape) / 1024))
+        result = cv2.morphologyEx(np.pad(result, radius), cv2.MORPH_CLOSE,
+                                 cv2.getStructuringElement(cv2.MORPH_ELLIPSE, (2 * radius + 1,) * 2))
+        result = result[radius:-radius, radius:-radius]
+    if ratio:
+        # 只保留和原框相连的笔迹。必须在膨胀、边线保护和闭合之后判断连通性。
+        original = _box_mask(shape, bubble_coords, bubble_polygons)
+        count, labels = cv2.connectedComponents(result)
+        keep = np.zeros(count, dtype=np.uint8)
+        keep[labels[original > 0]] = 255
+        if not keep[1:].all():
+            keep[0] = 0
+            result = keep[labels]
     return box_mask, result
 
 
 def build_repair_mask(
     image_size, bubble_coords, bubble_polygons=None, precise_mask=None,
     user_mask=None, mask_dilate_size=0, mask_box_expand_ratio=0,
-    method='lama', regional_inpainting=False,
+    method='lama', regional_inpainting=False, *, source=None,
 ):
     """Return the final binary mask after automatic processing and user overrides."""
     _, automatic = build_automatic_mask_layers(
         image_size, bubble_coords, bubble_polygons, precise_mask,
         mask_dilate_size, mask_box_expand_ratio, method, regional_inpainting,
+        source=source,
     )
-    if user_mask is not None and (not isinstance(user_mask, np.ndarray) or user_mask.ndim != 2
-                                 or user_mask.dtype != np.uint8 or user_mask.shape != automatic.shape):
-        raise ValueError("用户掩膜必须是与原图同尺寸的 uint8 单通道数组")
     return apply_user_mask(automatic, user_mask)
 
 
 def apply_user_mask(automatic, user_mask):
+    if user_mask is None:
+        return automatic
+    if (not isinstance(user_mask, np.ndarray) or user_mask.dtype != np.uint8
+            or user_mask.shape != automatic.shape):
+        raise ValueError("用户掩膜必须是与原图同尺寸的 uint8 单通道数组")
     result = automatic.copy()
-    if user_mask is not None:
-        result[user_mask > 200] = 255
-        result[user_mask < 50] = 0
+    result[user_mask > 200] = 255
+    result[user_mask < 50] = 0
     return result
