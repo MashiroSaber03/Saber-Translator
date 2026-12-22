@@ -373,17 +373,14 @@ def _assemble_batch_prompt(
     use_json_format: bool = False,
     line_hints: list[dict] | None = None,
 ) -> tuple[list[dict[str, str]], int]:
-    """Keep the example and current request in the same wire format."""
-    if use_json_format:
-        system = custom_prompt or constants.BATCH_TRANSLATE_JSON_SYSTEM_TEMPLATE
-        example_input = constants.BATCH_TRANSLATE_JSON_SAMPLE_INPUT
-        example_output = constants.BATCH_TRANSLATE_JSON_SAMPLE_OUTPUT
-        template = constants.BATCH_TRANSLATE_JSON_USER_TEMPLATE
-    else:
-        system = custom_prompt or constants.BATCH_TRANSLATE_SYSTEM_TEMPLATE
-        example_input = constants.BATCH_TRANSLATE_SAMPLE_INPUT
-        example_output = constants.BATCH_TRANSLATE_SAMPLE_OUTPUT
-        template = constants.BATCH_TRANSLATE_USER_TEMPLATE
+    """Pair the built-in examples with their own prompt, never a different target language."""
+    default = (
+        constants.BATCH_TRANSLATE_JSON_SYSTEM_TEMPLATE if use_json_format
+        else constants.BATCH_TRANSLATE_SYSTEM_TEMPLATE
+    )
+    system = custom_prompt or default
+    if not line_hints or not any(line_hints):
+        line_hints = None
 
     def source(items: list[str], hints: list[dict] | None) -> str:
         if use_json_format:
@@ -401,8 +398,19 @@ def _assemble_batch_prompt(
         )
         return f"排版参考：{layout}\n待翻译原文：\n{numbered}"
 
-    if line_hints and any(line_hints):
+    # The language of an AI translation is defined by its prompt. In particular,
+    # a Japanese-to-Chinese assistant turn can override a custom translation.
+    include_example = system == default
+    if line_hints:
         system += break_instruction(json_output=use_json_format)
+    template = constants.BATCH_TRANSLATE_JSON_USER_TEMPLATE if use_json_format else constants.BATCH_TRANSLATE_USER_TEMPLATE
+    if any(r"\(" in text or r"\[" in text or ("\\" in text and text.count("$") >= 2) for text in texts):
+        template += "译文直接用于漫画排字。将原文中的 LaTeX 表达式写成可读的纯文本和 Unicode 符号，保留公式含义和注释标记，不输出排版代码。\n"
+    request = template + "\n" + source(texts, line_hints)
+    if not include_example:
+        return _build_text_chat_messages(system, request), len(texts)
+
+    if line_hints:
         example_input = source(
             ["もう遅いから気をつけて帰ってね。", "うん！"],
             [{"textDirection": "vertical", "lineCount": 2}, {"textDirection": "horizontal", "lineCount": 1}],
@@ -411,13 +419,17 @@ def _assemble_batch_prompt(
             r'{"translations":[{"id":1,"text":"已经很晚了，\n回去路上小心。"},{"id":2,"text":"好！"}]}'
             if use_json_format else "<|1|>已经很晚了，\n回去路上小心。\n<|2|>好！"
         )
+    elif use_json_format:
+        example_input = constants.BATCH_TRANSLATE_JSON_SAMPLE_INPUT
+        example_output = constants.BATCH_TRANSLATE_JSON_SAMPLE_OUTPUT
     else:
-        line_hints = None
+        example_input = constants.BATCH_TRANSLATE_SAMPLE_INPUT
+        example_output = constants.BATCH_TRANSLATE_SAMPLE_OUTPUT
     return [
         {"role": "system", "content": system},
         {"role": "user", "content": example_input},
         {"role": "assistant", "content": example_output},
-        {"role": "user", "content": template + "\n" + source(texts, line_hints)},
+        {"role": "user", "content": "示例仅展示格式。" + request},
     ], len(texts)
 
 

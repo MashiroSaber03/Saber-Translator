@@ -168,24 +168,30 @@ def test_ai_vision_accepts_explicit_no_text_without_retrying(monkeypatch, output
     assert output in prompt
 
 
-def test_ai_vision_checks_source_pixels_before_submitting_manual_boxes(monkeypatch):
+@pytest.mark.parametrize("mode", ["RGB", "L", "P", "LA", "RGBA"])
+def test_ai_vision_checks_source_pixels_before_submitting_manual_boxes(monkeypatch, mode):
     from src.core.ocr import recognize_ocr_results_in_bubbles
 
-    recognize = mock.Mock(return_value="a")
+    def read(image, **_kwargs):
+        assert image.mode == "RGB"
+        return "a"
+
+    recognize = mock.Mock(side_effect=read)
     monkeypatch.setattr("src.core.ocr.call_ai_vision_ocr_service", recognize)
     with Image.new("RGB", (144, 64), "white") as image:
         image.paste("black", (0, 16, 144, 18))
         image.paste("black", (0, 46, 144, 48))
         image.putpixel((90, 44), (0, 0, 0))
-        results = recognize_ocr_results_in_bubbles(
-            image,
-            [(12, 8, 132, 26), (12, 38, 132, 56)],
-            ocr_engine="ai_vision",
-            ai_vision_provider="openai",
-            ai_vision_api_key="key",
-            ai_vision_model_name="model",
-            ai_vision_ocr_prompt="Only visible text",
-        )
+        with image.convert(mode) as source:
+            results = recognize_ocr_results_in_bubbles(
+                source,
+                [(12, 8, 132, 26), (12, 38, 132, 56)],
+                ocr_engine="ai_vision",
+                ai_vision_provider="openai",
+                ai_vision_api_key="key",
+                ai_vision_model_name="model",
+                ai_vision_ocr_prompt="Only visible text",
+            )
     assert [result.text for result in results] == ["", "a"]
     assert recognize.call_count == 1
 
@@ -532,6 +538,37 @@ def test_sakura_memory_failure_is_not_retried(
 
 
 @pytest.mark.parametrize("json_mode", [False, True])
+@pytest.mark.parametrize("with_hints", [False, True])
+def test_batch_request_respects_the_language_in_the_prompt(json_mode, with_hints):
+    prompt = "Translate the following dialogue into French."
+    hints = [{"textDirection": "vertical", "lineCount": 2}] if with_hints else None
+    messages, count = translation._assemble_batch_prompt(["明天见。"], prompt, json_mode, hints)
+    assert count == 1 and messages[0]["content"].startswith(prompt)
+    assert [m["role"] for m in messages] == ["system", "user"]
+    assert ("【译文断句】" in messages[0]["content"]) == with_hints
+    request = messages[-1]["content"]
+    assert "明天见。" in request and "中文" not in request
+    assert ("translations" if json_mode else "<|1|>") in request
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
+@pytest.mark.parametrize("formula", [r"\(x^2\)", r"\[x+y\]", r"$x + \alpha$"])
+def test_batch_requests_printable_math_only_when_source_contains_markup(json_mode, formula):
+    plain, _ = translation._assemble_batch_prompt(["A + B", "$4 + $7"], use_json_format=json_mode)
+    assert "LaTeX" not in plain[-1]["content"]
+    texts = ["Cost", formula]
+    messages, count = translation._assemble_batch_prompt(texts, use_json_format=json_mode)
+    request = messages[-1]["content"]
+    assert count == 2 and request.count("LaTeX") == 1
+    if json_mode:
+        assert json.loads(request[request.index("{"):])["texts"] == [
+            {"id": 1, "text": texts[0]}, {"id": 2, "text": texts[1]},
+        ]
+    else:
+        assert request.endswith(f"<|1|>{texts[0]}\n<|2|>{texts[1]}")
+
+
+@pytest.mark.parametrize("json_mode", [False, True])
 def test_line_break_hints_follow_filtered_ids_and_keep_real_breaks(monkeypatch, json_mode):
     hints = [{"textDirection": "vertical", "lineCount": 3}, {}, {"textDirection": "horizontal", "lineCount": 2}]
     executor = mock.Mock(return_value=mock.Mock(parsed=["上午\n去了\n书店", "还有\n公园"]))
@@ -556,8 +593,11 @@ def test_line_break_hints_follow_filtered_ids_and_keep_real_breaks(monkeypatch, 
     else:
         assert "第1条 3列，第2条 2行" in source
         assert source.endswith("<|1|>a\n<|2|>b")
+    examples, _ = translation._assemble_batch_prompt(
+        ["a", "b"], use_json_format=json_mode, line_hints=[hints[0], hints[2]],
+    )
     sample = translation._parse_batch_translation_response(
-        messages[2]["content"], texts=["a", "b"], use_json_format=json_mode,
+        examples[2]["content"], texts=["a", "b"], use_json_format=json_mode,
     )
     assert len(sample) == 2 and "\n" in sample[0]
     assert translation._assemble_batch_prompt(["a"], use_json_format=json_mode, line_hints=[{}]) == (

@@ -49,7 +49,7 @@ DEFAULT_WEB_IMPORT_EXTRACTION_PROMPT = _PROMPT_FACTORY_DEFAULTS[
 ]
 
 # 批量翻译的用户提示词模板
-BATCH_TRANSLATE_USER_TEMPLATE = '''请帮我将以下漫画文本翻译成中文。如果文本已经是中文或者看起来是拟声词/音效词，请原样输出。保持编号前缀格式。
+BATCH_TRANSLATE_USER_TEMPLATE = '''按系统提示指定的目标语言和规则翻译以下漫画文本，保持编号前缀格式。
 '''
 
 # 批量翻译的示例（用于 few-shot learning）
@@ -65,7 +65,7 @@ BATCH_TRANSLATE_SAMPLE_OUTPUT = (
 )
 
 # JSON 模式的用户提示词
-BATCH_TRANSLATE_JSON_USER_TEMPLATE = '''请帮我将以下漫画文本翻译成中文，严格按照 JSON 格式输出。
+BATCH_TRANSLATE_JSON_USER_TEMPLATE = '''按系统提示指定的目标语言和规则翻译以下漫画文本。只返回含 translations 数组的 JSON，每项保留原 id，译文写入 text。
 '''
 
 # JSON 模式的示例（用于 few-shot learning）
