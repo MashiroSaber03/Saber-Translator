@@ -13,6 +13,8 @@
 4. 将识别结果拼接成 TextBlock 的完整文本
 """
 
+import math
+
 import torch
 import numpy as np
 from threading import Lock
@@ -21,7 +23,6 @@ from PIL import Image
 import logging
 import os
 import cv2
-import einops
 
 from src.shared.model_catalog import model_directory
 from src.shared import constants
@@ -35,6 +36,7 @@ logger = logging.getLogger("Model48pxOCR")
 _model_48px_instance = None
 _model_48px_load_lock = Lock()
 DEFAULT_BATCH_CHUNK_SIZE = 16
+MIN_LINE_PROBABILITY = 0.2
 
 
 class ColorExtractionResult(NamedTuple):
@@ -50,7 +52,7 @@ def get_transformed_region(image: np.ndarray, pts: np.ndarray, direction: str, t
     
     实现逻辑:
     1. 计算文本行的宽高比
-    2. 使用 findHomography 进行透视变换
+    2. 从原图按四角坐标做透视变换
     3. 如果是竖排，旋转90度
     
     Args:
@@ -62,26 +64,13 @@ def get_transformed_region(image: np.ndarray, pts: np.ndarray, direction: str, t
     Returns:
         变换并缩放后的图像
     """
-    im_h, im_w = image.shape[:2]
-    
-    # 计算边界框
-    pts = np.array(pts, dtype=np.float32)
-    x1, y1 = pts[:, 0].min(), pts[:, 1].min()
-    x2, y2 = pts[:, 0].max(), pts[:, 1].max()
-    x1 = max(0, int(x1))
-    y1 = max(0, int(y1))
-    x2 = min(im_w, int(x2))
-    y2 = min(im_h, int(y2))
-    
-    if x2 <= x1 or y2 <= y1:
+    src_pts = np.asarray(pts, dtype=np.float32)
+    if src_pts.shape != (4, 2):
+        raise ValueError("文本行几何无效")
+    x1, y1 = src_pts.min(axis=0)
+    x2, y2 = src_pts.max(axis=0)
+    if min(image.shape[1], x2) <= max(0, x1) or min(image.shape[0], y2) <= max(0, y1):
         raise ValueError("文本行裁剪区域无效")
-    
-    img_cropped = image[y1:y2, x1:x2]
-    
-    # 调整点坐标到裁剪后的图像
-    src_pts = pts.copy()
-    src_pts[:, 0] -= x1
-    src_pts[:, 1] -= y1
     
     # 计算中点和向量
     middle_pnt = (src_pts[[1, 2, 3, 0]] + src_pts) / 2
@@ -96,31 +85,15 @@ def get_transformed_region(image: np.ndarray, pts: np.ndarray, direction: str, t
     ratio = norm_v / norm_h
     
     if direction == 'h':
-        # 水平文本
-        h = int(target_height)
-        w = int(round(target_height / ratio))
-        if w <= 0:
-            w = 1
-        dst_pts = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
-        M, _ = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
-        if M is None:
-            raise RuntimeError("无法计算水平文本行透视变换")
-        region = cv2.warpPerspective(img_cropped, M, (w, h))
+        w, h = max(1, round(target_height / ratio)), target_height
     else:
-        # 垂直文本
-        w = int(target_height)
-        h = int(round(target_height * ratio))
-        if h <= 0:
-            h = 1
-        dst_pts = np.array([[0, 0], [w - 1, 0], [w - 1, h - 1], [0, h - 1]], dtype=np.float32)
-        M, _ = cv2.findHomography(src_pts, dst_pts, cv2.RANSAC, 5.0)
-        if M is None:
-            raise RuntimeError("无法计算垂直文本行透视变换")
-        region = cv2.warpPerspective(img_cropped, M, (w, h))
-        # 竖排文本旋转90度
-        region = cv2.rotate(region, cv2.ROTATE_90_COUNTERCLOCKWISE)
-    
-    return region
+        w, h = target_height, max(1, round(target_height * ratio))
+
+    # 直接从原图取样，避免先裁矩形丢掉最右一列和最下一行，插值时产生黑边。
+    dst_pts = np.float32([[0, 0], [w, 0], [w, h], [0, h]])
+    transform = cv2.getPerspectiveTransform(src_pts, dst_pts)
+    region = cv2.warpPerspective(image, transform, (w, h), borderMode=cv2.BORDER_REPLICATE)
+    return region if direction == 'h' else cv2.rotate(region, cv2.ROTATE_90_COUNTERCLOCKWISE)
 
 
 class Model48pxOCR:
@@ -195,87 +168,62 @@ class Model48pxOCR:
 
     def _infer_regions_with_color(
         self,
-        regions: List[Optional[np.ndarray]],
+        regions: List[np.ndarray],
         *,
-        prob_threshold: float = 0.2,
         max_chunk_size: int = DEFAULT_BATCH_CHUNK_SIZE,
+        estimate_background: bool = False,
     ) -> List[Tuple[str, Optional[Tuple[int, int, int]], Optional[Tuple[int, int, int]], float]]:
-        empty_result = ("", None, None, 0.0)
-        if not regions:
-            return []
+        """按行宽分批推理，按输入顺序返回文字、前景色、背景色和置信度。"""
         if max_chunk_size <= 0:
             raise ValueError("48px OCR 批大小必须大于零")
 
-        results: List[Tuple[str, Optional[Tuple[int, int, int]], Optional[Tuple[int, int, int]], float]] = [
-            empty_result for _ in regions
-        ]
-
-        valid_indices: List[int] = []
-        prepared_regions: List[np.ndarray] = []
-        widths: List[int] = []
-
-        for index, region in enumerate(regions):
-            prepared = self._prepare_region_for_batch(region)
-            if prepared is None:
-                raise ValueError(f"48px OCR 区域 {index} 无效")
-            valid_indices.append(index)
-            prepared_regions.append(prepared)
-            widths.append(prepared.shape[1])
-
-        if not prepared_regions:
-            return results
-
-        perm = sorted(range(len(prepared_regions)), key=lambda idx: widths[idx])
-
-        for chunk_start in range(0, len(perm), max_chunk_size):
-            chunk_indices = perm[chunk_start:chunk_start + max_chunk_size]
-            chunk_widths = [widths[idx] for idx in chunk_indices]
-            batch_size = len(chunk_indices)
-            max_w = ((max(chunk_widths) + 3) // 4) * 4
-
-            batch = np.zeros((batch_size, 48, max_w, 3), dtype=np.uint8)
-            for batch_pos, prepared_idx in enumerate(chunk_indices):
-                width = widths[prepared_idx]
-                region = prepared_regions[prepared_idx]
-                batch[batch_pos, :, :width, :] = region[:, :width, :]
+        lines = [self._prepare_region_for_batch(region) for region in regions]
+        order = sorted(range(len(lines)), key=lambda i: lines[i].shape[1])
+        results = [("", None, None, 0.0)] * len(lines)
+        for start in range(0, len(order), max_chunk_size):
+            indices = order[start:start + max_chunk_size]
+            widths = [lines[i].shape[1] for i in indices]
+            # 复用取色的右侧留白。经过两次 2 倍下采样，最长行也能保留一个空位。
+            padded = widths[-1] + 7
+            batch = np.zeros((len(indices), 48, padded, 3), dtype=np.uint8)
+            for row, index in enumerate(indices):
+                batch[row, :, :widths[row]] = lines[index]
 
             tensor = (torch.from_numpy(batch).float() - 127.5) / 127.5
-            tensor = einops.rearrange(tensor, 'N H W C -> N C H W')
-
-            if self.device in ('cuda', 'mps'):
-                tensor = tensor.to(self.device)
-
+            tensor = tensor.permute(0, 3, 1, 2).to(self.device)
+            if tensor.is_cuda:
+                # 变宽行图的 channels-last 深度卷积会按线程和形状重复占用大量主存。
+                tensor = tensor.contiguous()
             with torch.no_grad():
                 preds = self.model.infer_beam_batch_tensor(
-                    tensor, chunk_widths, beams_k=5, max_seq_length=255
+                    tensor, widths, beams_k=5, max_seq_length=255
                 )
-
-            if len(preds) != batch_size:
+            if len(preds) != len(indices):
                 raise RuntimeError("48px OCR 模型结果数量不匹配")
 
-            for batch_pos, pred in enumerate(preds):
-                prepared_idx = chunk_indices[batch_pos]
-                original_idx = valid_indices[prepared_idx]
-
+            for index, pred in zip(indices, preds):
                 if pred is None or len(pred) < 6:
                     raise RuntimeError("48px OCR 模型返回了无效结果")
-
-                pred_chars_index, prob, fg_pred, bg_pred, fg_ind_pred, bg_ind_pred = pred
+                chars, prob, fg, bg, has_fg, has_bg = pred
                 prob = float(prob)
-
-                if prob < prob_threshold:
-                    results[original_idx] = ("", None, None, prob)
-                    continue
-
-                text, fg_color, bg_color = self._decode_with_colors(
-                    pred_chars_index, fg_pred, bg_pred, fg_ind_pred, bg_ind_pred
-                )
-                results[original_idx] = (text, fg_color, bg_color, prob)
-
+                if not 0 <= prob <= 1:
+                    raise RuntimeError("48px OCR 模型置信度超出范围")
+                text, ink, paper = self._decode_with_colors(chars, fg, bg, has_fg, has_bg)
+                if prob < MIN_LINE_PROBABILITY:
+                    # 整行概率是逐字概率的乘积。单字、双字保留原门槛；
+                    # 较长的行按文字长度部分归一化，不因空白或一串标点放宽。
+                    length = sum(ch.isalnum() for ch in text)
+                    if prob < MIN_LINE_PROBABILITY ** math.sqrt(length / 2):
+                        results[index] = ("", None, None, prob)
+                        continue
+                if estimate_background and paper is None and ink is not None:
+                    # 行图已转为横向，沿长边采样尽量避开笔画。
+                    edges = lines[index][[0, -1]].reshape(-1, 3)
+                    paper = tuple(int(c) for c in np.median(edges, axis=0))
+                results[index] = (text, ink, paper, prob)
             del tensor, batch, preds
-
         return results
-    
+
     def recognize_text(
         self, 
         image: Image.Image, 
@@ -305,6 +253,37 @@ class Model48pxOCR:
             )
         ]
 
+    def _infer_bubble_lines(
+        self, image, bubble_coords, textlines_per_bubble, *,
+        max_chunk_size=DEFAULT_BATCH_CHUNK_SIZE, estimate_background=False,
+    ):
+        """文字和取色共用行裁剪与分批，缺少行的气泡用整框作为一行。"""
+        if not self.initialized or self.model is None:
+            raise RuntimeError("48px OCR 未初始化")
+        if not bubble_coords:
+            return
+        if textlines_per_bubble is not None and len(textlines_per_bubble) != len(bubble_coords):
+            raise ValueError("48px OCR 文本行分组数量与气泡数量不匹配")
+
+        pixels = image_to_rgb_array(image)
+        regions = []
+        ends = []
+        for i, (x1, y1, x2, y2) in enumerate(bubble_coords):
+            lines = textlines_per_bubble[i] if textlines_per_bubble is not None else None
+            if lines:
+                regions.extend(get_transformed_region(pixels, line["polygon"], line["direction"]) for line in lines)
+            else:
+                regions.append(pixels[y1:y2, x1:x2])
+            ends.append(len(regions))
+
+        predictions = self._infer_regions_with_color(
+            regions, max_chunk_size=max_chunk_size, estimate_background=estimate_background,
+        )
+        start = 0
+        for end in ends:
+            yield predictions[start:end]
+            start = end
+
     def recognize_text_with_details(
         self,
         image: Image.Image,
@@ -313,116 +292,17 @@ class Model48pxOCR:
         primary_engine: str = constants.OCR_ENGINE_48PX,
         fallback_used: bool = False,
     ) -> List[OcrResult]:
-        if not self.initialized or self.model is None:
-            raise RuntimeError("48px OCR 未初始化")
-
-        if not bubble_coords:
-            return []
-
-        try:
-            img_np = image_to_rgb_array(image)
-
-            if textlines_per_bubble is None:
-                logger.debug("未提供原始文本行信息，使用简单裁剪模式")
-                bubble_regions = [
-                    img_np[y1:y2, x1:x2]
-                    for x1, y1, x2, y2 in bubble_coords
-                ]
-                bubble_predictions = self._infer_regions_with_color(bubble_regions)
-                return [
-                    create_ocr_result(
-                        text,
-                        constants.OCR_ENGINE_48PX,
-                        confidence=prob,
-                        confidence_supported=True,
-                        primary_engine=primary_engine,
-                        fallback_used=fallback_used,
-                    )
-                    for text, _, _, prob in bubble_predictions
-                ]
-            if len(textlines_per_bubble) != len(bubble_coords):
-                raise ValueError("48px OCR 文本行分组数量与气泡数量不匹配")
-
-            logger.debug(f"使用 48px OCR 识别 {len(bubble_coords)} 个气泡 (使用原始文本行)")
-
-            flat_regions: List[np.ndarray] = []
-            flat_bubble_indices: List[int] = []
-            bubble_line_texts: List[List[str]] = [[] for _ in bubble_coords]
-            bubble_line_probs: List[List[float]] = [[] for _ in bubble_coords]
-            crop_fallback_indices: List[int] = []
-            crop_fallback_regions: List[np.ndarray] = []
-
-            for bubble_idx, (coords, textlines) in enumerate(zip(bubble_coords, textlines_per_bubble)):
-                if not textlines:
-                    x1, y1, x2, y2 = coords
-                    crop_fallback_indices.append(bubble_idx)
-                    crop_fallback_regions.append(img_np[y1:y2, x1:x2])
-                    continue
-
-                for line_info in textlines:
-                    polygon = line_info['polygon']
-                    direction = line_info['direction']
-
-                    if not polygon or len(polygon) != 4:
-                        raise ValueError(f"气泡 {bubble_idx} 包含无效文本行几何")
-
-                    pts = np.array(polygon, dtype=np.float32)
-                    flat_regions.append(get_transformed_region(img_np, pts, direction, target_height=48))
-                    flat_bubble_indices.append(bubble_idx)
-
-            flat_predictions = self._infer_regions_with_color(flat_regions)
-            for bubble_idx, (text, _, _, prob) in zip(flat_bubble_indices, flat_predictions):
-                if text:
-                    bubble_line_texts[bubble_idx].append(text)
-                bubble_line_probs[bubble_idx].append(float(prob))
-
-            crop_fallback_predictions = self._infer_regions_with_color(crop_fallback_regions)
-            crop_fallback_map = {
-                bubble_idx: prediction
-                for bubble_idx, prediction in zip(crop_fallback_indices, crop_fallback_predictions)
-            }
-
-            results: List[OcrResult] = []
-            for bubble_idx in range(len(bubble_coords)):
-                if bubble_idx in crop_fallback_map:
-                    text, _, _, prob = crop_fallback_map[bubble_idx]
-                    results.append(
-                        create_ocr_result(
-                            text,
-                            constants.OCR_ENGINE_48PX,
-                            confidence=prob,
-                            confidence_supported=True,
-                            primary_engine=primary_engine,
-                            fallback_used=fallback_used,
-                        )
-                    )
-                    continue
-
-                bubble_text = ' '.join(bubble_line_texts[bubble_idx]) if bubble_line_texts[bubble_idx] else ""
-                bubble_prob = (
-                    sum(bubble_line_probs[bubble_idx]) / len(bubble_line_probs[bubble_idx])
-                    if bubble_line_probs[bubble_idx]
-                    else 0.0
-                )
-                if bubble_text:
-                    logger.debug(f"气泡 {bubble_idx}: '{bubble_text}'")
-
-                results.append(
-                    create_ocr_result(
-                        bubble_text,
-                        constants.OCR_ENGINE_48PX,
-                        confidence=bubble_prob,
-                        confidence_supported=True,
-                        primary_engine=primary_engine,
-                        fallback_used=fallback_used,
-                    )
-                )
-
-            return results
-
-        except Exception as e:
-            logger.error(f"48px OCR 识别失败: {e}", exc_info=True)
-            raise
+        return [
+            create_ocr_result(
+                " ".join(text for text, _, _, _ in lines if text),
+                constants.OCR_ENGINE_48PX,
+                confidence=sum(prob for _, _, _, prob in lines) / len(lines),
+                confidence_supported=True,
+                primary_engine=primary_engine,
+                fallback_used=fallback_used,
+            )
+            for lines in self._infer_bubble_lines(image, bubble_coords, textlines_per_bubble)
+        ]
 
     def recognize_textlines_with_details(
         self,
@@ -437,51 +317,25 @@ class Model48pxOCR:
         if not textlines:
             return []
 
-        try:
-            logger.debug(f"使用 48px OCR 识别 {len(textlines)} 个文本行")
-            img_np = image_to_rgb_array(image)
-            results: List[Optional[OcrTextlineResult]] = [None] * len(textlines)
-            valid_regions: List[np.ndarray] = []
-            valid_entries: List[Tuple[int, List[List[int]], str]] = []
+        pixels = image_to_rgb_array(image)
+        regions = [get_transformed_region(pixels, line["polygon"], line["direction"]) for line in textlines]
+        predictions = self._infer_regions_with_color(regions)
+        return [
+            create_ocr_textline_result(
+                text,
+                constants.OCR_ENGINE_48PX,
+                confidence=prob,
+                confidence_supported=True,
+                primary_engine=primary_engine,
+                fallback_used=fallback_used,
+                polygon=[list(map(int, point)) for point in line["polygon"]],
+                direction=line["direction"],
+                fg_color=fg,
+                bg_color=bg,
+            )
+            for line, (text, fg, bg, prob) in zip(textlines, predictions, strict=True)
+        ]
 
-            for index, line_info in enumerate(textlines):
-                polygon = line_info['polygon']
-                direction = line_info['direction']
-
-                if not polygon or len(polygon) != 4:
-                    raise ValueError(f"文本行 {index} 几何无效")
-
-                pts = np.array(polygon, dtype=np.float32)
-                valid_regions.append(get_transformed_region(img_np, pts, direction, target_height=48))
-                valid_entries.append((
-                    index,
-                    [list(map(int, point)) for point in polygon],
-                    direction,
-                ))
-
-            batch_results = self._infer_regions_with_color(valid_regions)
-            for (index, polygon, direction), (text, fg_color, bg_color, prob) in zip(valid_entries, batch_results):
-                results[index] = create_ocr_textline_result(
-                    text,
-                    constants.OCR_ENGINE_48PX,
-                    confidence=prob,
-                    confidence_supported=True,
-                    primary_engine=primary_engine,
-                    fallback_used=fallback_used,
-                    polygon=polygon,
-                    direction=direction,
-                    fg_color=fg_color,
-                    bg_color=bg_color,
-                )
-
-            if any(result is None for result in results):
-                raise RuntimeError("48px OCR 文本行结果数量不匹配")
-            return [result for result in results if result is not None]
-        except Exception as e:
-            logger.error(f"48px OCR 文本行识别失败: {e}", exc_info=True)
-            raise
-    
-    
     def _decode_with_colors(
         self,
         char_indices: torch.Tensor,
@@ -490,292 +344,72 @@ class Model48pxOCR:
         fg_ind_pred: torch.Tensor,
         bg_ind_pred: torch.Tensor
     ) -> Tuple[str, Optional[Tuple[int, int, int]], Optional[Tuple[int, int, int]]]:
-        """
-        解码字符序列并聚合颜色
-        
-        颜色聚合逻辑：
-        - 对每个字符，检查 fg_ind_pred[:, 1] > fg_ind_pred[:, 0] 判断是否有前景色
-        - 对所有有效的颜色值取平均
-        """
-        seq = []
-        fg_sum = [0.0, 0.0, 0.0]
-        bg_sum = [0.0, 0.0, 0.0]
-        fg_count = 0
-        bg_count = 0
-        
-        # 判断每个字符是否有有效的前景/背景色
-        has_fg = (fg_ind_pred[:, 1] > fg_ind_pred[:, 0])
-        has_bg = (bg_ind_pred[:, 1] > bg_ind_pred[:, 0])
-        
-        for i, idx in enumerate(char_indices):
-            idx_val = idx.item() if isinstance(idx, torch.Tensor) else idx
-            if idx_val >= len(self.dictionary):
+        """按序列一次读取各项预测，避免逐字逐通道同步显卡。"""
+        text = []
+        positions = []
+        for i, index in enumerate(char_indices.tolist()):
+            if index >= len(self.dictionary):
                 continue
-            ch = self.dictionary[idx_val]
-            
-            if ch == '<S>':
-                continue
-            if ch == '</S>':
+            char = self.dictionary[index]
+            if char == '</S>':
                 break
-            if ch == '<SP>':
-                seq.append(' ')
+            if char == '<S>':
+                continue
+            if char == '<SP>':
+                text.append(' ')
             else:
-                seq.append(ch)
-            
-            # 聚合颜色 (跳过特殊字符)
-            if ch not in ('<S>', '</S>', '<SP>') and i < len(has_fg):
-                if has_fg[i].item():
-                    fg_sum[0] += fg_pred[i, 0].item() * 255
-                    fg_sum[1] += fg_pred[i, 1].item() * 255
-                    fg_sum[2] += fg_pred[i, 2].item() * 255
-                    fg_count += 1
-                
-                if has_bg[i].item():
-                    bg_sum[0] += bg_pred[i, 0].item() * 255
-                    bg_sum[1] += bg_pred[i, 1].item() * 255
-                    bg_sum[2] += bg_pred[i, 2].item() * 255
-                    bg_count += 1
-                else:
-                    # 如果没有背景色，用前景色作为背景
-                    bg_sum[0] += fg_pred[i, 0].item() * 255
-                    bg_sum[1] += fg_pred[i, 1].item() * 255
-                    bg_sum[2] += fg_pred[i, 2].item() * 255
-                    bg_count += 1
-        
-        text = ''.join(seq)
-        
-        # 计算平均颜色
-        fg_color = None
-        bg_color = None
-        
-        if fg_count > 0:
-            fg_color = (
-                min(max(int(fg_sum[0] / fg_count), 0), 255),
-                min(max(int(fg_sum[1] / fg_count), 0), 255),
-                min(max(int(fg_sum[2] / fg_count), 0), 255)
-            )
-        
-        if bg_count > 0:
-            bg_color = (
-                min(max(int(bg_sum[0] / bg_count), 0), 255),
-                min(max(int(bg_sum[1] / bg_count), 0), 255),
-                min(max(int(bg_sum[2] / bg_count), 0), 255)
-            )
-        
-        return text, fg_color, bg_color
+                text.append(char)
+                positions.append(i)
 
+        def color(values, indicators):
+            rgb = values[:len(char_indices)].tolist()
+            present = indicators[:len(char_indices)].tolist()
+            return self._average_colors([
+                tuple(c * 255 for c in rgb[i]) for i in positions
+                if present[i][1] > present[i][0]
+            ])
+
+        return ''.join(text), color(fg_pred, fg_ind_pred), color(bg_pred, bg_ind_pred)
 
     def extract_colors_for_bubbles(
         self,
         image: Image.Image,
         bubble_coords: List[Tuple[int, int, int, int]],
         textlines_per_bubble: Optional[List[List[Dict]]] = None,
-        max_chunk_size: int = 16
+        max_chunk_size: int = DEFAULT_BATCH_CHUNK_SIZE,
     ) -> List[ColorExtractionResult]:
-        """
-        为每个气泡提取颜色（批量处理优化版）
-        
-        参考 manga-image-translator 项目的实现，使用批量推理大幅提升 GPU 性能。
-        将 N 个文本行分批处理，每批最多 max_chunk_size 个，减少 GPU 数据传输开销。
-        
-        Args:
-            image: PIL Image
-            bubble_coords: 气泡坐标列表 [(x1, y1, x2, y2), ...]
-            textlines_per_bubble: 每个气泡对应的原始文本行列表（可选）
-            max_chunk_size: 每批处理的最大样本数（默认 16）
-        
-        Returns:
-            List[ColorExtractionResult]: 每个气泡的颜色提取结果
-        """
-        if not self.initialized or self.model is None:
-            raise RuntimeError("48px OCR 未初始化，无法提取颜色")
-        
-        if not bubble_coords:
-            return []
-        if max_chunk_size <= 0:
-            raise ValueError("颜色提取批大小必须大于零")
-        
-        logger.debug(f"开始为 {len(bubble_coords)} 个气泡提取颜色（批量模式）...")
-        
-        try:
-            img_np = image_to_rgb_array(image)
-            
-            # ========== 第1步：收集所有文本行区域 ==========
-            all_regions = []       # 所有文本行图像
-            all_widths = []        # 对应宽度
-            region_to_bubble = []  # 映射到气泡索引
-            
-            # 如果没有提供原始文本行，使用简单裁剪模式
-            if textlines_per_bubble is None:
-                logger.debug("使用简单裁剪模式提取颜色")
-                for bubble_idx, (x1, y1, x2, y2) in enumerate(bubble_coords):
-                    bubble = img_np[y1:y2, x1:x2]
-                    region = self._prepare_region_for_batch(bubble)
-                    all_regions.append(region)
-                    all_widths.append(region.shape[1])
-                    region_to_bubble.append(bubble_idx)
-            else:
-                if len(textlines_per_bubble) != len(bubble_coords):
-                    raise ValueError("颜色提取文本行分组数量与气泡数量不匹配")
-                # 使用原始文本行进行精确颜色提取
-                for bubble_idx, (coords, textlines) in enumerate(zip(bubble_coords, textlines_per_bubble)):
-                    if not textlines:
-                        # 该气泡没有文本行，使用简单裁剪
-                        x1, y1, x2, y2 = coords
-                        bubble = img_np[y1:y2, x1:x2]
-                        region = self._prepare_region_for_batch(bubble)
-                        all_regions.append(region)
-                        all_widths.append(region.shape[1])
-                        region_to_bubble.append(bubble_idx)
-                    else:
-                        # 对每个文本行
-                        for line_info in textlines:
-                            polygon = line_info['polygon']
-                            direction = line_info['direction']
-                            
-                            if not polygon or len(polygon) != 4:
-                                raise ValueError(
-                                    f"气泡 {bubble_idx} 包含无效文本行几何"
-                                )
-                            
-                            pts = np.array(polygon, dtype=np.float32)
-                            region = get_transformed_region(img_np, pts, direction, target_height=48)
-                            
-                            all_regions.append(region)
-                            all_widths.append(region.shape[1])
-                            region_to_bubble.append(bubble_idx)
-            
-            # 如果没有有效区域，返回空结果
-            if not all_regions:
-                raise RuntimeError("没有有效的文本区域可提取颜色")
-            
-            logger.debug(f"收集到 {len(all_regions)} 个文本区域，开始批量推理...")
-            
-            # ========== 第2步：按宽度排序（减少padding浪费） ==========
-            perm = sorted(range(len(all_regions)), key=lambda x: all_widths[x])
-            
-            # ========== 第3步：分批推理 ==========
-            all_colors = [None] * len(all_regions)  # 存储每个区域的颜色结果
-            
-            for chunk_start in range(0, len(perm), max_chunk_size):
-                chunk_indices = perm[chunk_start:chunk_start + max_chunk_size]
-                N = len(chunk_indices)
-                widths = [all_widths[i] for i in chunk_indices]
-                max_w = 4 * (max(widths) + 7) // 4  # 对齐到4的倍数
-                
-                # 创建批量 Tensor（一次内存分配）
-                batch = np.zeros((N, 48, max_w, 3), dtype=np.uint8)
-                for i, idx in enumerate(chunk_indices):
-                    w = all_widths[idx]
-                    region = all_regions[idx]
-                    # 确保区域高度是48
-                    if region.shape[0] != 48:
-                        h, rw = region.shape[:2]
-                        scale = 48 / h
-                        new_w = max(int(rw * scale), 1)
-                        region = cv2.resize(region, (new_w, 48), interpolation=cv2.INTER_LINEAR)
-                        w = new_w
-                    batch[i, :, :w, :] = region[:, :w, :]
-                
-                # 归一化并传输到设备（只传输一次！）
-                tensor = (torch.from_numpy(batch).float() - 127.5) / 127.5
-                tensor = einops.rearrange(tensor, 'N H W C -> N C H W')
-                if self.device in ('cuda', 'mps'):
-                    tensor = tensor.to(self.device)
-                
-                # 批量推理
-                with torch.no_grad():
-                    preds = self.model.infer_beam_batch_tensor(
-                        tensor, widths, beams_k=5, max_seq_length=255
-                    )
-                if len(preds) != N:
-                    raise RuntimeError("48px 颜色模型结果数量不匹配")
-                
-                # 提取每个样本的颜色
-                for i, pred in enumerate(preds):
-                    if pred is None or len(pred) < 6:
-                        raise RuntimeError("48px 颜色模型返回了无效结果")
-                    
-                    pred_chars_index, prob, fg_pred, bg_pred, fg_ind_pred, bg_ind_pred = pred
-                    prob = float(prob)
-                    if not 0 <= prob <= 1:
-                        raise RuntimeError("48px 颜色模型置信度超出范围")
-                    
-                    if prob < 0.2:
-                        all_colors[chunk_indices[i]] = (None, None, prob)
-                        continue
-                    
-                    # 解码颜色
-                    _, fg_color, bg_color = self._decode_with_colors(
-                        pred_chars_index, fg_pred, bg_pred, fg_ind_pred, bg_ind_pred
-                    )
-                    all_colors[chunk_indices[i]] = (fg_color, bg_color, prob)
-                
-                # 清理 GPU 内存
-                del tensor, batch, preds
+        """按气泡汇总有效行的颜色。"""
+        results = []
+        for lines in self._infer_bubble_lines(
+            image, bubble_coords, textlines_per_bubble,
+            max_chunk_size=max_chunk_size, estimate_background=True,
+        ):
+            inks = [fg for _, fg, _, _ in lines if fg is not None]
+            papers = [bg for _, _, bg, _ in lines if bg is not None]
+            probs = [p for _, fg, bg, p in lines if fg is not None or bg is not None]
+            results.append(ColorExtractionResult(
+                self._average_colors(inks), self._average_colors(papers),
+                sum(probs) / len(probs) if probs else 0.0,
+            ))
+        if self.device == 'cuda':
+            torch.cuda.empty_cache()
+        return results
 
-            if any(color is None for color in all_colors):
-                raise RuntimeError("48px 颜色模型缺少部分结果")
-            
-            # ========== 第4步：聚合每个气泡的颜色 ==========
-            results = []
-            for bubble_idx in range(len(bubble_coords)):
-                # 找到属于该气泡的所有区域
-                bubble_color_data = []
-                for region_idx, mapped_bubble in enumerate(region_to_bubble):
-                    if mapped_bubble == bubble_idx and all_colors[region_idx] is not None:
-                        fg, bg, prob = all_colors[region_idx]
-                        if fg is not None or bg is not None:
-                            bubble_color_data.append((fg, bg, prob))
-                
-                if bubble_color_data:
-                    # 聚合颜色
-                    fg_colors = [c[0] for c in bubble_color_data if c[0] is not None]
-                    bg_colors = [c[1] for c in bubble_color_data if c[1] is not None]
-                    probs = [c[2] for c in bubble_color_data if c[2] > 0]
-                    
-                    final_fg = self._average_colors(fg_colors) if fg_colors else None
-                    final_bg = self._average_colors(bg_colors) if bg_colors else None
-                    final_prob = sum(probs) / len(probs) if probs else 0.0
-                    
-                    result = ColorExtractionResult(final_fg, final_bg, final_prob)
-                    if final_fg:
-                        logger.debug(f"气泡 {bubble_idx}: fg={final_fg}, bg={final_bg}, conf={final_prob:.2f}")
-                else:
-                    result = ColorExtractionResult(None, None, 0.0)
-                
-                results.append(result)
-            
-            # 清理 GPU 缓存
-            if self.device == 'cuda':
-                torch.cuda.empty_cache()
-            
-            logger.debug(f"颜色提取完成，成功 {sum(1 for r in results if r.fg_color)} / {len(results)}")
-            return results
-            
-        except Exception as e:
-            logger.error(f"颜色提取失败: {e}", exc_info=True)
-            raise
-    
     def _prepare_region_for_batch(self, region: np.ndarray) -> np.ndarray:
         """准备区域图像用于批量处理（缩放到48px高度）"""
         if region is None or region.shape[0] == 0 or region.shape[1] == 0:
-            raise ValueError("颜色提取图像区域无效")
-        
+            raise ValueError("48px OCR 区域图像无效")
         h, w = region.shape[:2]
-        scale = 48 / h
-        new_w = max(int(w * scale), 1)
-        resized = cv2.resize(region, (new_w, 48), interpolation=cv2.INTER_LINEAR)
-        return resized
-    
-    def _average_colors(self, colors: List[Tuple[int, int, int]]) -> Tuple[int, int, int]:
-        """计算颜色平均值"""
+        if h == 48:
+            return region
+        new_w = max(int(w * (48 / h)), 1)
+        return cv2.resize(region, (new_w, 48), interpolation=cv2.INTER_LINEAR)
+
+    @staticmethod
+    def _average_colors(colors: List[Tuple[float, float, float]]) -> Optional[Tuple[int, int, int]]:
         if not colors:
-            return (0, 0, 0)
-        r = sum(c[0] for c in colors) // len(colors)
-        g = sum(c[1] for c in colors) // len(colors)
-        b = sum(c[2] for c in colors) // len(colors)
-        return (r, g, b)
+            return None
+        return tuple(min(255, max(0, int(sum(channel) / len(colors)))) for channel in zip(*colors))
 
 
 def get_48px_ocr_handler() -> Model48pxOCR:

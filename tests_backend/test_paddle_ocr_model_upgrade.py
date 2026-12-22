@@ -6,7 +6,7 @@ from types import SimpleNamespace
 from unittest import mock
 
 import numpy as np
-from PIL import Image
+from PIL import Image, ImageDraw, ImageOps
 import pytest
 import torch
 
@@ -441,6 +441,61 @@ def test_paddleocr_vl_uses_selected_language_prompt() -> None:
     assert handler.processor.decoded_tokens == [20, 2]
 
 
+@pytest.mark.parametrize("count", [4, 8, 15])
+@pytest.mark.parametrize("shape", ["circle", "square"])
+def test_paddleocr_vl_preserves_repeated_dots_in_both_orientations(count, shape) -> None:
+    handler = PaddleOCRVLHandler()
+    with Image.new("RGB", (count * 16, 14), "white") as image:
+        draw = ImageDraw.Draw(image)
+        mark = draw.ellipse if shape == "circle" else draw.rectangle
+        for i in range(count):
+            mark((i * 16 + 4, 3, i * 16 + 11, 10), fill="black")
+        with mock.patch.object(handler, "_generate_ocr") as read:
+            assert handler._recognize_single(image, "OCR:") == "·" * count
+            with ImageOps.invert(image).transpose(Image.Transpose.ROTATE_90) as vertical:
+                assert handler._recognize_single(vertical, "OCR:") == "・" * count
+            read.assert_not_called()
+
+
+def test_paddleocr_vl_counts_small_dots_per_line_in_reading_order() -> None:
+    handler = PaddleOCRVLHandler()
+    with Image.new("RGB", (92, 38), "white") as image:
+        draw = ImageDraw.Draw(image)
+        for y, count in [(6, 15), (28, 12)]:
+            for i in range(count):
+                x = 2 + i * 6
+                draw.rectangle((x, y, x + 1 + i % 2, y + 2), fill="black")
+        with mock.patch.object(handler, "_generate_ocr") as read:
+            assert handler._recognize_single(image, "OCR:") == "·" * 15 + "\n" + "·" * 12
+            with image.transpose(Image.Transpose.ROTATE_270) as vertical:
+                assert handler._recognize_single(vertical, "OCR:") == "・" * 15 + "\n" + "・" * 12
+            read.assert_not_called()
+            draw.text((76, 21), "A", fill="black")
+            read.return_value = "...A"
+            assert handler._recognize_single(image, "OCR:") == "...A"
+            read.assert_called_once()
+
+
+@pytest.mark.parametrize("shape", ["mixed", "ring", "dash", "hollow_square", "uneven"])
+def test_paddleocr_vl_leaves_other_repeated_symbols_and_mixed_text_to_model(shape) -> None:
+    handler = PaddleOCRVLHandler()
+    with Image.new("RGB", (180, 20), "white") as image:
+        draw = ImageDraw.Draw(image)
+        for i in range(8):
+            x = 20 * i + (10 if shape == "uneven" and i == 3 else 3)
+            if shape == "dash":
+                draw.rectangle((x, 4, x + 10, 6), fill="black")
+            elif shape == "hollow_square":
+                draw.rectangle((x, 4, x + 10, 14), outline="black")
+            else:
+                draw.ellipse((x, 4, x + 10, 14), outline="black", fill=None if shape == "ring" else "black")
+        if shape == "mixed":
+            draw.text((162, 4), "A", fill="black")
+        with mock.patch.object(handler, "_generate_ocr", return_value="....A") as read:
+            assert handler._recognize_single(image, "OCR:") == "....A"
+            read.assert_called_once()
+
+
 def test_paddleocr_vl_generation_guard_only_stops_a_sustained_generated_tail() -> None:
     prompt = [8] * 120
     stop = _StopOnRepeatedTail(len(prompt))
@@ -451,9 +506,21 @@ def test_paddleocr_vl_generation_guard_only_stops_a_sustained_generated_tail() -
     assert stop(torch.tensor([prompt + list(range(31, 47)) * 6]), None).item()
 
 
+def test_paddleocr_vl_only_stops_when_repetitions_exceed_the_visible_rows():
+    # An eight-token line can repeat over sixteen detected rows. A stuck
+    # decoder producing one token over and over still stops at the normal limit.
+    line = list(range(8))
+    stop = _StopOnRepeatedTail(0, line_count=16)
+    assert not stop(torch.tensor([line * 12]), None)
+    assert not stop(torch.tensor([line * 16]), None)
+    assert stop(torch.tensor([line * 17]), None).item()
+    assert stop(torch.tensor([[1] * 96]), None).item()
+
+
 @pytest.mark.parametrize("failure", ["repeat", "limit"])
 @pytest.mark.parametrize("recover", [True, False])
-def test_paddleocr_vl_retries_incomplete_ocr_once(failure, recover) -> None:
+@pytest.mark.parametrize("size,padded", [((8, 8), (16, 16)), ((80, 40), (96, 56))])
+def test_paddleocr_vl_retries_incomplete_ocr_once(failure, recover, size, padded) -> None:
     handler = PaddleOCRVLHandler()
     handler.initialized = True
     handler.device = "cpu"
@@ -461,29 +528,38 @@ def test_paddleocr_vl_retries_incomplete_ocr_once(failure, recover) -> None:
     handler.model = mock.Mock()
     handler.model.generation_config.eos_token_id = 2
     seen = []
+    lines = None
+    if size[1] == 40:
+        lines = [[{"polygon": [[x, 4], [x + 5, 4], [x + 5, 44], [x, 44]]}
+                  for x in range(4, 84, 5)]]
 
     def generate(**options):
         content = handler.processor.messages[0]["content"]
         seen.append((content[0]["image"].size, content[1]["text"], options["logits_processor"]))
+        # The retry sees the same count of rows as the initial crop.
+        stop = options["stopping_criteria"][0]
+        if lines:
+            assert not stop(torch.tensor([[10, 11] + list(range(20, 28)) * 12]), None)
         if recover and len(seen) == 2:
             return torch.tensor([[10, 11, 20, 2]])
         if failure == "limit":
             return torch.tensor([[10, 11] + list(range(50, 562))])
         tokens = torch.tensor([[10, 11] + [20] * 96])
-        assert options["stopping_criteria"][0](tokens, None).item()
+        assert stop(tokens, None).item()
         return tokens
 
     handler.model.generate.side_effect = generate
-    with Image.new("RGB", (16, 16), "white") as image:
+    with Image.new("RGB", (88, 48), "white") as image:
+        coords = [(4, 4, 4 + size[0], 4 + size[1])]
         if recover:
-            assert handler.recognize_text(image, [(4, 4, 12, 12)], "french") == ["识别结果"]
+            assert handler.recognize_text(image, coords, "french", textlines_per_bubble=lines) == ["识别结果"]
             assert handler.processor.decoded_tokens == [20, 2]
         else:
             with pytest.raises(RuntimeError, match="识别未正常结束"):
-                handler.recognize_text(image, [(4, 4, 12, 12)], "french")
+                handler.recognize_text(image, coords, "french", textlines_per_bubble=lines)
             assert handler.processor.decoded_tokens is None
 
-    assert [entry[0] for entry in seen] == [(8, 8), (16, 16)]
+    assert [entry[0] for entry in seen] == [size, padded]
     assert all(entry[1] == build_paddleocr_vl_prompt("french") for entry in seen)
     assert seen[0][2] is None
     assert len(seen[1][2]) == 1
@@ -518,6 +594,97 @@ def test_paddleocr_vl_prompt_builder_rejects_unknown_language() -> None:
         build_paddleocr_vl_prompt("unsupported")
 
 
+@pytest.mark.parametrize(
+    ("size", "line_count", "expected"),
+    [
+        ((960, 240), 1, (768, 192)),
+        ((240, 960), 1, (192, 768)),
+        ((960, 48), 1, (960, 48)),
+        ((960, 240), 2, (960, 240)),
+        ((960, 240), 0, (960, 240)),
+    ],
+)
+def test_paddleocr_vl_limits_only_oversized_detected_lines(size, line_count, expected):
+    handler = PaddleOCRVLHandler()
+    handler.initialized = True
+    handler.model = object()
+    lines = [[{} for _ in range(line_count)]] if line_count else None
+    with (
+        Image.new("RGB", size, "white") as image,
+        mock.patch.object(handler, "_generate_ocr", return_value="ABC") as read,
+    ):
+        result = handler.recognize_text(image, [(0, 0, *size)], "english", textlines_per_bubble=lines)
+        assert result == ["ABC"]
+        read.assert_called_once()
+        assert read.call_args.args[0].size == expected
+        assert image.size == size
+
+
+def test_paddleocr_vl_retries_a_large_line_from_the_original_crop():
+    handler = PaddleOCRVLHandler()
+    with (
+        Image.new("RGB", (960, 240), "white") as image,
+        mock.patch.object(handler, "_generate_ocr", side_effect=[None, "ABC"]) as read,
+    ):
+        assert handler._recognize_single(image, "OCR:", line_count=1) == "ABC"
+    assert [call.args[0].size for call in read.call_args_list] == [(768, 192), (1056, 336)]
+    assert read.call_args.kwargs["retry"]
+
+
+def test_paddleocr_vl_samples_a_rotated_box_in_reading_orientation():
+    handler = PaddleOCRVLHandler()
+    handler.initialized = True
+    handler.model = object()
+    with Image.new("RGB", (60, 60), "white") as image:
+        image.paste("red", (25, 10, 35, 18))
+        image.paste("blue", (25, 42, 35, 50))
+
+        def read(crop, _prompt, line_count):
+            assert line_count == 0
+            assert crop.size == (40, 10)
+            assert crop.getpixel((3, 5)) == (255, 0, 0)
+            assert crop.getpixel((36, 5)) == (0, 0, 255)
+            return "AB"
+
+        with mock.patch.object(handler, "_recognize_single", side_effect=read):
+            assert handler.recognize_text(image, [(10, 25, 50, 35)], "english", bubble_angles=[90]) == ["AB"]
+
+
+def test_ocr_crops_hide_overlapping_neighbour_lines_only_in_the_input_copy():
+    from src.core.bubble_geometry import crop_ocr_bubble
+
+    boxes = [(0, 0, 60, 50), (30, 20, 90, 70)]
+    lines = [
+        [{"polygon": [[3, 5], [56, 5], [56, 18], [3, 18]]},
+         {"polygon": [[3, 22], [34, 22], [34, 46], [3, 46]]}],
+        [{"polygon": [[31, 22], [88, 22], [88, 45], [31, 45]]}],
+    ]
+    with Image.new("RGB", (90, 70), "white") as image:
+        image.paste("red", (29, 28, 35, 37))
+        image.paste("blue", (41, 28, 55, 37))
+        with crop_ocr_bubble(image, boxes, 0, None, lines) as sample:
+            assert sample.getpixel((33, 30)) == (255, 0, 0)
+            assert sample.getpixel((47, 30)) == (255, 255, 255)
+        # A manual selection without line information must stay intact.
+        with crop_ocr_bubble(image, boxes, 0, None, [[], lines[1]]) as sample:
+            assert sample.getpixel((47, 30)) == (0, 0, 255)
+        assert image.getpixel((47, 30)) == (0, 0, 255)
+
+
+def test_rotated_neighbour_can_reach_past_its_unrotated_box():
+    from src.core.bubble_geometry import crop_ocr_bubble
+
+    boxes = [(0, 0, 50, 50), (55, 0, 65, 50)]
+    lines = [
+        [{"polygon": [[2, 12], [30, 12], [30, 22], [2, 22]]}],
+        [{"polygon": [[35, 20], [85, 20], [85, 30], [35, 30]]}],
+    ]
+    with Image.new("RGB", (90, 50), "white") as image:
+        image.paste("black", (38, 21, 46, 29))
+        with crop_ocr_bubble(image, boxes, 0, [0, 90], lines) as result:
+            assert result.getpixel((41, 25)) == (255, 255, 255)
+
+
 def test_core_passes_selected_language_to_paddleocr_vl_handler(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
@@ -539,6 +706,7 @@ def test_core_passes_selected_language_to_paddleocr_vl_handler(
             [(0, 0, 16, 16)],
             ocr_engine="paddleocr_vl",
             paddleocr_vl_source_language="french",
+            bubble_angles=[16],
         )
     finally:
         image.close()
@@ -548,6 +716,8 @@ def test_core_passes_selected_language_to_paddleocr_vl_handler(
         image,
         [(0, 0, 16, 16)],
         "french",
+        bubble_angles=[16],
+        textlines_per_bubble=None,
     )
 
 

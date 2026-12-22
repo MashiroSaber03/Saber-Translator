@@ -21,7 +21,8 @@ from src.shared.openai_options import (
     OpenAICompatibleOptions,
     create_openai_compatible_options,
 )
-from src.shared.image_helpers import image_to_rgb_array, is_panel_rule
+from src.core.bubble_geometry import crop_ocr_bubble
+from src.shared.image_helpers import as_rgb, image_to_rgb_array, is_panel_rule
 from src.shared.paddleocr_vl import (
     PADDLEOCR_VL_DEFAULT_LANGUAGE,
     PADDLEOCR_VL_LANGUAGE_NAMES,
@@ -205,13 +206,14 @@ def _recognize_with_baidu_ocr_results(
     baidu_version="standard",
     baidu_ocr_language="auto_detect",
     *,
+    bubble_angles,
+    textlines_per_bubble,
     primary_engine='baidu_ocr',
     fallback_used=False,
 ) -> List[OcrResult]:
     if not baidu_api_key or not baidu_secret_key:
         raise ValueError("百度OCR未配置API密钥")
 
-    img_np = image_to_rgb_array(image_pil)
     results: List[OcrResult] = []
     if not isinstance(baidu_ocr_language, str) or not baidu_ocr_language:
         raise ValueError("百度OCR语言必须是非空字符串")
@@ -220,11 +222,11 @@ def _recognize_with_baidu_ocr_results(
     else:
         logger.debug(f"百度OCR使用指定语言: '{baidu_ocr_language}'")
 
-    for i, (x1, y1, x2, y2) in enumerate(bubble_coords):
+    for i in range(len(bubble_coords)):
         try:
-            bubble_img_np = img_np[y1:y2, x1:x2]
-            with Image.fromarray(bubble_img_np) as bubble_img_pil, io.BytesIO() as buffer:
-                bubble_img_pil.save(buffer, format="PNG")
+            crop = crop_ocr_bubble(image_pil, bubble_coords, i, bubble_angles, textlines_per_bubble)
+            with crop, io.BytesIO() as buffer:
+                crop.save(buffer, format="PNG")
                 image_bytes = buffer.getvalue()
             text_results = recognize_text_with_baidu_ocr(
                 image_bytes,
@@ -278,17 +280,17 @@ def _recognize_with_manga_ocr_results(
     image_pil,
     bubble_coords,
     *,
+    bubble_angles,
+    textlines_per_bubble,
     primary_engine='manga_ocr',
     fallback_used=False,
 ) -> List[OcrResult]:
-    img_np = image_to_rgb_array(image_pil)
     results: List[OcrResult] = []
     logger.debug(f"开始使用 MangaOCR 逐个识别 {len(bubble_coords)} 个气泡...")
 
-    for i, (x1, y1, x2, y2) in enumerate(bubble_coords):
+    for i in range(len(bubble_coords)):
         try:
-            bubble_img_np = img_np[y1:y2, x1:x2]
-            with Image.fromarray(bubble_img_np) as bubble_img_pil:
+            with crop_ocr_bubble(image_pil, bubble_coords, i, bubble_angles, textlines_per_bubble) as bubble_img_pil:
                 text = recognize_japanese_text(bubble_img_pil)
             results.append(
                 create_ocr_result(
@@ -334,6 +336,8 @@ def _recognize_with_paddleocr_vl_results(
     bubble_coords,
     paddleocr_vl_source_language,
     *,
+    bubble_angles,
+    textlines_per_bubble,
     primary_engine=constants.OCR_ENGINE_PADDLEOCR_VL,
     fallback_used=False,
 ) -> List[OcrResult]:
@@ -356,6 +360,8 @@ def _recognize_with_paddleocr_vl_results(
         image_pil,
         bubble_coords,
         paddleocr_vl_source_language,
+        bubble_angles=bubble_angles,
+        textlines_per_bubble=textlines_per_bubble,
     )
     return [
         create_ocr_result(
@@ -382,6 +388,8 @@ def _recognize_with_ai_vision_results(
     compress_vision_images: bool = True,
     credential_version_id: str | None = None,
     *,
+    bubble_angles,
+    textlines_per_bubble,
     primary_engine=constants.AI_VISION_OCR_ENGINE_ID,
     fallback_used=False,
 ) -> List[OcrResult]:
@@ -449,8 +457,8 @@ def _recognize_with_ai_vision_results(
     for i, (x1, y1, x2, y2) in enumerate(bubble_coords):
         try:
             extracted_text = ""
-            if not is_panel_rule(img_np, (x1, y1, x2, y2)):
-                bubble_img = Image.fromarray(img_np[y1:y2, x1:x2])
+            if bubble_angles[i] or not is_panel_rule(img_np, (x1, y1, x2, y2)):
+                bubble_img = crop_ocr_bubble(image_pil, bubble_coords, i, bubble_angles, textlines_per_bubble)
                 try:
                     width, height = bubble_img.size
                     short_side = min(width, height)
@@ -530,6 +538,7 @@ def _recognize_with_engine(
     credential_version_id: str | None = None,
     textlines_per_bubble=None,
     *,
+    bubble_angles,
     primary_engine=None,
     fallback_used=False,
 ) -> List[OcrResult]:
@@ -539,6 +548,8 @@ def _recognize_with_engine(
         return _recognize_with_manga_ocr_results(
             image_pil,
             bubble_coords,
+            bubble_angles=bubble_angles,
+            textlines_per_bubble=textlines_per_bubble,
             primary_engine=effective_primary_engine,
             fallback_used=fallback_used,
         )
@@ -554,6 +565,8 @@ def _recognize_with_engine(
         return _recognize_with_baidu_ocr_results(
             image_pil,
             bubble_coords,
+            bubble_angles=bubble_angles,
+            textlines_per_bubble=textlines_per_bubble,
             baidu_api_key=baidu_api_key,
             baidu_secret_key=baidu_secret_key,
             baidu_version=baidu_version,
@@ -574,6 +587,8 @@ def _recognize_with_engine(
             image_pil,
             bubble_coords,
             paddleocr_vl_source_language,
+            bubble_angles=bubble_angles,
+            textlines_per_bubble=textlines_per_bubble,
             primary_engine=effective_primary_engine,
             fallback_used=fallback_used,
         )
@@ -581,6 +596,8 @@ def _recognize_with_engine(
         return _recognize_with_ai_vision_results(
             image_pil,
             bubble_coords,
+            bubble_angles=bubble_angles,
+            textlines_per_bubble=textlines_per_bubble,
             ai_vision_provider=ai_vision_provider,
             ai_vision_api_key=ai_vision_api_key,
             ai_vision_model_name=ai_vision_model_name,
@@ -621,6 +638,7 @@ def recognize_ocr_results_in_bubbles(
     enable_hybrid_ocr: bool = False,
     secondary_ocr_engine: Optional[str] = None,
     hybrid_ocr_threshold: float = 0.2,
+    bubble_angles: list[float] | None = None,
 ) -> List[OcrResult]:
     bubble_coords = _validate_ocr_inputs(
         image_pil,
@@ -632,6 +650,8 @@ def recognize_ocr_results_in_bubbles(
         logger.debug("没有气泡坐标，跳过 OCR。")
         return []
 
+    # Palette images otherwise use nearest-neighbour sampling for rotated boxes.
+    image_pil = as_rgb(image_pil)
     if not isinstance(enable_hybrid_ocr, bool):
         raise ValueError("混合OCR开关必须是布尔值")
     if enable_hybrid_ocr:
@@ -674,6 +694,7 @@ def recognize_ocr_results_in_bubbles(
     return _recognize_with_engine(
         image_pil,
         bubble_coords,
+        bubble_angles=bubble_angles if bubble_angles is not None else [0] * len(bubble_coords),
         ocr_engine=ocr_engine,
         paddleocr_vl_source_language=paddleocr_vl_source_language,
         baidu_api_key=baidu_api_key,

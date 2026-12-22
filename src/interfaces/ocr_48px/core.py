@@ -5,9 +5,8 @@
 """
 
 from typing import List, Optional
-from collections import defaultdict
-import einops
 
+import einops
 import torch
 import torch.nn as nn
 import torch.nn.functional as F
@@ -120,51 +119,34 @@ class XposMultiheadAttention(nn.Module):
         self.in_proj_bias = None
         self.in_proj_weight = None
 
-    def forward(self, query, key, value, key_padding_mask=None, attn_mask=None, 
-                need_weights=False, is_causal=False, k_offset=0, q_offset=0):
-        bsz, tgt_len, embed_dim = query.size()
-        src_len = key.size(1)
+    def _heads(self, x):
+        return x.view(*x.shape[:2], self.num_heads, self.head_dim).transpose(1, 2)
 
-        q = self.q_proj(query)
-        k = self.k_proj(key)
-        v = self.v_proj(value)
-        q *= self.scaling
+    def project_kv(self, key, value, offset=0):
+        k = self.xpos(self._heads(self.k_proj(key)), offset=offset, downscale=True)
+        return k, self._heads(self.v_proj(value))
 
-        q = q.view(bsz, tgt_len, self.num_heads, self.head_dim).transpose(1, 2)
-        k = k.view(bsz, src_len, self.num_heads, self.head_dim).transpose(1, 2)
-        v = v.view(bsz, src_len, self.num_heads, self.head_dim).transpose(1, 2)
-        q = q.reshape(bsz * self.num_heads, tgt_len, self.head_dim)
-        k = k.reshape(bsz * self.num_heads, src_len, self.head_dim)
-        v = v.reshape(bsz * self.num_heads, src_len, self.head_dim)
-
-        if self.xpos is not None:
-            k = self.xpos(k, offset=k_offset, downscale=True)
-            q = self.xpos(q, offset=q_offset, downscale=False)
-
-        attn_weights = torch.bmm(q, k.transpose(1, 2))
-
+    def attend(self, query, kv, key_padding_mask=None, attn_mask=None, q_offset=0):
+        k, v = kv
+        q = self.xpos(self._heads(self.q_proj(query) * self.scaling), offset=q_offset)
+        if q.size(0) != k.size(0):
+            # 同一行的候选在同一个位置解码。只合并查询，原图特征不复制。
+            q = q.reshape(k.size(0), -1, self.num_heads, self.head_dim).transpose(1, 2)
+        scores = q @ k.transpose(-1, -2)
         if attn_mask is not None:
-            attn_weights = torch.nan_to_num(attn_weights)
-            attn_mask = attn_mask.unsqueeze(0)
-            attn_weights += attn_mask
-
+            scores = torch.nan_to_num(scores) + attn_mask
         if key_padding_mask is not None:
-            attn_weights = attn_weights.view(bsz, self.num_heads, tgt_len, src_len)
-            attn_weights = attn_weights.masked_fill(
-                key_padding_mask.unsqueeze(1).unsqueeze(2).to(torch.bool),
-                float("-inf"),
-            )
-            attn_weights = attn_weights.view(bsz * self.num_heads, tgt_len, src_len)
+            scores = scores.masked_fill(key_padding_mask[:, None, None, :].bool(), -torch.inf)
+        weights = F.softmax(scores, dim=-1, dtype=torch.float32).type_as(scores)
+        output = (weights @ v).transpose(1, 2).reshape_as(query)
+        return self.out_proj(output), weights
 
-        attn_weights = F.softmax(attn_weights, dim=-1, dtype=torch.float32).type_as(attn_weights)
-        attn = torch.bmm(attn_weights, v)
-        attn = attn.transpose(0, 1).reshape(tgt_len, bsz, self.embed_dim).transpose(0, 1)
-        attn = self.out_proj(attn)
-        
-        if need_weights:
-            return attn, attn_weights
-        else:
-            return attn, None
+    def forward(self, query, key, value, key_padding_mask=None, attn_mask=None,
+                need_weights=False, is_causal=False, k_offset=0, q_offset=0):
+        output, weights = self.attend(
+            query, self.project_kv(key, value, k_offset), key_padding_mask, attn_mask, q_offset,
+        )
+        return output, weights.flatten(0, 1) if need_weights else None
 
 
 def transformer_encoder_forward(
@@ -231,142 +213,101 @@ class OCR(nn.Module):
         self,
         embd: torch.Tensor,
         cached_activations: torch.Tensor,
-        memory: torch.Tensor,
+        memory: list[tuple[torch.Tensor, torch.Tensor]],
         memory_mask: torch.BoolTensor,
         step: int
     ):
         tgt = embd
 
         for l, layer in enumerate(self.decoders):
-            combined_activations = cached_activations[:, l, :step, :]
-            combined_activations = torch.cat([combined_activations, tgt], dim=1)
             cached_activations[:, l, step, :] = tgt.squeeze(1)
-            tgt = tgt + layer.self_attn(layer.norm1(tgt), layer.norm1(combined_activations), layer.norm1(combined_activations), q_offset=step)[0]
-            tgt = tgt + layer.multihead_attn(layer.norm2(tgt), memory, memory, key_padding_mask=memory_mask, q_offset=step)[0]
+            history = layer.norm1(cached_activations[:, l, :step + 1])
+            tgt = tgt + layer.self_attn(history[:, -1:], history, history, q_offset=step)[0]
+            tgt = tgt + layer.multihead_attn.attend(layer.norm2(tgt), memory[l], memory_mask, q_offset=step)[0]
             tgt = tgt + layer._ff_block(layer.norm3(tgt))
 
         cached_activations[:, l+1, step, :] = tgt.squeeze(1)
         return tgt.squeeze_(1), cached_activations
-    
-    def infer_beam_batch_tensor(self, img: torch.FloatTensor, img_widths: List[int], 
-                                beams_k: int = 5, start_tok=1, end_tok=2, pad_tok=0, 
-                                max_finished_hypos: int = 2, max_seq_length=384):
-        """完整的 Beam Search 推理"""
-        N, C, H, W = img.shape
-        assert H == 48 and C == 3
 
-        memory = self.backbone(img)
+    def infer_beam_batch_tensor(self, img: torch.FloatTensor, img_widths: List[int],
+                                beams_k: int = 5, start_tok=1, end_tok=2, max_seq_length=384):
+        """按输入行独立解码，每轮仅保留该行得分最高的 k 条路径。"""
+        N, C, H, width = img.shape
+        assert H == 48 and C == 3
+        device = img.device
+        # 卷积每次处理约百万像素以内的完整行。右侧留白和解码批次不变。
+        chunk = max(1, 1024**2 // (H * width))
+        if N <= chunk:
+            memory = self.backbone(img)
+        else:
+            memory = torch.cat([self.backbone(part) for part in img.split(chunk)])
         memory = einops.rearrange(memory, 'N C 1 W -> N W C')
-        valid_feats_length = [(x + 3) // 4 + 2 for x in img_widths]
-        input_mask = torch.zeros(N, memory.size(1), dtype=torch.bool).to(img.device)
-        
-        for i, l in enumerate(valid_feats_length):
-            input_mask[i, l:] = True
+        lengths = torch.tensor([(w + 3) // 4 + 2 for w in img_widths], device=device)
+        input_mask = torch.arange(memory.size(1), device=device) >= lengths[:, None]
         memory = self.encoders(memory, input_mask)
 
-        out_idx = torch.full((N, 1), start_tok, dtype=torch.long, device=img.device)
-        cached_activations = torch.zeros(N, len(self.decoders)+1, max_seq_length, 320, device=img.device)
-        log_probs = torch.zeros(N, 1, device=img.device)
-        idx_embedded = self.embd(out_idx[:, -1:]) 
+        active = list(range(N))
+        completed = [None] * N
+        scores = None
+        out_idx = torch.full((N, 1), start_tok, dtype=torch.long, device=device)
+        cache = torch.zeros(N, len(self.decoders) + 1, max_seq_length, memory.size(-1), device=device)
 
-        decoded, cached_activations = self.decoders(idx_embedded, cached_activations, memory, input_mask, 0)
-        pred_char_logprob = self.pred(self.pred1(decoded)).log_softmax(-1)
-        pred_chars_values, pred_chars_index = torch.topk(pred_char_logprob, beams_k, dim=1)
+        # 每个解码层的图像特征只投影一次，同一行的候选与后续解码步共用。
+        memory = [layer.multihead_attn.project_kv(memory, memory) for layer in self.decoders]
+        for step in range(max_seq_length):
+            decoded, cache = self.decoders(self.embd(out_idx[:, -1:]), cache, memory, input_mask, step)
+            values, tokens = self.pred(self.pred1(decoded)).log_softmax(-1).topk(beams_k, dim=1)
+            count = len(active)
+            if scores is None:
+                scores = values
+                next_tokens = tokens.reshape(-1, 1)
+                out_idx = out_idx.repeat_interleave(beams_k, dim=0)
+                cache = cache.repeat_interleave(beams_k, dim=0)
+            else:
+                # 已结束的路径只保留一次，不能复制成 k 条挤掉其他候选。
+                ended = out_idx[:, -1] == end_tok
+                values[ended, 0] = 0
+                values[ended, 1:] = -torch.inf
+                tokens[ended, 0] = end_tok
+                scores, choices = (scores.reshape(-1, 1) + values).view(count, -1).topk(beams_k, dim=1)
+                next_tokens = tokens.view(count, -1).gather(1, choices).reshape(-1, 1)
+                # 候选会换位或来自同一条路径，令牌和已解码的各层历史必须同步。
+                offsets = torch.arange(count, device=device)[:, None] * beams_k
+                parents = (offsets + choices // beams_k).reshape(-1)
+                out_idx = out_idx.index_select(0, parents)
+                cache[:, :, :step + 1] = cache[:, :, :step + 1].index_select(0, parents)
+            out_idx = torch.cat((out_idx, next_tokens), dim=1)
 
-        out_idx = torch.cat([out_idx.unsqueeze(1).expand(-1, beams_k, -1), pred_chars_index.unsqueeze(-1)], dim=-1).reshape(-1, 2)
-        log_probs = pred_chars_values.view(-1, 1)
-        memory = memory.repeat_interleave(beams_k, dim=0)
-        input_mask = input_mask.repeat_interleave(beams_k, dim=0)
-        cached_activations = cached_activations.repeat_interleave(beams_k, dim=0)
-        batch_index = torch.arange(N).repeat_interleave(beams_k, dim=0).to(img.device)
-
-        finished_hypos = defaultdict(list)
-        N_remaining = N
-
-        for step in range(1, max_seq_length):
-            idx_embedded = self.embd(out_idx[:, -1:])
-            decoded, cached_activations = self.decoders(idx_embedded, cached_activations, memory, input_mask, step)
-            pred_char_logprob = self.pred(self.pred1(decoded)).log_softmax(-1)
-            pred_chars_values, pred_chars_index = torch.topk(pred_char_logprob, beams_k, dim=1)
-
-            finished = out_idx[:, -1] == end_tok
-            pred_chars_values[finished] = 0
-            pred_chars_index[finished] = end_tok
-
-            new_out_idx = out_idx.unsqueeze(1).expand(-1, beams_k, -1)
-            new_out_idx = torch.cat([new_out_idx, pred_chars_index.unsqueeze(-1)], dim=-1)
-            new_out_idx = new_out_idx.view(-1, step + 2)
-            new_log_probs = log_probs.unsqueeze(1).expand(-1, beams_k, -1) + pred_chars_values.unsqueeze(-1)
-            new_log_probs = new_log_probs.view(-1, 1)
-
-            new_out_idx = new_out_idx.view(N_remaining, -1, step + 2)
-            new_log_probs = new_log_probs.view(N_remaining, -1)
-            batch_topk_log_probs, batch_topk_indices = new_log_probs.topk(beams_k, dim=1)
-            
-            expanded_topk_indices = batch_topk_indices.unsqueeze(-1).expand(-1, -1, new_out_idx.shape[-1])
-            out_idx = torch.gather(new_out_idx, 1, expanded_topk_indices).reshape(-1, step + 2)
-            log_probs = batch_topk_log_probs.view(-1, 1)
-
-            finished = (out_idx[:, -1] == end_tok)
-            finished = finished.view(N_remaining, beams_k)
-            finished_counts = finished.sum(dim=1)
-            finished_batch_indices = (finished_counts >= max_finished_hypos).nonzero(as_tuple=False).squeeze()
-
-            if finished_batch_indices.numel() == 0:
+            if step + 1 == max_seq_length:
+                done = list(range(count))
+            else:
+                # 累计对数概率只会降低。只有第一名已结束时，后续字符才不影响胜出者。
+                done = (next_tokens[::beams_k, 0] == end_tok).nonzero(as_tuple=True)[0].tolist()
+            if not done:
                 continue
-
-            if finished_batch_indices.dim() == 0:
-                finished_batch_indices = finished_batch_indices.unsqueeze(0)
-            
-            for idx in finished_batch_indices:
-                batch_log_probs = batch_topk_log_probs[idx]
-                best_beam_idx = batch_log_probs.argmax()
-                finished_hypos[batch_index[beams_k * idx].item()] = \
-                    out_idx[idx * beams_k + best_beam_idx], \
-                    torch.exp(batch_log_probs[best_beam_idx]).item(), \
-                    cached_activations[idx * beams_k + best_beam_idx] 
-
-            remaining_indexs = []
-            for i in range(N_remaining):
-                if i not in finished_batch_indices:
-                    for j in range(beams_k):
-                        remaining_indexs.append(i * beams_k + j)
-
-            if not remaining_indexs:
+            for i in done:
+                best = i * beams_k
+                # 颜色只用最后一层，切断对整批解码缓存的引用。
+                features = cache[best, -1, :step + 1].clone()
+                completed[active[i]] = out_idx[best, 1:], scores[i, 0].exp().item(), features
+            if len(done) == count:
                 break
 
-            N_remaining = int(len(remaining_indexs) / beams_k)
-            out_idx = out_idx.index_select(0, torch.tensor(remaining_indexs, device=img.device))
-            log_probs = log_probs.index_select(0, torch.tensor(remaining_indexs, device=img.device))
-            memory = memory.index_select(0, torch.tensor(remaining_indexs, device=img.device))
-            cached_activations = cached_activations.index_select(0, torch.tensor(remaining_indexs, device=img.device))
-            input_mask = input_mask.index_select(0, torch.tensor(remaining_indexs, device=img.device))
-            batch_index = batch_index.index_select(0, torch.tensor(remaining_indexs, device=img.device))
-
-        if len(finished_hypos) < N:
-            for i in range(N):
-                if i not in finished_hypos:
-                    sample_indices = (batch_index == i).nonzero(as_tuple=True)[0]
-                    if sample_indices.numel() > 0:
-                        best_hypo_index = sample_indices[0]
-                        finished_hypos[i] = out_idx[best_hypo_index], torch.exp(log_probs[best_hypo_index]).item(), cached_activations[best_hypo_index]
-                    else:
-                        finished_hypos[i] = (torch.tensor([end_tok], device=img.device), 0.0, torch.zeros(cached_activations.shape[1:], device=img.device))
-
-        assert len(finished_hypos) == N
+            keep = [i for i in range(count) if i not in done]
+            active = [active[i] for i in keep]
+            rows = torch.tensor([i * beams_k + j for i in keep for j in range(beams_k)], device=device)
+            out_idx = out_idx.index_select(0, rows)
+            lines = torch.tensor(keep, device=device)
+            scores = scores.index_select(0, lines)
+            memory = [(k.index_select(0, lines), v.index_select(0, lines)) for k, v in memory]
+            input_mask = input_mask.index_select(0, lines)
+            cache = cache.index_select(0, rows)
 
         result = []
-        for i in range(N):
-            final_idx, prob, decoded = finished_hypos[i] 
-            color_feats = self.color_pred1(decoded[-1].unsqueeze(0))
-            fg_pred, bg_pred, fg_ind_pred, bg_ind_pred = \
-                self.color_pred_fg(color_feats), \
-                self.color_pred_bg(color_feats), \
-                self.color_pred_fg_ind(color_feats), \
-                self.color_pred_bg_ind(color_feats)
-            result.append((final_idx[1:], prob, fg_pred[0], bg_pred[0], fg_ind_pred[0], bg_ind_pred[0]))
-
-        # 清理 beam search 过程中创建的大张量，避免额外内存占用
-        del memory, input_mask, cached_activations, finished_hypos, out_idx, log_probs, batch_index
-
+        for ids, prob, features in completed:
+            color = self.color_pred1(features)
+            result.append((
+                ids, prob, self.color_pred_fg(color), self.color_pred_bg(color),
+                self.color_pred_fg_ind(color), self.color_pred_bg_ind(color),
+            ))
         return result

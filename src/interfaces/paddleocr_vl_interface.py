@@ -5,11 +5,14 @@ from __future__ import annotations
 import logging
 from typing import List, Tuple
 
+import cv2
 import numpy as np
 import torch
 from PIL import Image, ImageOps
 
+from src.core.bubble_geometry import crop_ocr_bubble
 from src.shared import constants
+from src.shared.image_helpers import as_rgb
 from src.shared.memory_errors import is_memory_allocation_error
 from src.shared.paddleocr_vl import (
     PADDLEOCR_VL_LANGUAGE_NAMES,
@@ -23,13 +26,57 @@ logger = logging.getLogger("PaddleOCR_VL")
 PADDLEOCR_VL_MAX_NEW_TOKENS = 512
 _REPEATED_TAIL_TOKENS = 96
 _MAX_REPEAT_PERIOD = 16
+_MAX_SINGLE_LINE_THICKNESS = 192
+
+
+def _dot_leader(image: Image.Image) -> str | None:
+    """Read rows or columns consisting entirely of regularly spaced, solid dots.
+
+    Autoregressive decoding can invent symbols or loop on these featureless
+    runs. Leave mixed text and ambiguous marks to the model.
+    """
+    if max(image.size) < 2 * min(image.size):
+        return None
+    gray = np.asarray(image.convert("L"))
+    if np.ptp(gray) < 24:
+        return None
+    _, ink = cv2.threshold(gray, 0, 1, cv2.THRESH_BINARY_INV | cv2.THRESH_OTSU)
+    if ink.mean() > 0.5:
+        ink = 1 - ink
+    count, _, stats, centers = cv2.connectedComponentsWithStats(ink)
+    if count < 4:  # background plus at least three marks
+        return None
+    sizes = stats[1:, 2:4]
+    diameter = np.median(sizes)
+    # A round dot scaled down to a few pixels can alternate between 2 and 3 px.
+    if diameter < 3 or np.max(abs(sizes - diameter)) > max(1, diameter / 4):
+        return None
+    fill = stats[1:, cv2.CC_STAT_AREA] / sizes.prod(axis=1)
+    # Small printed dots can rasterize as solid squares.
+    if fill.min() < 0.6:
+        return None
+    x, y = centers[1:].T
+    vertical = image.height > image.width
+    along, across = (y, -x) if vertical else (x, y)
+    order = np.argsort(across)
+    breaks = np.flatnonzero(np.diff(across[order]) > diameter) + 1
+    rows = []
+    for row in np.split(order, breaks):
+        if len(row) < 3 or np.ptp(across[row]) > diameter / 2:
+            return None
+        gaps = np.diff(np.sort(along[row]))
+        if gaps.min() <= diameter or np.ptp(gaps) > diameter / 2:
+            return None
+        rows.append(("・" if vertical else "·") * len(row))
+    return "\n".join(rows)
 
 
 class _StopOnRepeatedTail:
     """Stop only sustained short-period repetition in the generated text."""
 
-    def __init__(self, input_length: int) -> None:
+    def __init__(self, input_length: int, line_count: int = 1) -> None:
         self.input_length = input_length
+        self.line_count = max(1, line_count)
         self.repeated: bool | torch.Tensor = False
 
     def __call__(self, input_ids: torch.Tensor, _scores: object) -> bool | torch.Tensor:
@@ -38,8 +85,10 @@ class _StopOnRepeatedTail:
             return False
 
         tail = input_ids[:, -_REPEATED_TAIL_TOKENS:]
-        # Compare the suffix with each preceding shift in one tensor operation.
-        windows = tail.unfold(-1, _REPEATED_TAIL_TOKENS - _MAX_REPEAT_PERIOD, 1)
+        # Identical rows in a list can legitimately repeat. A period of p
+        # tokens cannot have exceeded the visible rows until length > p * rows.
+        period = min(_MAX_REPEAT_PERIOD, (length - 1) // self.line_count)
+        windows = tail.unfold(-1, _REPEATED_TAIL_TOKENS - period, 1)
         repeated = (windows[:, -1:] == windows[:, :-1]).all(dim=-1).any(dim=-1)
         self.repeated = repeated
         return repeated
@@ -133,7 +182,7 @@ class PaddleOCRVLHandler:
             return False
 
     def _generate_ocr(
-        self, image: Image.Image, prompt: str, *, retry: bool = False,
+        self, image: Image.Image, prompt: str, *, line_count: int, retry: bool = False,
     ) -> str | None:
         messages = [
             {
@@ -152,7 +201,7 @@ class PaddleOCRVLHandler:
             return_tensors="pt",
         ).to(self.device)
         input_length = inputs["input_ids"].shape[-1]
-        stop = _StopOnRepeatedTail(input_length)
+        stop = _StopOnRepeatedTail(input_length, line_count)
         logits_processors = None
         if retry:
             from transformers import RepetitionPenaltyLogitsProcessor
@@ -181,20 +230,29 @@ class PaddleOCRVLHandler:
             generated_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False,
         ).strip()
 
-    def _recognize_single(self, image: Image.Image, prompt: str) -> str:
+    def _recognize_single(self, image: Image.Image, prompt: str, line_count: int = 0) -> str:
         try:
-            text = self._generate_ocr(image, prompt)
+            marks = _dot_leader(image)
+            if marks is not None:
+                return marks
+            # Limit glyph scale, not line length. A paragraph or an unmeasured
+            # selection may contain small print even in a very large crop.
+            short = min(image.size)
+            first = image
+            if line_count == 1 and short > _MAX_SINGLE_LINE_THICKNESS:
+                size = tuple(round(side * _MAX_SINGLE_LINE_THICKNESS / short) for side in image.size)
+                first = image.resize(size, Image.Resampling.LANCZOS)
+            text = self._generate_ocr(first, prompt, line_count=line_count)
             if text is not None:
                 return text
 
-            # Keep the original glyphs and language. A small background border
-            # changes the visual token alignment for the second pass.
+            # Retry once with padding on the original, preserving details lost to resizing.
             pixels = np.asarray(image)
             edges = np.concatenate((pixels[0], pixels[-1], pixels[:, 0], pixels[:, -1]))
             fill = tuple(np.median(edges, axis=0).astype(np.uint8).tolist())
-            border = max(4, round(min(image.size) * 0.1))
+            border = max(4, round(short * 0.2))
             with ImageOps.expand(image, border=border, fill=fill) as padded:
-                text = self._generate_ocr(padded, prompt, retry=True)
+                text = self._generate_ocr(padded, prompt, line_count=line_count, retry=True)
             if text is None:
                 raise RuntimeError("PaddleOCR-VL 识别未正常结束，请调整文字框后重试")
             return text
@@ -212,6 +270,9 @@ class PaddleOCRVLHandler:
         image: Image.Image,
         bubble_coords: List[Tuple[int, int, int, int]],
         source_language: str,
+        *,
+        bubble_angles: list[float] | None = None,
+        textlines_per_bubble: list[list[dict]] | None = None,
     ) -> List[str]:
         if not self.initialized or self.model is None:
             raise RuntimeError("PaddleOCR-VL 未初始化")
@@ -219,6 +280,7 @@ class PaddleOCRVLHandler:
             return []
 
         prompt = build_paddleocr_vl_prompt(source_language)
+        image = as_rgb(image)
         logger.debug(
             "使用 %s 识别 %d 个气泡，源语言=%s",
             constants.PADDLEOCR_VL_VERSION,
@@ -230,12 +292,9 @@ class PaddleOCRVLHandler:
         for index, (x1, y1, x2, y2) in enumerate(bubble_coords):
             if x1 >= x2 or y1 >= y2:
                 raise ValueError(f"气泡 {index} 图像区域无效")
-            with image.crop((x1, y1, x2, y2)) as bubble:
-                if bubble.mode == "RGB":
-                    text = self._recognize_single(bubble, prompt)
-                else:
-                    with bubble.convert("RGB") as rgb:
-                        text = self._recognize_single(rgb, prompt)
+            line_count = len(textlines_per_bubble[index]) if textlines_per_bubble else 0
+            with crop_ocr_bubble(image, bubble_coords, index, bubble_angles, textlines_per_bubble) as bubble:
+                text = self._recognize_single(bubble, prompt, line_count)
             results.append(text)
             logger.debug(
                 "气泡 %d/%d %s 识别完成",
