@@ -275,6 +275,13 @@ fn background_id(session: &Session) -> Result<LayerId> {
 
 // Gray source pixels keep their values; editing still needs RGB for coloured text and paint.
 fn rgb_document(doc: &mut Document) {
+    // Palette images already have decoded RGBA pixels. Keep them and lift the
+    // indexed document's single-layer restriction before adding editable text.
+    if doc.mode == ColorMode::Indexed {
+        doc.mode = ColorMode::Rgb;
+        doc.color_table = None;
+        doc.color_indices = None;
+    }
     if !matches!(doc.mode, ColorMode::Grayscale | ColorMode::Rgb) {
         return;
     }
@@ -344,6 +351,7 @@ pub fn set_bubbles(session: &mut Session, bubbles: &[Value], fonts: &Value) -> R
 }
 
 fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) -> Result<()> {
+    let mut auto_frames = Vec::new();
     let mut meta = metadata(active(session)?);
     // Compare with the current native text, including edits made in the fine
     // workspace since the last save. Metadata supplies identity and preferences.
@@ -547,6 +555,10 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
                 })
                 .map_err(|e| e.to_string())?;
         }
+        if bubble["fitCanvas"] == true && !text.is_empty() {
+            let outline = if value("strokeEnabled") == Some(&Value::Bool(true)) { number("strokeWidth", 1.0) } else { 0.0 };
+            auto_frames.push((LayerId(layer), w * h, outline));
+        }
         if changed("blockAlign") || existing.is_none() {
             session
                 .edit("文本块位置", |doc, _| {
@@ -616,6 +628,9 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
     meta["fonts"] = fonts.clone();
     session
         .edit("页面数据", |doc, _| {
+            if !auto_frames.is_empty() {
+                place_auto_text(doc, &mut auto_frames);
+            }
             put_metadata(doc, &meta);
             Ok(())
         })
@@ -644,6 +659,79 @@ pub fn render_pending_text(session: &mut Session) {
     session.refresh_type_layers(&layers);
 }
 
+// Place automatic text in its existing frame. Short labels have less room to
+// move, so solve them first. A correction must clear both the page and the
+// already placed ink. Manual edits never enter this pass.
+fn place_auto_text(doc: &mut Document, frames: &mut [(LayerId, f64, f64)]) {
+    use photocraft_doc::text::TextAlign;
+
+    let (width, height, dpi) = (f64::from(doc.size.width), f64::from(doc.size.height), doc.resolution_dpi);
+    let mut occupied: Vec<[f64; 4]> = Vec::new();
+    let mut engine = photocraft_text::shared().lock().unwrap_or_else(|e| e.into_inner());
+    frames.sort_by(|a, b| a.1.total_cmp(&b.1));
+    for &(id, _, outline) in frames.iter() {
+        let Some(Layer { content: LayerContent::Text(text), .. }) = doc.layer_mut(id) else { continue };
+        if text.warp.is_some() {
+            continue;
+        }
+        let measure = |layout: &photocraft_text::TextLayout| photocraft_text::render::ink_bounds_warped(layout, &text.transform, None);
+        let fits = |[x, y, right, bottom]: [f64; 4]| {
+            x >= outline && y >= outline && right + outline <= width && bottom + outline <= height
+                && !occupied.iter().any(|&[l, t, r, b]| l < right && r > x && t < bottom && b > y)
+        };
+        let layout = engine.layout(text, dpi);
+        let Some(mut ink) = measure(&layout) else { continue };
+        if !fits(ink) && text.block_align == BlockAlign::Start {
+            let penalty = wrap_penalty(&text.text, &layout);
+            let runs = text.char_runs();
+            let size = text.size_pt.round().max(1.0) as u32;
+            let mut candidate = text.clone();
+            candidate.cache = None;
+            candidate.runs.clone_from(&runs);
+            candidate.paragraphs = text.paragraph_runs();
+            let left = candidate.paragraphs.iter().all(|p| p.style.align == TextAlign::Left);
+            // Try alignment before reducing type. Avoid making either caption
+            // unreadable just to resolve a badly overlapping detection.
+            'search: for trial in ((size * 4).div_ceil(5)..=size).rev() {
+                scale_runs(&mut candidate, &runs, f64::from(trial) / f64::from(size));
+                for (block, center) in [(BlockAlign::Start, false), (BlockAlign::Center, false), (BlockAlign::End, false),
+                    (BlockAlign::Start, true), (BlockAlign::Center, true)] {
+                    if center && !left {
+                        continue;
+                    }
+                    candidate.block_align = block;
+                    if left {
+                        for paragraph in &mut candidate.paragraphs {
+                            paragraph.style.align = if center { TextAlign::Center } else { TextAlign::Left };
+                        }
+                    }
+                    let next = engine.layout(&candidate, dpi);
+                    if let Some(bounds) = measure(&next)
+                        && fits(bounds)
+                        && wrap_penalty(&candidate.text, &next) <= penalty
+                    {
+                        ink = bounds;
+                        *text = candidate;
+                        break 'search;
+                    }
+                }
+            }
+        }
+        occupied.push(ink);
+    }
+}
+
+fn scale_runs(text: &mut photocraft_doc::TextLayer, original: &[photocraft_doc::text::TextRun], factor: f64) {
+    // Round only the resulting size. Rounding the ratio to f32 first can
+    // push an exact fit over the line break boundary.
+    let scale = |value: f32| (f64::from(value) * factor) as f32;
+    for (run, source) in text.runs.iter_mut().zip(original) {
+        run.style.size_pt = scale(source.style.size_pt);
+        run.style.leading_pt = source.style.leading_pt.map(scale);
+    }
+    text.sync_summary();
+}
+
 fn text_bounds(t: &photocraft_doc::TextLayer, dpi: f32) -> [f64; 4] {
     if let photocraft_doc::text::TextShape::Box { x, y, width, height } = t.shape {
         return [x as f64, y as f64, (x + width) as f64, (y + height) as f64];
@@ -653,13 +741,15 @@ fn text_bounds(t: &photocraft_doc::TextLayer, dpi: f32) -> [f64; 4] {
 
 /// Read-only font fitting uses the renderer's shaping, wrapping and glyph bounds.
 /// Scale a copy so rich runs keep their relative sizes; never change repair frames.
-pub fn fit_text(session: &Session, ids: &[String], minimum: u32, maximum: u32) -> Result<Value> {
+pub fn project_with_fits(session: &Session, limits: &HashMap<&str, u64>, minimum: u64) -> Result<Value> {
     let doc = active(session)?;
-    let projection = project(session)?;
+    let mut projection = project(session)?;
+    let minimum = minimum.clamp(1, 1000) as u32;
     let mut engine = photocraft_text::shared().lock().unwrap_or_else(|e| e.into_inner());
     let mut fitted = Vec::new();
     for bubble in projection.get("bubbles").and_then(Value::as_array).into_iter().flatten() {
-        let Some(id) = bubble.get("bubbleId").and_then(Value::as_str).filter(|id| ids.iter().any(|wanted| wanted == id)) else { continue };
+        let Some(id) = bubble.get("bubbleId").and_then(Value::as_str) else { continue };
+        let Some(&maximum) = limits.get(id) else { continue };
         let Some(layer) = bubble.get("layer").and_then(Value::as_u64).and_then(|id| doc.layer(LayerId(id))) else { continue };
         let LayerContent::Text(text) = &layer.content else { continue };
         if text.text.trim().is_empty() {
@@ -672,37 +762,94 @@ pub fn fit_text(session: &Session, ids: &[String], minimum: u32, maximum: u32) -
                 (x1 - x0, y1 - y0)
             }
         };
-        let (width, height) = (f64::from(width) + 0.5, f64::from(height) + 0.5);
-        let reference = bubble.pointer("/payload/fontSize").and_then(Value::as_f64).unwrap_or(1.0).max(1.0) as f32;
-        let minimum = minimum.clamp(1, 1000);
-        let maximum = maximum.clamp(minimum, 1000);
+        let reference = bubble.pointer("/payload/fontSize").and_then(Value::as_f64).unwrap_or(1.0).max(1.0);
+        let maximum = maximum.clamp(u64::from(minimum), 1000) as u32;
         let mut best = minimum;
+        let mut best_penalty = (usize::MAX, usize::MAX);
+        let mut lower_bound = minimum;
         let runs = text.char_runs();
         let mut candidate = text.clone();
         candidate.runs.clone_from(&runs);
         candidate.overflow_visible = true;
-        // Block alignment translates the layout without changing its dimensions.
-        candidate.block_align = BlockAlign::Start;
         // Rewrapping can make larger text fit even after a smaller size overflowed.
         for size in (minimum + 1..=maximum).rev() {
-            let factor = size as f32 / reference;
-            for (run, original) in candidate.runs.iter_mut().zip(&runs) {
-                run.style.size_pt = original.style.size_pt * factor;
-                run.style.leading_pt = original.style.leading_pt.map(|leading| leading * factor);
+            if size < lower_bound {
+                break;
             }
-            let layout = engine.layout(&candidate, doc.resolution_dpi);
+            scale_runs(&mut candidate, &runs, f64::from(size) / reference);
+            let layout = engine.layout_lines(&candidate, doc.resolution_dpi);
             let [x0, y0, x1, y1] = layout.bounds().unwrap_or_default();
-            if f64::from(x1 - x0) > width || f64::from(y1 - y0) > height {
+            // Line metrics can round to the frame. Actual ink must fit before rotation.
+            if x1 - x0 > width + 0.5 || y1 - y0 > height + 0.5 {
                 continue;
             }
-            if photocraft_text::render::ink_bounds(&layout).is_none_or(|[x0, y0, x1, y1]| x1 - x0 <= width && y1 - y0 <= height) {
+            if photocraft_text::render::ink_bounds(&layout)
+                .is_some_and(|[x0, y0, x1, y1]| x1 - x0 > f64::from(width) + 0.001 || y1 - y0 > f64::from(height) + 0.001)
+            {
+                continue;
+            }
+            let penalty = wrap_penalty(&text.text, &layout);
+            if penalty < best_penalty {
+                // Limit word fitting from the largest fit. Once words are intact,
+                // measure the smaller punctuation allowance from that size.
+                if penalty.0 == 0 && best_penalty.0 != 0 {
+                    // A dangling symbol in unspaced dialogue is cosmetic.
+                    let keep = if text.text.contains([' ', '\n']) { 80 } else { 85 };
+                    lower_bound = (size * keep).div_ceil(100);
+                } else if best == minimum {
+                    lower_bound = (size * 2).div_ceil(3);
+                }
                 best = size;
+                best_penalty = penalty;
+            }
+            if penalty == (0, 0) {
                 break;
             }
         }
         fitted.push(json!({"bubbleId":id,"fontSize":best}));
     }
-    Ok(json!(fitted))
+    projection["fontFits"] = Value::Array(fitted);
+    Ok(projection)
+}
+
+// Extra wraps in explicitly broken text get the smaller punctuation budget.
+// If reflow doubles the line count, treat it like a word broken in two.
+fn wrap_penalty(text: &str, layout: &photocraft_text::TextLayout) -> (usize, usize) {
+    if layout.lines.len() < 2 {
+        return (0, 0);
+    }
+    let letter = |ch: char| ch.is_lowercase() || ch.is_uppercase();
+    let mut breaks = (0, 0);
+    if text.contains('\n') {
+        let lines = text.split('\n').count();
+        let extra = layout.lines.len().saturating_sub(lines);
+        breaks = (usize::from(extra >= lines), usize::from(extra > 0));
+    } else if !layout.vertical && !text.contains(' ') && let Some(last) = layout.lines.last() {
+        // Keep a single word together within the usual word-fitting budget.
+        // A natural break at a hyphen already fits.
+        if text.contains(letter) && text.chars().filter(|c| c.is_alphabetic()).all(letter) {
+            let split = layout.lines.iter().skip(1).any(|line| !text[..line.range.start].ends_with('-'));
+            return (usize::from(split), 0);
+        }
+        // In unspaced scripts only penalize a trailing run of symbols.
+        let (body, tail) = text.split_at(last.range.start);
+        breaks.1 = usize::from(!tail.is_empty() && !tail.contains(char::is_alphanumeric)
+            && body.contains(char::is_alphanumeric));
+    }
+    if layout.vertical || !text.contains(' ') || !text.chars().any(letter) {
+        return breaks;
+    }
+    let word = |ch: char| letter(ch) || ch.is_ascii_digit();
+    let token = |ch: char| word(ch) || ch.is_ascii_punctuation();
+    for line in layout.lines.iter().skip(1) {
+        let (left, right) = text.split_at(line.range.start);
+        if left.ends_with(word) && right.starts_with(word) {
+            breaks.0 += 1;
+        } else if !left.ends_with('-') && left.ends_with(token) && right.starts_with(token) {
+            breaks.1 += 1;
+        }
+    }
+    breaks
 }
 
 fn text_id(page: &str, layer: u64) -> String {
@@ -962,6 +1109,128 @@ mod tests {
     }
 
     #[test]
+    fn only_auto_layout_moves_clipped_ink_and_keeps_the_frame() {
+        for (auto, top, expected) in [(false, 0, "start"), (true, 0, "center"), (true, 60, "start")] {
+            let mut session = session();
+            let mut initial = bubble();
+            initial["payload"]["coords"] = json!([25, top, 175, top + 100]);
+            initial["payload"]["translatedText"] = json!("Word");
+            initial["payload"]["rotationAngle"] = json!(20);
+            initial["fitCanvas"] = json!(auto);
+            set_bubbles(&mut session, &[initial.clone()], &fonts()).unwrap();
+            let result = &project(&session).unwrap()["bubbles"][0]["payload"];
+            assert_eq!(result["blockAlign"], expected);
+            assert_eq!(result["coords"], initial["payload"]["coords"]);
+            assert_eq!(result["fontSize"], initial["payload"]["fontSize"]);
+        }
+    }
+
+    #[test]
+    fn automatic_layout_separates_the_printed_text_without_moving_the_boxes() {
+        for auto in [false, true] {
+            let mut session = session();
+            let mut large = bubble();
+            large["payload"]["coords"] = json!([15, 30, 175, 150]);
+            large["payload"]["translatedText"] = json!("Another line");
+            large["fitCanvas"] = json!(auto);
+            let mut small = large.clone();
+            small["bubbleId"] = json!("second");
+            small["payload"]["coords"] = json!([15, 30, 85, 57]);
+            small["payload"]["translatedText"] = json!("Name");
+            set_bubbles(&mut session, &[large.clone(), small.clone()], &fonts()).unwrap();
+            let result = project(&session).unwrap();
+            for b in result["bubbles"].as_array().unwrap() {
+                let label = b["bubbleId"] == "second";
+                let original = if label { &small } else { &large };
+                assert_eq!(b["payload"]["coords"], original["payload"]["coords"]);
+                assert_eq!(b["payload"]["fontSize"], original["payload"]["fontSize"]);
+                assert_eq!(b["payload"]["blockAlign"], if auto && !label { "center" } else { "start" });
+            }
+        }
+    }
+
+    #[test]
+    fn horizontal_caption_can_clear_the_page_edge_along_the_reading_axis() {
+        let mut session = session();
+        let mut frame = bubble();
+        frame["fitCanvas"] = json!(true);
+        frame["payload"]["translatedText"] = json!("Tale");
+        frame["payload"]["coords"] = json!([0, 50, 145, 130]);
+        frame["payload"]["strokeEnabled"] = json!(true);
+        frame["payload"]["strokeWidth"] = json!(4);
+        set_bubbles(&mut session, &[frame.clone()], &fonts()).unwrap();
+        let payload = &project(&session).unwrap()["bubbles"][0]["payload"];
+        assert_eq!(payload["inlineAlign"], "center");
+        assert_eq!(payload["coords"], frame["payload"]["coords"]);
+        assert_eq!(payload["fontSize"], frame["payload"]["fontSize"]);
+    }
+
+    #[test]
+    fn fit_preserves_words_and_explicit_lines_within_the_size_budget() {
+        for (phrase, expect_smaller) in [
+            ("WWWW go", true),
+            ("WWWW", true),
+            ("WW-WW", false),
+            ("WW\nWW", false),
+            ("go WWW!!", true),
+            ("WWW!!", true),
+            ("WWW\n!!", false),
+            ("!!!!!!!!!!!!!!!!", false),
+            ("WWWWWWWWWW", false),
+            ("WWWW\nWW", true),
+            ("WWWW\nWWWW", true),
+            ("WWWWWWWWWWWW\nWW", false),
+        ] {
+            let mut session = session();
+            let mut initial = bubble();
+            initial["payload"]["coords"] = json!([10, 10, 110, 195]);
+            initial["payload"]["translatedText"] = json!(phrase);
+            set_bubbles(&mut session, &[initial], &fonts()).unwrap();
+            let result = project_with_fits(&session, &HashMap::from([("text-1", 30)]), 1).unwrap();
+            let size = result["fontFits"][0]["fontSize"].as_u64().unwrap();
+            assert!((20..=30).contains(&size));
+            assert_eq!(size < 30, expect_smaller, "{phrase}: {size}px");
+        }
+    }
+
+    #[test]
+    fn punctuation_stays_with_a_word_after_fitting_a_narrow_frame() {
+        let mut session = session();
+        let mut initial = bubble();
+        initial["payload"]["coords"] = json!([10, 10, 70, 105]);
+        initial["payload"]["translatedText"] = json!("Two words?");
+        set_bubbles(&mut session, &[initial], &fonts()).unwrap();
+        let fit = |limit| {
+            let result = project_with_fits(&session, &HashMap::from([("text-1", limit)]), 1).unwrap();
+            result["fontFits"][0]["fontSize"].as_u64().unwrap()
+        };
+        // At 20 px only the question mark wraps. Starting with a larger
+        // search must not strand it after the word itself fits.
+        let with_punctuation = fit(20);
+        assert!(with_punctuation < 20);
+        assert_eq!(fit(36), with_punctuation);
+    }
+
+    #[test]
+    fn indexed_pages_keep_their_pixels_and_accept_text() {
+        let pixels: Vec<_> = (0..200 * 200).map(|i| (i % 3) as u8).collect();
+        let palette = [[22, 65, 104], [255, 253, 231], [0, 0, 0]];
+        let source = photocraft_codecs::encode_png_indexed(200, 200, &pixels, &palette, Some(2), None, None).unwrap();
+        let mut session = Session::new();
+        create(&mut session, &source, None, "p").unwrap();
+        let doc = active(&session).unwrap();
+        assert_eq!(doc.mode, ColorMode::Rgb);
+        assert!(doc.color_table.is_none() && doc.color_indices.is_none());
+        set_bubbles(&mut session, &[bubble()], &fonts()).unwrap();
+        let mut reopened = Session::new();
+        open(&mut reopened, &snapshot(&session).unwrap(), "p").unwrap();
+        assert_eq!(project(&reopened).unwrap()["bubbles"][0]["bubbleId"], "text-1");
+        let original = photocraft_codecs::decode(&source).unwrap();
+        let restored = photocraft_codecs::decode(&png(&reopened, true).unwrap()).unwrap();
+        assert_eq!(original.to_rgba8(), restored.to_rgba8());
+    }
+
+    #[test]
     fn old_projects_keep_only_imported_psd_templates() {
         for imported in [false, true] {
             let mut session = session();
@@ -998,6 +1267,24 @@ mod tests {
     }
 
     #[test]
+    fn auto_size_rejects_fractional_ink_overflow_before_rotation() {
+        let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
+        let font = register_font(std::fs::read(path).unwrap()).unwrap();
+        let mut session = session();
+        let mut frame = bubble();
+        frame["payload"]["translatedText"] = json!("A|B");
+        frame["payload"]["fontSize"] = json!(54);
+        frame["payload"]["rotationAngle"] = json!(6);
+        // At 54 px the bar occupies just over 61 px. A rounded measurement hides the overhang.
+        for (height, expected) in [(61, 53), (62, 54)] {
+            frame["payload"]["coords"] = json!([10, 10, 167, 10 + height]);
+            set_bubbles(&mut session, &[frame.clone()], &json!({"font-1":font})).unwrap();
+            let fit = project_with_fits(&session, &HashMap::from([("text-1", 54)]), 1).unwrap();
+            assert_eq!(fit["fontFits"][0]["fontSize"], expected);
+        }
+    }
+
+    #[test]
     fn font_fit_measures_rich_runs_without_changing_the_document_or_frame() {
         for direction in ["horizontal", "vertical"] {
             let mut session = session();
@@ -1011,11 +1298,12 @@ mod tests {
             ],"paragraphs":[]});
             set_bubbles(&mut session, &[initial], &fonts()).unwrap();
             let before = snapshot(&session).unwrap();
-            let result = fit_text(&session, &["text-1".into()], 1, 80).unwrap();
+            let result = project_with_fits(&session, &HashMap::from([("text-1", 80)]), 1).unwrap();
             assert_eq!(snapshot(&session).unwrap(), before, "measurement is read-only");
-            let size = result[0]["fontSize"].as_f64().unwrap();
+            assert_eq!(result["bubbles"], project(&session).unwrap()["bubbles"]);
+            let size = result["fontFits"][0]["fontSize"].as_f64().unwrap();
             assert!(size < 30.0, "wide/tall runs cannot be sized by character count");
-            let mut projected = project(&session).unwrap()["bubbles"][0].clone();
+            let mut projected = result["bubbles"][0].clone();
             let frame = projected["payload"]["coords"].clone();
             let factor = size / projected["payload"]["fontSize"].as_f64().unwrap();
             for run in projected["payload"]["richText"]["runs"].as_array_mut().unwrap() {
@@ -1075,8 +1363,10 @@ mod tests {
                         let center = if layout.vertical { -(ink.x0 + ink.x1) } else { ink.y0 + ink.y1 } as f32 * 0.5;
                         assert!((center - (origin + extent * 0.5)).abs() <= 0.51, "{direction}/{align}/{field}: {ink:?}");
                     } else {
-                        let expected = origin + (extent - (bounds[3] - bounds[1])).max(0.0);
-                        assert!((bounds[1] - expected).abs() < 0.001, "{direction}/{align}/{field}: actual lines must align");
+                        // A glyph can overhang its line. The outermost edge must still meet the frame.
+                        let [left, _, _, bottom] = photocraft_text::render::ink_bounds(&layout).unwrap();
+                        let ink_end = if layout.vertical { -left } else { bottom } as f32;
+                        assert!((bounds[3].max(ink_end) - origin - extent).abs() < 0.001, "{direction}/{align}/{field}: {bounds:?}, ink ends at {ink_end}");
                     }
                     assert!(
                         text.paragraph_runs().iter().all(|p| p.style.space_before_pt == 0.0),

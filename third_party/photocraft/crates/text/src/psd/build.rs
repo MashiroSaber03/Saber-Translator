@@ -1103,7 +1103,7 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
         return None;
     }
     let mut bounds = layout.bounds()?;
-    let (dx, dy) = layout.to_text(0.0, layout.block_offset);
+    let (dx, dy) = layout.to_text(layout.inline_offset, layout.block_offset);
     bounds[0] -= dx;
     bounds[2] -= dx;
     bounds[1] -= dy;
@@ -1171,7 +1171,7 @@ fn fit_to_layout(layer: &TextLayer, layout: &crate::TextLayout) -> Option<(TextL
                 && layout.comic_groups.at(at).is_some_and(|group| group.kind == GroupKind::Upright && group.range.start == at)
         });
     if fits && !cell_breaks {
-        return (warped || layout.block_offset != 0.0 || x != 0.0 || y != 0.0).then(|| (finish(copy), Default::default()));
+        return (warped || dx != 0.0 || dy != 0.0 || x != 0.0 || y != 0.0).then(|| (finish(copy), Default::default()));
     }
     // Photoshop uses the font's vertical advance; some CJK faces use more than one em.
     let vertical_advance = if layout.vertical && !fits {
@@ -1283,6 +1283,16 @@ pub(super) fn paragraph_uses_mojikumi(japanese: &[std::ops::Range<usize>], start
     japanese.get(run).is_some_and(|range| range.start < end)
 }
 
+fn set_runs(dict: &mut E, key: &str, runs: Vec<E>, lengths: Vec<E>, join: i64) {
+    let mut run = dict.get(key).cloned().unwrap_or_else(E::dict);
+    run.set("RunArray", E::Array(runs));
+    run.set("RunLengthArray", E::Array(lengths));
+    if run.get("IsJoinable").is_none() {
+        run.set("IsJoinable", E::Int(join));
+    }
+    dict.set(key, run);
+}
+
 fn engine_data_for_layout(layer: &TextLayer, template: Option<E>, dpi: f32, japanese_styles: &[bool], groups: &Groups) -> E {
     let k = 72.0 / if dpi.is_finite() && dpi > 0.0 { dpi } else { 72.0 };
     let fresh = || E::Dict(vec![("EngineDict".into(), E::dict()), ("ResourceDict".into(), E::dict())]);
@@ -1392,20 +1402,8 @@ fn engine_data_for_layout(layer: &TextLayer, template: Option<E>, dpi: f32, japa
     let mut editor = dict.get("Editor").cloned().unwrap_or_else(E::dict);
     editor.set("Text", E::String(ed_text));
     dict.set("Editor", editor);
-    let mut pr = dict.get("ParagraphRun").cloned().unwrap_or_else(E::dict);
-    pr.set("RunArray", E::Array(pruns));
-    pr.set("RunLengthArray", E::Array(plens));
-    if pr.get("IsJoinable").is_none() {
-        pr.set("IsJoinable", E::Int(1));
-    }
-    dict.set("ParagraphRun", pr);
-    let mut sr = dict.get("StyleRun").cloned().unwrap_or_else(E::dict);
-    sr.set("RunArray", E::Array(sruns));
-    sr.set("RunLengthArray", E::Array(slens));
-    if sr.get("IsJoinable").is_none() {
-        sr.set("IsJoinable", E::Int(2));
-    }
-    dict.set("StyleRun", sr);
+    set_runs(dict, "ParagraphRun", pruns, plens, 1);
+    set_runs(dict, "StyleRun", sruns, slens, 2);
     dict.set(
         "AntiAlias",
         E::Int(match layer.antialias {

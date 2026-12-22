@@ -527,6 +527,99 @@ fn emphasis_cells_keep_every_mark_when_the_box_wraps() {
 }
 
 #[test]
+fn comic_frame_centers_mark_ink_and_keeps_it_in_its_cell() {
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
+    let mut engine = TextEngine::new();
+    for file in ["思源黑体SourceHanSansK-Bold.TTF", "simhei.ttf", "[toolbox]筑紫古典L黑-简繁(v2.5).ttf", "ChisugaShotai_Regular0.2.12.1.ttf"] {
+        let family = engine.fonts.register_font_data(std::fs::read(fonts.join(file)).unwrap());
+        for marks in ["！", "？", "！？", "？！", "！！", "？？", "！?", "?！", "：", "；"] {
+            let size = 48.0;
+            let mut t = vertical(marks, &family[0], size);
+            t.shape = TextShape::Box { x: 0.0, y: 0.0, width: size * 2.0, height: size * 2.0 };
+            t.overflow_visible = true;
+            let layout = engine.layout_lines(&t, 72.0);
+            let [l, top, r, bottom] = crate::render::ink_bounds(&layout).unwrap();
+            let axis = -f64::from(layout.lines[0].baseline);
+            assert!(((l + r) * 0.5 - axis).abs() < 0.1, "{file} {marks}: {l}..{r} at {axis}");
+            assert!(r - l <= f64::from(size) + 0.1, "{file} {marks}: {l}..{r}");
+            assert!(top >= -0.1 && bottom <= f64::from(size) + 0.1, "{file} {marks}: {top}..{bottom}");
+            assert_eq!(layout.clusters.len(), marks.chars().count());
+        }
+    }
+}
+
+#[test]
+fn single_strokes_share_the_column_axis_with_the_next_emphasis_mark() {
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
+    let mut engine = TextEngine::new();
+    for file in ["ChisugaShotai_Regular0.2.12.1.ttf", "NotoSans-Medium.ttf"] {
+        let family = engine.fonts.register_font_data(std::fs::read(fonts.join(file)).unwrap());
+        for source in ["…！", "–？", "～！"] {
+            let mut t = vertical(source, &family[0], 48.0);
+            t.shape = TextShape::Box { x: 0.0, y: 0.0, width: 64.0, height: 180.0 };
+            t.overflow_visible = true;
+            let layout = engine.layout(&t, 72.0);
+            assert_eq!(layout.lines.len(), 1);
+            assert_eq!(layout.glyphs.len(), 2);
+            for glyph in &layout.glyphs {
+                let [l, _, r, _] = crate::render::local_glyph_bounds(&layout, glyph, glyph.orient).unwrap();
+                let center = glyph.x + (l + r) * glyph.scale_x * 0.5;
+                assert!((center + layout.lines[0].baseline).abs() < 0.1, "{file} {source}: {center}");
+            }
+            let [l, top, r, bottom] = crate::render::ink_bounds(&layout).unwrap();
+            assert!(l >= -0.01 && top >= -0.01 && r <= 64.01 && bottom <= 180.01, "{file} {source}: {l} {top} {r} {bottom}");
+        }
+    }
+}
+
+#[test]
+fn centered_punctuation_preserves_wraps_and_projects_to_editable_runs() {
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
+    let mut engine = TextEngine::new();
+    let families = engine.fonts.register_font_data(std::fs::read(fonts.join("思源黑体SourceHanSansK-Bold.TTF")).unwrap());
+    for (source, size, width, height) in [("A：", 52.0, 52.0, 86.0), ("！？", 63.0, 63.0, 88.0), ("75", 62.0, 62.0, 96.0), ("田！", 42.0, 52.0, 126.0)] {
+        let mut t = vertical(source, &families[0], size);
+        t.shape = TextShape::Box { x: 0.0, y: 0.0, width, height };
+        t.overflow_visible = true;
+        let layout = engine.layout(&t, 72.0);
+        assert_eq!(layout.lines.len(), 1, "{source}");
+        let [l, _, r, _] = crate::render::ink_bounds(&layout).unwrap();
+        assert!(l >= -0.01 && r <= f64::from(width) + 0.01, "{source}: {l}..{r}");
+        let exported = crate::psd::prepare_text_for_psd(&t, 72.0, &layout, &mut engine.fonts, true).unwrap();
+        let decoded = crate::psd::text_layer_from_tysh(exported.psd_raw.as_deref().unwrap(), 72.0).unwrap();
+        assert_eq!(decoded.text, source);
+        let cell = layout.comic_cells.values().next().expect("the final cell needs a shift or horizontal scaling");
+        let last = &decoded.runs.last().unwrap().style;
+        assert!((last.baseline_shift_pt - cell.shift).abs() < 0.01, "{source}: {} vs {}", last.baseline_shift_pt, cell.shift);
+        assert!((last.horizontal_scale - cell.scale).abs() < 0.01);
+    }
+}
+
+#[test]
+fn condensed_mixed_marks_fit_without_losing_either_glyph_or_shifting_corner_marks() {
+    let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts/思源黑体SourceHanSansK-Bold.TTF");
+    let mut engine = TextEngine::new();
+    let family = engine.fonts.register_font_data(std::fs::read(path).unwrap());
+    let mut t = vertical("！?", &family[0], 64.0);
+    t.shape = TextShape::Box { x: 0.0, y: 0.0, width: 96.0, height: 512.0 };
+    t.overflow_visible = true;
+    t.runs[0].style.horizontal_scale = 0.25;
+    t.runs[0].style.language = Some("ja-JP".into());
+    let layout = engine.layout_lines(&t, 72.0);
+    assert_eq!(layout.clusters.len(), 2);
+    assert!(layout.clusters.iter().all(|c| c.combined.is_some_and(|b| b[2] - b[0] > 1.0)));
+    let [l, _, r, _] = crate::render::ink_bounds(&layout).unwrap();
+    assert!(r - l <= 16.01);
+
+    let mut corner = vertical("「，。、」", &family[0], 64.0);
+    corner.shape = t.shape;
+    let original = engine.layout(&corner, 72.0);
+    corner.overflow_visible = true;
+    let comic = engine.layout_lines(&corner, 72.0);
+    assert_eq!(original.glyphs, comic.glyphs);
+}
+
+#[test]
 fn upright_comic_cells_use_shaped_advances() {
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
     let mut engine = TextEngine::new();
@@ -646,8 +739,8 @@ fn legacy_comic_grouping_projects_from_source_once_for_layout_and_psd() {
 
     let text = vertical("<H>WW</H>", "Inter", 36.0);
     let layout = engine.layout(&text, 72.0);
-    assert_eq!(layout.comic_scales.len(), 1);
-    let expected = layout.comic_scales[&3];
+    assert_eq!(layout.comic_cells.len(), 1);
+    let expected = layout.comic_cells[&3].scale;
     assert!(expected < 1.0);
     let export = crate::psd::prepare_text_for_psd(&text, 72.0, &layout, &mut engine.fonts, true).unwrap();
     let parsed = crate::psd::text_layer_from_tysh(export.psd_raw.as_deref().unwrap(), 72.0).unwrap();

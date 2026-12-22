@@ -81,7 +81,14 @@ impl TextEngine {
 
     /// Lays out a text layer (text space: pixels, before `layer.transform`).
     pub fn layout(&mut self, layer: &TextLayer, dpi: f32) -> TextLayout {
-        self.layouter.layout(&mut self.fonts, layer, dpi)
+        let mut layout = self.layout_lines(layer, dpi);
+        layout.align_box(layer);
+        layout
+    }
+
+    /// Shape and wrap at the requested size. Font fitting needs dimensions, not the box origin.
+    pub fn layout_lines(&mut self, layer: &TextLayer, dpi: f32) -> TextLayout {
+        self.layouter.layout_lines(&mut self.fonts, layer, dpi)
     }
 
     /// Kerning (1/1000 em) between the character starting at byte `at` and the next one, as

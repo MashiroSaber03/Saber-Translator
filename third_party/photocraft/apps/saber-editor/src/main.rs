@@ -69,15 +69,18 @@ fn process(request: Value) -> Result<Value, String> {
             write(key, bytes?)?;
         }
     }
-    let mut projection = photocraft_saber::project(&session)?;
+    let mut projection = if let Some(ids) = request["fitText"].as_array() {
+        let minimum = request["minFontSize"].as_u64().unwrap_or(1);
+        let maximum = request["maxFontSize"].as_u64().unwrap_or(80);
+        let limits = ids.iter().filter_map(Value::as_str)
+            .map(|id| (id, request["maxFontSizes"][id].as_u64().unwrap_or(maximum)))
+            .collect();
+        photocraft_saber::project_with_fits(&session, &limits, minimum)?
+    } else {
+        photocraft_saber::project(&session)?
+    };
     if request["inspectLayers"] == true {
         projection["layers"] = photocraft_saber::lettering::layers(&mut session, layer_id)?;
-    }
-    if let Some(ids) = request.get("fitText").and_then(Value::as_array) {
-        let ids = ids.iter().filter_map(Value::as_str).map(str::to_string).collect::<Vec<_>>();
-        let minimum = request.get("minFontSize").and_then(Value::as_u64).unwrap_or(1).clamp(1, 1000) as u32;
-        let maximum = request.get("maxFontSize").and_then(Value::as_u64).unwrap_or(80).clamp(1, 1000) as u32;
-        projection["fontFits"] = photocraft_saber::fit_text(&session, &ids, minimum, maximum)?;
     }
     if upscale {
         write("png", photocraft_saber::upscaled_png(&mut session, &read("upscaledBase")?)?)?;

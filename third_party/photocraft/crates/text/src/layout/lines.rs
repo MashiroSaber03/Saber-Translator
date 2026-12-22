@@ -212,7 +212,7 @@ impl Para<'_> {
     /// shaping (like horizontal scale) in line space, so it moves the following glyphs, carets and
     /// the line extent; in vertical type that is along the column. Optical kerning measures
     /// horizontal outlines, so it applies to rotated (Latin) glyphs only there.
-    fn kerning(&self, optical: &mut crate::optical::Cache, slots: &[KernSlot]) -> Vec<f32> {
+    fn kerning(&self, optical: &mut crate::optical::Cache, slots: &[KernSlot], index: usize, end: usize) -> Vec<f32> {
         let env = self.env;
         let mut kern_px: Vec<f32> = vec![0.0; slots.len()];
         for j in 0..slots.len().saturating_sub(1) {
@@ -227,6 +227,26 @@ impl Para<'_> {
                 units += optical_kern(optical, st, a, b).unwrap_or(0.0);
             }
             kern_px[j] = units / 1000.0 * a.size;
+        }
+        // A soft line break separates the neighbours, so their contextual space
+        // does not contribute to the visible line extent or the end caret.
+        let edges = &self.edges;
+        let trim = self.compression.get(index).copied().unwrap_or_default();
+        if trim.fraction > 0.0 {
+            for (slot, adjustment) in slots.iter().zip(&mut kern_px) {
+                if let Ok(i) = edges.binary_search_by_key(&slot.start, |edge| edge.range.start) {
+                    let edge = &edges[i];
+                    if edge.range.end < end {
+                        *adjustment -= edge.reduction * trim.fraction;
+                    }
+                }
+            }
+        }
+        if let Ok(i) = edges.binary_search_by_key(&end, |edge| edge.range.end)
+            && let Some(edge) = edges.get(i)
+            && let Some(j) = slots.iter().position(|slot| slot.start == edge.range.start)
+        {
+            kern_px[j] -= edge.gap + trim.edge;
         }
         kern_px
     }
@@ -372,44 +392,137 @@ impl Para<'_> {
         Some(LineFrame { index, last: index + 1 == nlines, slot, baseline, ascent, descent, nominal_size, nominal_leading, step })
     }
 
+    fn place_clusters(&self, out: &mut TextLayout, run: &Run<'_, RunBrush>, slots: &mut [KernSlot], kern_px: &[f32], mut cx: f32) {
+        let line_index = out.lines.len();
+        let clusters = &mut out.clusters;
+        let base = slots.iter().position(|s| s.run == run.index()).unwrap_or(0);
+        let mut head = base;
+        for (ci, c) in run.visual_clusters().enumerate() {
+            let a = c.advance() + kern_px.get(base + ci).copied().unwrap_or(0.0);
+            let r = c.text_range();
+            if r.end > self.prefix.len() || self.prefix.is_empty() {
+                let source = self.map_offset(r.start)..self.map_end(r.end);
+                let index = if let Some(previous) = clusters.last_mut().filter(|last| last.line == line_index && last.range == source) {
+                    // The two glyphs of an encoded compound are one source character.
+                    previous.advance += a;
+                    clusters.len() - 1
+                } else {
+                    let index = clusters.len();
+                    let original = self.env.text.get(source.clone()).unwrap_or_default();
+                    let count = if self.ptext.get(r).is_some_and(|s| s.chars().nth(1).is_none()) { original.chars().count().max(1) } else { 1 };
+                    let advance = a / count as f32;
+                    let mut chars = original.char_indices();
+                    for i in 0..count {
+                        let range = if count == 1 {
+                            source.clone()
+                        } else {
+                            let Some((at, ch)) = chars.next() else { break };
+                            source.start + at..source.start + at + ch.len_utf8()
+                        };
+                        clusters.push(ClusterInfo { range, x: cx + i as f32 * advance, advance, line: line_index, rtl: c.is_rtl(), combined: None });
+                    }
+                    index
+                };
+                if let Some(slot) = slots.get_mut(base + ci) {
+                    slot.clusters = Some(index..clusters.len());
+                }
+                if c.is_ligature_continuation() {
+                    if let Some(slot) = slots.get_mut(head)
+                        && crate::comic::range_at(&self.cells, slot.start).is_some()
+                        && let Some(indices) = &mut slot.clusters
+                    {
+                        indices.end = clusters.len();
+                    }
+                } else {
+                    head = base + ci;
+                }
+            }
+            cx += a;
+        }
+    }
+
+    /// Justify whole cells, keeping their glyphs and caret positions together.
+    fn justify_line(&self, clusters: &mut [ClusterInfo], glyphs: &mut [PlacedGlyph], inline_positions: Vec<f32>, slack: f32) -> f32 {
+        if clusters.len() < 2 || slack <= 0.0 {
+            return 0.0;
+        }
+        let mut previous = None;
+        let mut gaps = 0;
+        let starts: Vec<_> = clusters
+            .iter()
+            .enumerate()
+            .map(|(i, c)| {
+                let group = crate::comic::range_at(&self.unbroken, self.offsets.display(c.range.start.saturating_sub(self.start)));
+                if i > 0 && (group.is_none() || group != previous) {
+                    gaps += 1;
+                }
+                previous = group;
+                (c.x, gaps)
+            })
+            .collect();
+        let step = if gaps > 0 { slack / gaps as f32 } else { 0.0 };
+        for (c, &(_, gap)) in clusters.iter_mut().zip(&starts) {
+            c.x += step * gap as f32;
+        }
+        for (g, inline) in glyphs.iter_mut().zip(inline_positions) {
+            let gap = starts.iter().rfind(|&&(x, _)| x <= inline + 1e-3).map_or(0, |&(_, gap)| gap);
+            if self.env.vertical {
+                g.y += step * gap as f32;
+                g.line_center = g.line_center.map(|c| c + step * gap as f32);
+            } else {
+                g.x += step * gap as f32;
+            }
+        }
+        step * gaps as f32
+    }
+
+    fn place_emphasis(&self, out: &mut TextLayout, c0: usize, f: &LineFrame) {
+        let env = self.env;
+        let (text, vertical, k, baseline) = (env.text, env.vertical, env.k, f.baseline);
+        for cluster in &out.clusters[c0..] {
+            let si = env.style_at(cluster.range.start);
+            let st = &out.styles[si];
+            if !st.emphasis {
+                continue;
+            }
+            let count = text.get(cluster.range.clone()).map_or(0, |s| s.chars().filter(|c| c.is_alphanumeric()).count());
+            if count == 0 {
+                continue;
+            }
+            let size = st.size_pt * k;
+            let radius = size * 0.075;
+            let gap = size * 0.1;
+            let shift = st.baseline_shift_pt * k;
+            // A ligature may contain several letters but still needs one dot per letter.
+            for i in 0..count {
+                let middle = cluster.x + cluster.advance * (i as f32 + 0.5) / count as f32;
+                let (x, y) = if vertical {
+                    (-baseline + size * st.horizontal_scale.max(0.01) * 0.5 + gap + radius + shift, middle)
+                } else {
+                    (middle, baseline - f.ascent - gap - radius - shift)
+                };
+                out.decorations.push(DecorationRect { x0: x - radius, y0: y - radius, x1: x + radius, y1: y + radius, style: si as u32, round: true });
+            }
+        }
+    }
+
     /// Appends one line's clusters, glyphs, decorations and `LineInfo` to `out`.
     pub(super) fn place_line(&self, optical: &mut crate::optical::Cache, fonts: &mut FontDb, out: &mut TextLayout, line: &Line<'_>, f: &LineFrame) {
         let env = self.env;
         let m = *line.metrics();
         let adv = m.advance - m.trailing_whitespace;
         let mut slots = collect_kern_slots(line, self);
-        let mut kern_px = self.kerning(optical, &slots);
-        let (edges, compression, li) = (&self.edges, &self.compression, f.index);
-        // A soft line break separates the neighbours, so their contextual space
-        // does not contribute to the visible line extent or the end caret.
         let lr = line.text_range();
-        let trim = compression.get(li).copied().unwrap_or_default();
-        if trim.fraction > 0.0 {
-            for (slot, adjustment) in slots.iter().zip(&mut kern_px) {
-                if let Ok(i) = edges.binary_search_by_key(&slot.start, |edge| edge.range.start) {
-                    let edge = &edges[i];
-                    if edge.range.end < lr.end {
-                        *adjustment -= edge.reduction * trim.fraction;
-                    }
-                }
-            }
-        }
-        if let Ok(i) = edges.binary_search_by_key(&lr.end, |edge| edge.range.end)
-            && let Some(edge) = edges.get(i)
-            && let Some(j) = slots.iter().position(|slot| slot.start == edge.range.start)
-        {
-            kern_px[j] -= edge.gap + trim.edge;
-        }
+        let mut kern_px = self.kerning(optical, &slots, f.index, lr.end);
         let trailing_tabs = self.apply_tab_stops(&slots, &mut kern_px, f.index);
         let line_kern: f32 = kern_px.iter().sum::<f32>() - trailing_tabs;
         let dx = self.line_start(f, m.offset, adv, line_kern);
         let mut cursors = kern_cursors(line, &slots);
         let (vertical, k, text) = (env.vertical, env.k, env.text);
         let (baseline, avail) = (f.baseline, self.line_avail(f));
-        let (cells, unbroken, linear) = (&self.cells, &self.unbroken, &self.linear);
+        let (cells, linear) = (&self.cells, &self.linear);
         let (advances, ptext) = (&self.advances, &self.ptext);
         let justify_all = env.wraps && f.last && self.ps.align == TextAlign::JustifyAll;
-        let line_index = out.lines.len();
         let g0 = out.glyphs.len();
         let c0 = out.clusters.len();
         let mut cell_members = Vec::new();
@@ -421,6 +534,11 @@ impl Para<'_> {
                 continue;
             };
             let run = gr.run();
+            let run_x0 = dx + gr.offset() + extra;
+            if !seen_runs.contains(&run.index()) {
+                seen_runs.push(run.index());
+                self.place_clusters(out, run, &mut slots, &kern_px, run_x0);
+            }
             let si = gr.style().brush.0;
             let st = &out.styles[si as usize];
             let font_scale = shaping_scale(st, vertical);
@@ -434,62 +552,6 @@ impl Para<'_> {
                 embolden: synthetic_bold(synth.embolden(), st.weight, run.font_attrs().weight.value()),
                 skew_deg: synth.skew().unwrap_or(0.0),
             });
-            let run_x0 = dx + gr.offset() + extra;
-            if !seen_runs.contains(&run.index()) {
-                seen_runs.push(run.index());
-                let mut cx = run_x0;
-                let base = slots.iter().position(|s| s.run == run.index()).unwrap_or(0);
-                let mut head = base;
-                for (ci, c) in run.visual_clusters().enumerate() {
-                    let a = c.advance() + kern_px.get(base + ci).copied().unwrap_or(0.0);
-                    let r = c.text_range();
-                    if r.end > self.prefix.len() || self.prefix.is_empty() {
-                        let source = self.map_offset(r.start)..self.map_end(r.end);
-                        let index = if let Some(previous) = out.clusters.last_mut().filter(|last| last.line == line_index && last.range == source) {
-                            // The two glyphs of an encoded compound are one source character.
-                            previous.advance += a;
-                            out.clusters.len() - 1
-                        } else {
-                            let index = out.clusters.len();
-                            let original = text.get(source.clone()).unwrap_or_default();
-                            let count = if ptext.get(r).is_some_and(|s| s.chars().nth(1).is_none()) { original.chars().count().max(1) } else { 1 };
-                            let advance = a / count as f32;
-                            let mut chars = original.char_indices();
-                            for i in 0..count {
-                                let range = if count == 1 {
-                                    source.clone()
-                                } else {
-                                    let Some((at, ch)) = chars.next() else { break };
-                                    source.start + at..source.start + at + ch.len_utf8()
-                                };
-                                out.clusters.push(ClusterInfo {
-                                    range,
-                                    x: cx + i as f32 * advance,
-                                    advance,
-                                    line: line_index,
-                                    rtl: c.is_rtl(),
-                                    combined: None,
-                                });
-                            }
-                            index
-                        };
-                        if let Some(slot) = slots.get_mut(base + ci) {
-                            slot.clusters = Some(index..out.clusters.len());
-                        }
-                        if c.is_ligature_continuation() {
-                            if let Some(slot) = slots.get_mut(head)
-                                && crate::comic::range_at(cells, slot.start).is_some()
-                                && let Some(clusters) = &mut slot.clusters
-                            {
-                                clusters.end = out.clusters.len();
-                            }
-                        } else {
-                            head = base + ci;
-                        }
-                    }
-                    cx += a;
-                }
-            }
             let rm = run.metrics();
             let form = gr.style().brush.1;
             let vm =
@@ -565,11 +627,18 @@ impl Para<'_> {
                             advance: advance * metric_scale,
                             spacing: if spacing.is_finite() { spacing * metric_scale } else { 0.0 },
                         });
-                    } else if orient == GlyphOrient::Rotated
-                        && crate::comic::range_at(linear, slot.start).is_some()
-                        && let Some([left, _, right, _]) = crate::render::local_glyph_bounds(out, &placed, orient)
-                    {
-                        placed.x = -baseline - (left + right) * 0.5;
+                    } else if vertical {
+                        let axis = orient == GlyphOrient::Rotated && crate::comic::range_at(linear, slot.start).is_some();
+                        let source = self.map_offset(slot.start);
+                        let mark = env.comic_frame && env.groups.at(source).is_some_and(|g| g.kind == crate::comic::GroupKind::Centered);
+                        if (axis || mark)
+                            && let Some([left, _, right, _]) = crate::render::local_glyph_bounds(out, &placed, orient)
+                        {
+                            placed.x = -baseline - (left + right) * 0.5;
+                            if mark && placed.x != x {
+                                out.comic_cells.insert(source, crate::comic::CellAdjustment { scale: 1.0, shift: placed.x - x });
+                            }
+                        }
                     }
                 }
                 out.glyph_ranges.push(self.map_offset(range.start)..self.map_end(range.end));
@@ -619,63 +688,10 @@ impl Para<'_> {
         }
         if justify_all {
             let slack = avail.unwrap_or(0.0) - (adv + extra);
-            if out.clusters.len() > c0 + 1 && slack > 0.0 {
-                let mut previous = None;
-                let mut gaps = 0;
-                let starts: Vec<_> = out.clusters[c0..]
-                    .iter()
-                    .enumerate()
-                    .map(|(i, c)| {
-                        let group = crate::comic::range_at(unbroken, self.offsets.display(c.range.start.saturating_sub(self.start)));
-                        if i > 0 && (group.is_none() || group != previous) {
-                            gaps += 1;
-                        }
-                        previous = group;
-                        (c.x, gaps)
-                    })
-                    .collect();
-                let step = if gaps > 0 { slack / gaps as f32 } else { 0.0 };
-                for (c, &(_, gap)) in out.clusters[c0..].iter_mut().zip(&starts) {
-                    c.x += step * gap as f32;
-                }
-                for (g, inline) in out.glyphs[g0..].iter_mut().zip(inline_positions) {
-                    let gap = starts.iter().rfind(|&&(x, _)| x <= inline + 1e-3).map_or(0, |&(_, gap)| gap);
-                    if vertical {
-                        g.y += step * gap as f32;
-                        g.line_center = g.line_center.map(|c| c + step * gap as f32);
-                    } else {
-                        g.x += step * gap as f32;
-                    }
-                }
-                extra += step * gaps as f32;
-            }
+            extra += self.justify_line(&mut out.clusters[c0..], &mut out.glyphs[g0..], inline_positions, slack);
         }
-        crate::comic::place_cells(out, text, &cell_members, baseline);
-        for cluster in &out.clusters[c0..] {
-            let si = env.style_at(cluster.range.start);
-            let st = &out.styles[si];
-            if !st.emphasis {
-                continue;
-            }
-            let count = text.get(cluster.range.clone()).map_or(0, |s| s.chars().filter(|c| c.is_alphanumeric()).count());
-            if count == 0 {
-                continue;
-            }
-            let size = st.size_pt * k;
-            let radius = size * 0.075;
-            let gap = size * 0.1;
-            let shift = st.baseline_shift_pt * k;
-            // A ligature may contain several letters but still needs one dot per letter.
-            for i in 0..count {
-                let middle = cluster.x + cluster.advance * (i as f32 + 0.5) / count as f32;
-                let (x, y) = if vertical {
-                    (-baseline + size * st.horizontal_scale.max(0.01) * 0.5 + gap + radius + shift, middle)
-                } else {
-                    (middle, baseline - f.ascent - gap - radius - shift)
-                };
-                out.decorations.push(DecorationRect { x0: x - radius, y0: y - radius, x1: x + radius, y1: y + radius, style: si as u32, round: true });
-            }
-        }
+        crate::comic::place_cells(out, text, &cell_members, baseline, env.comic_frame);
+        self.place_emphasis(out, c0, f);
         let x0 = dx + m.offset;
         out.lines.push(LineInfo {
             range: self.map_offset(lr.start)..self.map_end(lr.end).min(self.content_end),

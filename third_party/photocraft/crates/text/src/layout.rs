@@ -25,7 +25,7 @@ use std::ops::Range;
 use crate::mojikumi;
 use parley::{FontData, FontFamily, FontFeatures, FontStyle, FontVariations, FontWeight, Layout, LayoutContext, PositionedLayoutItem, StyleProperty};
 use photocraft_doc::TextLayer;
-use photocraft_doc::text::{Caps, CharStyle, FontBaseline, Kerning, Orientation, ParagraphStyle, TextShape};
+use photocraft_doc::text::{BlockAlign, Caps, CharStyle, FontBaseline, Kerning, Orientation, ParagraphStyle, TextShape};
 use skrifa::{GlyphId, raw::types::Tag};
 
 use crate::fonts::FontDb;
@@ -196,7 +196,8 @@ pub struct TextLayout {
     pub(crate) japanese_styles: Vec<bool>,
     /// Comic groups in source coordinates, also used when writing editable PSD text.
     pub(crate) comic_groups: crate::comic::Groups,
-    pub(crate) comic_scales: HashMap<usize, f32>,
+    pub(crate) comic_cells: HashMap<usize, crate::comic::CellAdjustment>,
+    pub(crate) inline_offset: f32,
     pub block_offset: f32,
     /// Byte offset in the layer text where each run of [`Self::styles`] starts.
     pub run_starts: Vec<usize>,
@@ -216,6 +217,73 @@ impl TextLayout {
     /// Text space → line space (inverse of [`Self::to_text`]).
     pub fn to_line(&self, x: f32, y: f32) -> (f32, f32) {
         if self.vertical { (y, -x) } else { (x, y) }
+    }
+
+    /// Anchor the shaped block once in line space. Keep the requested alignment
+    /// between the two edge anchors, even for an exact fit or oversized type.
+    pub(crate) fn align_box(&mut self, layer: &TextLayer) {
+        let TextShape::Box { x, y, width, height } = layer.shape else { return };
+        let align = layer.block_align;
+        let use_ink = comic_frame(layer);
+        if !use_ink && align == BlockAlign::Start {
+            return;
+        }
+        let Some(bounds) = self.line_bounds() else { return };
+        let (u, v, span, depth) = if self.vertical { (y, -(x + width), height, width) } else { (x, y, width, height) };
+        let ink = if use_ink || align == BlockAlign::Center {
+            crate::render::ink_bounds(self).map(|b| {
+                let [l, t, r, b] = b.map(|f| f as f32);
+                if self.vertical { [t, -r, b, -l] } else { [l, t, r, b] }
+            })
+        } else {
+            None
+        };
+        let anchor = match align {
+            BlockAlign::Start => 0.0,
+            BlockAlign::Center => {
+                let visible = ink.unwrap_or(bounds);
+                v + (depth - visible[1] - visible[3]) * 0.5
+            }
+            BlockAlign::End => v + (depth - (bounds[3] - bounds[1])).max(0.0) - bounds[1],
+        };
+        let position = |preferred: f32, start: f32, end: f32| preferred.clamp(start.min(end), start.max(end));
+        let (inline, block) = match ink {
+            Some([l, t, r, b]) if use_ink => (position(0.0, u - l, u + span - r), position(anchor, v - t, v + depth - b)),
+            _ => (0.0, anchor),
+        };
+        if inline == 0.0 && block == 0.0 {
+            return;
+        }
+        self.inline_offset = inline;
+        self.block_offset = block;
+        let (dx, dy) = self.to_text(inline, block);
+        for glyph in &mut self.glyphs {
+            glyph.x += dx;
+            glyph.y += dy;
+            if let Some(center) = &mut glyph.line_center {
+                *center += inline;
+            }
+        }
+        for decoration in &mut self.decorations {
+            decoration.x0 += dx;
+            decoration.y0 += dy;
+            decoration.x1 += dx;
+            decoration.y1 += dy;
+        }
+        for cluster in &mut self.clusters {
+            cluster.x += inline;
+            if let Some(b) = &mut cluster.combined {
+                b[0] += dx;
+                b[1] += dy;
+                b[2] += dx;
+                b[3] += dy;
+            }
+        }
+        for line in &mut self.lines {
+            line.x0 += inline;
+            line.x1 += inline;
+            line.baseline += block;
+        }
     }
 
     /// Logical bounds (x0, y0, x1, y1) of all lines, text space.
@@ -492,7 +560,7 @@ impl Layouter {
     }
 
     /// Lays out text runs into positioned glyphs, shaped lines, and decoration rectangles at target DPI.
-    pub fn layout(&mut self, fonts: &mut FontDb, t: &TextLayer, dpi: f32) -> TextLayout {
+    pub fn layout_lines(&mut self, fonts: &mut FontDb, t: &TextLayer, dpi: f32) -> TextLayout {
         let k = if dpi.is_finite() && dpi > 0.0 { dpi / 72.0 } else { 1.0 };
         let runs = t.char_runs();
         let paras = t.paragraph_runs();
@@ -573,6 +641,7 @@ impl Layouter {
             composition: &composition,
             compose_japanese: out.japanese_styles.iter().any(|&enabled| enabled),
             overflow_visible: t.overflow_visible,
+            comic_frame: comic_frame(t),
             text: &t.text,
             runs: &runs,
             styles: &styles,
@@ -596,43 +665,6 @@ impl Layouter {
             self.layout_paragraph(fonts, &mut out, &mut flow, Para::new(&env, fonts, pi, prange, ps));
         }
         out.run_starts = run_starts;
-        if is_box
-            && t.block_align != photocraft_doc::text::BlockAlign::Start
-            && let Some(bounds) = out.line_bounds()
-        {
-            let (origin, extent) = if vertical { (-(box_rect.0 + box_rect.2), box_rect.2) } else { (box_rect.1, box_rect.3) };
-            let offset = if t.block_align == photocraft_doc::text::BlockAlign::Center {
-                // Move the whole block by its visible centre, even when its ink exceeds the frame.
-                let center = crate::render::ink_bounds(&out)
-                    .map_or((bounds[1] + bounds[3]) * 0.5, |[x0, y0, x1, y1]| if vertical { (-(x0 + x1) * 0.5) as f32 } else { ((y0 + y1) * 0.5) as f32 });
-                origin + extent * 0.5 - center
-            } else {
-                origin + (extent - (bounds[3] - bounds[1])).max(0.0) - bounds[1]
-            };
-            let (dx, dy) = out.to_text(0.0, offset);
-            for glyph in &mut out.glyphs {
-                glyph.x += dx;
-                glyph.y += dy;
-            }
-            for decoration in &mut out.decorations {
-                decoration.x0 += dx;
-                decoration.x1 += dx;
-                decoration.y0 += dy;
-                decoration.y1 += dy;
-            }
-            for cluster in &mut out.clusters {
-                if let Some(b) = &mut cluster.combined {
-                    b[0] += dx;
-                    b[1] += dy;
-                    b[2] += dx;
-                    b[3] += dy;
-                }
-            }
-            for line in &mut out.lines {
-                line.baseline += offset;
-            }
-            out.block_offset = offset;
-        }
         out.comic_groups = comic_groups;
         out
     }
@@ -667,12 +699,19 @@ impl Layouter {
     }
 }
 
+// A PSD template is export metadata, not a different set of layout metrics.
+// Warped artwork keeps the frame used to calculate the deformation.
+fn comic_frame(layer: &TextLayer) -> bool {
+    layer.overflow_visible && layer.warp.is_none() && matches!(layer.shape, TextShape::Box { .. })
+}
+
 /// What a layout run shares between its paragraphs.
 struct Env<'a> {
     groups: &'a crate::comic::Groups,
     composition: &'a [CompositionFace],
     compose_japanese: bool,
     overflow_visible: bool,
+    comic_frame: bool,
     text: &'a str,
     runs: &'a [photocraft_doc::text::TextRun],
     styles: &'a [CharStyle],

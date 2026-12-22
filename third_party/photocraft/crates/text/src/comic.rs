@@ -53,6 +53,8 @@ pub(crate) fn linear_family(ch: char) -> Option<LinearFamily> {
 pub(crate) enum GroupKind {
     Upright,
     Stacked,
+    /// Center ink across the column without changing spacing or orientation.
+    Centered,
     Linear,
     Sideways,
 }
@@ -200,6 +202,16 @@ impl Groups {
         self.spans.push(Group { source: range.start, range, kind, cross });
     }
 
+    // A single stroke keeps the font's vertical form. Consecutive strokes share
+    // the rotated horizontal baseline so they join. A lone period is a stop.
+    fn push_linear(&mut self, range: Range<usize>, first: char) {
+        if range.len() > first.len_utf8() {
+            self.push(range, GroupKind::Linear, false);
+        } else if first != '.' {
+            self.push(range, GroupKind::Centered, false);
+        }
+    }
+
     fn scan(&mut self, text: &str, base: usize, fit: &mut impl FnMut(&str, usize) -> Vec<usize>) {
         let mut chars = text.char_indices().peekable();
         while let Some((at, ch)) = chars.next() {
@@ -221,6 +233,8 @@ impl Groups {
             } else if emphasis(ch) || compound(ch).is_some() {
                 let cross = compound(ch).is_some() || takes_cross_baseline(&text[at..end]);
                 self.push(base + at..base + end, GroupKind::Upright, cross);
+            } else if matches!(ch, '：' | '；' | '﹕' | '﹔' | '︓' | '︔' | '︰' | '·' | '・' | '･' | '‥' | '︙') {
+                self.push(base + at..base + end, GroupKind::Centered, false);
             } else if short_word_char(ch) {
                 let mut count = 1usize;
                 while let Some((next, c)) = chars.next_if(|(_, c)| short_word_char(*c)) {
@@ -252,17 +266,13 @@ impl Groups {
                     while let Some((next, c)) = chars.next_if(|(_, c)| linear_family(*c) == Some(LinearFamily::Dashes)) {
                         end = next + c.len_utf8();
                     }
-                    if end > at + ch.len_utf8() {
-                        self.push(base + at..base + end, GroupKind::Linear, false);
-                    }
+                    self.push_linear(base + at..base + end, ch);
                 }
             } else if let Some(family) = linear_family(ch) {
                 while let Some((next, c)) = chars.next_if(|(_, c)| linear_family(*c) == Some(family)) {
                     end = next + c.len_utf8();
                 }
-                if end > at + ch.len_utf8() {
-                    self.push(base + at..base + end, GroupKind::Linear, false);
-                }
+                self.push_linear(base + at..base + end, ch);
             }
         }
     }
@@ -451,8 +461,15 @@ fn cell_script_gap(layout: &TextLayout, text: &str, left: &Member, right: &Membe
     gap_em * em
 }
 
+/// Transform relative to the advance-based origin used by editable PSD cells.
+#[derive(Clone, Debug)]
+pub(crate) struct CellAdjustment {
+    pub scale: f32,
+    pub shift: f32,
+}
+
 /// Place the shaped glyphs within the same cell that the line breaker measured.
-pub(crate) fn place_cells(layout: &mut TextLayout, text: &str, members: &[Member], baseline: f32) {
+pub(crate) fn place_cells(layout: &mut TextLayout, text: &str, members: &[Member], baseline: f32, comic_frame: bool) {
     for group in members.chunk_by(|a, b| a.group == b.group) {
         let mut top = f32::INFINITY;
         let mut bottom = f32::NEG_INFINITY;
@@ -472,8 +489,11 @@ pub(crate) fn place_cells(layout: &mut TextLayout, text: &str, members: &[Member
             let style = &layout.styles[glyph.style as usize];
             let em = face.size_px * glyph_scale(style.horizontal_scale);
             let vertical_em = face.size_px * glyph_scale(style.vertical_scale);
-            let [l, _, r, _] = crate::render::local_glyph_bounds(layout, glyph, GlyphOrient::Upright).unwrap_or([0.0, 0.0, em * 0.5, 0.0]);
-            let down = VerticalMetrics::new(&face.font, &face.coords, vertical_em, style).map_or(vertical_em * 0.88, |m| m.origin(glyph.id).1);
+            let [l, t, r, b] = crate::render::local_glyph_bounds(layout, glyph, GlyphOrient::Upright).unwrap_or([0.0, 0.0, em * 0.5, 0.0]);
+            let down = VerticalMetrics::new(&face.font, &face.coords, vertical_em, style).map_or(vertical_em * 0.88, |m| {
+                // A horizontal glyph with zero vertical advance has no cell origin.
+                if comic_frame && m.advance(glyph.id) == 0.0 { (vertical_em - t - b) * 0.5 } else { m.origin(glyph.id).1 }
+            });
             for c in clusters {
                 top = top.min(c.x);
                 bottom = bottom.max(c.x + c.advance);
@@ -491,16 +511,20 @@ pub(crate) fn place_cells(layout: &mut TextLayout, text: &str, members: &[Member
             advance += spacing + member.advance;
             spacing = member.spacing;
         }
-        let scale = (size / (right - left).max(0.01)).min(1.0);
-        // As in Photoshop, the advance fixes the origin and the ink determines how much to fit.
-        let offset = -baseline - advance * scale * 0.5;
-        if scale < 1.0 {
-            layout.comic_scales.insert(source, scale);
+        let center = comic_frame && text.get(source..).and_then(|s| s.chars().next()).is_some_and(|c| emphasis(c) || compound(c).is_some());
+        // Reserve the mixed-script gap within the cell, using its shorter side for condensed marks.
+        let gap_scale = if center { size / size.max(bottom - top) } else { 1.0 };
+        let gap = if center { script_gap * gap_scale } else { 0.0 };
+        let scale = ((size - gap).max(0.01) / (right - left).max(0.01)).min(1.0);
+        let shift = if center { ((advance - left - right) * scale - gap) * 0.5 } else { 0.0 };
+        let offset = -baseline - advance * scale * 0.5 + shift;
+        if scale < 1.0 || shift != 0.0 {
+            layout.comic_cells.insert(source, CellAdjustment { scale, shift });
         }
         for (member, (pen, script_gap, l, r)) in group.iter().zip(ink) {
             let glyph = &mut layout.glyphs[member.glyph];
             // Mojikumi inserts the gap after the glyphs are scaled and anchored.
-            glyph.x = offset + pen * scale + script_gap;
+            glyph.x = offset + pen * scale + script_gap * gap_scale;
             glyph.y = top + origin;
             glyph.orient = GlyphOrient::Upright;
             glyph.scale_x = scale;

@@ -82,21 +82,21 @@ fn block_alignment_moves_glyphs_and_carets_without_moving_the_frame() {
         let shape = TextShape::Box { x: 11.0, y: 17.0, width: 240.0, height: 240.0 };
         for size in [18.0, 48.0] {
             let mut text = TextLayer { shape: shape.clone(), orientation, overflow_visible: true, ..point("Ab\nCD", size) };
-            let start = engine.layout(&text, 72.0);
-            for align in [BlockAlign::Center, BlockAlign::End] {
+            let start = engine.layout_lines(&text, 72.0);
+            for align in [BlockAlign::Start, BlockAlign::Center, BlockAlign::End] {
                 text.block_align = align;
                 let positioned = engine.layout(&text, 72.0);
                 if align == BlockAlign::Center {
                     let [x0, y0, x1, y1] = crate::render::ink_bounds(&positioned).unwrap();
                     let (ink_center, frame_center) = if orientation == Orientation::Vertical { ((x0 + x1) * 0.5, 131.0) } else { ((y0 + y1) * 0.5, 137.0) };
                     assert!((ink_center - frame_center).abs() < 0.001);
-                } else {
+                } else if align == BlockAlign::End {
                     let bounds = positioned.line_bounds().unwrap();
                     let end = if orientation == Orientation::Vertical { -11.0 } else { 257.0 };
                     assert!((bounds[3] - end).abs() < 0.001);
                 }
                 assert_eq!(start.lines.len(), positioned.lines.len());
-                let (dx, dy) = positioned.to_text(0.0, positioned.block_offset);
+                let (dx, dy) = positioned.to_text(positioned.inline_offset, positioned.block_offset);
                 for (before, after) in start.glyphs.iter().zip(&positioned.glyphs) {
                     assert_eq!(before.id, after.id);
                     assert!((after.x - before.x - dx).abs() < 0.001 && (after.y - before.y - dy).abs() < 0.001);
@@ -106,6 +106,31 @@ fn block_alignment_moves_glyphs_and_carets_without_moving_the_frame() {
                 }
                 assert_eq!(text.shape, shape);
                 assert!(text.paragraphs.is_empty(), "alignment is not paragraph spacing");
+            }
+        }
+    }
+}
+
+#[test]
+fn comic_frames_align_visible_ink_and_export_the_same_position() {
+    use photocraft_doc::text::BlockAlign;
+    let mut engine = TextEngine::new();
+    let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
+    let family = engine.fonts.register_font_data(std::fs::read(fonts.join("思源黑体SourceHanSansK-Bold.TTF")).unwrap());
+    for (orientation, source) in [(Orientation::Vertical, "明天"), (Orientation::Horizontal, "你在吗"), (Orientation::Horizontal, "Abgy")] {
+        for block_align in [BlockAlign::Start, BlockAlign::End, BlockAlign::Center] {
+            let shape = TextShape::Box { x: 7.0, y: 11.0, width: 154.0, height: 151.0 };
+            let style = CharStyle { font_family: family[0].clone(), size_pt: 40.0, ..Default::default() };
+            let layer = TextLayer { orientation, shape, block_align, overflow_visible: true, ..styled(source, style) };
+            let layout = engine.layout(&layer, 72.0);
+            let [left, top, right, bottom] = crate::render::ink_bounds(&layout).unwrap();
+            assert!(left >= 6.99 && right <= 161.01 && top >= 10.99 && bottom <= 162.01, "{source} {block_align:?}: {left} {top} {right} {bottom}");
+            let copy = crate::psd::prepare_text_for_psd(&layer, 72.0, &layout, &mut engine.fonts, true).unwrap();
+            assert_eq!(copy.text, source);
+            let projected = engine.layout(&copy, 72.0);
+            let result = crate::render::ink_bounds_warped(&projected, &copy.transform, None).unwrap();
+            for (got, expected) in result.into_iter().zip([left, top, right, bottom]) {
+                assert!((got - expected).abs() < 0.1, "{source} {block_align:?}: {got} != {expected}");
             }
         }
     }

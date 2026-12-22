@@ -71,7 +71,8 @@ impl SpacingMark {
     }
 }
 
-fn append(piece: Piece<'_>, runs: &mut Vec<TextRun>, japanese: &mut Vec<bool>) {
+fn append_previous(previous: Option<Piece<'_>>, runs: &mut Vec<TextRun>, japanese: &mut Vec<bool>) {
+    let Some(piece) = previous else { return };
     if let Some(run) = runs.last_mut().filter(|r| r.style == *piece.style && japanese.last() == Some(&piece.japanese)) {
         run.len += piece.len;
     } else {
@@ -89,6 +90,30 @@ struct SidewaysSpelling {
     advance: f32,
     leading: f32,
     baseline_shift_em: f32,
+}
+
+impl SidewaysSpelling {
+    fn apply(self, style: &mut CharStyle, previous: Option<&mut Piece<'_>>, at: usize, paragraph_start: bool, indents: &mut Vec<(usize, f32)>) {
+        let along = glyph_scale(style.vertical_scale);
+        style.vertical_scale = along * self.along;
+        style.horizontal_scale = glyph_scale(style.horizontal_scale) * self.across;
+        style.baseline_shift_pt += self.baseline_shift_em * style.horizontal_scale * style.size_pt;
+        let scale = glyph_scale(style.horizontal_scale);
+        style.tracking = (style.tracking * along + self.advance * 1000.0) / scale;
+        if self.leading == 0.0 {
+            return;
+        }
+        // Compensate a leading bearing on the preceding glyph or the paragraph indent.
+        let points = self.leading * style.size_pt;
+        if let Some(last) = previous.filter(|last| last.vertical_advance && last.style.size_pt > 0.0) {
+            last.adjust_advance(points);
+        } else if paragraph_start {
+            indents.push((at, points));
+        } else {
+            return;
+        }
+        style.tracking -= self.leading * 1000.0 / scale;
+    }
 }
 
 /// Project a centred comic stroke onto Photoshop's rotated Roman baseline. Resolve OpenType
@@ -173,6 +198,26 @@ fn sideways_boundaries(source: &str, display: &str, style: &CharStyle, fonts: &m
 struct LineStyle {
     leading_pt: Option<f32>,
     baseline_shift_pt: f32,
+}
+
+impl LineStyle {
+    fn project<'a>(self, original: &'a CharStyle, face: Option<String>, cell: Option<&comic::CellAdjustment>, px_per_pt: f32) -> Cow<'a, CharStyle> {
+        let mut style = Cow::Borrowed(original);
+        if let Some(name) = face {
+            style.to_mut().postscript_name = Some(name);
+        }
+        if let Some(leading) = self.leading_pt.filter(|&value| original.leading_pt != Some(value)) {
+            style.to_mut().leading_pt = Some(leading);
+        }
+        if self.baseline_shift_pt != 0.0 {
+            style.to_mut().baseline_shift_pt += self.baseline_shift_pt;
+        }
+        if let Some(cell) = cell {
+            style.to_mut().horizontal_scale = glyph_scale(original.horizontal_scale) * cell.scale;
+            style.to_mut().baseline_shift_pt += cell.shift / px_per_pt;
+        }
+        style
+    }
 }
 
 fn line_style_changes(layout: &TextLayout, breaks: &BTreeSet<usize>) -> Vec<(usize, LineStyle)> {
@@ -309,32 +354,18 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
         {
             *tail = resolved.tracking * resolved.size_pt * shaping_scale(resolved, vertical) / 1000.0;
         }
-        let mut style = Cow::Borrowed(original);
-        if let Some(name) = fallbacks.remove(&at) {
-            style.to_mut().postscript_name = Some(name);
-            changed = true;
-        }
         while let Some((_, style)) = line_styles.next_if(|&(start, _)| start <= at) {
             line_style = style;
         }
-        if let Some(leading) = line_style.leading_pt.filter(|&value| original.leading_pt != Some(value)) {
-            style.to_mut().leading_pt = Some(leading);
-            changed = true;
-        }
-        if line_style.baseline_shift_pt != 0.0 {
-            style.to_mut().baseline_shift_pt += line_style.baseline_shift_pt;
-            changed = true;
-        }
+        let cell = group.and_then(|g| layout.comic_cells.get(&g.source));
+        let mut style = line_style.project(original, fallbacks.remove(&at), cell, layout.px_per_pt);
+        changed |= matches!(style, Cow::Owned(_));
         let mut start = text.len();
         let mut end = at + ch.len_utf8();
         if (group.is_some() || can_substitute(ch)) && face_index != Some(index) {
             face = fonts.selected_face(&resolved.font_family, resolved.weight, resolved.italic);
             face_index = Some(index);
             spellings.clear();
-        }
-        if let Some(scale) = group.and_then(|g| layout.comic_scales.get(&g.source)) {
-            style.to_mut().horizontal_scale = glyph_scale(original.horizontal_scale) * scale;
-            changed = true;
         }
         let japanese_style = layout.japanese_styles.get(index).copied().unwrap_or(false);
         let spelling = if let Some(group) = group.filter(|g| g.kind == GroupKind::Linear)
@@ -353,27 +384,10 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
             None
         };
         if let Some(spelling) = spelling {
-            let st = style.to_mut();
-            st.vertical_scale = glyph_scale(original.vertical_scale) * spelling.along;
-            st.horizontal_scale = glyph_scale(original.horizontal_scale) * spelling.across;
-            st.baseline_shift_pt += spelling.baseline_shift_em * st.horizontal_scale * st.size_pt;
-            let tracking_scale = glyph_scale(st.horizontal_scale);
-            st.tracking = (original.tracking * glyph_scale(original.vertical_scale) + spelling.advance * 1000.0) / tracking_scale;
-            let bearing = spelling.leading;
-            if bearing != 0.0 {
-                let bearing_pt = bearing * original.size_pt;
-                // Move the origin without changing the advance of the line. A paragraph
-                // opening has no preceding glyph, so the first-line indent moves its origin.
-                if let Some(last) = previous.as_mut().filter(|last| last.vertical_advance && last.style.size_pt > 0.0) {
-                    last.adjust_advance(bearing_pt);
-                    st.tracking -= bearing * 1000.0 / tracking_scale;
-                } else if matches!(layer.shape, TextShape::Box { .. }) && (text.is_empty() || text.ends_with(['\r', '\n'])) {
-                    first_indents.push((at, bearing_pt));
-                    st.tracking -= bearing * 1000.0 / tracking_scale;
-                }
-            }
+            let paragraph_start = matches!(layer.shape, TextShape::Box { .. }) && (text.is_empty() || text.ends_with(['\r', '\n']));
+            spelling.apply(style.to_mut(), previous.as_mut(), at, paragraph_start, &mut first_indents);
             text.push(spelling.mark);
-            changed |= spelling.mark != ch || st != original;
+            changed |= spelling.mark != ch || *style != *original;
         } else if let Some(after) = comic::push_display_mark(&mut text, (at, ch), &mut chars, groups, face.as_ref(), vertical, |n| n < run_end) {
             end = after;
             changed = true;
@@ -427,9 +441,7 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
         if text.len() == start {
             continue;
         }
-        if let Some(last) = previous.take() {
-            append(last, &mut runs, &mut japanese);
-        }
+        append_previous(previous.take(), &mut runs, &mut japanese);
         previous = Some(Piece {
             len,
             style,
@@ -442,9 +454,7 @@ pub(super) fn apply(layer: &mut TextLayer, layout: &TextLayout, fonts: &mut Font
     if !changed {
         return None;
     }
-    if let Some(last) = previous {
-        append(last, &mut runs, &mut japanese);
-    }
+    append_previous(previous, &mut runs, &mut japanese);
     let mut styles = layer.paragraph_runs().into_iter();
     let mut paragraph = styles.next()?;
     let mut style_end = paragraph.len;
