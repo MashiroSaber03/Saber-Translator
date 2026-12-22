@@ -1,5 +1,5 @@
 export const layoutDirectionOptions = [
-  { label: '自动 (根据检测)', value: 'auto' },
+  { label: '自动 (根据原文和译文)', value: 'auto' },
   { label: '竖向排版', value: 'vertical' },
   { label: '横向排版', value: 'horizontal' },
 ]

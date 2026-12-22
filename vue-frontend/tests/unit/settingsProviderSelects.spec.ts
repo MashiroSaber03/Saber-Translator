@@ -233,7 +233,8 @@ describe('settings provider select contracts', () => {
     expect(fieldByLabel('检测器类型')?.props('controlId')).toBe('settingsTextDetector')
     expect(fieldByLabel('最小文本框面积占比 (%)')?.props('hint')).toContain('极小文本框')
     expect(fieldByLabel('SaberYOLO 拆分阈值 (%)')?.props('hint')).toContain('默认 50%')
-    expect(fieldByLabel('掩膜膨胀大小')?.props('hint')).toBe('掩膜膨胀像素数')
+    expect(fieldByLabel('掩膜膨胀大小')?.props('hint')).toContain('4–6 px')
+    expect(fieldByLabel('掩膜膨胀大小')?.props('hint')).toContain('粗描边')
   })
 
   it('keeps detection controls bound to the current store draft after it is replaced', async () => {

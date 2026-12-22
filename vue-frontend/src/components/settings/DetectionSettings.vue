@@ -15,7 +15,7 @@
         variant="settings"
         label="最小文本框面积占比 (%)"
         control-id="settingsMinTextBlockAreaPercent"
-        hint="检测完成后自动删除面积低于原图该百分比的极小文本框，0 表示不过滤"
+        hint="按原图面积过滤极小文本框。超长图分片时会适当降低门槛，保留短句。设为 0 不过滤。"
       >
         <UiNumberField
           input-id="settingsMinTextBlockAreaPercent"
@@ -63,7 +63,7 @@
       <UiField
         variant="settings"
         control="checkbox"
-        hint="需要安装 SaberYOLO；对误合并的大文本块进行二次拆分修正"
+        hint="需要安装 SaberYOLO，可拆分误合并的文字框，并结合文字掩膜补回漏检区域"
       >
         <UiCheckbox
           :model-value="settings.enableSaberYoloRefine"
@@ -131,7 +131,7 @@
           variant="settings"
           label="掩膜膨胀大小"
           control-id="settingsMaskDilateSize"
-          hint="掩膜膨胀像素数"
+          hint="按像素设置最大膨胀范围。小字贴近边线时会自动收窄，仍擦到边线可试 4–6 px。粗描边有残留时可调大。"
         >
           <UiNumberField input-id="settingsMaskDilateSize" :model-value="settings.preciseMask.dilateSize" :min="0" :step="1" @change="updatePreciseMask('dilateSize', $event)" />
         </UiField>
@@ -139,7 +139,7 @@
           variant="settings"
           label="标注框扩大比例 (%)"
           control-id="settingsMaskBoxExpandRatio"
-          hint="标注框区域扩大百分比"
+          hint="扩大取字范围，补齐框外笔画。膨胀后仍与原框分离的区域会保留原图"
         >
           <UiNumberField
             input-id="settingsMaskBoxExpandRatio"

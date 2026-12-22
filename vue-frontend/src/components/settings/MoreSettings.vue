@@ -105,7 +105,7 @@
       <UiField
         variant="settings"
         control="checkbox"
-        hint="开启后，三种 LAMA 模型均按原尺寸处理；分区域修复时也不缩小局部裁块。需要更多显存，处理可能变慢。关闭时，整页最长边限制为1024px，分区域模式使用较高的局部尺寸预算。"
+        hint="开启后按原尺寸修复，分区域时也不缩小裁块，会占用更多显存。关闭时，普通整页长边最多 1024 px，超长条图按约 100 万像素等比缩小，分区域修复单独控制裁块尺寸。"
       >
         <UiCheckbox
           :model-value="lamaDisableResizeValue"

@@ -49,7 +49,7 @@ const processingHint = computed(() => {
   if (!props.preview) return ''
   if (!props.preview.preciseMask) return '没有精确文字范围，自动区域使用文本框'
   const settings = props.preview.processing
-  return `框扩大 ${settings.boxExpandRatio}% · 膨胀 ${settings.dilateSize}px${settings.closeGaps ? ' · 闭合空隙' : ''}`
+  return `框扩大 ${settings.boxExpandRatio}% · 膨胀上限 ${settings.dilateSize}px${settings.closeGaps ? ' · 闭合空隙' : ''}`
 })
 function toggleLayer(layer: MaskLayer): void {
   emit('visibility', { ...props.visibility, [layer]: !props.visibility[layer] })
@@ -60,7 +60,7 @@ function layerDescription(layer: MaskLayer): string {
     case 'raw': return props.preview?.preciseMask ? '检测器输出的完整文字范围，灰色斜纹' : '当前页没有精确文字范围'
     case 'boxes': return `黄色虚线和淡黄色底色：文本框范围，扩大 ${processing?.boxExpandRatio ?? 0}%`
     case 'automatic': return props.preview?.preciseMask
-      ? `裁切后膨胀 ${processing?.dilateSize ?? 0}px${processing?.closeGaps ? '，并闭合细小空隙' : ''}；膨胀可略超出裁切边界`
+      ? `裁切后最多膨胀 ${processing?.dilateSize ?? 0}px${processing?.closeGaps ? '，并闭合细小空隙' : ''}。小字贴近边线时收窄，只修复与原框相连的区域`
       : '使用文本框区域，不进行膨胀'
     case 'repair': return '绿色：强制修复，可画在文本框外'
     case 'preserve': return '蓝色斜纹：强制保留，覆盖自动区域；手动标记后画覆盖前画'
