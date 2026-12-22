@@ -392,6 +392,15 @@ def test_redetection_equal_iou_keeps_first_persisted_bubble() -> None:
     assert reconciled[0]["originalText"] == "第一条"
 
 
+def test_redetection_compares_both_slanted_regions_in_page_coordinates() -> None:
+    polygon = [[64, 30], [205, 171], [191, 185], [50, 44]]
+    existing = ({"polygon": polygon, "coords": [30, 30, 170, 50], "translatedText": "保留译文"},)
+    detected = {"polygon": polygon, "coords": [28, 98, 228, 118], "rotationAngle": 45}
+    [result] = _preserve_detected_text([detected], existing)
+    assert result["translatedText"] == "保留译文"
+    assert result["coords"] == detected["coords"]
+
+
 def test_redetection_keeps_typesetting_while_replacing_detection_geometry() -> None:
     previous = _bubble_fields(
         originalText="はっ…", translatedText="哈……！", coords=[10, 10, 110, 210],
@@ -2344,8 +2353,9 @@ def test_translation_style_snapshot_overrides_fonts_when_reusing_bubbles(
     assert set(applied_font_ids) == {DEFAULT_FONT_ID}
 
 
+@pytest.mark.parametrize("stroke, expected", [("#FAFAFA", "#0A141E"), ("#111111", "#99AAEE")])
 def test_translation_applies_extracted_colors_only_when_auto_color_is_enabled(
-    translation_platform,
+    translation_platform, stroke, expected,
 ) -> None:
     platform = translation_platform
     with platform["engine"].begin() as connection:
@@ -2358,9 +2368,12 @@ def test_translation_applies_extracted_colors_only_when_auto_color_is_enabled(
         )
         page_style.update(
             {
-                "textColor": "#112233",
+                "textColor": "#99AAEE",
                 "fillColor": "#DDEEFF",
                 "useAutoTextColor": True,
+                "strokeEnabled": True,
+                "strokeWidth": 3,
+                "strokeColor": stroke,
             }
         )
         connection.execute(
@@ -2388,13 +2401,17 @@ def test_translation_applies_extracted_colors_only_when_auto_color_is_enabled(
 
     assert payload["autoFgColor"] == [10, 20, 30]
     assert payload["autoBgColor"] == [245, 246, 247]
-    assert payload["textColor"].upper() == "#0A141E"
+    assert payload["textColor"].upper() == expected
+    assert payload["strokeColor"].upper() == stroke
     assert payload["fillColor"] == "#F5F6F7"
 
 
-@pytest.mark.parametrize("stale_color", [False, True])
+@pytest.mark.parametrize(
+    "stale_color, sample, expected_text",
+    [(False, None, "#445566"), (True, None, "#445566"), (False, [235, 240, 246], "#112233")],
+)
 def test_style_apply_auto_modes_keep_target_manual_fallbacks_and_publish(
-    translation_platform, stale_color,
+    translation_platform, stale_color, sample, expected_text,
 ) -> None:
     platform = translation_platform
     content = ContentRepository(platform["engine"])
@@ -2412,6 +2429,9 @@ def test_style_apply_auto_modes_keep_target_manual_fallbacks_and_publish(
             "useAutoTextColor": True,
             "textColor": "#DEADBE",
             "fillColor": "#EFCAFE",
+            "strokeColor": "#FFFFFF",
+            "strokeEnabled": True,
+            "strokeWidth": 3,
         },
     )
     source = source["document"]
@@ -2434,7 +2454,8 @@ def test_style_apply_auto_modes_keep_target_manual_fallbacks_and_publish(
             "fontSize": 41,
             "textColor": "#445566",
             "fillColor": "#778899",
-            "autoFgColor": None,
+            "strokeColor": "#000000",
+            "autoFgColor": sample,
             "autoBgColor": [1, 2, 3],
         }
     )
@@ -2469,7 +2490,7 @@ def test_style_apply_auto_modes_keep_target_manual_fallbacks_and_publish(
         chapter_id=str(platform["chapter"]["id"]),
         source_page_id=source_page_id,
         source_document_revision=int(source["documentRevision"]),
-        selected_fields=["fontSize", "textColor", "fillColor"],
+        selected_fields=["fontSize", "textColor", "fillColor", "strokeColor", "strokeEnabled", "strokeWidth"],
         idempotency_key="style-auto-fallbacks",
     )
     _run_auxiliary_job(platform, kind="style_apply")
@@ -2483,7 +2504,9 @@ def test_style_apply_auto_modes_keep_target_manual_fallbacks_and_publish(
     assert style["textColor"] == "#112233"
     assert style["fillColor"] == "#AABBCC"
     assert payload["fontSize"] != 41
-    assert payload["textColor"] == "#445566"
+    assert payload["textColor"] == expected_text
+    assert payload["autoFgColor"] == sample
+    assert payload["strokeColor"].upper() == "#FFFFFF"
     assert payload["fillColor"] == "#010203"
 
     with platform["engine"].connect() as connection:
@@ -4129,6 +4152,88 @@ def _run_translation_job(
         },
     )._run_attempt(fence, threading.Event())
     return fence.job_id
+
+
+def test_automatic_retranslation_fits_the_new_direction_from_the_detected_column(translation_platform):
+    platform = translation_platform
+    engine, page = platform["engine"], platform["page_id"]
+    column = [26, 5, 38, 59]
+    polygon = [[26, 5], [38, 5], [38, 59], [26, 59]]
+
+    class ChangeLanguage(DeterministicFakeProvider):
+        def detect(self, image, config):
+            detection = super().detect(image, config)
+            detection.update(coords=[column], polygons=[polygon], textlines_per_bubble=[
+                [{"polygon": polygon, "direction": "v", "confidence": 1.0}],
+            ])
+            return detection
+
+        def translate(self, texts, config, *, mode):
+            return {"translated": [self.translation], "textbox": [], "mode": mode}
+
+    provider = ChangeLanguage()
+    commands = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    for index, (translation, alignment) in enumerate((("Hello there", "center"), ("你好", "start"))):
+        with engine.begin() as connection:
+            style = _page_style(autoFontSize=True, layoutDirection="auto", blockAlign=alignment, inlineAlign=alignment)
+            connection.execute(update(pages).where(pages.c.id == page).values(page_style_defaults_json=json.dumps(style)))
+        provider.translation = translation
+        commands.create_chapter_job(
+            chapter_id=platform["chapter"]["id"], page_ids=[page], idempotency_key=f"language-{index}",
+            config={"mode": "standard", "executionMode": "sequential"},
+        )
+        job = JobQueueRepository(engine).get_job(_run_translation_job(platform, provider))
+        assert job["status"] == "completed", job["failedItems"]
+        bubble, = ContentRepository(engine).get_page_document(page)["bubbles"]
+        payload = bubble["payload"]
+        assert payload["sourceRegion"]["coords"] == column
+        assert payload["inlineAlign"] == payload["blockAlign"] == alignment
+        if index == 0:
+            first_id = bubble["bubbleId"]
+            assert payload["coords"][0] < column[0] and payload["textDirection"] == "horizontal"
+        else:
+            assert bubble["bubbleId"] == first_id
+            assert payload["coords"] == column and payload["textDirection"] == "vertical"
+
+
+@pytest.mark.parametrize("manual, translation, retained", [(False, "", False), (True, "", True), (False, "译文", True)])
+def test_empty_automatic_detections_do_not_erase_art(translation_platform, manual, translation, retained):
+    platform = translation_platform
+    content = ContentRepository(platform["engine"])
+    page_id = platform["page_id"]
+    if manual:
+        content.mutate_page_document(
+            page_id=page_id, base_revision=1, idempotency_key="manual",
+            mutations=[{"op": "create", "clientMutationId": "manual",
+                        "fields": _bubble_fields(coords=[5, 5, 40, 50], blockAlign="end", inlineAlign="center")}],
+        )
+
+    class EmptyOcr(DeterministicFakeProvider):
+        def ocr(self, image, payloads, config):
+            result = super().ocr(image, payloads, config)
+            result["texts"] = [""]
+            result["results"][0]["text"] = ""
+            return result
+
+        def translate(self, texts, config, *, mode):
+            return {"translated": [translation], "textbox": [], "mode": mode}
+
+        def repair(self, image, payloads, config, **kwargs):
+            assert bool(payloads) is retained
+            return image.copy()
+
+    TranslationJobCommandService(platform["engine"], profile=LOCAL_PROFILE).create_chapter_job(
+        chapter_id=str(platform["chapter"]["id"]), config={"mode": "standard", "executionMode": "sequential"},
+        page_ids=[page_id], idempotency_key="blank-ocr",
+    )
+    job_id = _run_translation_job(platform, EmptyOcr())
+    job = JobQueueRepository(platform["engine"]).get_job(job_id)
+    assert job["status"] == "completed", job["failedItems"]
+    saved = content.get_page_document(page_id)["bubbles"]
+    assert bool(saved) is retained
+    if manual:
+        assert saved[0]["payload"]["blockAlign"] == "end"
+        assert saved[0]["payload"]["inlineAlign"] == "center"
 
 
 @pytest.mark.parametrize('mode', ['standard', 'remove_text', 'detect'])

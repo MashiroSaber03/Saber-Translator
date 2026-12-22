@@ -33,7 +33,49 @@ PAGE_STYLE_FIELDS = frozenset(
     }
 )
 TEXT_STYLE_DEFAULT_FIELDS = PAGE_STYLE_FIELDS | {"fontFamily"}
+# 同页传播和跨页批量应用的顺序相同。先确定描边，再选字色，最后适配字号。
+BUBBLE_STYLE_FIELDS = {
+    "fontFamily": "fontId",
+    "layoutDirection": "textDirection",
+    "strokeEnabled": "strokeEnabled",
+    "strokeColor": "strokeColor",
+    "strokeWidth": "strokeWidth",
+    "textColor": "textColor",
+    "fillColor": "fillColor",
+    "lineSpacing": "lineSpacing",
+    "inlineAlign": "inlineAlign",
+    "blockAlign": "blockAlign",
+    "fontSize": "fontSize",
+}
+_COLOR_FIELDS = frozenset({"textColor", "fillColor"})
 _COLOR_PATTERN = re.compile(r"^#[0-9A-Fa-f]{6}$")
+
+
+def automatic_text_direction(payload: Mapping[str, Any]) -> str:
+    """Resolve word flow from the detected direction and the actual text."""
+    direction = payload["autoTextDirection"]
+    text = payload["translatedText"].strip()
+    source = payload["originalText"].strip()
+    if direction == "horizontal":
+        return direction
+    # A stack of short rows also has a tall bounding box. Treat explicit
+    # breaks as rows when both OCR and translation agree on that shape.
+    if _stacked_rows(source) and _stacked_rows(text):
+        x1, y1, x2, y2 = payload["coords"]
+        if y2 - y1 > x2 - x1:
+            return "horizontal"
+    if text == source:
+        return direction
+    # Retain mixed CJK passages, isolated abbreviations and punctuation.
+    words = [word for word in text.split() if any(c.isalpha() for c in word)]
+    if len(words) > 1 and all(c.islower() or c.isupper() for c in text if c.isalpha()):
+        return "horizontal"
+    return direction
+
+
+def _stacked_rows(text: str) -> bool:
+    rows = [line.strip() for line in text.splitlines() if line.strip()]
+    return len(rows) >= 3 and len(rows) > max(map(len, rows))
 
 
 def _integer(
@@ -98,6 +140,38 @@ def rgb_to_hex(value: object) -> str:
         channels.append(part)
     red, green, blue = channels
     return f"#{red:02X}{green:02X}{blue:02X}"
+
+
+def resolve_bubble_color(payload: Mapping[str, Any], style: Mapping[str, Any], field: str) -> str | None:
+    """Keep the detected colours intact, including when the outline would hide the lettering."""
+    if not style["useAutoTextColor"]:
+        return style[field]
+    sample = payload["autoFgColor" if field == "textColor" else "autoBgColor"]
+    if sample is None:
+        return None
+    color = rgb_to_hex(sample)
+    if field == "textColor" and payload["strokeEnabled"] and payload["strokeWidth"] > 0:
+        outline = bytes.fromhex(payload["strokeColor"][1:])
+
+        # Only reject near matches in all channels. A bright, saturated title
+        # can be as light as its outline and still have a distinct colour.
+        def distinct(rgb):
+            return max(abs(a - b) for a, b in zip(rgb, outline)) >= 64
+
+        if not distinct(sample) and distinct(bytes.fromhex(style["textColor"][1:])):
+            return style["textColor"]
+    return color
+
+
+def apply_automatic_colors(
+    payload: dict, style: Mapping[str, Any], fields: frozenset[str] = _COLOR_FIELDS,
+) -> None:
+    if not style["useAutoTextColor"]:
+        return
+    for field in _COLOR_FIELDS & fields:
+        color = resolve_bubble_color(payload, style, field)
+        if color is not None:
+            payload[field] = color
 
 
 def validate_page_style(

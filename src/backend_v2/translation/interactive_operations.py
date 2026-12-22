@@ -12,6 +12,7 @@ from sqlalchemy import Engine, delete, insert, select, update
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.content.page_style import (
+    apply_automatic_colors,
     rgb_to_hex,
     validate_page_style,
 )
@@ -45,6 +46,7 @@ from src.backend_v2.translation.pipeline import (
     _validate_detection_result,
     _validate_ocr_results,
 )
+from src.core.bubble_geometry import source_bubbles
 from src.core.config_models import validate_bubble_payload
 from src.core.translation_layout import line_hint
 from src.shared.user_logging import inline_log_text, log_result
@@ -126,7 +128,9 @@ class InteractivePageOperationService:
             data={
                 "pageId": page_id,
                 "sourceAssetId": source_asset_id,
-                "bubbles": [dict(rows[index]["payload"])],
+                "bubbles": source_bubbles(
+                    [rows[index]["payload"]], source_asset_id, manually_annotated=page["is_manually_annotated"],
+                ),
                 "ocrConfig": raw_config,
             },
         )
@@ -333,7 +337,9 @@ class InteractivePageOperationService:
             data={
                 "pageId": page_id,
                 "sourceAssetId": source_asset_id,
-                "bubbles": [dict(rows[index]["payload"])],
+                "bubbles": source_bubbles(
+                    [rows[index]["payload"]], source_asset_id, manually_annotated=page["is_manually_annotated"],
+                ),
             },
         )
         input_bubbles = _validate_bubble_inputs(
@@ -401,12 +407,8 @@ class InteractivePageOperationService:
             json.loads(page["page_style_defaults_json"]),
             partial=False,
         )
-        uses_auto_color = bool(style_defaults["useAutoTextColor"])
         old_text_color = payload["textColor"]
-        if uses_auto_color and color.get("fg_color") is not None:
-            payload["textColor"] = rgb_to_hex(color["fg_color"])
-        if uses_auto_color and color.get("bg_color") is not None:
-            payload["fillColor"] = rgb_to_hex(color["bg_color"])
+        apply_automatic_colors(payload, style_defaults)
         changes_render = payload["textColor"] != old_text_color
         new_revision = int(page["document_revision"]) + 1
         has_drawable_text = any(

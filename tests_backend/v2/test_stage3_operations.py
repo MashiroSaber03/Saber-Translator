@@ -860,6 +860,51 @@ def test_single_bubble_operation_advances_every_bubble_revision(
     assert bubble_revisions == [2, 2]
 
 
+@pytest.mark.parametrize("manual", [False, True])
+def test_single_bubble_reads_original_region_until_user_edits_the_frame(operation_platform, manual):
+    p = operation_platform
+    page_id, bubble_id = p["page_id"], p["bubble_id"]
+    frame = [4, 4, 44, 60]
+    source = [16, 4, 32, 60]
+    with p["engine"].begin() as connection:
+        asset = connection.scalar(select(page_assets.c.asset_id).where(
+            page_assets.c.page_id == page_id, page_assets.c.role == "source",
+        ))
+        connection.execute(update(pages).where(pages.c.id == page_id).values(is_manually_annotated=manual))
+        payload = _bubble_payload(coords=frame, sourceRegion={"assetId": asset, "coords": source, "rotationAngle": 0})
+        connection.execute(update(bubbles).where(bubbles.c.id == bubble_id).values(payload_json=json.dumps(payload)))
+
+    crops = []
+
+    class Algorithms:
+        def ocr(self, image, inputs, config):
+            crops.append(inputs[0]["coords"])
+            return {"texts": ["test"], "results": [{
+                "text": "test", "confidence": 1.0, "confidenceSupported": True,
+                "engine": "test", "primaryEngine": "test", "fallbackUsed": False,
+            }]}
+
+        def colors(self, image, inputs):
+            crops.append(inputs[0]["coords"])
+            return [{"fg_color": [20, 20, 20], "bg_color": None, "confidence": 1.0}]
+
+    repository = OperationRepository(p["engine"])
+    service = InteractivePageOperationService(
+        data_root=p["data_root"], engine=p["engine"], repository=repository, algorithms=Algorithms(),
+    )
+    for rev, kind in enumerate(("bubble_ocr", "bubble_color"), 1):
+        repository.create_page_operation(
+            page_id=page_id, kind=kind, base_revision=rev, bubble_id=bubble_id, payload={}, idempotency_key=kind,
+        )
+        service.handle(*repository.claim_next(
+            executor_role="worker", executor_epoch_id=p["worker_epoch_id"], allowed_kinds=(kind,),
+        ))
+    saved = p["content"].get_page_document(page_id)["bubbles"][0]["payload"]
+    assert saved["coords"] == frame
+    assert saved["sourceRegion"]["coords"] == source
+    assert crops == [frame if manual else source] * 2
+
+
 def test_single_bubble_ocr_rejects_missing_detail_result(
     operation_platform,
 ) -> None:

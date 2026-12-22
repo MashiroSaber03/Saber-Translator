@@ -182,6 +182,18 @@ def test_font_fit_keeps_readable_size_when_a_wrapped_line_fills_the_frame():
     assert NativeEditor.fit_payloads(payloads) == {'0': 27, '1': 27}
 
 
+@pytest.mark.parametrize('direction', ['horizontal', 'vertical'])
+def test_exact_fit_is_independent_of_the_starting_size(direction):
+    font = Path(__file__).resolve().parents[2] / 'src/backend_v2/resources/fonts/simhei.ttf'
+    width, height = (84, 36) if direction == 'horizontal' else (36, 84)
+    payloads = [
+        {**_bubble_fields(translatedText='天地人', coords=[0, 0, width, height],
+            fontSize=size, textDirection=direction, strokeEnabled=False), 'fontFamily': str(font)}
+        for size in (26, 28, 32)
+    ]
+    assert NativeEditor.fit_payloads(payloads) == {'0': 28, '1': 28, '2': 28}
+
+
 def test_font_fit_tries_larger_sizes_after_italic_glyphs_overflow():
     font = Path(__file__).resolve().parents[2] / 'src/backend_v2/resources/fonts/汉仪正圆-75W.TTF'
     text = '甲乙丙丁戊己庚辛壬癸'
@@ -1254,6 +1266,25 @@ def test_pre_native_sidebar_fit_uses_the_same_prepared_typography_as_ordinary_fi
     with engine.connect() as connection:
         reopened = NativeEditor(storage).prepare(connection, page, render=True, text_only=True)
     assert reopened.bubbles[0]['payload']['richText'] == value['richText']
+
+
+def test_automatic_style_reapplication_keeps_detected_scale_and_translated_word_flow(content_platform):
+    page, bubble, payload = _pre_native_page(content_platform, 'vertical')
+    _, engine, repository, *_ = content_platform
+    payload.update(originalText='继续', translatedText='Go on', coords=[10, 10, 190, 190],
+                   autoTextDirection='vertical', textlines=[{
+                       'polygon': [[80, 20], [94, 20], [94, 158], [80, 158]], 'direction': 'v', 'confidence': 0.95,
+                   }])
+    with engine.begin() as connection:
+        connection.execute(update(bubbles).where(bubbles.c.id == bubble).values(payload_json=json.dumps(payload)))
+    saved, _ = repository.mutate_page_document(
+        page_id=page, base_revision=2, mutations=[], idempotency_key='auto-style',
+        page_style_defaults_patch={'autoFontSize': True, 'layoutDirection': 'auto'},
+        propagate_style_fields=['fontSize', 'layoutDirection'])
+    value = saved['document']['bubbles'][0]['payload']
+    assert value['textDirection'] == 'horizontal' and value['autoTextDirection'] == 'vertical'
+    assert value['fontSize'] == 22
+    assert value['coords'] == payload['coords']
 
 
 @pytest.mark.parametrize('direction,spacing', [('horizontal', 1.125), ('vertical', 1.075)])

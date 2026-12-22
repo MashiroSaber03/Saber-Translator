@@ -23,6 +23,7 @@ from sqlalchemy.engine import Connection
 from src.backend_v2.serialization import canonical_json as _json
 from src.backend_v2.timestamps import utcnow
 from src.backend_v2.content.page_style import (
+    apply_automatic_colors,
     rgb_to_hex,
     validate_page_style,
 )
@@ -36,6 +37,7 @@ from src.backend_v2.jobs.repository import (
     JobQueueRepository,
 )
 from src.backend_v2.editing.native import NativeEditor
+from src.backend_v2.rendering.fonts import widen_translated_columns
 from src.backend_v2.rendering.service import publish_png_asset
 from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.storage.assets import AssetRecord, AssetStorageService, is_image_translation_pointer
@@ -55,6 +57,7 @@ from src.backend_v2.storage.schema import (
     render_requests,
     translation_constraints,
 )
+from src.core.bubble_geometry import rotated_box_polygon, source_bubbles
 from src.core.config_models import validate_bubble_payload
 from src.core.ocr_types import OcrResult
 from src.core.translation_layout import break_instruction, line_hint
@@ -117,6 +120,10 @@ class PageSnapshot:
     bubble_ids: tuple[str, ...]
     bubbles: tuple[dict[str, Any], ...]
     reading_order: tuple[str, ...] | None = None
+    manually_annotated: bool = False
+
+    def source_inputs(self, source_id: str) -> list[dict]:
+        return source_bubbles(self.bubbles, source_id, manually_annotated=self.manually_annotated)
 
     def ordered_bubbles(self, *, use_reading_order: bool) -> list[tuple[str, dict[str, Any]]]:
         by_id = dict(zip(self.bubble_ids, self.bubbles, strict=True))
@@ -635,24 +642,22 @@ def _preserve_detected_text(
 
     # Typesetting may move or resize coords. The stored detection polygon still
     # identifies the source text; manually added frames fall back to coords.
-    source_bounds = []
-    for previous in existing:
-        polygon = previous.get("polygon")
+    def source_bounds(bubble):
+        polygon = bubble.get("polygon")
         if polygon:
             xs, ys = zip(*polygon)
-            source_bounds.append([min(xs), min(ys), max(xs), max(ys)])
-        else:
-            source_bounds.append(previous.get("coords"))
+            return [min(xs), min(ys), max(xs), max(ys)]
+        return bubble.get("coords")
+
+    previous_bounds = [source_bounds(bubble) for bubble in existing]
     unmatched = set(range(len(existing)))
     reconciled: list[dict[str, Any]] = []
     for payload in detected:
+        bounds = source_bounds(payload)
         best_index: int | None = None
         best_iou = minimum_iou
         for index in sorted(unmatched):
-            overlap = _box_iou(
-                payload.get("coords"),
-                source_bounds[index],
-            )
+            overlap = _box_iou(bounds, previous_bounds[index])
             if overlap >= minimum_iou and (
                 best_index is None or overlap > best_iou
             ):
@@ -1074,6 +1079,7 @@ class CoreTranslationAlgorithms:
                 config["ai_vision_openai_options"]
             )
         kwargs["textlines_per_bubble"] = textlines
+        kwargs["bubble_angles"] = [payload.get("rotationAngle", 0) for payload in bubble_payloads]
         results = recognize_ocr_results_in_bubbles(image, coords, **kwargs)
         return {
             "texts": extract_texts_from_ocr_results(results),
@@ -1458,7 +1464,6 @@ class CoreTranslationAlgorithms:
     ) -> Image.Image:
         import numpy as np
 
-        from src.core.bubble_geometry import rotated_box_polygon
         from src.core.inpainting import inpaint_bubbles
 
         common_fields = {
@@ -2180,7 +2185,7 @@ class TranslationPipelineService:
             data={
                 "pageId": page_id,
                 "sourceAssetId": str(source["id"]),
-                "bubbles": [dict(value) for value in snapshot.bubbles],
+                "bubbles": snapshot.source_inputs(str(source["id"])),
                 "ocrConfig": dict(raw_section),
             },
         )
@@ -2282,7 +2287,7 @@ class TranslationPipelineService:
             data={
                 "pageId": page_id,
                 "sourceAssetId": str(source["id"]),
-                "bubbles": [dict(value) for value in snapshot.bubbles],
+                "bubbles": snapshot.source_inputs(str(source["id"])),
             },
         )
         input_bubbles = _validate_bubble_inputs(
@@ -2342,17 +2347,11 @@ class TranslationPipelineService:
         if len(colors) != len(snapshot.bubbles):
             raise JobConflict("color result count does not match persisted bubbles")
         updated = [dict(payload) for payload in snapshot.bubbles]
-        uses_auto_color = bool(style_defaults["useAutoTextColor"])
         for payload, color in zip(updated, colors):
-            foreground = color["fg_color"]
-            background = color["bg_color"]
-            payload["autoFgColor"] = foreground
-            payload["autoBgColor"] = background
+            payload["autoFgColor"] = color["fg_color"]
+            payload["autoBgColor"] = color["bg_color"]
             payload["colorConfidence"] = color["confidence"]
-            if uses_auto_color and foreground is not None:
-                payload["textColor"] = rgb_to_hex(foreground)
-            if uses_auto_color and background is not None:
-                payload["fillColor"] = rgb_to_hex(background)
+            apply_automatic_colors(payload, style_defaults)
         checkpoint = self._publish_bubble_update(
             fence,
             step,
@@ -2728,7 +2727,7 @@ class TranslationPipelineService:
                 "sourceAssetId": str(source["id"]),
                 "inputAssetId": str(source["id"]),
                 "textMaskAssetId": precise_mask_asset_id,
-                "bubbles": [dict(value) for value in snapshot.bubbles],
+                "bubbles": snapshot.source_inputs(str(source["id"])),
                 "method": inpaint_method,
                 "fillColor": (
                     style_defaults["fillColor"]
@@ -3078,6 +3077,8 @@ class TranslationPipelineService:
             native_result = self.editor.prepare(
                 connection, page_id, documents=documents, render=True,
                 background=background, fields=fields,
+                fit_canvas=(job_kind == "translation" and config.get("mode") != "proofread"
+                            and not snapshot.manually_annotated and style_defaults["autoFontSize"]),
                 upscaled_asset_id=input_asset_id if upscaled_id else None,
                 reuse_upscale=job_kind != "translation" or config.get("mode") == "proofread",
             )
@@ -3364,6 +3365,23 @@ class TranslationPipelineService:
         raw_content: str | None = None,
     ) -> Mapping[str, Any]:
         new_revision = snapshot.document_revision + 1
+        auto_translation = step["stepKind"] in {"translate", "hq_translate"} and not snapshot.manually_annotated
+        if auto_translation:
+            # A previous translation may have used extra space for a different language.
+            if any(p.get("sourceRegion") and p["coords"] != p["sourceRegion"]["coords"] for p in payloads):
+                source = self._bound_asset(fence, step, snapshot.page_id, "source")
+                payloads = source_bubbles(payloads, str(source["id"]), manually_annotated=False)
+            style, _ = self._task_text_style(step, snapshot)
+            if style["autoFontSize"]:
+                # The previous automatic placement may have shifted text away
+                # from an edge or a neighbour. Fit the new text from its defaults.
+                for payload in payloads:
+                    payload["inlineAlign"] = style["inlineAlign"]
+                    payload["blockAlign"] = style["blockAlign"]
+                if style["layoutDirection"] == "auto":
+                    widen_translated_columns(
+                        payloads, lambda: self._open_bound_image(fence, step, snapshot.page_id, "source"),
+                    )
 
         with read_transaction(self.engine) as connection:
             self._assert_revision(connection, snapshot.page_id, snapshot.document_revision)
@@ -3379,7 +3397,15 @@ class TranslationPipelineService:
                 raise JobConflict("bubble set changed before step publication")
             if len(payloads) != len(snapshot.bubble_ids):
                 raise JobConflict("bubble result count changed before publication")
-            documents = [dict(bubbleId=row.id, fontId=row.font_id, payload=payload) for row, payload in zip(rows, payloads, strict=True)]
+            # Wait for the translator as well as OCR: a visual translator can
+            # still read the page. Empty automatic detections must not erase
+            # art. Keep manual boxes and explicit erase-only jobs intact.
+            documents = []
+            for row, payload in zip(rows, payloads, strict=True):
+                if (auto_translation and payload["ocrResult"] is not None
+                        and not any(payload[key].strip() for key in ("originalText", "translatedText", "textboxText"))):
+                    continue
+                documents.append(dict(bubbleId=row.id, fontId=row.font_id, payload=payload))
             publish_document = self.editor.prepare_commit(
                 connection, snapshot.page_id, new_revision, documents, job_step_id=str(step["stepId"])
             )
@@ -3465,6 +3491,7 @@ class TranslationPipelineService:
                 page_id=page_id,
                 source_revision=int(page["source_revision"]),
                 document_revision=int(page["document_revision"]),
+                manually_annotated=bool(page["is_manually_annotated"]),
                 render_status=str(page["render_status"]),
                 style_defaults=validate_page_style(
                     json.loads(page["page_style_defaults_json"]),

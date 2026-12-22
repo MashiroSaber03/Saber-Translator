@@ -29,7 +29,7 @@ from sqlalchemy import insert, select, update
 
 from src.backend_v2.local_runtime import owned_process
 from src.backend_v2.rendering.fonts import (
-    character_font_style, editor_font_files, resolve_font_path,
+    automatic_font_limits, character_font_style, editor_font_files, resolve_font_path,
 )
 from src.backend_v2.serialization import canonical_json
 from src.backend_v2.storage.assets import AssetStorageService, is_image_translation_pointer
@@ -280,7 +280,7 @@ class NativeEditor:
         return answer["document"]
 
     @staticmethod
-    def fit_payloads(payloads, *, minimum=1, maximum=80, fonts=None):
+    def fit_payloads(payloads, *, minimum=1, maximum=80, fonts=None, size_limits=None):
         """Compatibility/pipeline input; measurement stays in the native text engine."""
 
         with TemporaryDirectory() as directory:
@@ -297,7 +297,8 @@ class NativeEditor:
                          for index, payload in enumerate(payloads)]
             result = NativeEditor.invoke(dict(pageId="fit", source=str(root / "source.png"),
                 bubbles=documents, fonts=catalog,
-                fitText=[item["bubbleId"] for item in documents], minFontSize=minimum, maxFontSize=maximum))
+                fitText=[item["bubbleId"] for item in documents], minFontSize=minimum, maxFontSize=maximum,
+                maxFontSizes=size_limits))
             return {item["bubbleId"]: item["fontSize"] for item in result["fontFits"]}
 
     def fit_text(self, connection, page_id, ids, *, documents=None, fields=None):
@@ -308,8 +309,9 @@ class NativeEditor:
             document = (self.prepare(connection, page_id, documents=documents, fields=fields).document
                         if documents is not None else self.read_document(connection, page_id))
             path.write_bytes(document)
+            limits = automatic_font_limits({item["bubbleId"]: item["payload"] for item in documents}) if documents is not None else None
             return self.invoke(dict(pageId=page_id, project=str(path),
-                fonts=self.font_files(connection, page_id, documents), fitText=ids))["fontFits"]
+                fonts=self.font_files(connection, page_id, documents), fitText=ids, maxFontSizes=limits))["fontFits"]
 
     @staticmethod
     def render_image(image, payloads):
@@ -385,7 +387,7 @@ class NativeEditor:
                 layer_edits: list[dict] | None = None, layer_image: bytes | None = None,
                 inspect_layers: bool = False, inspect_commands: bool = False,
                 layer_id: int | None = None, preview_view: dict | None = None,
-                upscaled_asset_id: str | None = None, reuse_upscale: bool = True,
+                upscaled_asset_id: str | None = None, reuse_upscale: bool = True, fit_canvas: bool = False,
                 superseded: Callable[[], bool] | None = None) -> EditingResult:
         page = connection.execute(select(pages).where(pages.c.id == page_id)).mappings().one()
         pointer_rows = list(connection.execute(select(page_assets.c.role, page_assets.c.asset_id,
@@ -476,6 +478,8 @@ class NativeEditor:
                         spec["fontId"] = item["fontId"] or page["default_font_id"]
                     if current is not None and "sourceBubbleId" in item:
                         spec["sourceBubbleId"] = item["sourceBubbleId"]
+                    if fit_canvas:
+                        spec["fitCanvas"] = True
                     request["bubbles"].append(spec)
             if uploaded is None and (current is None or legacy or mask_override is not None):
                 request["userMask"] = str(pointers["user_mask"]) if "user_mask" in pointers else None

@@ -23,7 +23,9 @@ from src.backend_v2.content.translation_constraints import (
     validate_translation_constraints,
 )
 from src.backend_v2.content.page_style import (
-    rgb_to_hex,
+    BUBBLE_STYLE_FIELDS,
+    automatic_text_direction,
+    resolve_bubble_color,
     validate_page_style,
     resolve_new_page_style,
     validate_text_style_defaults,
@@ -2044,20 +2046,7 @@ class ContentRepository:
         style_patch = validate_page_style(style_patch, partial=True)
         if len(propagation) != len(set(propagation)):
             raise ValueError("propagateStyleFields must contain unique fields")
-        propagated_bubble_fields = {
-            "fontSize": "fontSize",
-            "fontFamily": "fontId",
-            "layoutDirection": "textDirection",
-            "textColor": "textColor",
-            "fillColor": "fillColor",
-            "strokeEnabled": "strokeEnabled",
-            "strokeColor": "strokeColor",
-            "strokeWidth": "strokeWidth",
-            "lineSpacing": "lineSpacing",
-            "inlineAlign": "inlineAlign",
-            "blockAlign": "blockAlign",
-        }
-        unknown_propagation = set(propagation).difference(propagated_bubble_fields)
+        unknown_propagation = set(propagation).difference(BUBBLE_STYLE_FIELDS)
         if unknown_propagation:
             raise ValueError(
                 "unknown propagateStyleFields: "
@@ -2067,9 +2056,7 @@ class ContentRepository:
             raise ValueError(
                 "fontFamily propagation requires defaultFontId"
             )
-        propagated_targets = {
-            propagated_bubble_fields[field] for field in propagation
-        }
+        propagated_targets = {BUBBLE_STYLE_FIELDS[field] for field in propagation}
         seen_client_mutation_ids: set[str] = set()
         mutation_keys = {"op", "clientMutationId", "bubbleId", "sourceBubbleId", "fields"}
         for mutation in mutations:
@@ -2408,44 +2395,26 @@ class ContentRepository:
                 )
 
             if propagation:
-                propagation_order = (
-                    "fontFamily",
-                    "layoutDirection",
-                    "textColor",
-                    "fillColor",
-                    "strokeEnabled",
-                    "strokeColor",
-                    "strokeWidth",
-                    "lineSpacing",
-                    "inlineAlign",
-                    "blockAlign",
-                    "fontSize",
-                )
+                propagation_order = [field for field in BUBBLE_STYLE_FIELDS if field in propagation]
                 for document in documents.values():
                     payload = dict(document["payload"])  # type: ignore[arg-type]
                     requested = set(propagated_targets)
                     for field in propagation_order:
-                        if field not in propagation:
-                            continue
                         if field == "fontFamily":
                             document["fontId"] = default_font_id
                         elif field == "layoutDirection":
                             value = current_style[field]
                             payload["textDirection"] = (
-                                payload["autoTextDirection"]
+                                automatic_text_direction(payload)
                                 if value == "auto"
                                 else value
                             )
                         elif field in {"textColor", "fillColor"}:
-                            if bool(current_style["useAutoTextColor"]):
-                                automatic_field = "autoFgColor" if field == "textColor" else "autoBgColor"
-                                automatic = payload[automatic_field]
-                                if automatic is not None:
-                                    payload[field] = rgb_to_hex(automatic)
-                                else:
-                                    requested.discard(field)
+                            color = resolve_bubble_color(payload, current_style, field)
+                            if color is None:
+                                requested.discard(field)
                             else:
-                                payload[field] = current_style[field]
+                                payload[field] = color
                         elif field == "fontSize" and current_style["autoFontSize"]:
                             if payload["translatedText"].strip():
                                 auto_fit_ids.append(document["bubbleId"])

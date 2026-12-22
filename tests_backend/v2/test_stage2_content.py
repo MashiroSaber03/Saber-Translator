@@ -12,7 +12,7 @@ from sqlalchemy import insert, select, update
 
 from src.backend_v2.api.app import ApiSettings, create_api_app
 from src.backend_v2.content.image_import import ImageImportService, ImportSafetyLimits
-from src.backend_v2.content.page_style import resolve_new_page_style, rgb_to_hex
+from src.backend_v2.content.page_style import apply_automatic_colors, resolve_new_page_style, rgb_to_hex
 from src.backend_v2.content.repository import (
     ContentConflict,
     ContentLocked,
@@ -2471,8 +2471,32 @@ def test_page_document_command_is_idempotent_and_propagates_style(
         )
 
 
+@pytest.mark.parametrize(
+    "sample, enabled, width, manual, expected",
+    [
+        ([251, 252, 253], True, 3, "#223344", "#223344"),
+        ([251, 252, 253], False, 3, "#223344", "#FBFCFD"),
+        ([251, 252, 253], True, 0, "#223344", "#FBFCFD"),
+        ([251, 252, 253], True, 3, "#EEEEEE", "#FBFCFD"),
+        ([255, 245, 25], True, 3, "#223344", "#FFF519"),
+        (None, True, 3, "#223344", "#775533"),
+    ],
+)
+def test_auto_color_preserves_samples_and_the_selected_outline(
+    sample, enabled, width, manual, expected,
+) -> None:
+    payload = _bubble_fields(
+        textColor="#775533", autoFgColor=sample, autoBgColor=[10, 11, 12],
+        strokeColor="#FFFFFF", strokeEnabled=enabled, strokeWidth=width,
+    )
+    original = dict(payload)
+    apply_automatic_colors(payload, {"useAutoTextColor": True, "textColor": manual})
+    assert payload == {**original, "textColor": expected, "fillColor": "#0A0B0C"}
+
+
+@pytest.mark.parametrize("stroke, expected", [("#FFFFFF", "#010203"), ("#000000", "#FFCC99")])
 def test_document_mutation_materializes_auto_style_before_render_projection(
-    content_platform,
+    content_platform, stroke, expected,
 ) -> None:
     _root, engine, repository, storage, importer, _book, chapter = (
         content_platform
@@ -2496,6 +2520,7 @@ def test_document_mutation_materializes_auto_style_before_render_projection(
                 "fields": _bubble_fields(
                     translatedText="自动样式",
                     coords=[0, 0, 120, 80],
+                    strokeColor="#FFFFFF",
                     autoFgColor=[1, 2, 3],
                     autoBgColor=[10, 11, 12],
                 ),
@@ -2506,18 +2531,26 @@ def test_document_mutation_materializes_auto_style_before_render_projection(
             "autoFontSize": True,
             "layoutDirection": "auto",
             "useAutoTextColor": True,
+            "textColor": "#FFCC99",
+            "strokeEnabled": True,
+            "strokeWidth": 2,
+            "strokeColor": stroke,
         },
         propagate_style_fields=[
             "fontSize",
             "layoutDirection",
             "textColor",
             "fillColor",
+            "strokeColor",
+            "strokeWidth",
+            "strokeEnabled",
         ],
     )
     document = document["document"]
     persisted_payload = document["bubbles"][0]["payload"]
     assert persisted_payload["textDirection"] == "horizontal"
-    assert persisted_payload["textColor"] == "#010203"
+    assert persisted_payload["strokeColor"].upper() == stroke
+    assert persisted_payload["textColor"].upper() == expected
     assert persisted_payload["fillColor"] == "#0A0B0C"
     assert persisted_payload["fontSize"] > 12
 
@@ -2530,7 +2563,7 @@ def test_document_mutation_materializes_auto_style_before_render_projection(
 
     _bubble_id, persisted, render_payload = projected[0]
     assert persisted["textDirection"] == "horizontal"
-    assert persisted["textColor"] == "#010203"
+    assert persisted["textColor"].upper() == expected
     assert persisted["fillColor"] == "#0A0B0C"
     assert persisted["fontSize"] == persisted_payload["fontSize"]
     assert render_payload["fontFamily"]

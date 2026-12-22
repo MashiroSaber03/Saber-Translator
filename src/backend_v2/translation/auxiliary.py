@@ -13,7 +13,9 @@ from src.backend_v2.storage.assets import AssetStorageService
 
 from src.backend_v2.serialization import canonical_json
 from src.backend_v2.content.page_style import (
-    rgb_to_hex,
+    BUBBLE_STYLE_FIELDS,
+    automatic_text_direction,
+    resolve_bubble_color,
     validate_page_style,
 )
 from src.backend_v2.jobs.repository import (
@@ -39,21 +41,7 @@ from src.shared.user_logging import log_result
 from src.core.config_models import validate_bubble_payload
 
 
-STYLE_FIELDS = frozenset(
-    {
-        "fontSize",
-        "fontFamily",
-        "layoutDirection",
-        "lineSpacing",
-        "inlineAlign",
-        "blockAlign",
-        "textColor",
-        "fillColor",
-        "strokeEnabled",
-        "strokeColor",
-        "strokeWidth",
-    }
-)
+STYLE_FIELDS = frozenset(BUBBLE_STYLE_FIELDS)
 RENDER_STYLE_FIELDS = STYLE_FIELDS - {"fillColor"}
 TEXT_IMPORT_FIELDS = {
     "original_text": "originalText",
@@ -1043,6 +1031,7 @@ class StyleApplyWorkerService:
         )
         render_changed = False
         has_drawable_text = False
+        propagation_order = [field for field in BUBBLE_STYLE_FIELDS if field in selected]
         for row in bubble_rows:
             bubble_id = str(row["id"])
             payload = _load_current_bubble_payload(
@@ -1053,30 +1042,26 @@ class StyleApplyWorkerService:
             updated = dict(payload)
             requested = native_fields[bubble_id] = set()
             has_character_styles = payload.get("richText") is not None
-            for field in selected:
+            for field in propagation_order:
                 if field == "fontFamily":
                     requested.add("fontId")
                     render_changed |= has_character_styles or row["font_id"] != default_font_id
                     continue
-                target = "textDirection" if field == "layoutDirection" else field
+                target = BUBBLE_STYLE_FIELDS[field]
                 value = frozen.get(field)
                 if field == "layoutDirection":
-                    updated[target] = updated["autoTextDirection"] if value == "auto" else value
+                    updated[target] = automatic_text_direction(updated) if value == "auto" else value
                 elif (
                     field == "fontSize"
                     and bool(frozen.get("autoFontSize", False))
                 ):
                     # The render step recalculates the concrete size.
                     render_changed |= bool(_bubble_text(updated, "translatedText").strip())
-                elif (
-                    field in {"textColor", "fillColor"}
-                    and bool(frozen.get("useAutoTextColor", False))
-                ):
-                    automatic_field = "autoFgColor" if field == "textColor" else "autoBgColor"
-                    automatic = updated.get(automatic_field)
-                    if automatic is None:
+                elif field in {"textColor", "fillColor"}:
+                    color = resolve_bubble_color(updated, new_defaults, field)
+                    if color is None:
                         continue
-                    updated[target] = rgb_to_hex(automatic)
+                    updated[target] = color
                 else:
                     updated[target] = value
                 if field in RENDER_STYLE_FIELDS:

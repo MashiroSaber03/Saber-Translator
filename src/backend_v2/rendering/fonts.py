@@ -3,15 +3,19 @@
 from __future__ import annotations
 
 import json
+import math
+from collections.abc import Callable, Mapping
 from functools import lru_cache
 from pathlib import Path
-from collections.abc import Mapping
+from statistics import median
 
+from PIL import Image
 from sqlalchemy import or_, select
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.content.page_style import (
-    rgb_to_hex,
+    apply_automatic_colors,
+    automatic_text_direction,
     validate_page_style,
 )
 from src.backend_v2.storage.assets import AssetStorageService
@@ -19,6 +23,7 @@ from src.backend_v2.storage.font_files import font_paths, prepare_font_directory
 from src.backend_v2.storage.defaults import DEFAULT_FONT_ID
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.storage.schema import bubbles, fonts, pages
+from src.core.bubble_geometry import rotated_box_polygon
 from src.core.config_models import validate_bubble_payload
 
 
@@ -130,6 +135,111 @@ def resolve_font_paths(connection: Connection, storage: AssetStorageService,
     return result
 
 
+def _source_line_size(payload: dict) -> float | None:
+    """Estimate the original type scale before box expansion, in either orientation."""
+    sizes = []
+    for line in payload["textlines"]:
+        a, b, c, d = line["polygon"]
+        # Average opposite sides so rotation and mildly skewed detections are harmless.
+        size = min(math.dist(a, b) + math.dist(c, d), math.dist(a, d) + math.dist(b, c)) / 2
+        if size >= 1:
+            sizes.append(size)
+    return median(sizes) if sizes else None
+
+
+def widen_translated_columns(payloads: list[dict], open_source: Callable[[], Image.Image]) -> None:
+    """Give a horizontal sentence room inside a narrow vertical balloon.
+
+    Keep the original detection and source region. Only widen the editable
+    frame once, symmetrically, into clear space on both sides of the lettering.
+    """
+    columns = []
+    for p in payloads:
+        left, top, right, bottom = p["coords"]
+        if (p["textlines"] and not p["rotationAngle"]
+                and p["autoTextDirection"] == "vertical" and bottom - top >= 2 * (right - left)
+                and p.get("sourceRegion") and p["sourceRegion"]["coords"] == p["coords"]
+                and automatic_text_direction(p) == "horizontal"):
+            size = _source_line_size(p)
+            if size is not None:
+                columns.append((p, size))
+    if not columns:
+        return
+
+    import numpy as np
+
+    bounds = []
+    for p in payloads:
+        xs, ys = zip(*rotated_box_polygon(p["coords"], p["rotationAngle"]))
+        bounds.append((p, min(xs), min(ys), max(xs), max(ys)))
+
+    with open_source() as source:
+        for p, size in columns:
+            left, top, right, bottom = p["coords"]
+            width = right - left
+            margin = max(1, round(size / 4))
+            limit = min((bottom - top - width) // 2, round(2 * size))
+            # Divide a shared gap at its midpoint, independent of reading order.
+            for other, x, y, end, base in bounds:
+                if p is not other and y < bottom and base > top:
+                    limit = min(limit, max(x - right, left - end) // 2)
+            side = min(left, source.width - right, limit + margin)
+            if side <= margin:
+                continue
+            with source.crop((left - side, top, right + side, bottom)) as crop:
+                gray = np.asarray(crop.convert("L"))
+            # Scan from the type outwards. Ignore the immediate antialiased
+            # edge but leave a quarter-column clearance to the nearest border.
+            bands = np.vstack((gray[:, :side][:, ::-1], gray[:, -side:]))
+            paper = np.median(gray)
+            blocked = (bands.min(0) < paper - 32) | (bands.max(0) > paper + 32)
+            blocked[:margin // 2] = False
+            room = int(np.logical_and.accumulate(~blocked).sum()) - margin
+            if room >= margin:
+                p["coords"] = [left - room, top, right + room, bottom]
+
+
+def automatic_font_limits(payloads: Mapping[str, dict]) -> dict[str, int]:
+    """Use the same limits for translation and reapplying the page style."""
+    measures = {}
+    for index, payload in payloads.items():
+        text = payload["translatedText"].strip()
+        if not text:
+            continue
+        line = _source_line_size(payload)
+        if line is not None:
+            x1, y1, x2, y2 = payload["coords"]
+            capacity = math.sqrt((x2 - x1) * (y2 - y1) / len(text))
+            measures[index] = (line, capacity)
+
+    # Share an upper bound across similar lettering, without letting titles
+    # dominate dialogue or a single short translation swell to fill its box.
+    limits = {}
+    for index, (line, _) in measures.items():
+        peers = [
+            j for j, (other, _) in measures.items()
+            if max(line, other) <= 1.15 * min(line, other)
+            and payloads[j]["textDirection"] == payloads[index]["textDirection"]
+        ]
+        scale = median(measures[j][0] for j in peers)
+        available = median(measures[j][1] for j in peers)
+        limits[index] = round(min(1.6 * scale, max(1.25 * scale, 0.85 * available)))
+    return limits
+
+
+def _auto_font_sizes(payloads: list[dict], *, fonts: list[dict]) -> dict[int, int]:
+    from src.backend_v2.editing.native import NativeEditor
+
+    if not any(p["translatedText"].strip() for p in payloads):
+        return {}
+    limits = automatic_font_limits({str(i): p for i, p in enumerate(payloads)})
+
+    # These are search limits only. The native engine fits the actual font,
+    # spacing and line breaks, using the existing maximum for unmeasured boxes.
+    fits = NativeEditor.fit_payloads(payloads, fonts=fonts, size_limits=limits)
+    return {int(index): size for index, size in fits.items()}
+
+
 def materialize_render_payloads(
     connection: Connection,
     storage: AssetStorageService,
@@ -186,21 +296,8 @@ def materialize_render_payloads(
             "layoutDirection" in initialize_auto_fields
             and style_defaults["layoutDirection"] == "auto"
         ):
-            persisted["textDirection"] = persisted["autoTextDirection"]
-        if (
-            initialize_auto_fields.intersection({"textColor", "fillColor"})
-            and style_defaults["useAutoTextColor"]
-        ):
-            if (
-                "textColor" in initialize_auto_fields
-                and persisted["autoFgColor"] is not None
-            ):
-                persisted["textColor"] = rgb_to_hex(persisted["autoFgColor"])
-            if (
-                "fillColor" in initialize_auto_fields
-                and persisted["autoBgColor"] is not None
-            ):
-                persisted["fillColor"] = rgb_to_hex(persisted["autoBgColor"])
+            persisted["textDirection"] = automatic_text_direction(persisted)
+        apply_automatic_colors(persisted, style_defaults, initialize_auto_fields)
         persisted = validate_bubble_payload(persisted, render=False)
         render_payload = validate_bubble_payload(
             {**persisted, "fontFamily": paths_by_id[font_id]},
@@ -208,11 +305,10 @@ def materialize_render_payloads(
         )
         result.append((str(row["id"]), persisted, render_payload))
     if result and "fontSize" in initialize_auto_fields and style_defaults["autoFontSize"]:
-        from src.backend_v2.editing.native import NativeEditor
-
-        fitted = NativeEditor.fit_payloads([render for _, _, render in result], fonts=editor_font_files(connection, storage))
-        for index, (_, persisted, render) in enumerate(result):
-            size = fitted.get(str(index))
-            if size is not None:
-                persisted["fontSize"] = render["fontSize"] = size
+        fitted = _auto_font_sizes(
+            [render for _, _, render in result], fonts=editor_font_files(connection, storage),
+        )
+        for index, size in fitted.items():
+            _, persisted, render = result[index]
+            persisted["fontSize"] = render["fontSize"] = size
     return result
