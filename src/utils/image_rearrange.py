@@ -99,8 +99,18 @@ def square_pad_resize(
     return img, down_scale_ratio, pad_h, pad_w
 
 
+def single_image_limit(
+    short_side: int,
+    tgt_size: int,
+    downscale_threshold: float = REARRANGE_DOWNSCALE_RATIO_THRESHOLD,
+    aspect_threshold: float = REARRANGE_ASPECT_RATIO_THRESHOLD,
+) -> float:
+    """无需分片时允许的最大长边。"""
+    return max(tgt_size * downscale_threshold, short_side * aspect_threshold)
+
+
 def check_needs_rearrange(
-    img: np.ndarray,
+    size: tuple[int, int],
     tgt_size: int = DEFAULT_TARGET_SIZE,
     downscale_threshold: float = REARRANGE_DOWNSCALE_RATIO_THRESHOLD,
     aspect_threshold: float = REARRANGE_ASPECT_RATIO_THRESHOLD
@@ -109,7 +119,7 @@ def check_needs_rearrange(
     检查图像是否需要重排处理
     
     Args:
-        img: 输入图像
+        size: 原图宽度和高度，无需解码像素
         tgt_size: 目标尺寸
         downscale_threshold: 缩放比阈值
         aspect_threshold: 长宽比阈值
@@ -118,13 +128,8 @@ def check_needs_rearrange(
         needs_rearrange: 是否需要重排
         transpose: 是否需要转置（横向长图）
     """
-    if (
-        not isinstance(img, np.ndarray)
-        or img.ndim != 3
-        or img.shape[2] != 3
-        or img.size == 0
-    ):
-        raise ValueError("长图检测输入必须是非空三通道图像")
+    if min(size) <= 0:
+        raise ValueError("长图检测输入尺寸必须为正数")
     if isinstance(tgt_size, bool) or not isinstance(tgt_size, int) or tgt_size <= 0:
         raise ValueError("长图检测目标尺寸必须是正整数")
     for label, value in (
@@ -138,25 +143,8 @@ def check_needs_rearrange(
             or value <= 0
         ):
             raise ValueError(f"长图检测{label}阈值必须是正数")
-    h, w = img.shape[:2]
-    
-    transpose = False
-    if h < w:
-        transpose = True
-        h, w = w, h
-    
-    asp_ratio = h / w if w > 0 else 0
-    down_scale_ratio = h / tgt_size if tgt_size > 0 else 0
-    
-    needs_rearrange = down_scale_ratio > downscale_threshold and asp_ratio > aspect_threshold
-    
-    if needs_rearrange:
-        logger.debug(
-            f"图像需要重排处理: 尺寸=({img.shape[1]}x{img.shape[0]}), "
-            f"缩放比={down_scale_ratio:.2f}, 长宽比={asp_ratio:.2f}, 转置={transpose}"
-        )
-    
-    return needs_rearrange, transpose
+    short, long = sorted(size)
+    return long > single_image_limit(short, tgt_size, downscale_threshold, aspect_threshold), size[0] > size[1]
 
 
 def slice_image_for_detection(
@@ -175,7 +163,7 @@ def slice_image_for_detection(
         patches: 切片列表，每个切片已经过 pad 和 resize
         context: 重排上下文
     """
-    needs_rearrange, transpose = check_needs_rearrange(img, tgt_size)
+    needs_rearrange, transpose = check_needs_rearrange((img.shape[1], img.shape[0]), tgt_size)
     
     if not needs_rearrange:
         return [], RearrangeContext(
@@ -301,6 +289,22 @@ def transform_textlines_to_original(
     return transformed
 
 
+def merge_lines_from_patches(patches: list[list[TextLine]]) -> list[TextLine]:
+    """重叠带内只保留更完整的行，不丢弃仅在一侧识别出的行。"""
+    lines = [(index, line) for index, patch in enumerate(patches) for line in patch if line.area > 16]
+    kept = []
+    for index, line in sorted(lines, key=lambda item: (item[1].area, item[1].confidence), reverse=True):
+        if any(
+            abs(index - other_index) == 1
+            and line.polygon.intersects(other.polygon)
+            and line.polygon.intersection(other.polygon).area >= 0.75 * line.area
+            for other_index, other in kept
+        ):
+            continue
+        kept.append((index, line))
+    return [line for _, line in kept]
+
+
 def merge_masks_from_patches(
     masks: list[np.ndarray | None],
     context: RearrangeContext
@@ -332,8 +336,7 @@ def merge_masks_from_patches(
         canvas_h = context.original_height
         canvas_w = context.original_width
     
-    canvas = np.zeros((canvas_h, canvas_w), dtype=np.float32)
-    canvas_count = np.zeros((canvas_h, canvas_w), dtype=np.float32)
+    canvas = np.zeros((canvas_h, canvas_w), dtype=np.uint8)
     
     for i, mask in enumerate(masks):
         if mask is None:
@@ -390,21 +393,8 @@ def merge_masks_from_patches(
             interpolation=cv2.INTER_LINEAR,
         )
         
-        # 放到画布上
-        top = patch_info.top
-        bottom = min(top + mask_final.shape[0], canvas_h)
-        actual_h = bottom - top
-        actual_w = min(mask_final.shape[1], canvas_w)
-        
-        canvas[top:bottom, :actual_w] += mask_final[:actual_h, :actual_w]
-        canvas_count[top:bottom, :actual_w] += 1
-    
-    # 平均重叠区域
-    canvas_count = np.maximum(canvas_count, 1)
-    canvas = canvas / canvas_count
-    
-    # 如果转置过，转回原始方向
-    if context.transpose:
-        canvas = canvas.T
-    
-    return np.clip(canvas, 0, 255).astype(np.uint8)
+        # 一侧切片边缘漏检不应把另一侧的有效笔画平均到二值化阈值以下。
+        target = canvas[patch_info.top:patch_info.bottom]
+        np.maximum(target, mask_final.astype(np.uint8, copy=False), out=target)
+
+    return canvas.T if context.transpose else canvas

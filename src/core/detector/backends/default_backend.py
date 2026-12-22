@@ -7,7 +7,7 @@ Default (DBNet ResNet34) 后端
 import logging
 import math
 import os
-from typing import List, Tuple, Optional
+from typing import List, Tuple
 
 import cv2
 import numpy as np
@@ -16,6 +16,7 @@ import einops
 
 from ..base import BaseTextDetector
 from ..data_types import TextLine
+from ..postprocess import TITLE_FRACTION
 from src.shared.model_catalog import model_directory
 from src.shared.user_logging import user_log
 
@@ -26,6 +27,56 @@ DEFAULT_MODEL_NAME = 'detect-20241225.ckpt'
 DEFAULT_DETECT_SIZE = 1536
 DEFAULT_TEXT_THRESHOLD = 0.5
 DEFAULT_UNCLIP_RATIO = 2.2
+TITLE_DETECT_SIZE = 320
+
+
+def _supplement_titles(lines: list[TextLine], mask: np.ndarray,
+                       candidates: list[TextLine], title_mask: np.ndarray) -> list[TextLine]:
+    """大字用两种尺度的笔迹互补，只在原行框确有缺口时调整框。"""
+    added, confirmed = [], []
+    long_side = max(mask.shape)
+    for candidate in candidates:
+        if candidate.font_size < long_side * TITLE_FRACTION or candidate.confidence < 0.55:
+            continue
+        area = candidate.area
+        overlaps = [candidate.polygon.intersection(line.polygon).area for line in lines]
+        # 粗尺度容易把插画、刊名和旁边的小字一起圈住。主尺度应能找到同量级的字。
+        if not any(hit > 0 and line.font_size * 2 >= candidate.font_size for hit, line in zip(overlaps, lines)):
+            continue
+        missing = sum(overlaps) < area * 0.85
+        if missing and candidate.font_size < long_side / 10:
+            fragments = sum(hit > line.area * 0.6 for hit, line in zip(overlaps, lines))
+            if fragments < 2:
+                continue
+        x, y, w, h = cv2.boundingRect(candidate.pts)
+        region = mask[y:y+h, x:x+w]
+        inside = np.zeros_like(region)
+        cv2.fillConvexPoly(inside, candidate.pts - [x, y], 1)
+        if np.count_nonzero((region >= 128) & (inside > 0)) < 0.1 * area:
+            continue
+        confirmed.append(candidate.pts)
+        if missing:
+            added.append(candidate)
+    if confirmed:
+        # 粗尺度的行框也可能截断字。用两次检测共同支持的连通笔迹补齐边缘，
+        # 不把低分辨率分割中的其他物体或相邻小字并入标题。
+        support = np.zeros_like(mask)
+        for points in confirmed:
+            cv2.fillConvexPoly(support, points, 1)
+        count, labels, stats, _ = cv2.connectedComponentsWithStats(np.uint8(title_mask >= 128))
+        area = stats[:, cv2.CC_STAT_AREA]
+        covered = np.bincount(labels[support > 0], minlength=count)
+        marked = np.bincount(labels[mask >= 128], minlength=count)
+        connected = (covered * 2 >= area) & (marked >= area * 0.1)
+        connected[0] = False
+        np.maximum(mask, title_mask, out=mask, where=connected[labels] | (support > 0))
+    if not added:
+        return lines
+    # 同一个大字可能曾被切成几段，或横跨多个补出的行。
+    return [
+        line for line in lines
+        if sum(title.polygon.intersection(line.polygon).area for title in added) < 0.6 * line.area
+    ] + added
 
 
 class DefaultBackend(BaseTextDetector):
@@ -111,56 +162,31 @@ class DefaultBackend(BaseTextDetector):
         logger.debug(f"Default 检测器初始化完成 - 设备: {self.device}")
         user_log("system", f"DBNet 文本检测模型已加载｜设备 {self.device.upper()}")
     
-    def _preprocess_image(self, image: np.ndarray) -> Tuple[np.ndarray, float, int, int]:
-        """
-        预处理图像
-        
-        Args:
-            image: BGR 格式图像
-            
-        Returns:
-            img_resized: 缩放后的图像
-            ratio: 缩放比例
-            pad_w: 宽度填充
-            pad_h: 高度填充
-        """
-        from src.interfaces.default.imgproc import resize_aspect_ratio
-        
-        # 双边滤波降噪 (与原实现一致)
-        image_filtered = cv2.bilateralFilter(image, 17, 80, 80)
-        
-        img_resized, ratio, pad_w, pad_h = resize_aspect_ratio(
-            image_filtered,
-            self.detect_size,
-        )
-        return img_resized, ratio, pad_w, pad_h
-    
     @torch.no_grad()
-    def _detect_raw(
-        self,
-        image: np.ndarray,
-    ) -> Tuple[List[TextLine], Optional[np.ndarray]]:
-        """
-        执行原始检测
-        
-        Args:
-            image: OpenCV BGR 格式图像
-            
-        Returns:
-            Tuple[List[TextLine], Optional[np.ndarray]]:
-                - 文本行列表 (四边形)
-                - 文本掩码
-        """
+    def _detect_raw(self, image: np.ndarray) -> Tuple[List[TextLine], np.ndarray]:
         if self.model is None:
             raise RuntimeError("模型未加载")
-        
+
+        lines, mask = self._detect_scale(image, self.detect_size)
+        # 只在已出现大字的图上补查。缩到普通对白的尺度，用反色找漏掉的彩色、反白标题。
+        long_side = max(image.shape[:2])
+        if min(long_side, self.detect_size) > TITLE_DETECT_SIZE and any(
+            line.font_size >= long_side * TITLE_FRACTION for line in lines
+        ):
+            titles, title_mask = self._detect_scale(image, TITLE_DETECT_SIZE, invert=True)
+            lines = _supplement_titles(lines, mask, titles, title_mask)
+        return lines, mask
+
+    def _detect_scale(self, image: np.ndarray, size: int, *, invert: bool = False):
+        from src.interfaces.default.imgproc import resize_aspect_ratio
+
         im_h, im_w = image.shape[:2]
-        
-        # 预处理
-        img_resized, ratio, pad_w, pad_h = self._preprocess_image(image)
+        resized, ratio, pad_w, pad_h = resize_aspect_ratio(image, size)
+        # 在网络输入分辨率去噪，避免对高分辨率原图做大核双边滤波。
+        img_resized = 255 - resized if invert else cv2.bilateralFilter(resized, 9, 60, 60)
         img_resized_h, img_resized_w = img_resized.shape[:2]
         ratio_h = ratio_w = 1 / ratio
-        
+
         # 转换为 tensor: (H, W, C) -> (1, C, H, W), 归一化到 [-1, 1]
         batch = einops.rearrange(
             img_resized.astype(np.float32) / 127.5 - 1.0,
@@ -193,7 +219,7 @@ class DefaultBackend(BaseTextDetector):
             
             # 调整坐标到原图尺寸
             polys *= (ratio_w, ratio_h)
-            polys = polys.astype(np.int32)
+            polys = np.clip(polys, (0, 0), (im_w, im_h)).astype(np.int32)
             
             # 转换为 TextLine 对象
             for pts, score in zip(polys, valid_scores):

@@ -6,29 +6,30 @@
 
 import logging
 import math
-import numpy as np
 from typing import List, Tuple, Dict, Any
 from PIL import Image
-from collections import Counter
 
 from src.shared import constants
+from src.core.bubble_geometry import rotated_box_polygon
 from src.core.detector import DETECTOR_DEFAULT, detect
+from src.core.detector.base import as_bgr
+from src.core.detector.postprocess import complete_text_regions
 from src.core.detector.refinement import apply_saber_yolo_refinement
+from src.core.detector.smart_sort import sort_blocks_by_reading_order
+from src.utils.image_rearrange import single_image_limit
 
 logger = logging.getLogger("CoreDetection")
 
-
-
-
-# ========== 主要检测接口 ==========
 
 def _filter_small_text_blocks(
     blocks,
     image_width: int,
     image_height: int,
     min_text_block_area_percent: float = 0,
+    *,
+    raw_lines=(),
 ):
-    """按最终文本框面积占原图面积的百分比过滤极小文本框。"""
+    """按页面面积过滤极小文本框，避免长条漫画按拼接长度线性放大门槛。"""
     if (
         isinstance(min_text_block_area_percent, bool)
         or not isinstance(min_text_block_area_percent, (int, float))
@@ -42,26 +43,29 @@ def _filter_small_text_blocks(
     if threshold <= 0 or image_width <= 0 or image_height <= 0:
         return list(blocks)
 
-    image_area = float(image_width * image_height)
-    min_area = image_area * threshold / 100.0
-    filtered_blocks = []
+    short, long = sorted((image_width, image_height))
+    unit = short * threshold / 100.0
+    tile = constants.LARGE_IMAGE_TARGET_SIZE
+    limit = single_image_limit(short, tile)
+    if not constants.LARGE_IMAGE_ENABLED or long <= limit:
+        return [block for block in blocks if block.area >= unit * long]
 
-    for block in blocks:
-        x1, y1, x2, y2 = block.xyxy
-        area = max(0, x2 - x1) * max(0, y2 - y1)
-        if area >= min_area:
-            filtered_blocks.append(block)
+    # 短对白按分片判断。补检框的边缘常与原行不同，只要求框内确有主检测行，
+    # 防止仅靠辅助框把窗格、衣纹等碎片补回来。
+    primary = {line.xyxy for line in raw_lines}
 
-    removed_count = len(blocks) - len(filtered_blocks)
-    if removed_count > 0:
-        logger.debug(
-            "已按面积阈值过滤 %s 个极小文本框 (阈值: %s%%, 保留: %s)",
-            removed_count,
-            threshold,
-            len(filtered_blocks),
+    def confirmed(line):
+        return line.confidence >= 0.75 and (
+            line.xyxy in primary or any(line.polygon.covers(raw.polygon.centroid) for raw in raw_lines)
         )
 
-    return filtered_blocks
+    min_area = unit * math.sqrt(long * limit)
+    return [
+        block for block in blocks
+        if block.area >= min_area
+        or (block.area >= unit * tile and any(confirmed(line) for line in block.lines))
+    ]
+
 
 def _detect_with_optional_saber_refinement(
     image_pil: Image.Image,
@@ -73,29 +77,44 @@ def _detect_with_optional_saber_refinement(
     aux_yolo_overlap_threshold: float = None,
     enable_saber_yolo_refine: bool = None,
     saber_yolo_refine_overlap_threshold: float = None,
+    min_text_block_area_percent: float = 0,
 ):
+    image = as_bgr(image_pil)
     detection_result = detect(
-        image_pil,
+        image,
         detector_type=detector_type,
+        sort_method="none",
         merge_lines=merge_lines,
         edge_ratio_threshold=edge_ratio_threshold,
         enable_aux_yolo_detection=enable_aux_yolo_detection,
         aux_yolo_conf_threshold=aux_yolo_conf_threshold,
         aux_yolo_overlap_threshold=aux_yolo_overlap_threshold,
     )
-    return apply_saber_yolo_refinement(
-        image_pil,
+    # 先排除无效碎片，避免它们阻止完整文字框补检。二次分框的新结果也遵守同一阈值。
+    def filter_blocks(result):
+        result.blocks = _filter_small_text_blocks(
+            result.blocks, image_pil.width, image_pil.height, min_text_block_area_percent,
+            raw_lines=result.raw_lines,
+        )
+
+    primary = detection_result.blocks
+    filter_blocks(detection_result)
+    refined = apply_saber_yolo_refinement(
+        image,
         detection_result,
         detector_type=detector_type,
         enabled=enable_saber_yolo_refine,
         reference_overlap_threshold=saber_yolo_refine_overlap_threshold,
     )
+    # 只对最终分组做一次分镜排序。二阶段有变化时已排过序，否则沿用
+    # 主检测的完整分组判断版面，避免小框过滤改变相邻对白的先后。
+    if refined is detection_result:
+        if len(refined.blocks) < 2:
+            return refined
+        refined.blocks = sort_blocks_by_reading_order(primary, img=image)
+    filter_blocks(refined)
+    return refined
 
-
-
-
-
-# ========== 坐标处理函数 ==========
 
 def expand_coordinates(
     coords: List[Tuple[int, int, int, int]],
@@ -151,70 +170,6 @@ def expand_coordinates(
     return expanded
 
 
-# ========== 自动排版相关函数 ==========
-
-def angle_to_direction(angle_degrees: float) -> str:
-    """根据文本行的角度判断排版方向"""
-    angle = angle_degrees % 180
-    if angle > 90:
-        angle = angle - 180
-    
-    if abs(angle) <= 45:
-        return 'h'
-    else:
-        return 'v'
-
-
-def calculate_polygon_angle(polygon: List[List[int]]) -> float:
-    """计算四边形文本框的旋转角度（基于长边方向）"""
-    if len(polygon) != 4:
-        return 0.0
-    
-    pts = np.array(polygon, dtype=np.float32)
-    
-    edge_lengths = []
-    for i in range(4):
-        p1 = pts[i]
-        p2 = pts[(i + 1) % 4]
-        length = np.linalg.norm(p2 - p1)
-        edge_lengths.append((length, p1, p2))
-    
-    edge_lengths.sort(key=lambda x: x[0], reverse=True)
-    _, p1, p2 = edge_lengths[0]
-    
-    dx = p2[0] - p1[0]
-    dy = p2[1] - p1[1]
-    angle_rad = np.arctan2(dy, dx)
-    angle_deg = np.rad2deg(angle_rad)
-    
-    return angle_deg
-
-
-def analyze_direction_from_textlines(textlines: List[Dict[str, Any]]) -> str:
-    """分析一组文本行，通过多数投票判断排版方向"""
-    if not textlines:
-        return 'h'
-    
-    directions = []
-    for line in textlines:
-        if 'direction' in line and line['direction'] in ('h', 'v'):
-            directions.append(line['direction'])
-        elif 'angle' in line:
-            directions.append(angle_to_direction(line['angle']))
-        elif 'polygon' in line:
-            angle = calculate_polygon_angle(line['polygon'])
-            directions.append(angle_to_direction(angle))
-        else:
-            directions.append('h')
-    
-    if not directions:
-        return 'h'
-    
-    counter = Counter(directions)
-    most_common = counter.most_common(1)[0]
-    return most_common[0]
-
-
 def get_bubble_detection_result_with_auto_directions(
     image_pil: Image.Image,
     detector_type: str = None,
@@ -262,32 +217,28 @@ def get_bubble_detection_result_with_auto_directions(
             aux_yolo_overlap_threshold=aux_yolo_overlap_threshold,
             enable_saber_yolo_refine=enable_saber_yolo_refine,
             saber_yolo_refine_overlap_threshold=saber_yolo_refine_overlap_threshold,
-        )
-        detection_result.blocks = _filter_small_text_blocks(
-            detection_result.blocks,
-            image_pil.width,
-            image_pil.height,
             min_text_block_area_percent=min_text_block_area_percent,
         )
         
-        # 保存模型生成的精确文字掩膜
-        result['raw_mask'] = detection_result.mask
-        
         im_w, im_h = image_pil.width, image_pil.height
         
-        for block in detection_result.blocks:
-            x1, y1, x2, y2 = block.xyxy
-            if x1 >= x2 or y1 >= y2:
-                continue
-            
+        blocks = detection_result.blocks
+        if detector_type == DETECTOR_DEFAULT and detection_result.mask is not None:
+            boxes = complete_text_regions(blocks, detection_result.mask, image_pil)
+        else:
+            boxes = [b.xyxy for b in blocks]
+        result['raw_mask'] = detection_result.mask
+        for block, (x1, y1, x2, y2) in zip(blocks, boxes):
             x1 = max(0, int(x1))
             y1 = max(0, int(y1))
             x2 = min(im_w, int(x2))
             y2 = min(im_h, int(y2))
+            if x1 >= x2 or y1 >= y2:
+                continue
             
             result['coords'].append((x1, y1, x2, y2))
             result['angles'].append(float(block.angle))
-            result['polygons'].append(block.polygon)
+            result['polygons'].append(rotated_box_polygon((x1, y1, x2, y2), block.angle))
             
             # 获取文本行信息
             textlines_info = []
@@ -303,14 +254,8 @@ def get_bubble_detection_result_with_auto_directions(
             
             result['textlines_per_bubble'].append(textlines_info)
             
-            # 判断方向
-            if textlines_info:
-                auto_dir = analyze_direction_from_textlines(textlines_info)
-            else:
-                auto_dir = 'v' if block.vertical else 'h'
-            
-            result['auto_directions'].append(auto_dir)
-        
+            result['auto_directions'].append('v' if block.vertical else 'h')
+
         # 应用坐标扩展
         if result['coords']:
             result['coords'] = expand_coordinates(
@@ -323,8 +268,6 @@ def get_bubble_detection_result_with_auto_directions(
                 expand_left,
                 expand_right
             )
-        
-        # 智能排序已在检测器的后处理中完成，这里不再排序
         
         logger.debug(f"检测完成: {len(result['coords'])} 个气泡")
         return result

@@ -8,6 +8,7 @@ import logging
 from threading import Lock
 from typing import Dict, Type, Literal
 
+import numpy as np
 from PIL import Image
 
 from .base import BaseTextDetector
@@ -106,7 +107,7 @@ def reset_detector(detector_type: DetectorType = None):
 
 
 def detect(
-    image: Image.Image,
+    image: Image.Image | np.ndarray,
     detector_type: DetectorType = None,
     merge_lines: bool = None,
     edge_ratio_threshold: float = 0.0,
@@ -121,7 +122,7 @@ def detect(
     统一检测入口函数
     
     Args:
-        image: PIL 图像
+        image: PIL 图像或已转换的 BGR 图像
         detector_type: 检测器类型
         merge_lines: 是否合并文本行（None 时使用检测器默认设置）
         edge_ratio_threshold: 边缘距离比例阈值

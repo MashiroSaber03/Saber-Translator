@@ -21,6 +21,14 @@ from .postprocess import filter_panel_rules, postprocess_blocks
 logger = logging.getLogger("BaseDetector")
 
 
+def as_bgr(image: Image.Image | np.ndarray) -> np.ndarray:
+    """检测器之间共用只读 BGR 页面，PIL 输入仅在入口转换一次。"""
+    if isinstance(image, np.ndarray):
+        return image
+    rgb = np.asarray(image if image.mode == "RGB" else image.convert("RGB"))
+    return cv2.cvtColor(rgb, cv2.COLOR_RGB2BGR)
+
+
 class BaseTextDetector(ABC):
     """
     文本检测器基类
@@ -104,21 +112,9 @@ class BaseTextDetector(ABC):
                 raise ValueError("检测器掩码尺寸必须与输入图像一致")
         return textlines, mask
     
-    def _preprocess(self, image: Image.Image) -> np.ndarray:
-        """
-        预处理：PIL 图像转 OpenCV BGR
-        """
-        converted = image.convert('RGB')
-        try:
-            img_np = np.array(converted)
-        finally:
-            if converted is not image:
-                converted.close()
-        return cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
-    
     def detect(
         self,
-        image: Image.Image,
+        image: Image.Image | np.ndarray,
         merge_lines: bool = None,
         edge_ratio_threshold: float = 0.0,
         sort_method: str = 'smart',  # 排序方法
@@ -137,7 +133,7 @@ class BaseTextDetector(ABC):
         4. 后处理（包括智能排序）
         
         Args:
-            image: PIL 图像
+            image: PIL 图像或已转换的 BGR 图像
             merge_lines: 是否合并文本行（None 时使用检测器默认值 requires_merge）
             edge_ratio_threshold: 边缘距离比例阈值
             sort_method: 排序方法 ('smart', 'area', 'reading', 'none')
@@ -151,8 +147,8 @@ class BaseTextDetector(ABC):
             merge_lines = self.requires_merge
         
         # 1. 预处理
-        img_cv = self._preprocess(image)
-        im_w, im_h = image.width, image.height
+        img_cv = as_bgr(image)
+        im_h, im_w = img_cv.shape[:2]
 
         # 2. 原始检测
         textlines, mask = self._validate_raw_result(

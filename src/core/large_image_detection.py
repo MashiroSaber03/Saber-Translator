@@ -7,19 +7,19 @@
 
 import logging
 
-import cv2
 import numpy as np
 from PIL import Image
 
 from src.core.detector.aux_yolo import maybe_merge_with_aux_yolo
 from src.core.detector.data_types import TextBlock, DetectionResult
-from src.core.detector.base import BaseTextDetector
+from src.core.detector.base import BaseTextDetector, as_bgr
 from src.core.detector.textline_merge import merge_textlines
 from src.core.detector.postprocess import filter_panel_rules, postprocess_blocks
 from src.utils.image_rearrange import (
     check_needs_rearrange,
     slice_image_for_detection,
     transform_textlines_to_original,
+    merge_lines_from_patches,
     merge_masks_from_patches,
     DEFAULT_TARGET_SIZE
 )
@@ -46,7 +46,7 @@ class LargeImageDetectorWrapper:
     
     def detect(
         self,
-        image: Image.Image,
+        image: Image.Image | np.ndarray,
         merge_lines: bool = None,
         edge_ratio_threshold: float = 0.0,
         sort_method: str = 'smart',
@@ -56,21 +56,14 @@ class LargeImageDetectorWrapper:
         aux_yolo_overlap_threshold: float = None,
     ) -> DetectionResult:
         """带自动切割的检测"""
-        converted = image.convert('RGB')
-        try:
-            img_np = np.array(converted)
-        finally:
-            if converted is not image:
-                converted.close()
-        img_cv = cv2.cvtColor(img_np, cv2.COLOR_RGB2BGR)
-        im_w, im_h = image.width, image.height
-        
-        needs_rearrange, _ = check_needs_rearrange(img_cv, self.target_size)
+        img_cv = as_bgr(image)
+        im_h, im_w = img_cv.shape[:2]
+        needs_rearrange, _ = check_needs_rearrange((im_w, im_h), self.target_size)
         
         if not needs_rearrange:
             logger.debug("图像尺寸正常，直接检测")
             return self.detector.detect(
-                image,
+                img_cv,
                 merge_lines=merge_lines,
                 edge_ratio_threshold=edge_ratio_threshold,
                 sort_method=sort_method,
@@ -118,7 +111,7 @@ class LargeImageDetectorWrapper:
             raise RuntimeError("长图切片未生成有效结果")
         
         # 2. 逐切片检测
-        all_textlines = []
+        patch_lines = []
         patch_masks = []
         if enable_aux_yolo_detection is None:
             from src.shared import constants
@@ -145,18 +138,10 @@ class LargeImageDetectorWrapper:
                     overlap_threshold=aux_yolo_overlap_threshold,
                 )
             
-            num_lines = len(patch_textlines) if patch_textlines else 0
-            logger.debug(f"切片 {patch_idx + 1}: 检测到 {num_lines} 个文本行")
-            
-            if patch_textlines:
-                transformed_textlines = transform_textlines_to_original(
-                    patch_textlines, patch_idx, context
-                )
-                all_textlines.extend(transformed_textlines)
-                logger.debug(f"切片 {patch_idx + 1}: 坐标转换后 {len(transformed_textlines)} 个文本行")
-            
+            patch_lines.append(transform_textlines_to_original(patch_textlines, patch_idx, context))
             patch_masks.append(patch_mask)
-        
+
+        all_textlines = merge_lines_from_patches(patch_lines)
         logger.debug(f"切割检测完成: 共检测到 {len(all_textlines)} 个文本行 (来自 {len(patches)} 个切片)")
         
         # 3. 合并掩码
@@ -167,16 +152,8 @@ class LargeImageDetectorWrapper:
             logger.debug("未检测到文本区域")
             return DetectionResult(blocks=[], mask=final_mask, raw_lines=[])
         
-        # 剪裁到图像边界
-        for line in all_textlines:
-            line.clip(im_w, im_h)
-        
-        # 过滤无效文本行
-        valid_textlines = [
-            line for line in all_textlines
-            if line.area > 16 and all(0 <= pt[0] <= im_w and 0 <= pt[1] <= im_h for pt in line.pts)
-        ]
-        valid_textlines = filter_panel_rules(img_cv, valid_textlines)
+        # 还原坐标时已按原图边界裁剪。
+        valid_textlines = filter_panel_rules(img_cv, all_textlines)
         
         logger.debug(f"有效文本行: {len(valid_textlines)} / {len(all_textlines)}")
         

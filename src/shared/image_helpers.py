@@ -12,6 +12,11 @@ from PIL import Image
 VISION_IMAGE_JPEG_QUALITY = 95
 
 
+def as_rgb(image: Image.Image) -> Image.Image:
+    """Return the original RGB image or convert it once, before resampling."""
+    return image if image.mode == "RGB" else image.convert("RGB")
+
+
 def encode_vision_image(
     image: Image.Image,
     *,
@@ -24,7 +29,7 @@ def encode_vision_image(
     if not isinstance(compress, bool):
         raise TypeError("视觉模型图片压缩开关必须是布尔值")
 
-    converted = image.convert("RGB") if compress and image.mode != "RGB" else image
+    converted = as_rgb(image) if compress else image
     try:
         with io.BytesIO() as buffered:
             if compress:
@@ -51,12 +56,7 @@ def image_to_rgb_array(image: Image.Image):
 
     if not isinstance(image, Image.Image):
         raise TypeError("待转换图片必须是 PIL Image")
-    converted = image.convert("RGB")
-    try:
-        return np.array(converted)
-    finally:
-        if converted is not image:
-            converted.close()
+    return np.array(as_rgb(image))
 
 
 def is_panel_rule(image: np.ndarray, coords: tuple[int, int, int, int]) -> bool:
@@ -73,14 +73,16 @@ def is_panel_rule(image: np.ndarray, coords: tuple[int, int, int, int]) -> bool:
     # bounded marks such as dashes. This also reveals an edge at the crop boundary.
     if x1 < 2 or x2 + 2 > image.shape[1] or y1 < 0 or y2 > image.shape[0]:
         return False
-    strip = image[max(0, y1 - 1):y2 + 1, x1 - 2:x2 + 2].astype(np.int16)
-    contrast = 24
-    if np.abs(np.diff(np.median(strip, axis=1), axis=0)).max(initial=0) < contrast:
-        return False
+    import cv2
 
-    # A text stroke anywhere on the border interrupts the repeated cross-section.
+    # A repeated string of punctuation can end in a gap wider than two pixels.
+    # Check a full period beyond its ends when the page allows it.
     max_period = min(2 * thickness, length // 8)
-    return any(
-        np.all(np.abs(strip[:, shift:] - strip[:, :-shift]) < contrast)
-        for shift in range(1, max_period + 1)
-    )
+    strip = np.ascontiguousarray(image[max(0, y1 - 1):y2 + 1, max(0, x1 - max_period):x2 + max_period])
+    contrast = 24
+    # Compare the largest change in any channel without a difference image per
+    # shift. Only a periodic strip needs the more expensive contrast check.
+    for shift in range(1, max_period + 1):
+        if cv2.norm(strip[:, shift:], strip[:, :-shift], cv2.NORM_INF) < contrast:
+            return bool(np.abs(np.diff(np.median(strip, axis=1), axis=0)).max(initial=0) >= contrast)
+    return False

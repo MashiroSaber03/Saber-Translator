@@ -9,8 +9,9 @@ import math
 from typing import List, Optional, Tuple
 from functools import cached_property
 import numpy as np
-import cv2
 from shapely.geometry import Polygon, MultiPoint
+
+from src.core.bubble_geometry import rotated_box_polygon
 
 
 @dataclass
@@ -157,15 +158,11 @@ class TextLine:
     @cached_property
     def angle(self) -> float:
         """旋转角度（弧度）"""
-        [l1a, l1b, l2a, l2b] = [a.astype(np.float32) for a in self.structure]
-        v1 = l1b - l1a
-        e2 = np.array([1, 0])
-        norm = np.linalg.norm(v1)
-        if norm == 0:
+        top, bottom, _, _ = self.structure
+        dx, dy = bottom - top
+        if not dx and not dy:
             return 0.0
-        unit_vector = v1 / norm
-        cos_angle = np.dot(unit_vector, e2)
-        return np.fmod(np.arccos(np.clip(cos_angle, -1, 1)) + np.pi, np.pi)
+        return math.atan2(dy, dx) % math.pi
     
     @cached_property
     def angle_degrees(self) -> float:
@@ -181,10 +178,6 @@ class TextLine:
     def area(self) -> float:
         """面积"""
         return self.polygon.area
-    
-    def distance_to(self, other: 'TextLine') -> float:
-        """计算与另一个文本行的距离"""
-        return self.polygon.distance(other.polygon)
     
     def poly_distance(self, other: 'TextLine') -> float:
         """计算两个框之间的距离，优先使用平行边的中点距离"""
@@ -263,6 +256,8 @@ class TextBlock:
     
     # 分镜索引（用于智能排序）
     panel_index: int = -1
+    # 参考检测框内新确认的笔迹仅用于定界，不虚构新的文字行。
+    extra_ink: Optional[np.ndarray] = field(default=None, repr=False)
     
     def __post_init__(self):
         if not isinstance(self.lines, list) or any(
@@ -295,7 +290,7 @@ class TextBlock:
             'xywh',
             'center',
             'vertical',
-            'min_rect',
+            'shape',
             'polygon',
             'area',
         ):
@@ -303,63 +298,29 @@ class TextBlock:
     
     @cached_property
     def xyxy(self) -> Tuple[int, int, int, int]:
-        """
-        角度感知的边界框
-        
-        将所有点旋转到0°后计算 AABB，这样配合 rotation_angle 使用时，
-        能得到紧凑的最小外接矩形效果。
-        
-        算法：
-        1. 获取所有文本行的顶点
-        2. 计算文本块的平均角度
-        3. 将所有点围绕 minAreaRect 的中心旋转 -angle（旋转到0°）
-        4. 计算旋转后的点的 AABB
-        5. 返回以原始中心为基准的边界框坐标
-        
-        注意：使用 minAreaRect 的中心点，保证与 polygon 属性一致，
-        避免标注框与检测框之间的位置偏移。
-        """
+        """Bounds in the block's writing axes, centered back on the page."""
         if not self.lines:
             return (0, 0, 0, 0)
-        
-        all_pts = np.vstack([line.pts for line in self.lines]).astype(np.float32)
-        
-        # 获取角度
-        angle_deg = self.angle
-        
-        # 如果角度接近0，直接计算 AABB（保持原有行为）
-        if abs(angle_deg) < 1:
-            x1, y1 = all_pts.min(axis=0)
-            x2, y2 = all_pts.max(axis=0)
-            return int(x1), int(y1), int(x2), int(y2)
-        
-        # 使用 minAreaRect 的中心点，保证与 polygon 属性一致
-        rect = cv2.minAreaRect(all_pts)
-        cx, cy = rect[0]  # minAreaRect 返回 ((cx, cy), (w, h), angle)
-        
-        # 将所有点旋转到0°（旋转 -angle）
-        angle_rad = np.deg2rad(-angle_deg)
-        cos_a = np.cos(angle_rad)
-        sin_a = np.sin(angle_rad)
-        
-        # 平移到原点 -> 旋转
-        pts_centered = all_pts - np.array([cx, cy])
-        pts_rotated = np.zeros_like(pts_centered)
-        pts_rotated[:, 0] = pts_centered[:, 0] * cos_a - pts_centered[:, 1] * sin_a
-        pts_rotated[:, 1] = pts_centered[:, 0] * sin_a + pts_centered[:, 1] * cos_a
-        
-        # 计算旋转后的 AABB（相对于中心的半宽高）
-        half_w = (pts_rotated[:, 0].max() - pts_rotated[:, 0].min()) / 2
-        half_h = (pts_rotated[:, 1].max() - pts_rotated[:, 1].min()) / 2
-        
-        # 返回以中心点为基准的边界框（使用 floor/ceil 确保完全包含内容）
-        x1 = int(np.floor(cx - half_w))
-        y1 = int(np.floor(cy - half_h))
-        x2 = int(np.ceil(cx + half_w))
-        y2 = int(np.ceil(cy + half_h))
-        
-        return x1, y1, x2, y2
-    
+        points = [line.pts for line in self.lines]
+        if self.extra_ink is not None:
+            points.append(self.extra_ink)
+        return self.enclosing_box(np.vstack(points))
+
+    def enclosing_box(self, points: np.ndarray) -> Tuple[int, int, int, int]:
+        angle = math.radians(self.angle)
+        if not angle:
+            return (*points.min(axis=0).tolist(), *points.max(axis=0).tolist())
+
+        # minAreaRect can pick a different angle. Its center would shift an
+        # asymmetric group and crop the ends of some lines when straightened.
+        c, s = math.cos(angle), math.sin(angle)
+        axes = np.array(((c, -s), (s, c)))
+        local = points @ axes
+        lo, hi = local.min(axis=0), local.max(axis=0)
+        center = (lo + hi) / 2 @ axes.T
+        half = (hi - lo) / 2
+        return (*np.floor(center - half).astype(int).tolist(), *np.ceil(center + half).astype(int).tolist())
+
     @cached_property
     def xywh(self) -> Tuple[int, int, int, int]:
         x1, y1, x2, y2 = self.xyxy
@@ -423,22 +384,13 @@ class TextBlock:
     
     
     @cached_property
-    def min_rect(self) -> np.ndarray:
-        """最小外接矩形"""
-        if not self.lines:
-            x1, y1, x2, y2 = self.xyxy
-            return np.array([[[x1, y1], [x2, y1], [x2, y2], [x1, y2]]])
-        
-        all_pts = np.vstack([line.pts for line in self.lines])
-        rect = cv2.minAreaRect(all_pts.astype(np.float32))
-        box = cv2.boxPoints(rect).astype(np.int32)
-        return np.array([box])
-    
-    @cached_property
     def polygon(self) -> List[List[int]]:
-        """四边形顶点列表"""
-        return self.min_rect[0].tolist()
-    
+        return rotated_box_polygon(self.xyxy, self.angle)
+
+    @cached_property
+    def shape(self) -> Polygon:
+        return Polygon(self.polygon)
+
     @cached_property
     def area(self) -> float:
         """面积"""
