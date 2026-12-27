@@ -139,6 +139,26 @@ def _references(client, project, pages, out):
     return len(assets)
 
 
+def _redraw_detail(original, candidate, output):
+    """Show a local redraw at its native size, including the edges of the repair."""
+    from PIL import Image, ImageChops
+
+    with Image.open(original) as before, Image.open(candidate) as after:
+        if before.size != after.size:
+            return False
+        box = ImageChops.difference(before, after).getbbox()
+        if not box:
+            return False
+        left, top, right, bottom = box
+        margin = max(16, min(before.size) // 24)
+        crop = (max(0, left - margin), max(0, top - margin),
+                min(before.width, right + margin), min(before.height, bottom + margin))
+        if crop == (0, 0, *before.size):
+            return False
+        save_columns([before.crop(crop), after.crop(crop)], output)
+        return True
+
+
 def _page_views(client, page, size, versions, out):
     from PIL import Image, ImageOps
     from src.shared.continuation_guide import figure_labels, guide_png
@@ -154,11 +174,20 @@ def _page_views(client, page, size, versions, out):
         views.append((f"当前草图 {labels}".strip(), path))
     active = [v for v in page["imageVersions"] if v["active"]]
     selected = _select(page["imageVersions"], versions, "version") if versions else []
+    details = []
+    adopted = None
     for version in active + [v for v in selected if not v["active"]]:
-        path = out / f'{prefix}-v{version["version"]}.png'
+        number = version["version"]
+        path = out / f"{prefix}-v{number}.png"
         _save_image(client, version["assetId"], path)
-        views.append((f'{"采用" if version["active"] else "候选"} v{version["version"]}', path))
-    links = [f"[{label}]({path.name})" for label, path in views]
+        views.append((f'{"采用" if version["active"] else "候选"} v{number}', path))
+        if version["active"]:
+            adopted = path
+        elif adopted:
+            detail = out / f"{adopted.stem}-v{number}-detail.png"
+            if _redraw_detail(adopted, path, detail):
+                details.append((f"局部对照 v{number}", detail))
+    links = [f"[{label}]({path.name})" for label, path in views + details]
     if len(views) > 1:
         columns = []
         for _, path in views:
@@ -197,7 +226,7 @@ def proof(client, args):
     pages = _select(project["pages"], args.pages, "ordinal")
     target = args.output.expanduser().absolute()
     size = tuple(map(int, project["imageSize"].split("x")))
-    headings = ["页与分镜版本", "图稿（从左到右）", "情节与动作", "人物与造型", "画风与构图", "跨页衔接", "对白与读序", "修订复看"]
+    headings = ["页与分镜版本", "图稿（从左到右）", "人物、动作与画面", "读序与声源", "前后页衔接", "取舍与复看"]
     sheet = ["| " + " | ".join(headings) + " |", "|" + " --- |" * len(headings)]
     with staged_output(target) as out:
         out.mkdir()

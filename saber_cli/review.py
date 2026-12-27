@@ -1,6 +1,7 @@
 """Chapter proof sheets and corrections tied to the reviewed document revisions."""
 
 from contextlib import contextmanager
+from hashlib import sha256
 import json
 import math
 from pathlib import Path
@@ -256,6 +257,10 @@ def compare_preview(client, page, params, body, files, args):
             "region": args.region, "documentRevision": page["documentRevision"], "views": ["source", "preview"]}
 
 
+def rendered_pixels(width, height, samples):
+    return {"width": width, "height": height, "rgbSha256": sha256(samples).hexdigest()}
+
+
 def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
     from PIL import Image
 
@@ -271,6 +276,9 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
                 if with_bubbles:
                     tiles = list(_bubble_tiles(rows, width, height))
             rgb = image if image.mode == "RGB" else image.convert("RGB")
+            if kind == "translated":
+                # Bind the review to the full-size result, before making proof thumbnails.
+                rendered = rendered_pixels(rgb.width, rgb.height, rgb.tobytes())
             if kind == "source" and checks:
                 checks.add(rgb, ordinal, rows)
             if kind != "clean":
@@ -296,7 +304,7 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
         name = f'{ordinal:04d}-{index + 1:02d}of{count:02d}.png'
         save_columns(columns, output / name, top, bottom)
         sheets.append({"file": name, "y": [round(top * height / h), round(bottom * height / h)]})
-    return width, height, sheets, bubble_sheets
+    return width, height, sheets, bubble_sheets, rendered
 
 
 def download_checkpoint(client, page_id, output, *, overwrite=False):
@@ -308,7 +316,8 @@ def download_checkpoint(client, page_id, output, *, overwrite=False):
 
 def chapter_review(client: SaberClient, args):
     target = args.output.expanduser().absolute()
-    pages = client.call("listChapterPages", arguments={"chapter_id": args.chapter_id, "all": 1})["items"]
+    chapter = client.call("getChapterReview", arguments={"chapter_id": args.chapter_id})
+    pages = [item["page"] for item in chapter["items"]]
     if args.pages:
         wanted = set(args.pages)
         pages = [p for p in pages if p["ordinal"] in wanted]
@@ -316,7 +325,11 @@ def chapter_review(client: SaberClient, args):
             usage("Unknown page number. Check the chapter's one-based ordinals.")
     if not pages:
         usage("No pages to review.")
-    columns = ("页与版本", "原译对照", "完整", "译意", "位置", "字号", "断句", "字效", "画面")
+    continuation = chapter.get("continuation")
+    if continuation:
+        columns = ("排字页与版本 · 底图", "底图与成品", "台词与声源", "排版与画面字", "连读与复看")
+    else:
+        columns = ("页与版本", "原译对照", "完整", "译意", "位置", "字号", "断句", "字效", "画面")
     sheet = ["| " + " | ".join(columns) + " |", "|" + " --- |" * len(columns)]
     pairs = bubbles = bubble_sheets = 0
     with staged_output(target) as output:
@@ -349,11 +362,14 @@ def chapter_review(client: SaberClient, args):
                 assets = {kind: image_asset(page, kind) for kind in views}
                 detail = page_summary(doc, assets["source"], layers)
                 rows = detail["bubbles"]
-                width, height, images, details = _pairs(client, number, assets, output, rows, checks, args.with_bubbles)
+                width, height, images, details, rendered = _pairs(
+                    client, number, assets, output, rows, checks, args.with_bubbles,
+                )
                 if args.with_bubbles:
                     detail["bubbleSheets"] = details
                     bubble_sheets += len(details)
-                detail.update(page=number, width=width, height=height, views=views, pairs=images,
+                detail.update(page=number, chapterPageCount=len(chapter["items"]),
+                              width=width, height=height, views=views, pairs=images, rendered=rendered,
                               isImageTranslation=raster,
                               isManuallyAnnotated=doc.get("isManuallyAnnotated", False))
                 filename = f"{number:04d}.json"
@@ -361,8 +377,10 @@ def chapter_review(client: SaberClient, args):
                 links = [f'[整{i}]({image["file"]})' for i, image in enumerate(images, 1)]
                 links.extend(f"[框{i}]({name})" for i, name in enumerate(details, 1))
                 label = f'[{number}]({filename}) v{doc["documentRevision"]}'
+                if continuation:
+                    label += f' · {summary["logicalSourcePath"]}'
                 if raster:
-                    label += "（生图，无分层工程）"
+                    label += "（含字画稿）" if continuation else "（生图，无分层工程）"
                 sheet.append(f"| {label} | {' '.join(links)} |" + "   |" * (len(columns) - 2))
                 lines = [[row["n"], row["originalText"], row["translatedText"]] for row in rows]
                 dialogue.write(json.dumps({"page": number, "file": filename, "lines": lines},
@@ -397,8 +415,8 @@ def revise_chapter(client: SaberClient, chapter_id: str, directory: Path, change
     if not changes:
         usage("Supply corrections by page and bubble number.")
     directory = directory.expanduser()
-    pages = client.call("listChapterPages", arguments={"chapter_id": chapter_id, "all": 1})["items"]
-    by_number = {str(page["ordinal"]): page for page in pages}
+    chapter = client.call("getChapterReview", arguments={"chapter_id": chapter_id})
+    by_number = {str(item["page"]["ordinal"]): item["page"] for item in chapter["items"]}
     requests = []
     for number, edits in changes.items():
         page = by_number.get(number)

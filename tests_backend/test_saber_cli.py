@@ -512,6 +512,26 @@ def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_
     assert (proof / "review.md").read_text("utf-8") == sheet
 
 
+def test_continuation_version_detail_keeps_context_and_ignores_whole_page_changes(tmp_path):
+    from PIL import Image
+    from saber_cli.continuation import _redraw_detail
+
+    left, right, detail = (tmp_path / name for name in ("before.png", "after.png", "detail.png"))
+    with Image.new("RGB", (360, 480), "white") as image:
+        image.save(left)
+        assert not _redraw_detail(left, left, detail)
+        image.paste("black", (170, 250, 190, 270))
+        image.save(right)
+        assert _redraw_detail(left, right, detail)
+        with Image.open(detail) as pair:
+            assert 40 < pair.width < 720 and 20 < pair.height < 480
+            assert pair.getpixel((pair.width // 4, pair.height // 2)) == (255, 255, 255)
+            assert pair.getpixel((3 * pair.width // 4, pair.height // 2)) == (0, 0, 0)
+        image.paste("black", (0, 0, *image.size))
+        image.save(right)
+        assert not _redraw_detail(left, right, tmp_path / "whole.png")
+
+
 def test_check_pdf_renders_file_order(tmp_path, capsys):
     import fitz
     from PIL import Image
@@ -536,11 +556,14 @@ def test_check_pdf_renders_file_order(tmp_path, capsys):
 
 
 def test_reader_review_link_and_feedback(monkeypatch, contract, capsys):
+    origin = {"sourceBookId": "original", "projectId": "pr", "episode": 2}
+
     def handle(request):
         assert request.method == "GET"
         assert request.url.path == "/api/v2/chapters/c/review"
         return httpx.Response(200, json={
             "bookId": "b", "bookTitle": "书", "chapterId": "c", "chapterTitle": "章",
+            "continuation": origin,
             "items": [{
                 "page": {"id": f"p{i}", "ordinal": i, "documentRevision": 5},
                 "feedback": {"revision": 2, "documentRevision": rev, "text": note} if note else None,
@@ -551,6 +574,7 @@ def test_reader_review_link_and_feedback(monkeypatch, contract, capsys):
     args = ["--server", "http://localhost:5000/", "--json", "review"]
     assert main([*args, "link", "c"]) == 0
     link = json.loads(capsys.readouterr().out)["data"]
+    assert link["continuation"] == origin
     assert link["url"] == "http://localhost:5000/review/c"
     assert link["pageCount"] == 4 and "items" not in link and "feedback" not in link
     assert main([*args, "feedback", "c"]) == 0
@@ -778,9 +802,8 @@ def test_review_preserves_manual_order_empty_pages_and_strip_edges(contract, tmp
     def handle(request):
         path = request.url.path
         assert request.method == "GET"
-        if path.endswith("/pages"):
-            assert request.url.params["all"] == "1"
-            return httpx.Response(200, json={"items": [page(1), page(2), page(3)]})
+        if path.endswith("/chapters/c/review"):
+            return httpx.Response(200, json={"items": [{"page": page(i)} for i in (1, 2, 3)]})
         if path.endswith("/editor-document"):
             assert with_clean and request.url.params["checkpoint"] == "1"
             return httpx.Response(200, content=b"backup", headers={"X-Document-Revision": "7", "Content-Type": "application/zip"})
@@ -815,6 +838,7 @@ def test_review_preserves_manual_order_empty_pages_and_strip_edges(contract, tmp
     bands = [f"0001-{i:02d}of03.png" for i in range(1, 4)]
     sheet = (out / result["reviewSheet"]).read_text("utf-8").splitlines()
     assert len(sheet) == 4
+    assert "原译对照" in sheet[0]
     assert "[1](0001.json) v7" in sheet[2]
     assert [re.findall(r"\]\(([^)]+)\)", line) for line in sheet[2:]] == [
         ["0001.json", *bands] + (["0001-bubbles-01.png"] if with_clean else []),
@@ -829,6 +853,7 @@ def test_review_preserves_manual_order_empty_pages_and_strip_edges(contract, tmp
     ]
     a, empty = (json.loads((out / row["file"]).read_text("utf-8")) for row in map(json.loads, dialogue))
     assert (a["page"], empty["page"], empty["bubbles"]) == (1, 3, [])
+    assert a["chapterPageCount"] == empty["chapterPageCount"] == 3
     b2, b1 = a["bubbles"]
     assert (b2["n"], b2["fontId"], b2["lineSpacing"]) == (1, "font", 1.2)
     assert (a["width"], a["height"]) == (20, 3300)
@@ -874,15 +899,20 @@ def test_review_preserves_manual_order_empty_pages_and_strip_edges(contract, tmp
     assert main(args) == 2
 
 
-def test_review_image_translation_skips_old_text_layers(contract, tmp_path, capsys, monkeypatch):
+@pytest.mark.parametrize("continuation", [False, True])
+def test_review_image_translation_skips_old_text_layers(contract, tmp_path, capsys, monkeypatch, continuation):
     def handle(request):
         path = request.url.path
-        if path.endswith("/pages"):
+        if path.endswith("/chapters/c/review"):
             image_page = dict(id="p", ordinal=1, documentRevision=2, isImageTranslation=True,
                               renderStatus="ready", renderedRevision=2, sourceUrl="/assets/a",
                               translatedUrl="/assets/b", cleanUrl="/assets/old-clean")
             editable = dict(image_page, id="e", ordinal=2, isImageTranslation=False, cleanUrl=None)
-            return httpx.Response(200, json={"items": [image_page, editable]})
+            data = {"items": [{"page": image_page}, {"page": editable}]}
+            if continuation:
+                data["continuation"] = {"sourceBookId": "source", "projectId": "pr", "episode": 1}
+                image_page["logicalSourcePath"], editable["logicalSourcePath"] = "first.png", "second.png"
+            return httpx.Response(200, json=data)
         if path.endswith("/e/editor-document"):
             return httpx.Response(200, content=b"backup", headers={"X-Document-Revision": "2"})
         if path.endswith("/e/layers"):
@@ -906,7 +936,7 @@ def test_review_image_translation_skips_old_text_layers(contract, tmp_path, caps
     assert first["lines"] == [] and second["lines"] == [[1, "原1", "多行\n文字"]]
     assert json.loads((target / "0001.json").read_text("utf-8"))["bubbles"] == []
     row = (target / result["reviewSheet"]).read_text("utf-8").splitlines()[-2]
-    assert "生图" in row and not (target / "0001.zip").exists()
+    assert ("含字画稿" if continuation else "生图") in row and not (target / "0001.zip").exists()
     assert (target / "0002.zip").read_bytes() == b"backup"
     assert re.findall(r"\]\(([^)]+)\)", row) == ["0001.json", "0001-01of01.png"]
 
@@ -927,8 +957,9 @@ def test_bubble_sheets_keep_the_offsets_of_rotated_moved_text_at_double_resoluti
                  coords=[235, 90, 325, 110], rotationAngle=90,
                  position=dict(x=20, y=0), sourceRegion=dict(coords=[80, 80, 110, 120], rotationAngle=0))
             for n in range(1, 10)]
-    _, _, _, files = _pairs(Images(), 3, {"source": "original", "translated": "target"}, tmp_path,
-                             rows, None, True)
+    _, _, _, files, rendered = _pairs(Images(), 3, {"source": "original", "translated": "target"}, tmp_path,
+                                       rows, None, True)
+    assert (rendered["width"], rendered["height"]) == (800, 400)
     assert files == ["0003-bubbles-01.png", "0003-bubbles-02.png"]
     with Image.open(tmp_path / files[-1]) as sheet:
         y = sheet.height // 2
@@ -967,8 +998,8 @@ def test_review_rejects_stale_missing_and_conflicting_pages(contract, tmp_path, 
                 renderStatus="ready", renderedRevision=1, documentRevision=2)
 
     def handle(request):
-        if request.url.path.endswith("/pages"):
-            return httpx.Response(200, json={"items": [page]})
+        if request.url.path.endswith("/chapters/c/review"):
+            return httpx.Response(200, json={"items": [{"page": page}]})
         assert "/pages/p/" in request.url.path
         if request.url.path.endswith("/editor-document"):
             return httpx.Response(200, content=b"changed",
@@ -997,13 +1028,16 @@ def test_review_rejects_stale_missing_and_conflicting_pages(contract, tmp_path, 
 
 def test_review_waits_for_repair_and_only_downloads_the_accepted_revision(contract, tmp_path, capsys, monkeypatch):
     page = dict(id="p", ordinal=1, documentRevision=4, renderedRevision=3, renderStatus="awaiting_repair",
-                sourceUrl="/assets/source", cleanUrl="/assets/old-clean", translatedUrl="/assets/old")
+                logicalSourcePath="续写-000004.png", sourceUrl="/assets/source",
+                cleanUrl="/assets/old-clean", translatedUrl="/assets/old")
     downloads = []
 
     def handle(request):
         path = request.url.path
-        if path.endswith("/pages"):
-            return httpx.Response(200, json={"items": [page]})
+        if path.endswith("/chapters/c/review"):
+            return httpx.Response(200, json={"items": [{"page": page}], "continuation": {
+                "sourceBookId": "source", "projectId": "episode", "episode": 1,
+            }})
         if path.endswith("/pages/p"):
             return httpx.Response(200, json=page)
         if path.endswith("/document"):
@@ -1022,6 +1056,10 @@ def test_review_waits_for_repair_and_only_downloads_the_accepted_revision(contra
         renderStatus="ready", renderedRevision=4, cleanUrl="/assets/clean", translatedUrl="/assets/new"))
     assert main(args) == 0
     assert downloads == ["source", "clean", "new"]
+    sheet = (tmp_path / "review" / "review.md").read_text("utf-8")
+    assert "台词与声源" in sheet and "原译对照" not in sheet
+    # The first available drawing can belong to a later storyboard page.
+    assert "[1](0001.json) v4" in sheet and "续写-000004.png" in sheet
 
 
 @pytest.mark.parametrize("size", [(20, 55), (None, None)])
@@ -1082,8 +1120,8 @@ def test_revise_maps_review_numbers_and_checks_every_page_before_writing(contrac
 
     def handle(request):
         if request.method == "GET":
-            assert request.url.path.endswith("/chapters/c/pages") and request.url.params["all"] == "1"
-            return httpx.Response(200, json={"items": [b, a]})
+            assert request.url.path.endswith("/chapters/c/review")
+            return httpx.Response(200, json={"items": [{"page": b}, {"page": a}]})
         assert request.method == "PATCH" and request.headers["Idempotency-Key"]
         sent.append((request.url.path, json.loads(request.content)))
         if request.url.path.endswith("/B/document"):
@@ -1141,6 +1179,52 @@ def test_revise_maps_review_numbers_and_checks_every_page_before_writing(contrac
     index.write_text('{"page":1,"bubbles":2}\n', encoding="utf-8")
     assert apply(edits, 2)["error"]["code"] == "invalid_arguments"
     assert apply({"2": {"1": "ok"}}, 0)["data"]["saved"] == []
+
+
+def test_export_check_compares_final_pixels_in_order_independent_of_proof_scale(tmp_path, capsys):
+    from zipfile import ZipFile
+    from PIL import Image
+    from reportlab.pdfgen import canvas
+    from saber_cli.review import rendered_pixels
+
+    approved = tmp_path / "approved"
+    approved.mkdir()
+    images = []
+    for n, color in enumerate(("red", "blue"), 1):
+        path = tmp_path / f"page-{n}.png"
+        images.append(path)
+        with Image.new("RGB", (120, 100), color) as im:
+            im.save(path)
+            row = {"page": n, "chapterPageCount": 2, "rendered": rendered_pixels(*im.size, im.tobytes())}
+            (approved / f"{n:04d}.json").write_text(json.dumps(row), encoding="utf-8")
+
+    def check(file, *args):
+        assert main(["--json", "export", "check", str(file), "--review", str(approved), *args]) == 0
+        return json.loads(capsys.readouterr().out)["data"]["differentPages"]
+
+    path = tmp_path / "pages.pdf"
+    pdf = canvas.Canvas(str(path), pagesize=(120, 100))
+    for i, image in enumerate(images):
+        pdf.drawImage(str(image), 0, 0, 120, 100)
+        if i:
+            pdf.rect(0, 0, 8, 8, fill=1)
+        pdf.showPage()
+    pdf.save()
+    assert check(path, "--output", str(tmp_path / "proof"), "--max-side", "30") == [2]
+    package = tmp_path / "pages.zip"
+    for order, different in (((1, 2), []), ((2, 1), [1, 2]), ((1,), [2]), ((1, 2, 1), [3])):
+        with ZipFile(package, "w") as archive:
+            for i, index in enumerate(order):
+                archive.write(images[index - 1], f"nested/{i}.png")
+        assert check(package, "--output", str(tmp_path / str(order))) == different
+        assert (tmp_path / str(order) / "0001.png").is_file()
+
+    # A partial proof and a truncated export can match each other perfectly.
+    (approved / "0002.json").unlink()
+    with ZipFile(package, "w") as archive:
+        archive.write(images[0], "first.png")
+    assert main(["--json", "export", "check", str(package), "--review", str(approved)]) == 2
+    assert json.loads(capsys.readouterr().out)["error"]["code"] == "invalid_arguments"
 
 
 def test_cli_verify_archive_in_file_order_and_reject_non_images(tmp_path, capsys):

@@ -19,7 +19,7 @@ from saber_cli import continuation
 from saber_cli.client import CommandError, SaberClient, check_output_path, staged_output, staging_directory, usage
 from saber_cli.review import (
     REVIEW_PATCH_FIELDS, chapter_review, compare_preview, crop_image, download_checkpoint,
-    image_asset, image_status, page_summary, revise_chapter, sample_colors, wait_for_image,
+    image_asset, image_status, page_summary, rendered_pixels, revise_chapter, sample_colors, wait_for_image,
 )
 
 
@@ -162,45 +162,61 @@ def _font_preview(client, args):
     return {"directory": str(target), "items": items}
 
 
-def _check_export(_, args):
-    from PIL import Image
+def _reviewed_images(directory):
+    if not directory:
+        return {}
+    files = [f for f in directory.expanduser().glob("*.json") if f.stem.isdecimal()]
+    images = {}
+    try:
+        for file in files:
+            row = json.loads(file.read_text(encoding="utf-8-sig"))
+            number = int(file.stem)
+            if row["chapterPageCount"] != len(files) or row["page"] != number:
+                usage("Incomplete or misnumbered proof. Run chapters review without --pages.")
+            images[number] = {key: row["rendered"][key] for key in ("width", "height", "rgbSha256")}
+        if images and set(images) == set(range(1, len(files) + 1)):
+            return images
+    except (OSError, ValueError, KeyError, TypeError):
+        pass
+    usage("Expected a current chapters review directory. Collect the final chapter again.")
 
-    path = args.path.expanduser()
-    if args.max_side is not None and (not args.output or args.max_side < 1):
-        usage("--max-side needs a positive pixel length and --output for a PDF.")
-    if path.suffix.lower() == ".pdf":
-        import fitz
 
-        pages = []
-        destination = args.output.expanduser().absolute() if args.output else None
-        longest = (args.max_side or 1800) if destination else 160
-        try:
-            with fitz.open(path) as pdf, staged_output(destination) if destination else nullcontext() as out:
-                if not pdf.is_pdf or not len(pdf) or pdf.needs_pass:
-                    usage("Expected a readable, non-empty PDF.")
-                if out:
-                    out.mkdir()
-                for index, page in enumerate(pdf, 1):
-                    rect = page.rect
-                    scale = longest / max(rect.width, rect.height)
+def _check_pdf(path, out, longest, expected):
+    import fitz
+
+    pages, matched = [], set()
+    try:
+        with fitz.open(path) as pdf:
+            if not pdf.is_pdf or not len(pdf) or pdf.needs_pass:
+                usage("Expected a readable, non-empty PDF.")
+            for index, page in enumerate(pdf, 1):
+                rect = page.rect
+                entry = {"page": index, "widthPt": rect.width, "heightPt": rect.height}
+                # Continuation PDFs use one point per source pixel. Compare the
+                # rendered page, including later overlays, not just its embedded image.
+                reviewed = expected.get(index)
+                if reviewed and (rect.width, rect.height) == (reviewed["width"], reviewed["height"]):
+                    pix = page.get_pixmap()
+                    if rendered_pixels(pix.width, pix.height, pix.samples_mv) == reviewed:
+                        matched.add(index)
+                if out or index not in matched:
+                    scale = (longest if out else 160) / max(rect.width, rect.height)
                     bitmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
-                    entry = {"page": index, "widthPt": rect.width, "heightPt": rect.height}
                     if out:
                         entry.update(file=f"{index:04d}.png", width=bitmap.width, height=bitmap.height)
                         bitmap.save(str(out / entry["file"]))
-                    pages.append(entry)
-        except (RuntimeError, ValueError) as exc:
-            raise CommandError("invalid_pdf", f"Could not render PDF: {exc}") from exc
-        return {"count": len(pages), "pages": pages, **({"directory": str(destination)} if destination else {})}
-    if args.output:
-        usage("--output is for rendering PDF pages.")
-    if path.suffix.lower() not in (".zip", ".cbz"):
-        with Image.open(path) as image:
-            image.load()
-            return {"format": image.format, "width": image.width, "height": image.height}
+                pages.append(entry)
+    except (RuntimeError, ValueError) as exc:
+        raise CommandError("invalid_pdf", f"Could not render PDF: {exc}") from exc
+    return pages, matched
+
+
+def _check_archive(path, out, longest, expected):
+    from PIL import Image
+
+    pages, matched = [], set()
     try:
         with ZipFile(path) as package:
-            pages = []
             for item in package.infolist():
                 if item.is_dir():
                     continue
@@ -209,12 +225,49 @@ def _check_export(_, args):
                     # A decoder can stop before the ZIP reader reaches the CRC check.
                     while stream.read(1024 * 1024):
                         pass
-                    pages.append({"file": item.filename, "width": image.width, "height": image.height})
+                    index = len(pages) + 1
+                    entry = {"file": item.filename, "width": image.width, "height": image.height}
+                    if index in expected:
+                        rgb = image if image.mode == "RGB" else image.convert("RGB")
+                        if rendered_pixels(*rgb.size, rgb.tobytes()) == expected[index]:
+                            matched.add(index)
+                    if out:
+                        entry["proof"] = f"{index:04d}.png"
+                        image.thumbnail((longest, longest), Image.Resampling.LANCZOS)
+                        image.save(out / entry["proof"], "PNG")
+                    pages.append(entry)
     except (BadZipFile, OSError, RuntimeError, zlib.error) as exc:
         raise CommandError("invalid_export", f"Could not read the exported images: {exc}") from exc
     if not pages:
         raise CommandError("invalid_export", "Empty archive.")
-    return {"count": len(pages), "pages": pages}
+    return pages, matched
+
+
+def _check_export(_, args):
+    from PIL import Image
+
+    path = args.path.expanduser()
+    if args.max_side is not None and (not args.output or args.max_side < 1):
+        usage("--max-side needs a positive pixel length and --output.")
+    if path.suffix.lower() not in (".pdf", ".zip", ".cbz"):
+        if args.review or args.output:
+            usage("--review and --output are for PDF, ZIP or CBZ files.")
+        with Image.open(path) as image:
+            image.load()
+            return {"format": image.format, "width": image.width, "height": image.height}
+    expected = _reviewed_images(args.review)
+    destination = args.output.expanduser().absolute() if args.output else None
+    check = _check_pdf if path.suffix.lower() == ".pdf" else _check_archive
+    with staged_output(destination) if destination else nullcontext() as out:
+        if out:
+            out.mkdir()
+        pages, matched = check(path, out, args.max_side or 1800, expected)
+    result = {"count": len(pages), "pages": pages}
+    if destination:
+        result["directory"] = str(destination)
+    if expected:
+        result["differentPages"] = sorted((set(expected) | set(range(1, len(pages) + 1))) - matched)
+    return result
 
 
 def _import_chapter(client: SaberClient, args: argparse.Namespace):
@@ -778,8 +831,10 @@ def _parser() -> Parser:
     exports = group("export", "Create, download and check chapter exports.")
     check = exports.add_parser("check", help="Read PDF, ZIP or CBZ pages in order, or inspect an image or PSD.")
     check.add_argument("path", type=Path)
-    check.add_argument("--output", type=Path, help="Render a PDF to a new directory of numbered PNGs.")
-    check.add_argument("--max-side", type=int, help="Long edge in pixels for PDF proofs (default 1800).")
+    check.add_argument("--output", type=Path, help="Save numbered PNG proofs from a PDF, ZIP or CBZ.")
+    check.add_argument("--max-side", type=int, help="Long edge in pixels for proofs (default 1800).")
+    check.add_argument("--review", type=Path, help="Compare actual pages with a complete chapters review directory "
+                       "at original RGB resolution (for continuation PDFs and lossless archives).")
     check.set_defaults(run=_check_export)
     chapter = named(exports, "chapter", "createChapterExportJob", parameters=("chapter_id",),
                     body=True, keyed=True, help_text="Submit chapter export, or save a ZIP, CBZ or PDF with --output.")
