@@ -196,27 +196,39 @@ Compose 默认监听宿主机回环地址，可用 `SABER_PORT` 指定本机端�
 
 打包版在 `Saber-Translator.exe` 同级提供 `saber.exe`。源码版运行 `python -m saber_cli`，容器内运行 `docker compose exec -T saber saber`。同一实例的网页与 CLI 共用工程、任务和设置。
 
+将 [官方 Saber Skill](skills/saber-translator/SKILL.md) 所在目录连同 `references` 交给 Agent，就可以说“用 Saber Skill 把这个目录里的漫画精翻成简体中文，给我 ZIP”。Agent 先看稿和核对配置，再用 Saber 批量初翻，逐页对照原稿和译图，集中精修、复审后交付。
+
+手动使用 CLI 时，先用 `saber --json status` 检查服务。后端已运行就直接连接，需要启动本机服务时用 `saber serve`。其他实例在子命令前传 `--server <origin>`，账号服务通过 HTTPS 执行 `saber auth login <username>`。公开模式的密钥在浏览器管理，CLI 只显示凭据状态与版本。
+
+**从原稿到校样**。导入时记下返回的书、章节和任务 ID。已有章节用 `chapters import <chapter-id> <folder-or-archive>`。核对[翻译配置](skills/saber-translator/references/configuration.md)后再提交翻译。
+
 ```sh
-saber --json status
-saber --json chapters import <chapter-id> <folder-or-archive>
+saber --json books import "原稿" --title "书名" --chapter "篇名"
+saber --json jobs wait <import-job-id> --brief
+saber --json chapters info <book-id> <chapter-id>
 saber --json jobs submit translate <chapter-id>
-saber --json jobs wait <job-id>
+saber --json jobs wait <translation-job-id> --brief
+saber --json chapters review <chapter-id> --with-bubbles --output review
 ```
 
-用 `saber serve` 从本机安装启动服务。连接其他实例时在子命令前传 `--server <origin>`，账号服务通过 HTTPS 执行 `saber auth login <username>`。使用 `saber ops list` 和 `saber ops describe <operationId> --request-only` 查看操作和参数。将 [官方 Saber Skill](skills/saber-translator/SKILL.md) 整个目录（含 `references`）交给 Agent，即可按需读取翻译、校对排字、精细编辑、任务恢复、分析、续写和角色工坊的操作指南。
+[审稿](skills/saber-translator/references/proofreading.md)目录包含按读序排列的 `dialogue.jsonl` 和逐页清单 `review.md`。点页码看框号与样式，点图片看原译对照。长图自动分段。`--with-bubbles` 需要编辑权限，近照标出字号、方向和对齐。x、y 表示译文字层中心相对原文检测框中心的偏移，单位为原图像素。按需加 `--with-clean` 看底图、`--with-checkpoints` 备份、`--check-unchanged` 查原译相同的框。
 
-例如让 Agent “检查第 3 页的断句，先给我看预览”。用 `pages layers` 读取图层和页面版本，按[图层操作示例](skills/saber-translator/references/layers.md)准备修改。以下两步只读原稿并生成本地预览。
+**改稿与交付**。按[页码和框号](skills/saber-translator/references/revision.md)写 `changes.json`，如 `{"2":{"1":"好久不见！","4":{"fontSize":24}}}`。CLI 先核对校样版本，再逐页保存。中途冲突按 [恢复指南](skills/saber-translator/references/recovery.md) 确认已保存页。复审换新目录，之后有返工用 `--pages` 只取返工页的新校样。
 
 ```sh
-saber --json pages layers <page-id>
-saber --json pages preview <page-id> --input edits.json --output draft.png
+saber --json chapters revise <chapter-id> --review review --input changes.json
+saber --json chapters review <chapter-id> --with-bubbles --output final-review
+saber --json export chapter <chapter-id> --output final.zip
+saber --json export check final.zip
 ```
 
-确认后用 `pages edit-layers <page-id> --input edits.json` 一次保存。用 `pages image <page-id> translated --revision <新版本> --output final.png` 等待并下载该版本译图。即时操作返回的 `operationId` 用 `ops wait` 跟踪，任务中心的 `jobId` 用 `jobs wait` 跟踪。
+整本用 `export book <book-id> --output final.zip`。整章按原 PDF 页序交付时用 `export chapter <chapter-id> --output final.pdf --paper-from original.pdf` 沿用原稿纸张尺寸。`export check` 按包内顺序解码 ZIP、CBZ，也可检查单图和 PSD。交付格式见 [导出指南](skills/saber-translator/references/delivery.md)。
 
-做[封面与艺术字](skills/saber-translator/references/lettering.md)或[拟声字与局部修复](skills/saber-translator/references/retouching.md)时，`pages commands <page-id> --layer <图层 ID> --filter type.` 可查询本页支持的 PhotoCraft 文字命令和参数。给预览加 `--region X Y W H` 看局部或 `--layer <图层 ID>` 单看图层。用 `pages checkpoint <page-id> --output before.zip` 留一份可恢复的编辑工程，`pages psd <page-id> --output final.psd` 交付分层文件。
+**网页审稿**。精翻交付时，Agent 会用 `saber --json review link <chapter-id>` 取得当前服务上的审稿链接。在原图和精翻图旁逐页填写意见，移开焦点会自动保存，也可点击「保存意见」。写完后告诉 Agent“按我的意见返修并重新打包”。Agent 用 `saber --json review feedback <chapter-id>` 读取意见和对应页面，在原工程改稿，重新导出后仍可从原链接查看最新译图。
 
-`saber ops list` 按当前服务挂载的接口列出操作，实际权限以登录账号为准。CLI 的设置查询、保存结果和文件输出只显示凭据状态与版本。公开模式的密钥在浏览器里管理。漫画问答和角色工坊助手需要收到完成事件才算成功，脚本应检查退出码和最终的 JSON 结果。
+**精细编辑**。按 [PhotoCraft 图层指南](skills/saber-translator/references/layers.md) 准备 `edits.json`。用 `pages layers <page-id> --brief` 找图层，`pages preview <page-id> --input edits.json --region X Y W H --compare --output proof.png` 对照原图试排。选定后用 `pages edit-layers <page-id> --input edits.json` 保存同一份修改。另见 [封面和艺术字](skills/saber-translator/references/lettering.md)、[局部修复](skills/saber-translator/references/retouching.md) 和 [PSD 交付](skills/saber-translator/references/layers.md)。
+
+`saber ops list` 和 `saber ops describe <operationId> --request-only` 按当前服务查询接口和参数。任务中心用 `jobs wait`，即时操作用 `ops wait`。漫画问答和角色工坊助手需收到完成事件才算成功，检查退出码和最终 JSON。
 
 只安装了 Docker 时，直接用 Compose 传输宿主机文件。以下命令在 Compose 文件所在目录执行。`export asset` 使用导出任务完成后返回的 `assetId`。
 

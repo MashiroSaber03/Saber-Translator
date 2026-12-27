@@ -1,36 +1,33 @@
-# 出错后怎样继续
+# 恢复与诊断
 
-先记住服务、原任务或操作 ID、目标页和版本、请求是否已被受理。检查退出码及 `error.code`、`error.message`、`error.details`，不要在不同服务上重建同名项目来“恢复”。
+先记下原任务或操作 ID、涉及页面、最后确认版本和报错。恢复前先弄清**已经完成并保存了什么**，从未完成处继续。
 
-## 先定位已有进度
+## 先查进度
 
-- `jobs list` 默认看队列。历史用 `ops call listJobs --params '{"scope":"history"}'`。看 `queuePaused`、`workerOnline`、`waitingReason`、`blockedByJobId` 和章节锁。正在等待其他任务、低内存或 Worker 离线时，保留队列，先查已有服务。
-- `jobs status <job_id>` 检查 `items[].steps`、`failedItems[].pageId`、`stepKind` 和错误信息。需要诊断时用 `jobs log <job_id> --output task.log`。当前版本没有快捷命令时调用 `downloadJobLog`。只摘录必要的脱敏错误，不上传整库、配置或原始日志。
-- 即时操作用 `ops call getOperation --params '{"operation_id":"…"}'` 或 `ops wait <operation_id> --timeout 90`，看 `result` 和 `error`。SSE 问答和工坊助手必须以成功的最终结果为准，断流前打印的文字只算片段。
-- 旧客户端没有 `pages image` 时，用 `getPageSummary` 核对版本和渲染状态，从所需资源 URL 末段取 ID，用 `export asset <id> --output <路径>` 下载。文件扩展名与实际格式保持一致。旧服务没有 `updatePageLayers` 时，只有普通页面字段能通过 `pages edit` 修改。
+- 任务用 `jobs status <job_id>` 查 `items[].steps`、`failedItems` 和具体错误。`jobs list` 看队列、Worker、等待原因和章节锁。历史用 `ops call listJobs --params '{"scope":"history"}'`。
+- 即时操作用 `ops wait <operation_id> --timeout 90` 或 `getOperation`。流式问答和工坊助手要核对成功终态，断流片段不算完整结果。
+- 需要日志时用 `jobs log <job_id> --output task.log`，只摘录必要的脱敏信息。服务中断在原地址查 `status`，仍不可达就保存进度和待改内容，报告阻塞。
 
-## 区分继续、重试和重新提交
+## 按状态继续
 
-| 现场 | 应对 |
+| 现场 | 下一步 |
 | --- | --- |
-| `queued`、`running`、`wait_timeout`、观察中断 | 查询原 ID 再等候。要暂停某项用 `pauseRunningJob`，传 `job_id`。暂停队列影响所有待执行任务，不能代替暂停当前任务。 |
-| `paused` | 确认用户要继续后调用 `resumePausedJob`，默认沿用原快照。用户明确要切换且原普通或高质量翻译还有请求时，先保存并核对同模式的卡，再传 `{"useCurrentTranslationChannel":true}`。仍是同一个任务。校验失败就修配置，不能改为从头跑。 |
-| `interrupted` | 确认 Worker 恢复，按服务允许的状态调用 `continueInterruptedJob`，传原 `job_id`。 |
-| `completed_with_errors` | 只重试失败项用 `jobs retry-failed <job_id> --input retry.json`。沿用原快照传 `{"strategy":"original"}`。使用现有设置传 `{"strategy":"current"}`。只有使用当前设置的文字或生图翻译任务才支持再加 `"pageIds":["…"]`，限该任务仍为最近失败记录的页面。 |
-| `failed` | 先修原因。确认整项适合重跑后用 `jobs retry-all <job_id> --input retry.json`（`retryFailedJob`），传 `{"strategy":"current"}` 或 `{"strategy":"original"}`。检查是否会重复扣费或覆盖后续编辑。两种重试都会创建新任务，跟踪新 `jobIds`。 |
-| `cancelled` | 尊重取消。用户要求接着做时，重新检查已保存页面，限定剩余范围。 |
-| 产物缺失或过期 | 先核对原任务与 `artifacts`，缺导出文件通常只需重导。旧超分图在底图变化后失效，仅重跑受影响页的超分。 |
+| 排队、运行、等待超时或断线 | 用原 ID 继续查询和等待。要暂停单项用 `pauseRunningJob`，不要暂停整个队列。 |
+| `paused` | `resumePausedJob` 沿用原快照。用户明确要换渠道、原普通或高质量翻译仍有待译请求时，核对同模式新卡，再传 `{"useCurrentTranslationChannel":true}`。校验失败先修配置，保留原任务。 |
+| `interrupted` | 确认 Worker 已恢复，再用 `continueInterruptedJob` 接续。 |
+| `completed_with_errors` | 只重试失败项，执行 `jobs retry-failed <job_id> --input retry.json`。 |
+| `failed` | 先排除原因，核对费用及后续编辑。确需整项重跑才用 `jobs retry-all <job_id> --input retry.json`。 |
+| `cancelled` | 尊重取消。用户要求续做时先核对已存页，限定剩余范围。 |
+| 缺成品 | 先查 `artifacts`，按 [delivery.md](delivery.md) 取回或重新导出。底图变更后只重做相应页的超分。 |
 
-## 导入失败、漏页和重页
+重试文件用 `{"strategy":"original"}` 沿用原快照，或 `{"strategy":"current"}` 采用当前设置。仅用当前设置重试文字或生图翻译失败项时可指定 `pageIds`，限该任务仍是最近失败记录的页。两种重试都会创建新任务，跟进新 `jobIds`。
 
-- 扫描压缩包本身也算一个任务项，不能把失败项序号当页码。先用 `chapters pages` 对照相对文件名清点已落库页面。重试读取的是服务端保留的原压缩包，输入损坏或已过期时只上传修好的缺页，再核对页序和页面 ID。
-- 页数相符仍怀疑重页时，下载可疑页的 `source`，比较画面或哈希。相同画面可能是原作重复页，别自动去重。
-- 用户指定替换某页时先核对改稿和备份。换原图会重置该页的框、图层和成品，影响关联分析。用 `ops call replacePageSource --params '{"page_id":"…"}' --input replace.json --file file=correct.png`，文件内容 `{"baseSourceRevision":1}` 取最新 `sourceRevision`。读回原图，核对页 ID、页序和相邻页。
+## 防止漏页和覆盖
 
-## 防止重复扣费或覆盖修改
+- **导入不全**。`books import` 中断时，按 `error.details` 返回的书、章节 ID 接续。扫描包也算任务项，用 `chapters pages` 对原相对文件名，确认缺页后只补缺页。`replacePageSource` 会重置此页编辑并影响分析，仅在明确要换原图时使用。
+- **写入结果未知**。先读回目标。仅同一服务、操作、目标和完全相同的请求可复用 `--idempotency-key`。`idempotency_conflict` 先查原结果。不要重复触发生成、发消息或相对移动。
+- **版本冲突**。`chapters revise` 部分失败时先看 `error.details.saved`。比较审稿旧值、当前值、拟改值。已达到目标就跳过。只有无关内容变了才按新版本重算位置和范围，重新预览。目标本身冲突时展示差异，不只换版本号强写。
+- **保存了但取不到新图**。`pages image` 和 `chapters review` 会等当前版本出图。超时查 `getPageRenderStatus`。`awaiting_repair` 接着等原修复操作，`stale` 或 `rendering` 等到 `ready` 且 `renderedRevision == documentRevision`。失败先查原因，别重发已保存的改动。
+- **权限或参数错误**。401/403 核对账号、权限、浏览器租约，404 核对实例和 ID，422 对照 `ops describe` 与模型能力，423 查持锁任务。仍有同一阻塞时说明已保留成果和未完成范围。
 
-- `request_unknown` 或写请求掉线时，先查目标资源有无落地。可幂等重放的写操作只能对**同一服务、同一操作、同一目标和相同请求内容**复用原 `--idempotency-key`，CLI 也可能在错误详情里给出该键。修改参数、换页或新意图用新键。没有幂等支持的创建、生成或发消息操作尤其要先读回。
-- `revision_conflict` / 409 时保留本次意图，重读页面和图层。用原快照、当前值、拟改值三方比较。目标已达到就结束；仅无关字段变化时在最新版本重算范围和偏移、重新预览。目标文本、位置、父组或图层本身有冲突时展示差异再决定，不把旧请求只改版本硬写。相对移动尤其要避免执行两次。
-- `idempotency_conflict` 表示不同请求用了同一个键，先找原结果。423 或活动操作冲突时查持锁任务，任务完成后重新读版本。不要手动改数据库、清锁或取消别人的任务。
-- 译图没有更新时查 `getPageRenderStatus`，仅 `ready` 且 `renderedRevision == documentRevision` 时核收译图。`stale` / `rendering` 等待，`not_rendered` 查是否已有可画内容，`awaiting_repair` / `repair_failed` 查修复任务和掩膜，`render_failed` 查字体和对应错误。已写入的编辑不要重发。
-- 401/403 核对服务地址、账号、许可和浏览器租约。404 查实例、所有权、ID 或操作是否挂载。422 对照 `ops describe`、模型能力、安装状态与版本。相同错误再次出现且条件没有变化时，停止重复请求，报告已保留成果、未完成范围和下一步。
+恢复后回到中断的那一步，核对受影响的结果。全章精翻的最终审阅仍覆盖每一页。

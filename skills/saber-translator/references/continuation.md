@@ -1,9 +1,29 @@
-# 续写工作台
+# 漫画续写
 
-- 用 `ops call getContinuationProject --params '{"book_id":"…"}'` 看 `ready`、`missing`、`activeRunId` 和 `project`。缺分析或时间线时按[原作检查](analysis.md)确认可用版本。没有工程时用 `syncContinuationAnalysis` 加空 JSON 对象初始化；已有工程先比较 `sourceRunId` 与当前分析，避免未获同意就替换创作依据。
-- 在 `updateContinuationProject` 中使用 `project_id`、最新 `baseRevision` 和保留其他字段的完整 `config`。检查 `pageCount`、`styleReferencePages`、`sourcePage`、`direction` 与 `editableDialogue`。方向可以留空，想自己排字时保留独立对白。确认调用预算，特别是页数、出图、审片和返工。
-- `ops call createContinuationRunJob --params '{"book_id":"…"}' --input run.json`。仅要故事或分镜时不要顺带启动生图。用户授权整话自动创作才用 `{"kind":"chapter"}`，等待完整任务，清点实际采用的页和未解决的问题。
-- 逐步处理时，`script` 生成剧本，`updateContinuationScript` 修订，`pages` 制作分镜。核对角色、场景、造型、构图与对白读序。按需使用 `references` 和 `listContinuationForms` 核对原作参考，角色定妆照用 `character_sheet` 和 `formId`。每次作业完成重新读取工程及版本。
-- 试画指定页用 `{"kind":"images","ordinals":[1],"compositionGuide":true}`。按页检查成品。只审片用 `review`，修正前先看采用版本与问题；局部重绘按接口传单页、对应 `version`、`redraw.box`、`redraw.instruction`。用 `activateContinuationPageImageVersion` 采用目标版本。避免将生成候选误报为已采用。对于 `repair` 先确认审片结果和再出图成本。
-- 需要精修对白时 `openContinuationTypesetting`，核对返回的 `chapterId`、`pendingDialoguePages` 及 `pageId`，按[校对与排字](proofreading.md)处理，复看最终图。用 `{"kind":"export","format":"zip"}` 或 `pdf` 导出，下载任务产物，检查页数和顺序。
-- 用户明确要下一话时，核对当前话已采用的结尾和未完成页。用 `startNextContinuationEpisode` 传当前 `projectId` 与 `baseRevision`，读回新的 `episode` 和工程 ID，再继续写。
+## 确认从哪里接
+
+`ops call getContinuationProject --params '{"book_id":"…"}'` 查 `ready`、`missing`、`activeRunId` 和 `project`。缺分析或时间线先读 [analysis.md](analysis.md)。无工程才用 `syncContinuationAnalysis` 初始化。已有工程比较 `sourceRunId`，保留用户选定的创作依据。
+
+修改配置用 `updateContinuationProject`，传 `project_id`、最新 `baseRevision` 与完整 `config`。核对承接页、参考页、页数、方向和独立对白。方向可留空。确认出图、审片和返工在授权范围内。
+
+## 按委托推进
+
+```sh
+ops call createContinuationRunJob --params '{"book_id":"…"}' --input run.json
+```
+
+| 目标 | 请求或操作 | 核对结果 |
+| --- | --- | --- |
+| 整话自动创作 | `{"kind":"chapter"}` | 完成后清点已采用页和未解决问题 |
+| 只写故事、分镜 | `script`，修订用 `updateContinuationScript`，分镜用 `pages` | 人物、情节、构图和对白读序，不额外生图 |
+| 原作参考与造型 | `references`、`listContinuationForms`，定妆用 `character_sheet` 和 `formId` | 人物、场景和服装与剧情一致 |
+| 试画或审片 | `{"kind":"images","ordinals":[1],"compositionGuide":true}`，只审片用 `review` | 按页查看真实画面，按审片结果与预算决定是否 `repair` |
+| 局部重绘 | `kind=images`，`ordinals` 指定一页，`redraw` 内填 `version`、`box` 和 `instruction` | 对照前后，`activateContinuationPageImageVersion` 采用选定版本 |
+
+每次任务完成都读回工程和版本。生成候选与正式采用分开核对。
+
+## 排字、导出与下一话
+
+- 独立对白用 `openContinuationTypesetting`，核实 `chapterId`、`pendingDialoguePages` 和 `pageId`，按 [revision.md](revision.md) 精修并复看。
+- `{"kind":"export","format":"zip"}` 或 `pdf` 导出，下载并核对采用版本、页数和顺序。
+- 用户要求续下一话时，先核对已采用的结尾和未完成页。用 `startNextContinuationEpisode` 传当前 `projectId` 和 `baseRevision`，读回新 `episode` 与工程 ID。

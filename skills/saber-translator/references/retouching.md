@@ -1,51 +1,70 @@
-# 拟声字与局部修复
+# 局部修底与遮挡
 
-先按[图层操作](layers.md)看原图、当前合成和底图。在图上定位每处字，记下原字、含白边的完整区域、倾斜方向、配色、遮挡对象以及附近可借用的纹理。区分音效、角色语气、背景招牌和旁边的效果线。只看局部容易把一组不同位置的字看漏，先通览全页。
+**先分清问题在哪一层。** 对照同一区域的原图、干净图和合成图。用 `pages image <page_id> clean --region X Y W H --output clean.png` 看干净图。按 [图层](layers.md) 留检查点，同版已有备份可复用。
 
-要证明其他位置没动，改稿前先用 `pages preview <page_id> --revision <版本> --output before.png` 留下原尺寸基准，改完用相同命令取新版本。两者在同一坐标系逐像素比较。直接拿外部软件解码的 JPEG 和成品比，会混入解码差异。不要叠一层整页原图来消除这种差异，它会盖住以后对底图的修复。
+## 按画面选做法
 
-## 去掉旧字
+| 看到什么 | 怎么处理 | 完成后看什么 |
+| --- | --- | --- |
+| 干净图正常，只有译字不对 | 普通对白回 [revision.md](revision.md)，艺术字读 [lettering.md](lettering.md) | 不动底图，核对文字层和相邻文字 |
+| 图案、眉眼、网点或署名被擦 | 精确选中受损部分，用 `restore_source` 从原图取回 | 没把附近原字一起还原 |
+| 残留旧字、白边或色晕 | 连同描边、投影和光晕选取，局部用 `lama_manga`。只在整块同色时用 `solid`，避开渐变和轮廓 | 去掉译字看底图，放大选区四周查色块和接缝 |
+| 字已去掉，但出现断线或纹理错位 | 规则纹理用仿制或补线。复杂背景按下方条件考虑 FLUX.3 | 线条接得上，纹理连续，人物结构不变 |
+| 新字应穿过人物后方 | 对文字层加前景蒙版 | 发丝、轮廓完整，字和光效都被正确遮挡 |
 
-1. 已有可编辑文字层优先改它本身。字与底图合在一起时，先做 `pages checkpoint`。若用户只要求预览，先用独立层试稿。修复任务完成就会写回。
-2. 框线附近沿字外沿套索，排除眼睛、发丝、格线和必须保留的图案。同一底图的多个区域可合在一次修复。用下面这样的批次调用 `pages preview <page_id> --input area.json --selection --output mask.png`。得到原图尺寸的二值灰度选区，可直接用于局部修复。先查看掩膜，它要包括原字的描边和阴影，同时避免吃掉旁边的细线。
+## 选区与修复
+
+`pages repair` 会写回底图。加 `--wait 60` 等到完成，按 `result.documentRevision` 查看新版干净图，确认后再排字。同页还有修复时用新版本。超时或只拿到 `pending` 时用 `ops wait <操作ID> --timeout 60` 续等，不重复提交。只要预览就只看选区或独立层试稿。
+
+**矩形内可全部处理**，直接传原图坐标。同页同方法重复 `--region` 合并区域。白底对白移字后露出的灰影，先看气泡内部是否均匀，局部取色用 `solid` 清除，别碰边线。
+
+```sh
+pages repair <page_id> --revision <版本> --method restore_source --region X Y W H --wait 60
+```
+
+**笔画紧贴人物或边框**，用套索勾选，排除必须保留的细线。以下 `area.json` 演示同批建立选区并扩张，按原图实测坐标和外沿决定范围。
 
 ```json
 {
-  "baseRevision": 6,
-  "edits": [
+  "baseRevision":7,
+  "edits":[
     {"op":"command","command":"select.lasso","params":{"points":[[200,80],[315,64],[350,180],[260,200]]}},
-    {"op":"command","command":"select.rect","params":{"x":380,"y":155,"width":53,"height":72,"ellipse":true,"mode":"add"}},
     {"op":"command","command":"select.modify.expand","params":{"radius":2}}
   ]
 }
 ```
 
-3. 用 `ops describe createPageRepairOperation --request-only` 选方法。按当前底图做局部修复可用 `ops call createPageRepairOperation --params '{"page_id":"…"}' --input repair.json --file mask=mask.png`。文件示例 `{"base_revision":6,"target":"mask","method":"lama_manga"}`。使用已安装且适合画面的方式，纯色用填色，有纹理时先保留周边线条。`ops wait <operation_id>` 完成后重读版本、取回底图，复查原字白边、重复纹理、错色与断线。只修一个现有框可用 `{"target":"bubble","bubble_id":"…","base_revision":6}`，无需上传掩膜。仅整页从原图重做才用 `page_mask`。
-4. 上述临时选区用 0 保留、255 修复。页面长期保存的手动掩膜另走 `getPageMasks` 与 `savePageUserMask`，先读原 `userMask` 并保留未改区域。原尺寸单帧 8 位灰度 PNG，0 强制保留、127 沿用自动、255 强制修复。上传 `--file mask=mask.png` 和请求体 `{"base_revision":6}`。别把局部二值选区误存成全页手动覆盖。
+```sh
+pages preview <page_id> --input area.json --selection --output mask.png
+```
 
-## 补线与遮挡
+打开原尺寸掩膜，白色 255 是要修的地方，黑色 0 保留。核对描边、光晕和前景，再提交选定方法。
 
-颜色易分离时，先用 `select.rect` 或 `select.lasso` 圈住目标，再执行 `select.colorRange`，例如参数 `{"points":[[244,110]],"fuzziness":25,"mode":"intersect","sampleAllLayers":true}`。只取相连区域可用 `select.magicWand`，如 `{"x":244,"y":110,"tolerance":20,"sampleAllLayers":true,"mode":"intersect"}`。用 `--selection` 检查同色画面是否被误选。扩张选区后再看一次外沿。
+```sh
+pages repair <page_id> --revision 7 --method lama_manga --mask mask.png --wait 60
+```
 
-要沿现有可编辑文字做选区，给文字层执行 `type.createSelection`。这会取字形本身。另有外描边或投影时，根据实际边宽扩张或补画选区。
+- 纯色填补用 `--method solid --fill-color "#edf0f5"`。临时选区只传给本次修复。持久手动掩膜另用 `getPageMasks`、`savePageUserMask`，其中 127 表示沿用自动，保留未改区域。
+- 掩膜覆盖完整但复杂背景仍明显糊坏时，查 `models list` 和设备余量。已装且能承受耗时才用 `--method flux3 --mask mask.png`。按整页推理，仅合入白区，同页尽量合并。不为一处残字调大全书掩膜。
+- 对照原图检查干净图和合成图，特别看选区外沿的细线、饰物与标识。漏笔只补外沿。若来回擦除、还原仍损伤原画，从同页检查点取回可用版本，改用贴笔画的选区或[保留原字配译](lettering.md)，别反复扩大矩形。
 
-有规则纹理时可以先用独立的修补层试几个方案，减少来回重做底图。仿制印章的 `source` 是对应首个落笔点的采样位置。取样选 `currentAndBelow`，一批可以接多笔。换纹理或走向时重新找采样点，避免把未消的字也采进去。下面只覆盖一小段，位置按实际画面取值。
+## 需要精确取笔画、补线或遮挡时
+
+**从原图取笔画。** 原字已被擦掉一部分时，裁出原图局部，用 `--image ref.png` 置回原位。`{"op":"place","center":[120,80],"scale":100}` 的 `center` 是这块裁图在原稿上的中心坐标，`scale` 是百分比。仅在预览中用 `select.rect` 或套索限范围，再用 `select.colorRange` 的 `mode:"intersect"` 与 `sampleAllLayers:true` 取笔画。仅取相连区域可用 `select.magicWand`。核实后只提交选区，不保存临时原图层。
+
+**补线和网点。** 独立透明层放在修复背景上方、译字下方。选邻近同亮度纹理，先对准线条或网点周期再短笔仿制。`source` 对应首个落笔点，`currentAndBelow` 避开上方译字。下例的 8 是修复背景层 ID。
 
 ```json
 {
-  "baseRevision": 7,
-  "edits": [
+  "baseRevision":8,
+  "edits":[
     {"op":"create","name":"修补"},
-    {"op":"command","command":"paint.cloneStamp","layerId":"last","params":{"source":[170,96],"points":[[240,96],[255,100]],"size":20,"hardness":65,"opacity":100,"sampleLayer":"currentAndBelow"}},
-    {"op":"paint","layerId":"last","points":[[228,105],[270,110]],"size":2,"color":"#352A45","hardness":0.85}
+    {"op":"reorder","layerId":"last","target":8,"position":"above"},
+    {"op":"command","command":"paint.cloneStamp","layerId":"last","params":{"source":[170,96],"points":[[240,96],[255,100]],"size":20,"hardness":65,"opacity":100,"sampleLayer":"currentAndBelow"}}
   ]
 }
 ```
 
-- 原生仿制和修复画笔的硬度、不透明度是百分数。便捷 `paint` 操作用 0–1。`pages commands <page_id> --filter paint.` 查仿制、修复、模糊、渐变等参数。
-- 让新字被人物遮住时，在同批建立选区，再对文字层调用 `layer.layerMask.hideSelection`。只显选区用 `revealSelection`。柔边用 `select.modify.feather`，蒙版可用 `layer.layerMask.enabled` 对比开关。生成蒙版会自动取消选区，无需再调 `select.deselect`。仅用选区限制笔刷时，在继续画到范围外之前取消选区。
-- 用 `pages preview <page_id> --input edits.json --region X Y W H --output detail.png` 看细节，同时看整页。提交前确认未把试验性的色块或标线写进成品。
+**遮挡。** 勾完整前景轮廓，延伸到新字和特效范围之外，对文字层用 `layer.layerMask.hideSelection`。沿现有文字取选区可用 `type.createSelection`，需另计描边和阴影。
 
-## 还原字的动作感
-
-先在原图上读懂声音、表情和先后关系。目标语选贴近语境的短词，保留远近、强弱、字间停顿和旋转方向。按[艺术字指南](lettering.md)处理字形、描边和渐变。不要为每个字都做同一个等大的水平框。相同音效可复用效果与字体，分别调整位置和大小。先看去字底图，再看有字成品，最后用 `pages layers --layer` 检查墨迹与原画的实际位置。
+按 [layers.md](layers.md) 对照局部和整页。底图确认后，按 [lettering.md](lettering.md) 处理字形，或回 [revision.md](revision.md) 继续本轮改稿。

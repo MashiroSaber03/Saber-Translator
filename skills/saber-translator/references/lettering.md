@@ -1,44 +1,74 @@
-# 封面与艺术字
+# 封面、艺术字与拟声字
 
-按[图层操作](layers.md)读取页面、图层和版本。新书先按[书库指南](translation.md)导入。已有标题层就用原 ID 修改。只有原图时，先看原尺寸，辨认主标题、副题、作者名、卷号和装饰是否需要翻译。尤其要区分人物前后的两段字，原作刻意遮住的部分要保留遮挡关系。
+## 标题和拟声字
 
-## 先做字形，再做装饰
+先在整页上分清主次，再对照局部。主标题和突出动作的音效优先原位重排，保留它们在画面中的大小关系和阅读动势。
 
-1. 按目标语重排词组，确定视线先落在哪里。量原字墨迹外框、倾角、轴线和留白，选相近粗细、收笔和字面的字体。用 `ops call listEditorFonts` 找实际字体 ID，优先选已有的字库。遇到缺字或英文字母宽度不合适，换字形再调字距。
-2. 需要去掉原字时按[局部修复](retouching.md)操作。要先看样不改稿时，在单次预览里用独立像素层模拟必要的遮挡，告知用户哪些仍需修底。实际修复会保存新版本。
-3. 同一基线的文字保留为一个可编辑文字层，局部用 `type.setStyle`。只有分别旋转、穿插人物或差异很大时才拆层。`box` 是段落框，`x`、`y` 是点文字的基线起点。先给足空间，再依照墨迹定位。下面用一批建立一个示例标题并轻微抬高第二个字。把示例版本、坐标、字号和字体 ID 换成实测值。
+- **封面和标题**。把完整译名按读序分好行列，比较原作字组的占位、边缘走势和首尾大小。原画里的字只有在词序、位置都相符时才沿用。区分卷号、署名和装饰性外语副标。
+- **拟声字**。先找声源，再选读者能听出这个动作的短词。看前后格，区分人声、物体声和画面状态。成组看远近、停顿与方向。笔画不清就放大，仍不确定时保留原字并标疑点。
+- **光影与遮挡**。分清实心笔画、硬轮廓、柔光、投影和底图残色。原字没清干净或文字穿插人物时先读 [retouching.md](retouching.md)，确认底图再排字。
+
+书名和人名依次沿用用户指定、书内术语、已确认的译名。暂译要说明，保留作者和来源标识。
+
+## 原位补字和局部旁译
+
+漏检的字按原作用途补在原处。手写留言看每句的颜色、倾角、笔迹和指向，保留图与字的对应。原字与人物或纹理交叠时先看[局部修底与遮挡](retouching.md)。确实无法安全分离时，只保留这一处原字，把中文紧邻它顺势排，缩回阅读大小仍要读得清。
+
+用 [图层试排和保存](layers.md) 的 `edits` 补字，以下是一项，位置和字体换成实际值。普通补字不需要额外特效。
+
+```json
+{"op":"command","command":"type.create","params":{"name":"音效","text":"咔嚓","box":[30,120,110,42],"fontId":"<字体 ID>","size":28,"color":"#202339"}}
+```
+
+**续接对白时**，连着看相邻气泡，按中文的停顿分配整句。短泡也要读得通，别照搬原文的字数拆开一个词。沿用同句的字号、方向和字重试排。
+
+## 先排字形
+
+用 `fonts list --filter <字体名>` 找笔形、粗细和收笔接近且不缺字的字体。按整组原字的占位和动作方向试排中文。已有层沿用原 ID。同一基线用一层，分行错落、穿插或走势不同的字组可分别排。
+
+| 原作特征 | 先怎么做 | 看哪里 |
+| --- | --- | --- |
+| 整排倾斜、压扁 | `transform` 的 `rotate` 用角度，`scaleX` 和 `scaleY` 用百分数。纵向拉长到 1.5 倍写 `scaleY:150`。切变用 `matrix` | 轴线、宽高和字距 |
+| 逐字高低、大小不同 | `type.setStyle` 按 `range` 调 `baselineShift`，`horizontalScale` 和 `verticalScale` 也用百分数 | 字与字之间的节奏 |
+| 弧形、起伏、渐缩 | `type.warpText`。拱形用 `arc`，波浪用 `wave`，鼓起用 `bulge`，渐缩可用 `rise` 配方向畸变 | 首尾字高比例和两条边的走向 |
+| 沿复杂曲线 | 同批 `path.set` 后用 `type.attachToPath`，以 `type.setPathPlacement` 调位置 | 起笔、末字和弯曲处是否挤压 |
+| 四角透视 | `transform` 的 `quad` 从左上顺时针给四点，文字用 `asSmartCopy:true` | 保留隐藏源文字层，智能副本不会跟着源字改动 |
+
+## 再做字效
+
+用 `pages image <page_id> source --sample X Y W H` 分别从实心笔画、边缘取色，可重复 `--sample`。返回区域 RGB 中位数。
+
+- 硬边用 `stroke`，外描边指定 `position:"outside"`。柔光用 `outerGlow`，投影用 `dropShadow`。别用多道硬边代替光晕。
+- 渐变用 `gradientOverlay`，核对起止色和方向。形状装饰另放 `shape.create` 的 `path`，改已有形状用 `shape.edit`。
+- 微调一项用 `effect`，整组重做才用 `layer.layerStyle.replace`。同款样式可在同批复制与粘贴图层样式。
+- 复用预设用 `ops call listEditorLayerStyles`，无需页面参数。`style.presets.apply` 可传 `preset`，也可在获准视觉模仿时把 `imitateLayerStyle` 返回的 `recipe` 放进 `params.recipe`。配方尺寸按字号百分比，原生特效按像素。
+
+以下只演示一个批次里怎样组合新建文字、逐字调整、整体变形和光效。已有标题层省去第一项，把 `last` 换成实际图层 ID。`box` 是段落框，点文字的 `x`、`y` 是基线起点。
 
 ```json
 {
-  "baseRevision": 7,
-  "edits": [
+  "baseRevision":7,
+  "edits":[
     {"op":"command","command":"type.create","params":{"name":"主标题","text":"潮声","box":[80,100,540,260],"fontId":"<字体 ID>","size":140,"color":"#204CB3","align":"center"}},
     {"op":"command","command":"type.setStyle","layerId":"last","params":{"range":[1,2],"baselineShift":6,"horizontalScale":94}},
     {"op":"command","command":"type.warpText","layerId":"last","params":{"style":"arc","bend":14}},
     {"op":"command","command":"layer.layerStyle.replace","layerId":"last","params":{"effects":[
-      {"kind":"stroke","params":{"size":3,"position":"outside","color":"#142449"}},
-      {"kind":"stroke","params":{"size":9,"position":"outside","color":"#FFFFFF"}},
-      {"kind":"dropShadow","params":{"angle":120,"distance":8,"size":4,"opacity":60,"useGlobalLight":false}}
+      {"kind":"stroke","params":{"position":"outside","size":3,"color":"#142449"}},
+      {"kind":"outerGlow","params":{"color":"#95eaff","blend":"normal","size":9,"spread":4,"opacity":90}}
     ]}}
   ]
 }
 ```
 
-## 选择变形
+## 对照试稿再保存
 
-- 整层倾斜、压扁用 `transform` 的 `rotate`（顺时针度数）、`scaleX`、`scaleY`（百分数）。切变用单独的 `matrix:[a,b,c,d,tx,ty]`，按页面坐标把点变为 `[ax+cy+tx,bx+dy+ty]`，要围绕指定点变换时补平移。
-- 拱形、波浪、张力感用 `type.warpText` 的 `arc`、`wave`、`bulge` 或 `rise`。`bend`、`horizontalDistortion`、`verticalDistortion` 范围为 -100 到 100，先小幅尝试。设 `style:"none"` 取消。
-- 需要字沿弯曲轮廓走时，先在同批执行 `path.set`，如 `{"path":{"subpaths":[{"closed":false,"knots":[[80,280],[360,210],[680,260]]}]}}`。再让文字层执行 `type.attachToPath`，`start` 是沿路径起点偏移。用 `type.setPathPlacement` 调整，`type.detachFromPath` 解除。工作路径会被替换，已有重要路径先备份。
-- 真正的近大远小用 `{"op":"transform","layerId":11,"quad":[[120,100],[700,70],[660,320],[150,260]],"asSmartCopy":true}`。四点从左上顺时针排列。此操作保留并隐藏源文字层，显示独立智能对象，普通编辑再改源字不会联动这份副本。改稿时恢复原文字层、撤去旧副本并重新变换。需要直接可改的字优先用前面三种方法。
+用 [layers.md](layers.md) 的 `--region … --compare` 试排。从合成图按实际读序连读整组字（含底图和其他图层），和完整译名对照。再缩回阅读大小看整组动势。大小变化、行数或弯曲方向失真时先改字形，再看光影、接缝和遮挡。压住副题时调位置和字距。
 
-## 定制字形和装饰
+## 需要以图匹配字体时
 
-- 先区分「尽量保留原笔画」和「以后能用文字工具改整句」。前者可沿用不变的原画，用独立形状补笔；后者先去掉整句原字，保留真正的文字层，装饰另做。两者都要时分开留稿，清楚标出哪些能直接改字。
-- 用 `shape.create` 的 `kind:"path"` 添加矢量装饰。曲线节点格式见 `pages commands <page_id> --filter path.set`。接手已有形状时读 `pages layers <page_id> --layer <id>` 返回的 `shape`，可查看实际路径、填色和描边。只改颜色就用 `shape.edit` 传 `{"fill":"#345577"}`。调整轮廓时才按当前 `shape.path` 修改锚点和控制柄。
+先查已有样式。同款字选一个代表，不逐泡调用。获准使用决策模型才走以下步骤。
 
-## 复用或微调效果
-
-- 先取 `ops call listEditorLayerStyles`，用 `style.presets.apply` 的 `{"preset":"<返回的名称>"}` 套用整组效果。用户授权视觉模型时可用 `ops call imitateLayerStyle --file reference=reference.png`，把结果中的 `recipe` 作为 `params.recipe` 放入同一预览。配方按字号百分比缩放，原生特效用像素，不要混用。
-- 原生的 `layer.layerStyle.replace` 会重建整组效果。按 `pages commands <page_id> --layer <id> --filter layerStyle.` 查参数。外描边显式填 `position:"outside"`，避免默认内描边吃掉笔画。多层描边检查细边有没有被粗边盖住。参考图只在笔画有渐变时才加 `gradientOverlay`，需要局部阴影方向时关掉 `useGlobalLight`。
-- 用户说“只把外边加粗”时先读 `pages layers <page_id> --layer <id>` 的 `effects`，用 `effect` 指定 `index` 和 `kind` 保留其他设置。复制同尺寸的整组特效，在同批先对源层调用 `layer.layerStyle.copyLayerStyle`，再对目标层调用 `layer.layerStyle.pasteLayerStyle`。改变大小后再检查边宽。
-- 交付前并排看原图与成品。缩到书架大小检查标题主次，放到原尺寸检查笔画、英文字距、遮挡边缘和原字残影。确认普通编辑读回的新文字和原来无关的框都正确，按用户要求附分层 PSD。
+1. `ops call getFontMatchConfiguration` 查 `profiles.active`。有任务先接续。有缺项时看 `profiles` 中的 `pending`、`failed` 和 `estimatedRequests`，用户同意建档和调用量后才用 `ops call buildFontProfiles --input build.json`，传 `{"action":"update","revision":"<档案版本>"}`。跟进任务后重读版本。
+2. 从原图选完整笔画并排除气泡线。移动过的框优先参考同一原图的 `sourceRegion.coords`。用 `pages image <page_id> source --region X Y W H --output ref.png` 裁图。
+3. `ops call startFontMatch --input match.json --file reference=ref.png`，传当前档案 `revision`，允许不完整档案时才加 `partial:true`。任务成功后用 `fonts preview <job_id> --text "实际译文" --output samples` 比较候选、缺字和字重，再用选中的 `fontId` 试排。
+4. 只有明确委托维护档案才做 `retry`、`rebuild` 或 `clearFontProfiles`。切换模型后查相应档案，模型配置见 [connection.md](connection.md)。

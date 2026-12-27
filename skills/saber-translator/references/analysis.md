@@ -1,9 +1,28 @@
-# 漫画分析、概览和问答
+# 漫画分析
 
-1. `ops call getInsightBootstrap` 查书、页数、`analyzedPageCount`、`activeRun` 与活跃任务。用书籍 ID 定位原作。分析直接读取漫画原图，已有译图、OCR、修复工程都不是前置条件。只想看已有资料时不启动新分析。
-2. 查 `listInsightChapters`、`listInsightPages` 和 `getInsightPage`，必要时用 `ops call getInsightRun --params '{"run_id":"…"}'` 核对已发布版本、`missingPageIds` 和失败数。说明缺页的影响，避免把部分分析当完整原作。
-3. 需要补分析且允许相应视觉和文本模型调用时用 `ops call createInsightAnalysisJob --input analysis.json`。例如 `{"bookId":"…","scope":"incremental"}` 补分析，`page` 配 `pageIds`，`chapter` 配 `chapterIds`。全量 `full` 会重新分析，核对范围再用。记录 `runId`，跟踪每个 `jobId`，完成后重新读已发布的版本。
-4. 已生成的概览用 `getInsightOverview`，参数为 `bookId` 与 `template`，如无剧透 `no_spoiler`、故事梗概 `story_summary`、人物 `character_guide`。时间线用 `getInsightTimeline`，查 `eventPage`、`characterPage` 分页。检查 `status`、`runId` 和依赖版本。缺失或过期且确有需要时，只重建相应的 `rebuildInsightOverview` 或 `rebuildInsightTimeline`。用户要无剧透时避免透露后文。
-5. 问答先用 `getInsightQaStatus`，查询参数 `bookId`、`mode`。查具体页或事实用 `exact`，叙事和全书脉络用 `global`。不可用时看 `reason`、`repairAction`；缺向量时查 `rebuildInsightVectors`，勿直接重跑逐页分析。
-6. `ops call askInsightQuestion --params '{"book_id":"…"}' --input question.json --output answer.sse`，例如 `{"question":"两人第一次见面时说了什么？","mode":"exact"}`。输出文件是事件流，检查成功终态与事件内容，按候选页核对原图再引用。区分原作证据和推断，未得到原图佐证时不编造逐字对白。
-7. 导出当前分析资料用 `exportCurrentInsightBook` 或 `exportInsightPage` 加 `--output`。需要后台生成可下载文件时使用 `createInsightExportJob`，对照任务 `artifacts` 下载。续写和角色工坊沿用该书的已发布分析。
+## 先核对原作和版本
+
+`ops call getInsightBootstrap` 查书籍、页数、`analyzedPageCount`、`activeRun` 和任务。分析直接用漫画原图，无需 OCR、翻译或去字。查看已有资料时不启动新分析。
+
+用 `listInsightChapters`、`listInsightPages`、`getInsightPage` 查看原页。`getInsightRun` 核对已发布版本、`missingPageIds` 和失败数。缺页时说明影响。
+
+## 按问题取资料
+
+| 用户要什么 | 先读 | 缺失或过期时 |
+| --- | --- | --- |
+| 简介、梗概、人物 | `getInsightOverview` 传 `bookId` 和 `template`，按需选 `no_spoiler`、`story_summary`、`character_guide` | `rebuildInsightOverview` 只重建所需概览 |
+| 时间线 | `getInsightTimeline`，查 `eventPage`、`characterPage` | `rebuildInsightTimeline` |
+| 具体事实或全书脉络 | `getInsightQaStatus`。具体问题用 `exact`，全书叙事用 `global` | 看 `reason` 和 `repairAction`。缺向量查 `rebuildInsightVectors` |
+| 导出资料 | `exportCurrentInsightBook` 传 `book_id` 和 `template`，单页用 `exportInsightPage`，均加 `--output` | 需后台文件时用 `createInsightExportJob` 取任务产物 |
+
+确需补分析且允许模型调用时，用 `ops call createInsightAnalysisJob --input analysis.json`。增量传 `{"bookId":"…","scope":"incremental"}`。指定页、章用 `page` 加 `pageIds` 或 `chapter` 加 `chapterIds`。全量 `full` 会重做。跟进 `runId` 和各 `jobId`，完成后重新读取发布版本。
+
+## 问答与核实
+
+```sh
+ops call askInsightQuestion --params '{"book_id":"…"}' --input question.json --output answer.sse
+```
+
+请求如 `{"question":"两人第一次见面时说了什么？","mode":"exact"}`。检查事件流终态、来源页和原图。区分证据与推断，不凭概述编造逐字对白。无剧透请求不透露后文。
+
+续写读 [continuation.md](continuation.md)，生成角色卡读 [studio.md](studio.md)，沿用该书已发布的分析。
