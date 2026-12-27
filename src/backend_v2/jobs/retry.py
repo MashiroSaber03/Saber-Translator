@@ -1159,6 +1159,14 @@ class JobRetryService:
             for item in selected_items
         )
         config = _json_object(source.get("config_json"))
+        if failed_only and source["kind"] == "continuation" and config.get("continuationAction") in (
+            "pages", "images", "review",
+        ):
+            # Replacement items are renumbered from 1. Keep the matching frozen targets in that order.
+            targets = config.get("targets")
+            if not isinstance(targets, list) or len(targets) < selected_items[-1]["ordinal"]:
+                raise JobConflict("continuation job target snapshot is invalid")
+            config["targets"] = [targets[item["ordinal"] - 1] for item in selected_items]
         if source["kind"] == "translation" and config.get("mode") in {"standard", "hq"}:
             if any("auto_terms" in item.step_kinds for item in item_specs):
                 validate_translation_job_requirements(config, ("auto_terms",))

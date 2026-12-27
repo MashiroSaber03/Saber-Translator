@@ -2817,6 +2817,32 @@ def test_failed_item_retry_creates_related_replacement_from_durable_facts(
     assert detail["counts"]["total"] == 1
 
 
+@pytest.mark.parametrize(("action", "step_kind"), [
+    ("pages", "continuation_generate_page"),
+    ("images", "continuation_generate_image"),
+    ("review", "continuation_review_image"),
+])
+def test_continuation_retry_keeps_the_failed_page_target(job_platform, action, step_kind):
+    engine, queue, _, _, epoch = job_platform
+    targets = [{"ordinal": 2}, {"ordinal": 5}]
+    job = queue.create_batch(display_name="续写", specs=[JobSpec(
+        kind="continuation", config={"continuationAction": action, "targets": targets},
+        items=tuple(JobItemSpec(page_id=None, step_kinds=(step_kind,)) for _ in targets),
+    )])
+    fence = queue.claim_next(worker_epoch_id=epoch)
+    queue.complete_step(fence, step_id=queue.next_step(fence)["stepId"], checkpoint={})
+    queue.fail_step(fence, step_id=queue.next_step(fence)["stepId"], code="TEST", message="retry")
+    assert queue.finish_if_complete(fence) == "completed_with_errors"
+
+    JobRetryService(engine, profile=LOCAL_PROFILE).retry(
+        job_id=job["jobIds"][0], failed_only=True, strategy="original", idempotency_key="retry-target",
+    )
+    replacement = queue.claim_next(worker_epoch_id=epoch)
+    step = queue.next_step(replacement)
+    assert step["itemOrdinal"] == 1
+    assert step["config"]["targets"] == [targets[1]]
+
+
 def test_retry_rejects_malformed_job_snapshot(job_platform) -> None:
     engine, repository, _book, _chapter, _worker_epoch_id = job_platform
     source_id = _create_job(repository)
