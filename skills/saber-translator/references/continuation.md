@@ -1,29 +1,30 @@
-# 漫画续写
+# 用 Saber 续写漫画
 
-## 确认从哪里接
+默认完成委托的整话，留可编辑工程和成品。用户指定的剧情、承接位置、人物、造型、页数和语言优先。没有想法就自主创作。用户要求看过某一步再继续时，保存并交出该步成果，等确认再往下做。
 
-`ops call getContinuationProject --params '{"book_id":"…"}'` 查 `ready`、`missing`、`activeRunId` 和 `project`。缺分析或时间线先读 [analysis.md](analysis.md)。无工程才用 `syncContinuationAnalysis` 初始化。已有工程比较 `sourceRunId`，保留用户选定的创作依据。
+在会话待办工具中按下表建立本次工作清单，没有待办工具就在原稿目录外的本次工作目录写 `todo.md`。到哪一步读哪份指南，按中栏分项完成并记录右栏结果。逐页工作用本轮校样里的 `review.md` 跟进，Skill 文件保持只读。
 
-修改配置用 `updateContinuationProject`，传 `project_id`、最新 `baseRevision` 与完整 `config`。核对承接页、参考页、页数、方向和独立对白。方向可留空。确认出图、审片和返工在授权范围内。
+| 阶段 | 分项待办 | 留给下一步 |
+| --- | --- | --- |
+| 1 [创作准备](continuation/prepare.md) | 核对委托和原稿 · 导入或接手 · 查本书模型 | 原书 ID、页序、创作要求 |
+| 2 [读原作](continuation/source.md) | 检查或补分析和时间线 · 确定承接点 · 阅读资料和原图 | 工程 ID、原作依据、结尾状态 |
+| 3 [写剧本](continuation/story.md) | 构思情节 · 确定篇幅 · 编写、通读并保存剧本 | 页数及理由、剧本版本 |
+| 4 [分镜和参考](continuation/boards.md) | 逐页分镜 · 选造型和场景参考 · 看草图并调整 | 分镜、参考图、修订页 |
+| 5 [绘制](continuation/draw.md) | 生成并跟进自动审片 · 核对采用页及遗留问题 | 任务 ID、各页版本 |
+| 6 [逐页审阅](continuation/review.md) | 逐页看图对照 · 按问题返修 · 比较、采用并复看 | 已填逐页表、新采用版本 |
+| 7 [排字和复审](continuation/lettering.md) | 同步独立对白 · 校字和字效 · 连读整话、返修复看 | 排字章节 ID、最终校样 |
+| 8 [交付](continuation/delivery.md) | 导出并核对成品 · 附审稿入口 | 成品、工程、未解决事项 |
 
-## 按委托推进
+接手已有工程先查进度，保留已有工作，从缺失或用户指定的环节接续。仅写剧本或分镜时不启动绘制。仅改画面从第 6 步开始，仅改字从第 7 步开始。核验已有 PDF 或 ZIP、读取审稿意见、按反馈返修或续下一话，直接读[交付与接手](continuation/delivery.md)。
+
+## 共用操作
+
+以下命令省略 `saber --json`。书 ID 指**原书**，工程 ID 指**当前话**。每次提交续写任务都带上这两个 ID，`run.json` 按各步骤填写。
 
 ```sh
-ops call createContinuationRunJob --params '{"book_id":"…"}' --input run.json
+ops call createContinuationRunJob --params '{"book_id":"…","projectId":"…"}' --input run.json
+jobs wait <job_id> --brief --timeout 180
+continuation status <book_id>
 ```
 
-| 目标 | 请求或操作 | 核对结果 |
-| --- | --- | --- |
-| 整话自动创作 | `{"kind":"chapter"}` | 完成后清点已采用页和未解决问题 |
-| 只写故事、分镜 | `script`，修订用 `updateContinuationScript`，分镜用 `pages` | 人物、情节、构图和对白读序，不额外生图 |
-| 原作参考与造型 | `references`、`listContinuationForms`，定妆用 `character_sheet` 和 `formId` | 人物、场景和服装与剧情一致 |
-| 试画或审片 | `{"kind":"images","ordinals":[1],"compositionGuide":true}`，只审片用 `review` | 按页查看真实画面，按审片结果与预算决定是否 `repair` |
-| 局部重绘 | `kind=images`，`ordinals` 指定一页，`redraw` 内填 `version`、`box` 和 `instruction` | 对照前后，`activateContinuationPageImageVersion` 采用选定版本 |
-
-每次任务完成都读回工程和版本。生成候选与正式采用分开核对。
-
-## 排字、导出与下一话
-
-- 独立对白用 `openContinuationTypesetting`，核实 `chapterId`、`pendingDialoguePages` 和 `pageId`，按 [revision.md](revision.md) 精修并复看。
-- `{"kind":"export","format":"zip"}` 或 `pdf` 导出，下载并核对采用版本、页数和顺序。
-- 用户要求续下一话时，先核对已采用的结尾和未完成页。用 `startNextContinuationEpisode` 传当前 `projectId` 和 `baseRevision`，读回新 `episode` 与工程 ID。
+记录返回的 `jobIds`，等每个任务结束。超时只表示停止等待，继续查原任务。失败、版本冲突或结果不明时读[恢复指南](recovery.md)，先读回工程和已保存版本，再处理缺项。不要重发整套任务。所有写操作使用打开该稿时的版本。校样输出使用新目录。

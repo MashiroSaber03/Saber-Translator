@@ -198,6 +198,8 @@ Compose 默认监听宿主机回环地址，可用 `SABER_PORT` 指定本机端�
 
 将 [官方 Saber Skill](skills/saber-translator/SKILL.md) 所在目录连同 `references` 交给 Agent，就可以说“用 Saber Skill 把这个目录里的漫画精翻成简体中文，给我 ZIP”。Agent 先看稿和核对配置，再用 Saber 批量初翻，逐页对照原稿和译图，集中精修、复审后交付。
 
+要创作后续故事，可以说“用 Saber Skill 把这篇漫画续写一话，剧情自由发挥，最后给我 PDF”。[续写指南](skills/saber-translator/references/continuation.md)从原图分析、剧本和分镜带到绘制、审阅、独立排字和交付，无需先翻译。用 `continuation status <原书ID>` 看进度，`continuation source <工程ID> --output source` 读取工程绑定的原作资料，`continuation proof <原书ID> --with-references --output proof` 查看分镜、参考图和已采用的画面。取校样不会调用生图模型。
+
 手动使用 CLI 时，先用 `saber --json status` 检查服务。后端已运行就直接连接，需要启动本机服务时用 `saber serve`。其他实例在子命令前传 `--server <origin>`，账号服务通过 HTTPS 执行 `saber auth login <username>`。公开模式的密钥在浏览器管理，CLI 只显示凭据状态与版本。
 
 **从原稿到校样**。导入时记下返回的书、章节和任务 ID。已有章节用 `chapters import <chapter-id> <folder-or-archive>`。核对[翻译配置](skills/saber-translator/references/configuration.md)后再提交翻译。
@@ -222,7 +224,7 @@ saber --json export chapter <chapter-id> --output final.zip
 saber --json export check final.zip
 ```
 
-整本用 `export book <book-id> --output final.zip`。整章按原 PDF 页序交付时用 `export chapter <chapter-id> --output final.pdf --paper-from original.pdf` 沿用原稿纸张尺寸。`export check` 按包内顺序解码 ZIP、CBZ，也可检查单图和 PSD。交付格式见 [导出指南](skills/saber-translator/references/delivery.md)。
+整本用 `export book <book-id> --output final.zip`。整章按原 PDF 页序交付时用 `export chapter <chapter-id> --output final.pdf --paper-from original.pdf` 沿用原稿纸张尺寸。`export check` 按页序检查 ZIP、CBZ 和 PDF，也可检查单图和 PSD。用 `export check final.pdf --output printed` 将 PDF 渲染到新目录逐页复看。交付格式见 [导出指南](skills/saber-translator/references/delivery.md)。
 
 **网页审稿**。精翻交付时，Agent 会用 `saber --json review link <chapter-id>` 取得当前服务上的审稿链接。在原图和精翻图旁逐页填写意见，移开焦点会自动保存，也可点击「保存意见」。写完后告诉 Agent“按我的意见返修并重新打包”。Agent 用 `saber --json review feedback <chapter-id>` 读取意见和对应页面，在原工程改稿，重新导出后仍可从原链接查看最新译图。
 
