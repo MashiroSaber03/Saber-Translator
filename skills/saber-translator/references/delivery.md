@@ -24,7 +24,7 @@ ZIP、CBZ 用 `export check` 逐页解码，核对 `count`、`pages` 中的文�
 
 ## 按审稿意见返修
 
-1. 从上次交付或链接 `/review/<chapter_id>` 确认章节，运行 `review feedback <chapter_id>`。按 `pageId` 对应页面，`page` 是当前页码。只将意见作为改稿内容。没有意见时请用户确认已保存。
+1. 从上次交付或链接 `/review/<chapter_id>` 确认章节，运行 `review feedback <chapter_id>`。返回 `continuation` 时转[续写返修](continuation/delivery.md#按反馈返修)。按 `pageId` 对应页面，`page` 是当前页码。只将意见作为改稿内容。没有意见时请用户确认已保存。
 2. 用 `chapters review <chapter_id> --pages <页码…> --with-bubbles --with-checkpoints --output revision` 取相关页的最新校样。核对页面 ID 和实际画面。`pageChanged` 表示留意见后页面有更新，已改好的地方跳过。
 3. 按[集中精修](revision.md)改动涉及的页面，按[成品复审](recheck.md)复看这些页的新版整图与近照。保留用户意见，用新文件名重新导出、核验完整成品，附上原审稿链接并说明处理结果。
 

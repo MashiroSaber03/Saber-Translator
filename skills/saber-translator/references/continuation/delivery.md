@@ -1,21 +1,36 @@
-# 8　交付、意见返修与下一话
+# 8　连读、交付和接手
 
-用 `continuation status <原书ID>` 确认当前话与已审的版本相同，采用页与计划页一一对应。检查已有文件时直接从 `export check` 开始，对照排字章节的最新带字图。需要新导出才按[共用操作](../continuation.md#共用操作)提交 `{"kind":"export","format":"pdf"}` 或 `zip`，取完成任务 `artifacts` 里的 `assetId`。
+## 核对实际成品
+
+用 `continuation status <原书ID>` 确认工程、话号、页序与采用版本。接手或改稿后取最新整话校样。本轮已有且未改动可沿用。核验已有文件直接用下方 `export check`。
+
+```sh
+chapters review <排字章节ID> --with-bubbles --output approved
+```
+
+按[共用操作](../continuation.md#共用操作)提交 `{"kind":"export","format":"pdf"}` 或 `zip`，在完成任务的 `artifacts` 取 `assetId`。
 
 ```sh
 export asset <asset_id> --output final.pdf
-export check final.pdf --output printed --max-side 1200
+export check final.pdf --review approved --output printed
 review link <排字章节ID>
 ```
 
-PDF 直接按顺序打开 `printed` 里的编号图片，页数和纸张尺寸看同一条命令的输出。`--max-side` 只控制校样长边，省略时为 1800 像素，无需另找工具重复渲染。ZIP 用 `export check final.zip` 核对文件顺序和尺寸。
+- ZIP 同样检查。`--review` 用整话校样，按文件顺序核对续写 PDF 或无损图片包的原尺寸画面。`differentPages` 为空表示逐页相符。若有差异，先查缺页、顺序和版本。`--max-side` 只改变预览尺寸。
+- **放下剧本，按读者看到的画面连读。** 从原作结尾接到 `printed` 里的第一页，按顺序读完每页。能否看懂谁做了什么、是谁在说话、翻页后的反应为何成立？看不懂的地方回到[审画](review.md)或[排字](lettering.md)。改后复看新版和相关段落，再核对新文件。
 
-核对实际页数、采用画面、对白及返修页。只交用户要求的成品，附审稿链接、未解决问题和后续可接手的工程信息。说明网页对照的是本话底图和带字成品，可以按页填写意见，保存后再通知 Agent。
+交付用户要求的文件，附审稿链接、工程位置和未解决的问题。告诉用户可在网页上对照底图和成品逐页留言，保存后通知你返修。
 
-## 反馈返修
+## 按反馈返修
 
-按审稿链接里的章节 ID 读取意见。接手当前话也可从 `continuation status <原书ID>` 查 `typesettingChapterId`。先用 `review feedback <排字章节ID>` 按 `pageId` 核对留言对应的画面与版本。对白回[排字](lettering.md)，画面回[审阅](review.md)。仅改涉及的页，复看受影响的连续段落，换文件名交付完整新版。保留原工程、校样、采用记录和用户意见。
+```sh
+review feedback <排字章节ID>
+```
+
+1. `/review/<chapter_id>` 指向排字章节。用 `continuation` 中的 `sourceBookId`、`projectId` 和 `episode` 核对原书和话号。若工作台已切到下一话，在意见指向的章节内编辑并按[章节导出](../delivery.md#导出成品)交付。
+2. 按当前页码取 `chapters review <chapter_id> --pages <页码…> --with-bubbles --with-checkpoints --output feedback`，核对 `pageId`。`pageChanged` 表示留言后改过，先看最新图，跳过已解决的内容。只改相关处。
+3. 复看受影响的页和衔接，按上文核验整话。换新文件名交付，保留意见和审稿链接。
 
 ## 继续下一话
 
-用户委托下一话时，先核对当前话每页的采用版本和最终对白，实际阅读结尾。用 `ops call startNextContinuationEpisode --params '{"book_id":"…"}' --input next.json --output next-draft.json`，文件包含当前 `projectId` 和工程 `baseRevision`。确认新话号与工程 ID，回[读原作](source.md)看继承的已采用结尾与造型。复用已有分析。不要把未采用稿、待修改的预案当作前情。
+先实际读完上一话结尾，核对采用图和最终对白。用 `ops call startNextContinuationEpisode --params '{"book_id":"…"}' --input next.json --output next-draft.json`，文件含当前 `projectId` 和工程 `baseRevision`。确认新话号与工程 ID，回[读原作](source.md)看继承的结尾和造型。
