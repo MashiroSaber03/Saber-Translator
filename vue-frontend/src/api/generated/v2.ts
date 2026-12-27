@@ -4873,6 +4873,11 @@ export interface components {
             coords: number[];
             rotationAngle: number;
         };
+        /**
+         * @description Physical position inside the text frame. Legacy start, center and end position only the cross-line axis.
+         * @enum {string}
+         */
+        BlockAlign: "top-left" | "top-center" | "top-right" | "center-left" | "center-center" | "center-right" | "bottom-left" | "bottom-center" | "bottom-right" | "start" | "center" | "end";
         BubblePayload: {
             richText?: components["schemas"]["RichText"];
             sourceRegion?: components["schemas"]["BubbleSourceRegion"];
@@ -4899,8 +4904,7 @@ export interface components {
             lineSpacing: number;
             /** @enum {string} */
             inlineAlign: "start" | "center" | "end";
-            /** @enum {string} */
-            blockAlign: "start" | "center" | "end";
+            blockAlign: components["schemas"]["BlockAlign"];
             /** @enum {string} */
             inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             autoFgColor: components["schemas"]["BubbleRgb"] | null;
@@ -4933,8 +4937,7 @@ export interface components {
             lineSpacing?: number;
             /** @enum {string} */
             inlineAlign?: "start" | "center" | "end";
-            /** @enum {string} */
-            blockAlign?: "start" | "center" | "end";
+            blockAlign?: components["schemas"]["BlockAlign"];
             /** @enum {string} */
             inpaintMethod?: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             autoFgColor?: components["schemas"]["BubbleRgb"] | null;
@@ -4968,8 +4971,7 @@ export interface components {
             lineSpacing: number;
             /** @enum {string} */
             inlineAlign: "start" | "center" | "end";
-            /** @enum {string} */
-            blockAlign: "start" | "center" | "end";
+            blockAlign: components["schemas"]["BlockAlign"];
             /** @enum {string} */
             inpaintMethod: "solid" | "lama_mpe" | "litelama" | "lama_manga" | "flux3";
             autoFgColor: components["schemas"]["BubbleRgb"] | null;
@@ -5266,8 +5268,7 @@ export interface components {
             lineSpacing?: number;
             /** @enum {string} */
             inlineAlign?: "start" | "center" | "end";
-            /** @enum {string} */
-            blockAlign?: "start" | "center" | "end";
+            blockAlign?: components["schemas"]["BlockAlign"];
         };
         TextStyleSettings: {
             fontSize: number;
@@ -5286,8 +5287,7 @@ export interface components {
             lineSpacing: number;
             /** @enum {string} */
             inlineAlign: "start" | "center" | "end";
-            /** @enum {string} */
-            blockAlign: "start" | "center" | "end";
+            blockAlign: components["schemas"]["BlockAlign"];
         };
         BubbleDocument: {
             bubbleId: components["schemas"]["Uuid"];

@@ -203,7 +203,7 @@ describe('TextStyleDefaultsSettings', () => {
     const selects = wrapper.findAllComponents(UiSelect)
     selects[0]!.vm.$emit('change', 1)
     selects[1]!.vm.$emit('change', 'middle')
-    selects[2]!.vm.$emit('change', 'middle')
+    expect(wrapper.findAll('[aria-label="整块对齐"] button')).toHaveLength(9)
     wrapper.getComponent(ModelPicker).vm.$emit('local', 'legacy')
 
     const numberFields = wrapper.findAllComponents(UiNumberField)
@@ -276,7 +276,7 @@ describe('TextStyleDefaultsSettings', () => {
     expect(fieldByControlId('textDefaultsFontFamily')?.props('label')).toBe('文本字体')
     expect(fieldByControlId('textDefaultsLayoutDirection')?.props('label')).toBe('排版方向')
     expect(fieldByControlId('textDefaultsInlineAlign')?.props('label')).toBe('行内对齐')
-    expect(fieldByControlId('textDefaultsBlockAlign')?.props('label')).toBe('文本块对齐')
+    expect(wrapper.get('[role="group"][aria-label="整块对齐"]').findAll('button')).toHaveLength(9)
     expect(fieldByControlId('textDefaultsLineSpacing')?.props('hint')).toBe('行间距倍数，必须大于 0。')
     expect(fieldByControlId('textDefaultsUseAutoTextColor')?.props('label')).toBe('自动识别文字颜色')
     expect(fieldByControlId('textDefaultsTextColor')?.props('label')).toBe('文字颜色')

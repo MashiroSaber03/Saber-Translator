@@ -110,6 +110,12 @@ def test_bubble_state_round_trip_keeps_both_alignment_axes() -> None:
     assert restored.block_align == "center"
 
 
+@pytest.mark.parametrize('field, value', [('inlineAlign', 'center-center'), ('blockAlign', 'left-top')])
+def test_alignment_rejects_invalid_axis(field, value):
+    with pytest.raises(ValueError, match=field):
+        BubbleState.from_dict({**BubbleState().to_dict(), field: value})
+
+
 def test_legacy_single_axis_alignment_is_not_accepted() -> None:
     payload = BubbleState().to_dict()
     payload["textAlign"] = payload.pop("inlineAlign")

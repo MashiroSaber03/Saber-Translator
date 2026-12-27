@@ -277,7 +277,7 @@ describe('SettingsSidebar workflow preferences', () => {
     const wrapper = mount(SettingsSidebar)
 
     expect(addEventListenerSpy).toHaveBeenCalledWith('click', expect.any(Function))
-    wrapper.getComponent(UiIconButton).vm.$emit('click')
+    await wrapper.get('[aria-label="选择要应用的参数"]').trigger('click')
     await wrapper.vm.$nextTick()
     expect(wrapper.find('.apply-options-section__menu').exists()).toBe(true)
 

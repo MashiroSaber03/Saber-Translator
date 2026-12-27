@@ -16,6 +16,15 @@ export type ResolvedTextDirection = Exclude<TextDirection, 'auto'>
 
 export type LogicalAlign = 'start' | 'center' | 'end'
 
+export const BLOCK_POSITIONS = [
+  'top-left', 'top-center', 'top-right',
+  'center-left', 'center-center', 'center-right',
+  'bottom-left', 'bottom-center', 'bottom-right',
+] as const
+export type BlockPosition = typeof BLOCK_POSITIONS[number]
+export const BLOCK_ALIGNS = [...BLOCK_POSITIONS, 'start', 'center', 'end'] as const
+export type BlockAlign = typeof BLOCK_ALIGNS[number]
+
 export const INPAINT_METHODS = ['solid', 'lama_mpe', 'litelama', 'lama_manga', 'flux3'] as const
 export type InpaintMethod = typeof INPAINT_METHODS[number]
 
@@ -61,7 +70,7 @@ export interface BubbleState {
 
   lineSpacing: number
   inlineAlign: LogicalAlign
-  blockAlign: LogicalAlign
+  blockAlign: BlockAlign
 
   inpaintMethod: InpaintMethod
 

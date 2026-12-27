@@ -61,6 +61,12 @@ describe('textStyleDefaults factory fallback', () => {
     expect(normalizeImageTextStyleFields({ strokeWidth }).strokeWidth).toBe(strokeWidth)
   })
 
+  it('accepts nine-point positions only on the block', () => {
+    expect(normalizeTextStyleSettings({ blockAlign: 'top-right' }).blockAlign).toBe('top-right')
+    expect(() => normalizeTextStyleSettings({ blockAlign: 'middle' } as never)).toThrow('blockAlign')
+    expect(() => normalizeImageTextStyleFields({ inlineAlign: 'top-right' } as never)).toThrow('inlineAlign')
+  })
+
   it.each([-0.1, NaN, Infinity, true, '1.2'])(
     'rejects invalid stroke width %s',
     strokeWidth => {

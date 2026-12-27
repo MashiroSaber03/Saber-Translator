@@ -230,7 +230,8 @@ impl TextLayout {
         }
         let Some(bounds) = self.line_bounds() else { return };
         let (u, v, span, depth) = if self.vertical { (y, -(x + width), height, width) } else { (x, y, width, height) };
-        let ink = if use_ink || align == BlockAlign::Center {
+        let grid = align.grid_index();
+        let ink = if use_ink || align == BlockAlign::Center || grid.is_some() {
             crate::render::ink_bounds(self).map(|b| {
                 let [l, t, r, b] = b.map(|f| f as f32);
                 if self.vertical { [t, -r, b, -l] } else { [l, t, r, b] }
@@ -238,18 +239,26 @@ impl TextLayout {
         } else {
             None
         };
-        let anchor = match align {
-            BlockAlign::Start => 0.0,
-            BlockAlign::Center => {
-                let visible = ink.unwrap_or(bounds);
-                v + (depth - visible[1] - visible[3]) * 0.5
+        let [l, t, r, b] = ink.unwrap_or(bounds);
+        let (inline, block) = if let Some(cell) = grid {
+            // Lines already have their relative paragraph alignment. Position the
+            // entire ink rectangle once, in the same coordinates as the carets.
+            let (fx, fy) = ((cell % 3) as f32 * 0.5, (cell / 3) as f32 * 0.5);
+            let (along, across) = if self.vertical { (fy, 1.0 - fx) } else { (fx, fy) };
+            (u - l + (span - (r - l)) * along, v - t + (depth - (b - t)) * across)
+        } else {
+            // Preserve the original logical anchors and edge bearings of old pages.
+            let anchor = match align {
+                BlockAlign::Center => v + (depth - t - b) * 0.5,
+                BlockAlign::End => v + (depth - (bounds[3] - bounds[1])).max(0.0) - bounds[1],
+                _ => 0.0,
+            };
+            if use_ink && ink.is_some() {
+                let position = |preferred: f32, start: f32, end: f32| preferred.clamp(start.min(end), start.max(end));
+                (position(0.0, u - l, u + span - r), position(anchor, v - t, v + depth - b))
+            } else {
+                (0.0, anchor)
             }
-            BlockAlign::End => v + (depth - (bounds[3] - bounds[1])).max(0.0) - bounds[1],
-        };
-        let position = |preferred: f32, start: f32, end: f32| preferred.clamp(start.min(end), start.max(end));
-        let (inline, block) = match ink {
-            Some([l, t, r, b]) if use_ink => (position(0.0, u - l, u + span - r), position(anchor, v - t, v + depth - b)),
-            _ => (0.0, anchor),
         };
         if inline == 0.0 && block == 0.0 {
             return;

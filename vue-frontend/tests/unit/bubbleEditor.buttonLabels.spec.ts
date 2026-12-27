@@ -639,9 +639,15 @@ describe('BubbleEditor button labels', () => {
       '顶部对齐',
       '行内居中',
       '底部对齐',
-      '文本块靠右',
-      '文本块居中',
+      '文本块左上',
+      '文本块靠上',
+      '文本块右上',
       '文本块靠左',
+      '文本块居中',
+      '文本块靠右',
+      '文本块左下',
+      '文本块靠下',
+      '文本块右下',
       '重置字距和字形',
       '逆时针旋转',
       '顺时针旋转',
@@ -715,7 +721,7 @@ describe('BubbleEditor button labels', () => {
 
     expect(wrapper.emitted('update')).toEqual([
       [{ inlineAlign: 'start' }],
-      [{ blockAlign: 'center' }],
+      [{ blockAlign: 'center-center' }],
     ])
   })
 

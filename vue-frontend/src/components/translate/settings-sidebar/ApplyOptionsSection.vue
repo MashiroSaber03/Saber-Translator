@@ -13,7 +13,7 @@ const APPLY_OPTION_ITEMS = [
   { key: 'layoutDirection', label: '排版方向' },
   { key: 'lineSpacing', label: '行间距' },
   { key: 'inlineAlign', label: '行内对齐' },
-  { key: 'blockAlign', label: '文本块对齐' },
+  { key: 'blockAlign', label: '整块对齐' },
   { key: 'textColor', label: '文字颜色' },
   { key: 'fillColor', label: '填充颜色' },
   { key: 'strokeEnabled', label: '描边开关' },

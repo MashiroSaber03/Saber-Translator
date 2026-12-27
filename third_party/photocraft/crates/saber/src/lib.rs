@@ -38,14 +38,6 @@ fn bubble_entries(meta: &Value) -> HashMap<LayerId, &Value> {
     by_layer
 }
 
-fn block_align(value: &str) -> BlockAlign {
-    match value {
-        "center" => BlockAlign::Center,
-        "end" => BlockAlign::End,
-        _ => BlockAlign::Start,
-    }
-}
-
 pub fn user_mask(session: &mut Session, bytes: Option<&[u8]>) -> Result<()> {
     let mut meta = metadata(active(session)?);
     meta["userMask"] = bytes.map(|v| json!(base64::engine::general_purpose::STANDARD.encode(v))).unwrap_or(Value::Null);
@@ -207,8 +199,8 @@ pub fn open(session: &mut Session, bytes: &[u8], page_id: &str) -> Result<()> {
             }
             // Previous dev documents kept this preference in host metadata and tried to
             // implement it with first-paragraph spacing, which the type engine ignores.
-            if let Some(align) = entries.get(&id).and_then(|entry| entry.pointer("/payload/blockAlign")).and_then(Value::as_str) {
-                text.block_align = block_align(align);
+            if let Some(align) = entries.get(&id).and_then(|entry| entry.pointer("/payload/blockAlign")) {
+                text.block_align = serde_json::from_value(align.clone()).unwrap_or_default();
                 if text.block_align != BlockAlign::Start {
                     photocraft_engine::type_cmds::style_paragraphs(text, 0, 0, &|style| style.space_before_pt = 0.0);
                 }
@@ -409,6 +401,7 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
                     "type.create",
                     json!({"text":text,"box":[x,y,w,h],"font":family,
                 "size":number("fontSize",24.0),"color":value("textColor").cloned().unwrap_or(json!("#000000")),
+                "blockAlign":value("blockAlign").cloned().unwrap_or(json!("start")),
                 "orientation":value("textDirection").cloned().unwrap_or(json!("horizontal")),
                 "name":format!("译文 {}", entries.len()+1)}),
                 )
@@ -451,6 +444,16 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
             if changed(field) && (existing.is_some() || rich.is_none()) {
                 style[param] = value(field).cloned().unwrap_or(Value::Null);
             }
+        }
+        if existing.is_some() && changed("blockAlign") {
+            style["blockAlign"] = value("blockAlign").cloned().unwrap_or(json!("start"));
+        }
+        if changed("inlineAlign") && (existing.is_some() || rich.is_none()) {
+            style["align"] = json!(match value("inlineAlign").and_then(Value::as_str) {
+                Some("start") => "left",
+                Some("end") => "right",
+                _ => "center",
+            });
         }
         let font_changed = requested("fontId") || prior_font != font_value;
         // A document patch may restore the font ID and its exact character runs together.
@@ -528,14 +531,6 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
                 if value("textDirection").and_then(Value::as_str) == Some("vertical") { "type.orientation.vertical" } else { "type.orientation.horizontal" };
             session.execute(command, json!({"layer":layer})).map_err(|e| e.to_string())?;
         }
-        if changed("inlineAlign") && (existing.is_some() || rich.is_none()) {
-            let align = match value("inlineAlign").and_then(Value::as_str) {
-                Some("start") => "left",
-                Some("end") => "right",
-                _ => "center",
-            };
-            session.execute("type.setStyle", json!({"layer":layer,"align":align})).map_err(|e| e.to_string())?;
-        }
         if changed("lineSpacing") && (existing.is_some() || rich.is_none()) {
             let spacing = number("lineSpacing", 1.0) as f32;
             session
@@ -558,17 +553,6 @@ fn set_bubbles_inner(session: &mut Session, bubbles: &[Value], fonts: &Value) ->
         if bubble["fitCanvas"] == true && !text.is_empty() {
             let outline = if value("strokeEnabled") == Some(&Value::Bool(true)) { number("strokeWidth", 1.0) } else { 0.0 };
             auto_frames.push((LayerId(layer), w * h, outline));
-        }
-        if changed("blockAlign") || existing.is_none() {
-            session
-                .edit("文本块位置", |doc, _| {
-                    if let Some(Layer { content: LayerContent::Text(t), .. }) = doc.layer_mut(LayerId(layer)) {
-                        t.block_align = block_align(value("blockAlign").and_then(Value::as_str).unwrap_or("start"));
-                        t.cache = None;
-                    }
-                    Ok(())
-                })
-                .map_err(|e| e.to_string())?;
         }
         if ["strokeEnabled", "strokeColor", "strokeWidth"].iter().any(|key| changed(key)) {
             let enabled = value("strokeEnabled").and_then(Value::as_bool) == Some(true);
@@ -681,7 +665,7 @@ fn place_auto_text(doc: &mut Document, frames: &mut [(LayerId, f64, f64)]) {
         };
         let layout = engine.layout(text, dpi);
         let Some(mut ink) = measure(&layout) else { continue };
-        if !fits(ink) && text.block_align == BlockAlign::Start {
+        if !fits(ink) && matches!(text.block_align, BlockAlign::Start | BlockAlign::CenterCenter) {
             let penalty = wrap_penalty(&text.text, &layout);
             let runs = text.char_runs();
             let size = text.size_pt.round().max(1.0) as u32;
@@ -689,13 +673,20 @@ fn place_auto_text(doc: &mut Document, frames: &mut [(LayerId, f64, f64)]) {
             candidate.cache = None;
             candidate.runs.clone_from(&runs);
             candidate.paragraphs = text.paragraph_runs();
-            let left = candidate.paragraphs.iter().all(|p| p.style.align == TextAlign::Left);
+            let legacy = text.block_align == BlockAlign::Start;
+            let left = legacy && candidate.paragraphs.iter().all(|p| p.style.align == TextAlign::Left);
+            // The new default can move as a unit without changing paragraph alignment.
+            let positions = if legacy {
+                [(BlockAlign::Start, false), (BlockAlign::Center, false), (BlockAlign::End, false), (BlockAlign::Start, true), (BlockAlign::Center, true)]
+            } else {
+                [BlockAlign::CenterCenter, BlockAlign::TopCenter, BlockAlign::BottomCenter, BlockAlign::CenterLeft, BlockAlign::CenterRight]
+                    .map(|position| (position, false))
+            };
             // Try alignment before reducing type. Avoid making either caption
             // unreadable just to resolve a badly overlapping detection.
             'search: for trial in ((size * 4).div_ceil(5)..=size).rev() {
                 scale_runs(&mut candidate, &runs, f64::from(trial) / f64::from(size));
-                for (block, center) in [(BlockAlign::Start, false), (BlockAlign::Center, false), (BlockAlign::End, false),
-                    (BlockAlign::Start, true), (BlockAlign::Center, true)] {
+                for (block, center) in positions {
                     if center && !left {
                         continue;
                     }
@@ -1122,6 +1113,27 @@ mod tests {
             assert_eq!(result["blockAlign"], expected);
             assert_eq!(result["coords"], initial["payload"]["coords"]);
             assert_eq!(result["fontSize"], initial["payload"]["fontSize"]);
+        }
+    }
+
+    #[test]
+    fn centered_auto_layout_separates_overlaps_without_realigning_lines() {
+        let mut session = session();
+        let mut large = bubble();
+        large["payload"]["coords"] = json!([20, 20, 180, 180]);
+        large["payload"]["translatedText"] = json!("Another line\nshort");
+        large["payload"]["blockAlign"] = json!("center-center");
+        large["fitCanvas"] = json!(true);
+        let mut small = large.clone();
+        small["bubbleId"] = json!("second");
+        small["payload"]["coords"] = json!([65, 85, 135, 115]);
+        small["payload"]["translatedText"] = json!("Name");
+        set_bubbles(&mut session, &[large, small], &fonts()).unwrap();
+        for b in project(&session).unwrap()["bubbles"].as_array().unwrap() {
+            let p = &b["payload"];
+            assert_eq!(p["inlineAlign"], "start");
+            assert_eq!(p["fontSize"], 18);
+            assert_eq!(p["blockAlign"], if b["bubbleId"] == "second" { "center-center" } else { "top-center" });
         }
     }
 

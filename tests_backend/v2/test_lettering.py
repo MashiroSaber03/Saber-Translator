@@ -85,6 +85,16 @@ def test_command_catalog_and_rejected_commands(page):
     page.apply([], preview=True, params={'region': '150,0,100,20'}, status=422)
 
 
+def test_registered_type_style_applies_paragraph_alignment_and_relative_leading(page):
+    before = page.doc['bubbles'][0]['payload']
+    page.apply([command('type.setStyle', page.text['id'], align='right', blockAlign='bottom-left', leadingBy=4)])
+    after = page.doc['bubbles'][0]['payload']
+    assert after['inlineAlign'] == 'end'
+    assert after['blockAlign'] == 'bottom-left'
+    assert after['lineSpacing'] > before['lineSpacing']
+    assert after['translatedText'] == before['translatedText']
+
+
 def test_title_warp_effect_patch_copy_and_ordinary_edit(page):
     font = page.client.get('/api/v2/editor/fonts').get_json()['items'][0]
     effects = [

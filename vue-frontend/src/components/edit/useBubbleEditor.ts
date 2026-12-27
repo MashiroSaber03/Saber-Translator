@@ -9,6 +9,7 @@ import type {
   BubbleColorField,
   ResolvedTextDirection,
   InpaintMethod,
+  BlockAlign,
   LogicalAlign,
 } from '@/types/bubble'
 import { listEditorFonts, listEditorLayerStyles, type LayerStyleSelection } from '@/api/v2/content'
@@ -96,7 +97,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
   const localInpaintMethod = ref<InpaintMethod>(TEXT_STYLE_DEFAULTS.inpaintMethod)
   const localLineSpacing = ref(TEXT_STYLE_DEFAULTS.lineSpacing)
   const localInlineAlign = ref<LogicalAlign>(TEXT_STYLE_DEFAULTS.inlineAlign)
-  const localBlockAlign = ref<LogicalAlign>(TEXT_STYLE_DEFAULTS.blockAlign)
+  const localBlockAlign = ref<BlockAlign>(TEXT_STYLE_DEFAULTS.blockAlign)
 
   const originalTextInput = ref<TextareaFieldRef | null>(null)
   const translatedTextInput = ref<TextareaFieldRef | null>(null)
@@ -472,7 +473,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     emit('update', { inlineAlign: align })
   }
 
-  function setBlockAlign(align: LogicalAlign): void {
+  function setBlockAlign(align: BlockAlign): void {
     localBlockAlign.value = align
     emit('update', { blockAlign: align })
   }

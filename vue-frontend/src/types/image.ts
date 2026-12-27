@@ -1,4 +1,5 @@
 import type {
+  BlockAlign,
   BubbleState,
   InpaintMethod,
   LogicalAlign,
@@ -47,7 +48,7 @@ export interface ImageTextStyleFields {
   strokeWidth: number
   lineSpacing: number
   inlineAlign: LogicalAlign
-  blockAlign: LogicalAlign
+  blockAlign: BlockAlign
   useAutoTextColor: boolean
 }
 

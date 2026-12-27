@@ -1,5 +1,5 @@
 import textStyleDefaultsJson from '../../../src/shared/text_style_defaults_factory.json'
-import { INPAINT_METHODS, isInpaintMethod } from '../types/bubble'
+import { BLOCK_ALIGNS, INPAINT_METHODS, isInpaintMethod } from '../types/bubble'
 import type { ImageData } from '@/types/image'
 import type { TextStyleSettings } from '@/types/settings'
 
@@ -60,6 +60,10 @@ function expectLogicalAlign(value: unknown, fieldName: string): TextStyleSetting
     return value
   }
   return failInvalidConfig(`${fieldName} must be one of start/center/end`)
+}
+
+function expectBlockAlign(value: unknown, fieldName: string): TextStyleSettings['blockAlign'] {
+  return BLOCK_ALIGNS.find(align => align === value) ?? failInvalidConfig(`${fieldName} is not a valid block alignment`)
 }
 
 function expectInpaintMethod(value: unknown, fieldName: string): TextStyleSettings['inpaintMethod'] {
@@ -139,7 +143,7 @@ function buildTextStyleFields(
     useAutoTextColor: readTextStyleField(fields, 'useAutoTextColor', expectBoolean, base),
     lineSpacing: readTextStyleField(fields, 'lineSpacing', expectPositiveFloat, base),
     inlineAlign: readTextStyleField(fields, 'inlineAlign', expectLogicalAlign, base),
-    blockAlign: readTextStyleField(fields, 'blockAlign', expectLogicalAlign, base)
+    blockAlign: readTextStyleField(fields, 'blockAlign', expectBlockAlign, base)
   }
 }
 

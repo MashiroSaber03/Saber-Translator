@@ -6,7 +6,7 @@ use craft::text::ui::type_options::{TextAntiAlias, TextOrientation, TypeOptionWo
 use craft::ui::choice::{Checkbox, Segmented};
 use craft::ui::contract::{Bind, Entry, GlyphLabel, LabelKind, Props as _, Show as _, ShowContainer as _, SideLabel, Sizing};
 use craft::ui::form::Field;
-use craft::ui::pickers::Select;
+use craft::ui::pickers::{Anchor9, ReferencePoint, ReferencePointKind, Select};
 use craft::ui::runtime::env::Env;
 use craft::ui::sections::Section;
 
@@ -174,6 +174,18 @@ fn paragraph_controls(app: &mut PhotocraftApp, ui: &mut egui::Ui, unit: DocUnit,
     // PhotoCraft's layout does not hyphenate (#6710): the check box stays hidden.
     let out = ParagraphControls::new(tl!("Paragraph"), &shown).unit(unit).point_text(values::point_text(app)).vertical(vertical).hyphenate(false).show(ui);
     values::apply_paragraph_events(app, &out.edits);
+    if let Some(text) = target_text(app)
+        && matches!(text.shape, photocraft_doc::text::TextShape::Box { .. })
+    {
+        let current = text.block_align.grid_index().map(|i| Anchor9::ALL[i]);
+        let picked = Field::new(tl!("Position")).show(ui, |ui, _| {
+            ReferencePoint::new(tl!("Position"), Bind::given(current)).kind(ReferencePointKind::Alignment).show(ui).value().copied().flatten()
+        });
+        if let Some(point) = picked.inner.flatten() {
+            let (x, y) = point.cell();
+            super::defaults::apply(app, json!({"blockAlign": photocraft_doc::text::BlockAlign::GRID[3 * y + x]}), None);
+        }
+    }
 }
 
 /// Type Options: anti-aliasing and orientation of the whole layer (the Type menu's commands).

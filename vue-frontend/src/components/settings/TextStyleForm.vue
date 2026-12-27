@@ -55,12 +55,12 @@
             @change="handleInlineAlignChange"
           />
         </UiField>
-        <UiField variant="settings" label="文本块对齐" :control-id="id('BlockAlign')">
-          <UiSelect
-            :id="id('BlockAlign')"
+        <UiField variant="settings" label="整块对齐">
+          <BlockAlignGrid
             :model-value="draftDefaults.blockAlign"
-            :options="blockAlignOptions"
-            @change="handleBlockAlignChange"
+            :inline-align="draftDefaults.inlineAlign"
+            :direction="draftDefaults.layoutDirection"
+            @change="updateDraft({ blockAlign: $event })"
           />
         </UiField>
       </UiFormGrid>
@@ -183,8 +183,8 @@ import type { UiSelectOption } from '@/components/ui/selectTypes'
 import {
   layoutDirectionOptions,
   inlineAlignOptions,
-  blockAlignOptions,
 } from '@/utils/textStyleForm'
+import BlockAlignGrid from '@/components/settings/BlockAlignGrid.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
 import UiField from '@/components/ui/UiField.vue'
 import UiFormGrid from '@/components/ui/UiFormGrid.vue'
@@ -239,11 +239,6 @@ function handleLayoutDirectionChange(value: string | number): void {
 function handleInlineAlignChange(value: string | number): void {
   if (value !== 'start' && value !== 'center' && value !== 'end') return
   updateDraft({ inlineAlign: value })
-}
-
-function handleBlockAlignChange(value: string | number): void {
-  if (value !== 'start' && value !== 'center' && value !== 'end') return
-  updateDraft({ blockAlign: value })
 }
 
 function updateLineSpacing(value: number | null): void {

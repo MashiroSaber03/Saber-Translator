@@ -8,6 +8,8 @@ import UiField from '@/components/ui/UiField.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import InpaintModelSelect from '@/components/settings/InpaintModelSelect.vue'
+import BlockAlignGrid from '@/components/settings/BlockAlignGrid.vue'
+import type { BlockPosition } from '@/types/bubble'
 import { ref } from 'vue'
 import type { UiSelectOption, UiSelectValue } from '@/components/ui/selectTypes'
 import type { TextStyleSettings } from '@/types/settings'
@@ -23,7 +25,6 @@ const props = withDefaults(defineProps<{
   layoutDirectionOptions: UiSelectOption[]
   showApplyOptions: boolean
   inlineAlignOptions: UiSelectOption[]
-  blockAlignOptions: UiSelectOption[]
   textStyle: TextStyleSettings
   fontMatchScope?: string
   fontMatchActive?: boolean
@@ -41,7 +42,7 @@ const emit = defineEmits<{
   (event: 'layoutDirectionChange', value: UiSelectValue): void
   (event: 'selectAll'): void
   (event: 'inlineAlignChange', value: UiSelectValue): void
-  (event: 'blockAlignChange', value: UiSelectValue): void
+  (event: 'blockAlignChange', value: BlockPosition): void
   (event: 'toggleApplyOptions'): void
   (event: 'updateApplyOption', key: keyof ApplySettingsOptions, value: boolean): void
   (event: 'updateAutoFontSize', value: boolean): void
@@ -177,13 +178,12 @@ function applyMatch(fontId: string): (() => void | Promise<void>) | null {
         <UiField
           class="text-style-section__field"
           variant="settings"
-          label="文本块对齐"
-          control-id="blockAlign"
+          label="整块对齐"
         >
-          <UiSelect
-            id="blockAlign"
+          <BlockAlignGrid
             :model-value="textStyle.blockAlign"
-            :options="blockAlignOptions"
+            :inline-align="textStyle.inlineAlign"
+            :direction="textStyle.layoutDirection"
             :disabled="disabled"
             @change="$emit('blockAlignChange', $event)"
           />

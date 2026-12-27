@@ -1,5 +1,5 @@
 import type { V2PageDocument, V2PageSummary } from '@/api/v2/content'
-import { INPAINT_METHODS } from '@/types/bubble'
+import { BLOCK_ALIGNS, INPAINT_METHODS } from '@/types/bubble'
 import type {
   BubbleCoords,
   BubbleState,
@@ -262,11 +262,7 @@ function currentBubblePayload(value: unknown, label: string): PersistedBubbleSta
       ['start', 'center', 'end'],
       `${label}.inlineAlign`,
     ),
-    blockAlign: enumValue<LogicalAlign>(
-      payload.blockAlign,
-      ['start', 'center', 'end'],
-      `${label}.blockAlign`,
-    ),
+    blockAlign: enumValue(payload.blockAlign, BLOCK_ALIGNS, `${label}.blockAlign`),
     inpaintMethod: enumValue<InpaintMethod>(
       payload.inpaintMethod,
       INPAINT_METHODS,

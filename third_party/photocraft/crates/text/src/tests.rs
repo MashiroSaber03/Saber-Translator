@@ -112,13 +112,44 @@ fn block_alignment_moves_glyphs_and_carets_without_moving_the_frame() {
 }
 
 #[test]
+fn box_anchor_positions_the_same_lines_in_both_directions() {
+    use photocraft_doc::text::BlockAlign;
+    let mut engine = TextEngine::new();
+    for orientation in [Orientation::Horizontal, Orientation::Vertical] {
+        for align in [TextAlign::Left, TextAlign::Center, TextAlign::Right] {
+            let shape = TextShape::Box { x: 11.0, y: 17.0, width: 240.0, height: 210.0 };
+            let mut text =
+                with_para(TextLayer { shape, orientation, overflow_visible: true, ..point("ABCDE\nAB", 28.0) }, ParagraphStyle { align, ..Default::default() });
+            let original = engine.layout_lines(&text, 72.0);
+            for (i, position) in BlockAlign::GRID.into_iter().enumerate() {
+                text.block_align = position;
+                let layout = engine.layout(&text, 72.0);
+                let [l, t, r, b] = crate::render::ink_bounds(&layout).unwrap();
+                let x = [l, (l + r) / 2.0, r][i % 3];
+                let y = [t, (t + b) / 2.0, b][i / 3];
+                assert!((x - [11.0, 131.0, 251.0][i % 3]).abs() < 0.01, "{position:?} x={x}");
+                assert!((y - [17.0, 122.0, 227.0][i / 3]).abs() < 0.01, "{position:?} y={y}");
+                assert_eq!(layout.lines.len(), 2);
+                let (dx, dy) = layout.to_text(layout.inline_offset, layout.block_offset);
+                for (a, b) in original.glyphs.iter().zip(&layout.glyphs) {
+                    assert!((a.x + dx - b.x).abs() < 0.001 && (a.y + dy - b.y).abs() < 0.001);
+                }
+                for (a, b) in original.caret_segment(6).iter().zip(layout.caret_segment(6)) {
+                    assert!((a.0 + dx - b.0).abs() < 0.001 && (a.1 + dy - b.1).abs() < 0.001);
+                }
+            }
+        }
+    }
+}
+
+#[test]
 fn comic_frames_align_visible_ink_and_export_the_same_position() {
     use photocraft_doc::text::BlockAlign;
     let mut engine = TextEngine::new();
     let fonts = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../../src/backend_v2/resources/fonts");
     let family = engine.fonts.register_font_data(std::fs::read(fonts.join("思源黑体SourceHanSansK-Bold.TTF")).unwrap());
     for (orientation, source) in [(Orientation::Vertical, "明天"), (Orientation::Horizontal, "你在吗"), (Orientation::Horizontal, "Abgy")] {
-        for block_align in [BlockAlign::Start, BlockAlign::End, BlockAlign::Center] {
+        for block_align in [BlockAlign::Start, BlockAlign::End, BlockAlign::Center].into_iter().chain(BlockAlign::GRID) {
             let shape = TextShape::Box { x: 7.0, y: 11.0, width: 154.0, height: 151.0 };
             let style = CharStyle { font_family: family[0].clone(), size_pt: 40.0, ..Default::default() };
             let layer = TextLayer { orientation, shape, block_align, overflow_visible: true, ..styled(source, style) };

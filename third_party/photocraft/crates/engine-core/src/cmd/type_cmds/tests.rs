@@ -14,6 +14,28 @@ fn text_layer(s: &Session, id: u64) -> TextLayer {
 }
 
 #[test]
+fn box_position_edits_the_whole_layer_without_changing_paragraph_styles() {
+    let mut s = session();
+    let created = s.execute("type.create", json!({"text":"Hello\nHi", "box":[2, 5, 130, 85], "blockAlign":"center-center"})).unwrap();
+    let id = created["layer"].as_u64().unwrap();
+    let initial = text_layer(&s, id);
+    assert_eq!(initial.block_align, BlockAlign::CenterCenter);
+    let edit = json!({"layer":id,"range":[0, 1],"blockAlign":"bottom-left"});
+    let result = s.execute("type.setStyle", edit).unwrap();
+    assert_eq!(result["blockAlign"], "bottom-left");
+    let changed = text_layer(&s, id);
+    assert_eq!(changed.paragraphs, initial.paragraphs);
+    assert_eq!(changed.transform, initial.transform);
+    assert_eq!(changed.shape, initial.shape);
+    assert!(s.undo());
+    assert_eq!(text_layer(&s, id).block_align, BlockAlign::CenterCenter);
+    assert!(s.redo());
+    assert_eq!(text_layer(&s, id).block_align, BlockAlign::BottomLeft);
+    assert!(s.execute("type.setStyle", json!({"layer":id,"blockAlign":"left-top"})).is_err());
+    assert_eq!(text_layer(&s, id).block_align, BlockAlign::BottomLeft);
+}
+
+#[test]
 fn named_face_metadata_replaces_old_postscript_identity() {
     let mut style = CharStyle { font_family: "Inter".into(), postscript_name: Some("Inter-Regular".into()), ..Default::default() };
     apply_char_props(&mut style, &json!({"fontStyle": "SemiBold"}));

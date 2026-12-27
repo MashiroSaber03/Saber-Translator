@@ -14,12 +14,35 @@ use serde::{Deserialize, Serialize};
 
 /// Position the wrapped text block inside its frame, without moving the frame.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, Serialize, Deserialize, craft_ui_macros::PlainData)]
-#[serde(rename_all = "snake_case")]
+#[serde(rename_all = "kebab-case")]
 pub enum BlockAlign {
+    // Earlier documents positioned only the cross-line axis.
     #[default]
     Start,
     Center,
     End,
+    TopLeft,
+    TopCenter,
+    TopRight,
+    CenterLeft,
+    CenterCenter,
+    CenterRight,
+    BottomLeft,
+    BottomCenter,
+    BottomRight,
+}
+
+impl BlockAlign {
+    /// Frame positions in reading-independent, row-major order.
+    pub const GRID: [Self; 9] = [
+        Self::TopLeft, Self::TopCenter, Self::TopRight,
+        Self::CenterLeft, Self::CenterCenter, Self::CenterRight,
+        Self::BottomLeft, Self::BottomCenter, Self::BottomRight,
+    ];
+
+    pub fn grid_index(self) -> Option<usize> {
+        Self::GRID.iter().position(|&cell| cell == self)
+    }
 }
 
 /// Kerning mode (Photoshop: Metrics, Optical, 0).

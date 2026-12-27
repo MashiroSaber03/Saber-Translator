@@ -277,7 +277,7 @@
           </UiField>
 
           <UiField variant="editor" label="行内对齐">
-            <div class="bubble-editor__toolbar-icon-group" aria-label="行内对齐" title="横排控制每行左右位置，竖排控制每列上下位置">
+            <div class="bubble-editor__toolbar-icon-group" aria-label="行内对齐" title="横排控制各行如何对齐，竖排控制各列如何对齐">
               <UiIconButton
                 variant="soft"
                 size="md"
@@ -318,44 +318,12 @@
           </UiField>
 
           <UiField variant="editor" label="整块对齐">
-            <div class="bubble-editor__toolbar-icon-group" aria-label="文本块对齐" title="控制整个文本块在气泡内的位置">
-              <UiIconButton
-                variant="soft"
-                size="md"
-                class="bubble-editor__toolbar-action"
-                :active="localBlockAlign === 'start'"
-                :pressed="localBlockAlign === 'start'"
-                :label="localTextDirection === 'vertical' ? '文本块靠右' : '文本块靠上'"
-                :title="localTextDirection === 'vertical' ? '文本块靠右' : '文本块靠上'"
-                @click="setBlockAlign('start')"
-              >
-                <UiIcon :name="localTextDirection === 'vertical' ? 'align-horizontal-end' : 'align-vertical-start'" size="16" />
-              </UiIconButton>
-              <UiIconButton
-                variant="soft"
-                size="md"
-                class="bubble-editor__toolbar-action"
-                :active="localBlockAlign === 'center'"
-                :pressed="localBlockAlign === 'center'"
-                label="文本块居中"
-                title="文本块居中"
-                @click="setBlockAlign('center')"
-              >
-                <UiIcon :name="localTextDirection === 'vertical' ? 'align-horizontal-center' : 'align-vertical-center'" size="16" />
-              </UiIconButton>
-              <UiIconButton
-                variant="soft"
-                size="md"
-                class="bubble-editor__toolbar-action"
-                :active="localBlockAlign === 'end'"
-                :pressed="localBlockAlign === 'end'"
-                :label="localTextDirection === 'vertical' ? '文本块靠左' : '文本块靠下'"
-                :title="localTextDirection === 'vertical' ? '文本块靠左' : '文本块靠下'"
-                @click="setBlockAlign('end')"
-              >
-                <UiIcon :name="localTextDirection === 'vertical' ? 'align-horizontal-start' : 'align-vertical-end'" size="16" />
-              </UiIconButton>
-            </div>
+            <BlockAlignGrid
+              :model-value="localBlockAlign"
+              :inline-align="localInlineAlign"
+              :direction="localTextDirection"
+              @change="setBlockAlign"
+            />
           </UiField>
         </div>
 
@@ -573,6 +541,7 @@ import UiIconButton from '@/components/ui/UiIconButton.vue'
 import UiNumberField from '@/components/ui/UiNumberField.vue'
 import JapaneseKeyboard from './JapaneseKeyboard.vue'
 import UiCombobox from '@/components/ui/UiCombobox.vue'
+import BlockAlignGrid from '@/components/settings/BlockAlignGrid.vue'
 import InpaintModelSelect from '@/components/settings/InpaintModelSelect.vue'
 import { useBubbleEditor, type BubbleEditorEmit, type BubbleEditorProps } from './useBubbleEditor'
 

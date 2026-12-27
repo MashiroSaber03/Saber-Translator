@@ -52,7 +52,6 @@ const {
   layoutDirectionOptions,
   autoTextColorAvailable,
   inlineAlignOptions,
-  blockAlignOptions,
   createPageSelectionSummary,
   updateFontSize,
   updateAutoFontSize,
@@ -111,7 +110,6 @@ function updateApplyOption(key: keyof ApplySettingsOptions, value: boolean): voi
         :layout-direction-options="layoutDirectionOptions"
         :show-apply-options="showApplyOptions"
         :inline-align-options="inlineAlignOptions"
-        :block-align-options="blockAlignOptions"
         :text-style="textStyle"
         @apply="handleApplyToAll"
         @font-select-change="handleFontSelectChange"

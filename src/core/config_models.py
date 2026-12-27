@@ -11,6 +11,7 @@ from typing import Any
 from src.core.ocr_types import OcrResult
 from src.shared import constants
 from src.shared.repair_methods import INPAINT_METHODS
+from src.shared.text_style_defaults import ALIGNMENT_CHOICES
 
 
 STORED_BUBBLE_FIELDS = frozenset(
@@ -334,13 +335,9 @@ def validate_bubble_payload(
         if line_spacing <= 0:
             raise ValueError("lineSpacing must be greater than zero")
         result["lineSpacing"] = float(line_spacing)
-    for name in ("inlineAlign", "blockAlign"):
+    for name, choices in ALIGNMENT_CHOICES.items():
         if name in result:
-            result[name] = _choice(
-                result[name],
-                field_name=name,
-                choices=frozenset({"center", "end", "start"}),
-            )
+            result[name] = _choice(result[name], field_name=name, choices=choices)
     if "inpaintMethod" in result:
         result["inpaintMethod"] = _choice(
             result["inpaintMethod"],

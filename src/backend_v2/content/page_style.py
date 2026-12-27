@@ -13,6 +13,7 @@ from sqlalchemy.engine import Connection
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.storage.schema import app_settings, fonts
 from src.shared.repair_methods import INPAINT_METHODS
+from src.shared.text_style_defaults import ALIGNMENT_CHOICES
 
 
 PAGE_STYLE_FIELDS = frozenset(
@@ -233,13 +234,9 @@ def validate_page_style(
             field="lineSpacing",
             exclusive_minimum=0,
         )
-    for field in ("inlineAlign", "blockAlign"):
+    for field, choices in ALIGNMENT_CHOICES.items():
         if field in result:
-            result[field] = _choice(
-                result[field],
-                field=field,
-                choices=frozenset({"start", "center", "end"}),
-            )
+            result[field] = _choice(result[field], field=field, choices=choices)
     return result
 
 

@@ -7690,6 +7690,10 @@ components:
           maxItems: 4
           items: {type: integer}
         rotationAngle: {type: number}
+    BlockAlign:
+      type: string
+      description: Physical position inside the text frame. Legacy start, center and end position only the cross-line axis.
+      enum: [top-left, top-center, top-right, center-left, center-center, center-right, bottom-left, bottom-center, bottom-right, start, center, end]
     BubblePayload:
       type: object
       additionalProperties: false
@@ -7748,7 +7752,7 @@ components:
         strokeWidth: {type: number, minimum: 0}
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
-        blockAlign: {type: string, enum: [start, center, end]}
+        blockAlign: {$ref: '#/components/schemas/BlockAlign'}
         inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         autoFgColor:
           oneOf:
@@ -7799,7 +7803,7 @@ components:
         strokeWidth: {type: number, minimum: 0}
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
-        blockAlign: {type: string, enum: [start, center, end]}
+        blockAlign: {$ref: '#/components/schemas/BlockAlign'}
         inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         autoFgColor:
           oneOf:
@@ -7877,7 +7881,7 @@ components:
         strokeWidth: {type: number, minimum: 0}
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
-        blockAlign: {type: string, enum: [start, center, end]}
+        blockAlign: {$ref: '#/components/schemas/BlockAlign'}
         inpaintMethod: {type: string, enum: [solid, lama_mpe, litelama, lama_manga, flux3]}
         autoFgColor:
           oneOf:
@@ -8338,7 +8342,7 @@ components:
         strokeWidth: {type: number, minimum: 0}
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
-        blockAlign: {type: string, enum: [start, center, end]}
+        blockAlign: {$ref: '#/components/schemas/BlockAlign'}
     TextStyleSettings:
       type: object
       additionalProperties: false
@@ -8371,7 +8375,7 @@ components:
         strokeWidth: {type: number, minimum: 0}
         lineSpacing: {type: number, exclusiveMinimum: 0}
         inlineAlign: {type: string, enum: [start, center, end]}
-        blockAlign: {type: string, enum: [start, center, end]}
+        blockAlign: {$ref: '#/components/schemas/BlockAlign'}
     BubbleDocument:
       type: object
       additionalProperties: false

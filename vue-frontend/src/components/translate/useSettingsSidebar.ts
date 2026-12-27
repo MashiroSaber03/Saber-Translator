@@ -4,14 +4,13 @@ import { useBookTranslationConstraintsStore } from '@/stores/bookTranslationCons
 import { useImageStore } from '@/stores/imageStore'
 import { useSettingsStore } from '@/stores/settings'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
-import { isInpaintMethod } from '@/types/bubble'
+import { isInpaintMethod, type BlockPosition } from '@/types/bubble'
 import {
   uploadV2Font,
   type V2WorkflowPreferences,
 } from '@/api/v2/settings'
 import { showToast } from '@/utils/toast'
 import {
-  blockAlignOptions,
   inlineAlignOptions,
   layoutDirectionOptions,
 } from '@/utils/textStyleForm'
@@ -411,8 +410,7 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
     emit('textStyleChanged', 'inlineAlign', value)
   }
 
-  function updateBlockAlign(value: string | number) {
-    if (value !== 'start' && value !== 'center' && value !== 'end') return
+  function updateBlockAlign(value: BlockPosition) {
     settingsStore.updateTextStyle({ blockAlign: value })
     emit('textStyleChanged', 'blockAlign', value)
   }
@@ -562,7 +560,6 @@ export function useSettingsSidebar(emit: SettingsSidebarEmit) {
     fontSelectOptions,
     layoutDirectionOptions,
     inlineAlignOptions,
-    blockAlignOptions,
     createPageSelectionSummary,
     updateFontSize,
     updateAutoFontSize,

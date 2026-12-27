@@ -97,7 +97,7 @@ fn narrow_cjk_psd_links_the_strict_rule_to_each_editable_paragraph() {
 fn block_alignment_survives_native_and_editable_psd_roundtrips() {
     use photocraft_doc::text::BlockAlign;
     for orientation in [Orientation::Horizontal, Orientation::Vertical] {
-        for align in [BlockAlign::Center, BlockAlign::End] {
+        for align in [BlockAlign::Center, BlockAlign::End, BlockAlign::CenterCenter, BlockAlign::BottomLeft, BlockAlign::TopRight] {
             for extent in [18.0, 240.0] {
                 let shape = if orientation == Orientation::Vertical {
                     TextShape::Box { x: 0.0, y: 0.0, width: extent, height: 100.0 }

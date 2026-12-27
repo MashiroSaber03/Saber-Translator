@@ -20,6 +20,15 @@ TEXT_STYLE_FACTORY_DEFAULTS_PATH = Path(__file__).with_name(
     "text_style_defaults_factory.json"
 )
 
+_LOGICAL_ALIGN = frozenset({"start", "center", "end"})
+ALIGNMENT_CHOICES = {
+    "inlineAlign": _LOGICAL_ALIGN,
+    # Keep the cross-axis values for existing pages and saved presets.
+    "blockAlign": _LOGICAL_ALIGN | frozenset(
+        f"{row}-{column}" for row in ("top", "center", "bottom") for column in ("left", "center", "right")
+    ),
+}
+
 _REQUIRED_FIELDS: dict[str, type | tuple[type, ...]] = {
     "fontSize": int,
     "autoFontSize": bool,
@@ -73,11 +82,11 @@ def _validate_text_style_defaults(data: dict[str, Any]) -> dict[str, Any]:
             "text_style_defaults_factory.json 的 inpaintMethod 必须是 "
             + "/".join(sorted(INPAINT_METHODS))
         )
-    for field in ("inlineAlign", "blockAlign"):
-        if data[field] not in {"start", "center", "end"}:
+    for field, choices in ALIGNMENT_CHOICES.items():
+        if data[field] not in choices:
             raise RuntimeError(
                 f"text_style_defaults_factory.json 的 {field} 必须是 "
-                "start/center/end"
+                + "/".join(sorted(choices))
             )
     if data["fontSize"] <= 0:
         raise RuntimeError("text_style_defaults_factory.json 的 fontSize 必须大于 0")

@@ -9,6 +9,7 @@ from src.shared.constants import (
     BATCH_TRANSLATE_JSON_SYSTEM_TEMPLATE,
     BATCH_TRANSLATE_SYSTEM_TEMPLATE,
     DEFAULT_AI_VISION_OCR_PROMPT,
+    DEFAULT_BLOCK_ALIGN,
     DEFAULT_HQ_TRANSLATE_PROMPT,
     DEFAULT_PROMPT,
     DEFAULT_PROOFREADING_PROMPT,
@@ -34,7 +35,7 @@ DEFAULT_TEXT_STYLE: dict[str, object] = {
     "strokeWidth": 3,
     "lineSpacing": 1.2,
     "inlineAlign": "start",
-    "blockAlign": "start",
+    "blockAlign": DEFAULT_BLOCK_ALIGN,
 }
 
 DEFAULT_WORKFLOW_PREFERENCES: dict[str, object] = {

@@ -1,4 +1,4 @@
-import type { InpaintMethod, LogicalAlign, TextDirection } from './bubble'
+import type { BlockAlign, InpaintMethod, LogicalAlign, TextDirection } from './bubble'
 
 export interface TextStyleSettings {
   fontSize: number
@@ -14,7 +14,7 @@ export interface TextStyleSettings {
   useAutoTextColor: boolean
   lineSpacing: number
   inlineAlign: LogicalAlign
-  blockAlign: LogicalAlign
+  blockAlign: BlockAlign
 }
 
 export type TextStyleMutationField = Exclude<

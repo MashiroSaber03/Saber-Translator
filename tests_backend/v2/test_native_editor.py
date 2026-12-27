@@ -1065,6 +1065,35 @@ def _native_edit(platform, page, result, fonts, tmp_path, params):
     return saved['document']
 
 
+@pytest.mark.parametrize('direction', ['horizontal', 'vertical'])
+def test_block_position_round_trips_between_editors_and_page_defaults(content_platform, tmp_path, direction):
+    page, initial, _, _ = _text_page(content_platform)
+    _, engine, repository, storage, *_ = content_platform
+    bubble = initial['bubbles'][0]
+    saved, _ = repository.mutate_page_document(
+        page_id=page, base_revision=initial['documentRevision'], idempotency_key='ordinary-align',
+        mutations=[dict(op='patch', clientMutationId='align', bubbleId=bubble['bubbleId'],
+                        fields=dict(textDirection=direction, translatedText='ABCD\nA', inlineAlign='end', blockAlign='top-right'))],
+    )
+    editor = NativeEditor(storage)
+    with engine.connect() as connection:
+        native = editor.prepare(connection, page)
+        fonts = editor.font_files(connection)
+    assert native.bubbles[0]['payload']['blockAlign'] == 'top-right'
+    fine = _native_edit(content_platform, page, native, fonts, tmp_path, {'blockAlign': 'bottom-left'})
+    assert fine['bubbles'][0]['payload']['blockAlign'] == 'bottom-left'
+    repository.mutate_page_document(
+        page_id=page, base_revision=fine['documentRevision'], idempotency_key='propagate-position',
+        mutations=[], page_style_defaults_patch={'blockAlign': 'center-center'}, propagate_style_fields=['blockAlign'],
+    )
+    reopened = repository.get_page_document(page)
+    payload = reopened['bubbles'][0]['payload']
+    assert payload['blockAlign'] == reopened['pageStyleDefaults']['blockAlign'] == 'center-center'
+    assert payload['inlineAlign'] == 'end'
+    for key in ('coords', 'position', 'fontSize', 'translatedText', 'richText'):
+        assert payload[key] == saved['document']['bubbles'][0]['payload'][key]
+
+
 def test_vertical_orientation_survives_ordinary_and_fine_edits(content_platform, tmp_path):
     page, original, _, _ = _text_page(content_platform)
     _, engine, repository, storage, *_ = content_platform

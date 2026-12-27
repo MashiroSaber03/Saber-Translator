@@ -10,7 +10,6 @@ import ModelPicker from '@/components/settings/ModelPicker.vue'
 import type { ApplySettingsOptions } from '@/components/translate/useSettingsSidebar'
 import { TEXT_STYLE_DEFAULTS } from '@/defaults/textStyleDefaults'
 import {
-  blockAlignOptions,
   inlineAlignOptions,
   layoutDirectionOptions,
 } from '@/utils/textStyleForm'
@@ -30,7 +29,7 @@ const applyOptions: ApplySettingsOptions = {
 }
 
 describe('TextStyleSection', () => {
-  it('uses fixed selects for alignment and the model picker for repair', () => {
+  it('uses inline alignment and a separate grid for the text block', async () => {
     const wrapper = mount(TextStyleSection, {
       props: {
         applyOptions,
@@ -39,7 +38,6 @@ describe('TextStyleSection', () => {
         layoutDirectionOptions,
         showApplyOptions: false,
         inlineAlignOptions,
-        blockAlignOptions,
         textStyle: {
           ...TEXT_STYLE_DEFAULTS,
           layoutDirection: 'vertical',
@@ -52,23 +50,23 @@ describe('TextStyleSection', () => {
     })
 
     const selects = wrapper.findAllComponents(UiSelect)
-    expect(selects).toHaveLength(3)
+    expect(selects).toHaveLength(2)
     expect(selects.map(select => select.props('modelValue'))).toEqual([
       'vertical',
       'center',
-      'end',
     ])
+    expect(wrapper.get('[aria-label="文本块靠左"]').attributes('aria-pressed')).toBe('true')
 
     selects[0]!.vm.$emit('change', 'horizontal')
     selects[1]!.vm.$emit('change', 'end')
-    selects[2]!.vm.$emit('change', 'center')
+    await wrapper.get('[aria-label="文本块右下"]').trigger('click')
     const repair = wrapper.getComponent(ModelPicker)
     expect(repair.props('localProvider')).toBe('solid')
     repair.vm.$emit('local', 'litelama')
 
     expect(wrapper.emitted('layoutDirectionChange')?.[0]).toEqual(['horizontal'])
     expect(wrapper.emitted('inlineAlignChange')?.[0]).toEqual(['end'])
-    expect(wrapper.emitted('blockAlignChange')?.[0]).toEqual(['center'])
+    expect(wrapper.emitted('blockAlignChange')?.[0]).toEqual(['bottom-right'])
     expect(wrapper.emitted('inpaintMethodChange')?.[0]).toEqual(['litelama'])
   })
 
@@ -81,7 +79,6 @@ describe('TextStyleSection', () => {
         layoutDirectionOptions,
         showApplyOptions: false,
         inlineAlignOptions,
-        blockAlignOptions,
         textStyle: {
           ...TEXT_STYLE_DEFAULTS,
           strokeEnabled: true,
@@ -122,7 +119,6 @@ describe('TextStyleSection', () => {
         layoutDirectionOptions,
         showApplyOptions: false,
         inlineAlignOptions,
-        blockAlignOptions,
         textStyle: {
           ...TEXT_STYLE_DEFAULTS,
           useAutoTextColor: true,
@@ -170,8 +166,8 @@ describe('TextStyleSection', () => {
       hint: '',
       variant: 'settings',
     })
-    expect(fieldContracts.get('文本块对齐')).toEqual({
-      controlId: 'blockAlign',
+    expect(fieldContracts.get('整块对齐')).toEqual({
+      controlId: '',
       hint: '',
       variant: 'settings',
     })

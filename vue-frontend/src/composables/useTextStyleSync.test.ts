@@ -171,6 +171,7 @@ describe('useTextStyleSync page defaults', () => {
     ['lineSpacing', 1.6],
     ['inlineAlign', 'center'],
     ['blockAlign', 'end'],
+    ['blockAlign', 'bottom-left'],
   ])('persists and propagates the %s page style through the backend command', async (
     settingKey,
     value,
