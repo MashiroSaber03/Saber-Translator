@@ -4066,6 +4066,16 @@ def test_continuation_http_commands_reject_missing_or_ignored_fields(
         client.post(
             f"/api/v2/insight/books/{platform['book']['id']}/continuation/jobs",
             headers=headers,
+            json={"kind": "images", "artDirection": "  "},
+        ),
+        client.post(
+            f"/api/v2/insight/books/{platform['book']['id']}/continuation/jobs",
+            headers=headers,
+            json={"kind": "images", "artDirection": "粉彩", "redraw": {}},
+        ),
+        client.post(
+            f"/api/v2/insight/books/{platform['book']['id']}/continuation/jobs",
+            headers=headers,
             json={"kind": "script", "format": "zip"},
         ),
         client.post(
@@ -6807,11 +6817,22 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
         )
         assert page["payload"]["panels"][0]["dialogue"][0]["box"][0] == left
 
-    commands.create_images_job(book_id=book_id, ordinals=[1], idempotency_key="production-editable")
+    app = Flask("drawing-test")
+    app.register_blueprint(create_insight_blueprint(engine=engine, data_root=platform["data_root"], profile=LOCAL_PROFILE))
+    client = app.test_client()
+    uri = f"/api/v2/insight/books/{book_id}/continuation/jobs"
+    headers = {"Idempotency-Key": "production-editable"}
+    draw = {"kind": "images", "ordinals": [1], "artDirection": "断续干笔，暗部用实黑"}
+    response = client.post(uri, headers=headers, json=draw)
+    assert response.status_code == 202
+    assert client.post(uri, headers=headers, json=draw).get_json() == response.get_json()
+    assert client.post(uri, headers=headers, json={**draw, "artDirection": "水彩"}).status_code == 409
     finish()
+    assert algorithms.image_prompts[0].count(draw["artDirection"]) == 1
     assert "整页不生成对白文字" in algorithms.image_prompts[0]
     assert "第1页先盖章" not in algorithms.image_prompts[0]
     assert "给「甲」在 [245, 105, 380, 240] 留一个竖排的空白气泡" in algorithms.image_prompts[0]
+    assert "1.2 在 [550, 100, 825, 350] 留一个横排的无尾空白框" in algorithms.image_prompts[0]
     assert algorithms.image_prompts[0].count("[245, 105, 380, 240]") == 1
     guide_path, *original_references = algorithms.image_reference_paths[0]
     with Image.open(guide_path) as guide:
@@ -6837,12 +6858,17 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
     assert page2_prompt.index("第2页先盖章") < page2_prompt.index("走吧")
     assert page2_prompt.count("第2页先盖章") == 1
     assert "盖章台" in page2_prompt and "盖章台" not in page3_prompt
+    assert draw["artDirection"] not in page2_prompt
     assert "集章册" in page2_prompt and "集章册" in page3_prompt
     assert "最后一张是同一场景" not in page2_prompt
     project = repository.bootstrap(book_id=book_id)["project"]
     page1, page2, page3 = project["pages"]
     page2_id = page2["continuationPageId"]
     current_page2 = page2["imageVersions"][0]
+    drawn = page1["imageVersions"][0]
+    assert drawn["artDirection"] == draw["artDirection"]
+    assert drawn["referenceAssetIds"] == [drawn["guideUrl"].rsplit("/", 1)[1], original, second]
+    assert "artDirection" not in current_page2
     assert page1["imageVersions"][0]["editableDialogue"] and not current_page2.get("editableDialogue", False)
 
     draft = deepcopy(page2["payload"])
@@ -6925,6 +6951,15 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
     finished = repository.bootstrap(book_id=book_id)["project"]
     assert not finished["pages"][0]["imageVersions"][0].get("guideUrl")
     guide_id = finished["pages"][0]["imageVersions"][-1]["guideUrl"].rsplit("/", 1)[1]
+    commands.create_images_job(
+        book_id=book_id, ordinals=[1], idempotency_key="production-redraw",
+        redraw={"version": drawn["version"], "box": [180, 480, 640, 800], "instruction": "修整手势"},
+    )
+    finish()
+    local = repository.bootstrap(book_id=book_id)["project"]["pages"][0]["imageVersions"][0]
+    assert not local["active"]
+    for key in ("artDirection", "referenceAssetIds", "guideUrl"):
+        assert local[key] == drawn[key]
     jobs.clear_history()
     assert storage.collect_garbage(asset_ids={guide_id}, grace_seconds=0).marked == 0
     repository.switch_image_version(continuation_page_id=page1["continuationPageId"], version=baked["version"],

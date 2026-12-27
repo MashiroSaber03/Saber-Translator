@@ -2448,6 +2448,7 @@ class ContinuationCommandService:
         redraw: Mapping[str, Any] | None = None,
         review_fixes: bool = False,
         composition_guide: bool = True,
+        art_direction: str = "",
     ) -> dict[str, object]:
         selected = _selected_ordinals(ordinals)
         idempotency_scope = f"POST:createContinuationJob:{book_id}"
@@ -2456,6 +2457,7 @@ class ContinuationCommandService:
             "ordinals": selected,
             **({"redraw": dict(redraw)} if redraw else {}),
             **({"compositionGuide": False} if not composition_guide else {}),
+            **({"artDirection": art_direction} if art_direction else {}),
         }
         replay = self.jobs.idempotency_replay(
             scope=idempotency_scope,
@@ -2484,6 +2486,9 @@ class ContinuationCommandService:
                 composition_guide=composition_guide and redraw is None and not review_fixes,
             )
             for target in targets:
+                if art_direction:
+                    target["artDirection"] = art_direction
+                    target["prompt"] = f"本次画法：{art_direction}\n\n{target['prompt']}"
                 if review_fixes:
                     _apply_review_repair(target, repairs[target["ordinal"]])
             if redraw is not None:
@@ -3689,8 +3694,9 @@ class ContinuationWorkerService:
                                   "readingOrder": target.get("artworkReadingOrder") or target_payload.get("readingOrder", "rtl")}
                     if guide_asset_id:
                         generation["guideAssetId"] = guide_asset_id
-                    if "plannedPanelCount" in target:
-                        generation["plannedPanelCount"] = target["plannedPanelCount"]
+                    for key in ("plannedPanelCount", "artDirection"):
+                        if key in target:
+                            generation[key] = target[key]
                     if "repairOf" in target:
                         generation.update(repairOf=target["repairOf"], basePrompt=base_prompt)
                     if auto_repair:
@@ -4620,6 +4626,7 @@ def _drawing_recipe(target, version):
             "plannedPanelCount": generation["plannedPanelCount"],
             "referenceAssetIds": generation["referenceAssetIds"],
             "imageSize": generation.get("imageSize"),
+            **({"artDirection": generation["artDirection"]} if "artDirection" in generation else {}),
             **({"guideAssetId": generation["guideAssetId"]} if "guideAssetId" in generation else {}),
         }
     # Older recipes can contain layout instructions from two different storyboards.
@@ -5151,6 +5158,7 @@ def _page_dto(
                     f"/api/v2/assets/{version['thumbnail_asset_id']}"
                 ),
                 "active": bool(version["is_active"]),
+                **{key: recipe[key] for key in ("artDirection", "referenceAssetIds") if key in recipe},
                 **({"guideUrl": f"/api/v2/assets/{guide_id}"} if (guide_id := recipe.get("guideAssetId")) else {}),
                 **({"automaticRepair": True} if "autoRepairRevision" in recipe else {}),
                 **({"editableDialogue": True} if version["dialogue_layout_json"] is not None else {}),

@@ -10984,6 +10984,11 @@ components:
         assetUrl: {type: string}
         thumbnailUrl: {type: string}
         guideUrl: {type: string, description: Actual composition guide used to generate this image.}
+        artDirection: {type: string, description: Visual treatment used for the underlying full page.}
+        referenceAssetIds:
+          type: array
+          description: Ordered inputs of the underlying full page, including the composition guide when used.
+          items: {$ref: "#/components/schemas/Uuid"}
         active: {type: boolean}
         adopted: {type: boolean}
         automaticRepair: {type: boolean, description: Produced by the chapter's automatic repair step.}
@@ -11449,8 +11454,10 @@ components:
         - type: object
           additionalProperties: false
           required: [kind]
+          not: {required: [artDirection, redraw]}
           properties:
             kind: {type: string, const: images}
+            artDirection: {type: string, minLength: 1, description: Visual treatment for this batch of full pages. For a local redraw use redraw.instruction instead.}
             compositionGuide: {type: boolean, description: Use the storyboard composition for full-page generation. Enabled when omitted.}
             ordinals:
               type: array

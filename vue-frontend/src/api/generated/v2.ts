@@ -6703,6 +6703,10 @@ export interface components {
             thumbnailUrl: string;
             /** @description Actual composition guide used to generate this image. */
             guideUrl?: string;
+            /** @description Visual treatment used for the underlying full page. */
+            artDirection?: string;
+            /** @description Ordered inputs of the underlying full page, including the composition guide when used. */
+            referenceAssetIds?: components["schemas"]["Uuid"][];
             active?: boolean;
             adopted?: boolean;
             /** @description Produced by the chapter's automatic repair step. */
@@ -6970,6 +6974,8 @@ export interface components {
         } | {
             /** @constant */
             kind: "images";
+            /** @description Visual treatment for this batch of full pages. For a local redraw use redraw.instruction instead. */
+            artDirection?: string;
             /** @description Use the storyboard composition for full-page generation. Enabled when omitted. */
             compositionGuide?: boolean;
             ordinals?: number[];
