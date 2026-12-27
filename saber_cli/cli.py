@@ -9,11 +9,16 @@ import os
 from pathlib import Path
 import subprocess
 import sys
-from tempfile import TemporaryDirectory
+from tempfile import gettempdir
 import time
-from zipfile import ZIP_STORED, ZipFile
+from zipfile import BadZipFile, ZIP_STORED, ZipFile
+import zlib
 
-from saber_cli.client import CommandError, SaberClient, usage
+from saber_cli.client import CommandError, SaberClient, staged_output, staging_directory, usage
+from saber_cli.review import (
+    REVIEW_PATCH_FIELDS, chapter_review, compare_preview, crop_image, download_checkpoint,
+    image_asset, image_status, page_summary, revise_chapter, sample_colors, wait_for_image,
+)
 
 
 DEFAULT_SERVER = "http://127.0.0.1:5000"
@@ -35,7 +40,7 @@ class Parser(argparse.ArgumentParser):
 def _object(value: str, label: str) -> dict:
     try:
         data = json.loads(value)
-    except ValueError as error:
+    except json.JSONDecodeError as error:
         usage(f"{label} must be a JSON object ({error.msg}).")
     if not isinstance(data, dict):
         usage(f"{label} must be a JSON object.")
@@ -45,6 +50,8 @@ def _object(value: str, label: str) -> dict:
 def _input(source: str | None) -> dict | None:
     if source is None:
         return None
+    if source.lstrip().startswith("{"):
+        return _object(source, "Input")
     content = sys.stdin.read() if source == "-" else Path(source).expanduser().read_text("utf-8-sig")
     return _object(content, "Input")
 
@@ -79,9 +86,12 @@ def _list_operations(client: SaberClient, args: argparse.Namespace):
 
 
 def _call_operation(client: SaberClient, args: argparse.Namespace):
-    return client.call(args.operation, arguments=_object(args.params, "--params"),
+    def option(value: str, label: str):
+        return _input(value[1:]) if value.startswith("@") else _object(value, label)
+
+    return client.call(args.operation, arguments=option(args.params, "--params"),
                        body=_input(args.input), files=_files(args.file),
-                       headers=_object(args.headers, "--headers"),
+                       headers=option(args.headers, "--headers"),
                        key=args.idempotency_key, output=args.output, overwrite=args.overwrite)
 
 
@@ -95,14 +105,112 @@ def _login(client: SaberClient, args: argparse.Namespace):
     return client.login(args.username, password)
 
 
+def _chapter_info(client, args):
+    data = client.call("getTranslationBootstrap", arguments={"bookId": args.book_id, "chapterId": args.chapter_id})
+    settings = {row["domain"]: row["payload"] for row in data["settings"]["settings"]}
+    translation = settings["translation"]
+    defaults = {key: translation[key] for key in (
+        "targetLanguage", "ocrEngine", "paddleOcrVl", "hybridOcr", "aiLineBreaks", "textDetector", "preciseMask", "parallel",
+    )}
+    for key in ("translation", "hqTranslation"):
+        defaults[key] = {name: translation[key].get(name) for name in (
+            "onlineModelId", "provider", "modelName", "batchSize",
+        ) if name in translation[key]}
+    return {"chapter": data["chapter"], "defaults": defaults,
+            "newPageStyle": settings["text_style_defaults"], "activeJobs": data["activeJobs"]}
+
+
+def _user_review(client, args):
+    chapter = client.call("getChapterReview", arguments={"chapter_id": args.chapter_id})
+    items = chapter.pop("items")
+    chapter["url"] = f"{client.origin}/review/{chapter['chapterId']}"
+    chapter["pageCount"] = len(items)
+    if args.action == "feedback":
+        notes = []
+        for item in items:
+            page, note = item["page"], item["feedback"]
+            if note and note["text"].strip():
+                notes.append({
+                    "page": page["ordinal"], "pageId": page["id"], "text": note["text"],
+                    "reviewedRevision": note["documentRevision"], "documentRevision": page["documentRevision"],
+                    "pageChanged": page["documentRevision"] != note["documentRevision"],
+                })
+        chapter["feedback"] = notes
+    return chapter
+
+
+def _font_list(client, args):
+    fonts = client.call("listEditorFonts")["items"]
+    return {"items": [{key: font[key] for key in ("id", "displayName", "isDefault")}
+                      for font in fonts if args.filter.casefold() in font["displayName"].casefold()]}
+
+
+def _font_preview(client, args):
+    from base64 import b64decode
+
+    target = args.output.expanduser().absolute()
+    with staged_output(target) as directory:
+        directory.mkdir()
+        items = client.call("previewMatchedFonts", arguments={"job_id": args.job_id}, body={"text": args.text})["items"]
+        for number, item in enumerate(items, 1):
+            if "png" in item:
+                name = f"{number}.png"
+                (directory / name).write_bytes(b64decode(item.pop("png"), validate=True))
+                item["file"] = name
+    return {"directory": str(target), "items": items}
+
+
+def _check_export(_, args):
+    from PIL import Image
+
+    path = args.path.expanduser()
+    if path.suffix.lower() not in (".zip", ".cbz"):
+        with Image.open(path) as image:
+            image.load()
+            return {"format": image.format, "width": image.width, "height": image.height}
+    try:
+        with ZipFile(path) as package:
+            pages = []
+            for item in package.infolist():
+                if item.is_dir():
+                    continue
+                with package.open(item) as stream, Image.open(stream) as image:
+                    image.load()
+                    # A decoder can stop before the ZIP reader reaches the CRC check.
+                    while stream.read(1024 * 1024):
+                        pass
+                    pages.append({"file": item.filename, "width": image.width, "height": image.height})
+    except (BadZipFile, OSError, RuntimeError, zlib.error) as exc:
+        raise CommandError("invalid_export", f"Could not read the exported images: {exc}") from exc
+    if not pages:
+        raise CommandError("invalid_export", "Empty archive.")
+    return {"count": len(pages), "pages": pages}
+
+
 def _import_chapter(client: SaberClient, args: argparse.Namespace):
     source = args.path.expanduser().resolve()
     style = _input(args.style)
     body = {"textStyle": style} if style is not None else None
 
     def submit(archive: Path):
-        return client.call("createContainerImportJob", arguments={"chapter_id": args.chapter_id},
-                           files={"file": archive}, body=body, key=args.idempotency_key)
+        created = {}
+        if args.command == "books":
+            if not args.title.strip() or not args.chapter.strip():
+                usage("Book and chapter titles cannot be empty.")
+            book = client.call("createBook", body={"title": args.title})
+            created["bookId"] = book["id"]
+        try:
+            if created:
+                chapter = client.call("createChapter", arguments={"book_id": book["id"]}, body={"title": args.chapter})
+                created["chapterId"] = chapter["id"]
+            accepted = client.call("createContainerImportJob",
+                                   arguments={"chapter_id": created["chapterId"] if created else args.chapter_id},
+                                   files={"file": archive}, body=body, key=args.idempotency_key)
+        except CommandError as error:
+            if created:
+                error.details = {**created, "cause": error.details}
+            raise
+        return {**created, **accepted}
 
     if source.is_file():
         return submit(source)
@@ -112,9 +220,8 @@ def _import_chapter(client: SaberClient, args: argparse.Namespace):
                     if path.suffix.lower() in IMAGE_SUFFIXES and path.is_file() and not path.is_symlink())
     if not images:
         usage("The directory contains no supported images.")
-    with TemporaryDirectory(prefix="saber-import-") as directory:
-        archive = Path(directory) / (source.name or "chapter")
-        archive = archive.with_name(archive.name + ".zip")
+    with staging_directory(Path(gettempdir())) as directory:
+        archive = directory / f"{source.name or 'chapter'}.zip"
         with ZipFile(archive, "w", compression=ZIP_STORED) as package:
             for image in images:
                 package.write(image, image.relative_to(source).as_posix())
@@ -130,42 +237,60 @@ def _submit_job(client: SaberClient, args: argparse.Namespace):
 
 
 def _page_image(client: SaberClient, args: argparse.Namespace):
-    """Pin the requested document while waiting. A stale page can still have a translatedUrl."""
     if args.timeout < 0:
         usage("--timeout must be nonnegative.")
-    deadline = time.monotonic() + args.timeout
-    revision = args.revision
-    while True:
-        page = client.call("getPageSummary", arguments={"page_id": args.page_id})
-        if revision is None:
-            revision = page["documentRevision"]
-        status = page["renderStatus"]
-        details = {"pageId": args.page_id, "documentRevision": page["documentRevision"],
-                   "renderedRevision": page["renderedRevision"], "renderStatus": status}
-        if page["documentRevision"] != revision:
-            raise CommandError("revision_conflict", "Page changed. Read the current document before reviewing it.", details=details)
-        if args.kind == "source" or status not in ("stale", "rendering"):
-            break
-        if time.monotonic() >= deadline:
-            raise CommandError("wait_timeout", "Page is still rendering. No edits were submitted.", details=details)
-        time.sleep(0.3)
-    url = page.get(args.kind + "Url")
-    if not url or (args.kind == "translated" and (status != "ready" or page["renderedRevision"] != revision)):
-        raise CommandError("image_unavailable", f"No current {args.kind} image for this page.", details=details)
-    asset_id = url.rsplit("/", 1)[-1]
-    file = client.call("getImmutableAsset", arguments={"asset_id": asset_id},
-                       output=args.output, overwrite=args.overwrite)
-    return {**file, **details, "kind": args.kind, "assetId": asset_id}
+    summary = client.call("getPageSummary", arguments={"page_id": args.page_id})
+    page = wait_for_image(client, summary, args.kind, revision=args.revision, timeout=args.timeout)
+    asset_id = image_asset(page, args.kind)
+    if args.sample:
+        if args.region or args.overwrite:
+            usage("--sample takes original page coordinates without --region or --overwrite.")
+        file = sample_colors(client, asset_id, page, args.sample)
+    elif args.region:
+        file = crop_image(client, asset_id, page, args.region, args.output, args.overwrite)
+    else:
+        file = client.call("getImmutableAsset", arguments={"asset_id": asset_id},
+                           output=args.output, overwrite=args.overwrite)
+    return {**file, **image_status(page), "kind": args.kind, "assetId": asset_id}
+
+
+def _repair_page(client: SaberClient, args: argparse.Namespace):
+    if args.wait is not None and args.wait <= 0:
+        usage("--wait must be positive.")
+    body = {"target": "mask", "base_revision": args.revision, "method": args.method}
+    if args.fill_color is not None:
+        body["fill_color"] = args.fill_color
+
+    def submit(mask):
+        accepted = client.call("createPageRepairOperation", arguments={"page_id": args.page_id}, body=body,
+                               files={"mask": mask}, key=args.idempotency_key)
+        if args.wait is None:
+            return accepted
+        return _wait_for(client, "operation", accepted["operationId"], timeout=args.wait, brief=False)
+
+    if args.mask:
+        return submit(args.mask)
+    # Rectangles use the same selection renderer as pages preview --selection.
+    edits = []
+    for x, y, width, height in args.region:
+        if x < 0 or y < 0 or width <= 0 or height <= 0:
+            usage("--region needs non-negative coordinates and positive dimensions.")
+        edits.append({"op": "command", "command": "select.rect", "params": {
+            "x": x, "y": y, "width": width, "height": height, "mode": "add" if edits else "replace",
+        }})
+    with staging_directory(Path(gettempdir())) as directory:
+        mask = directory / "selection.png"
+        client.call("previewPageLayers", arguments={"page_id": args.page_id, "selection": 1},
+                    body={"baseRevision": args.revision, "edits": edits}, output=mask)
+        return submit(mask)
 
 
 def _page_checkpoint(client: SaberClient, args: argparse.Namespace):
-    params = {"page_id": args.page_id, "checkpoint": 1}
     if args.action == "restore":
-        return client.call("saveEditorDocument", arguments=params, files={"file": args.checkpoint},
-                           body={"baseRevision": args.revision}, key=args.idempotency_key)
-    file = client.call("getEditorDocument", arguments=params, output=args.output, overwrite=args.overwrite)
-    file["documentRevision"] = file.pop("revision")
-    return {**file, "pageId": args.page_id}
+        return client.call("saveEditorDocument", arguments={"page_id": args.page_id, "checkpoint": 1},
+                           files={"file": args.checkpoint}, body={"baseRevision": args.revision},
+                           key=args.idempotency_key)
+    return download_checkpoint(client, args.page_id, args.output, overwrite=args.overwrite)
 
 
 def _inspect_layers(client: SaberClient, args: argparse.Namespace):
@@ -173,7 +298,7 @@ def _inspect_layers(client: SaberClient, args: argparse.Namespace):
     if args.layer is not None:
         params["layerId"] = args.layer
     if args.action == "layers":
-        return client.call("getPageLayers", arguments=params)
+        return client.call("getPageLayers", arguments=params, output=args.output, overwrite=args.overwrite)
     data = client.call("listPageLayerCommands", arguments=params)
     text = args.filter.casefold()
     data["commands"] = [
@@ -189,43 +314,143 @@ def _edit_layers(client: SaberClient, args: argparse.Namespace):
     files = {"image": args.image} if args.image is not None else None
     if args.action == "edit-layers":
         return client.call("updatePageLayers", arguments=params, body=body, files=files, key=args.idempotency_key)
+    if args.compare and (args.region is None or args.selection or args.layer is not None):
+        usage("--compare requires a composite --region without --layer or --selection.")
+    if args.compare or (body is None and args.revision is None):
+        page = client.call("getPageSummary", arguments=params)
     if body is None:
-        revision = args.revision
-        if revision is None:
-            revision = client.call("getPageSummary", arguments=params)["documentRevision"]
+        revision = args.revision if args.revision is not None else page["documentRevision"]
         body = {"baseRevision": revision, "edits": []}
     if args.layer is not None:
         params["layerId"] = args.layer
     if args.region is not None:
         params["region"] = ",".join(map(str, args.region))
+    if args.compare:
+        return compare_preview(client, page, params, body, files, args)
     if args.selection:
         params["selection"] = 1
     return client.call("previewPageLayers", arguments=params, body=body, files=files,
                        output=args.output, overwrite=args.overwrite)
 
 
-def _wait(client: SaberClient, args: argparse.Namespace):
-    if args.timeout is not None and args.timeout <= 0:
-        usage("--timeout must be positive.")
-    deadline = None if args.timeout is None else time.monotonic() + args.timeout
-    kind = "job" if args.command == "jobs" else "operation"
-    path_parameters = {kind + "_id": args.task_id}
+def _job_summary(task):
+    summary = {key: task[key] for key in (
+        "jobId", "kind", "status", "counts", "artifacts", "error", "durationMs",
+    ) if key in task}
+    if progress := task.get("progress"):
+        summary["progress"] = {"executionMode": progress["executionMode"]}
+    return summary
+
+
+def _brief_result(args, result):
+    if args.command == "jobs":
+        return _job_summary(result)
+    if getattr(args, "output", None):
+        return result
+    if args.action == "get":
+        return page_summary(result)
+    if args.action == "layers":
+        fields = ("id", "kind", "name", "parent", "visible", "bubbleId", "bounds", "locks")
+        layers = [{key: layer[key] for key in fields if key in layer} for layer in result["layers"]]
+        return {**result, "layers": layers}
+    return {"pageId": args.page_id, "documentRevision": result["document"]["documentRevision"]}
+
+
+def _wait_for(client, kind, task_id, *, timeout, brief):
+    deadline = None if timeout is None else time.monotonic() + timeout
+    path_parameters = {kind + "_id": task_id}
     previous = None
     while True:
         task = client.call("getJob" if kind == "job" else "getOperation", arguments=path_parameters)
         status = task["status"]
-        progress = {kind + "Id": args.task_id, "status": status, "progress": task.get("progress")}
-        if progress != previous:
+        progress = {kind + "Id": task_id, "status": status, "progress": task.get("progress")}
+        if progress != previous and not brief:
             print(json.dumps(progress, ensure_ascii=False), file=sys.stderr, flush=True)
             previous = progress
         if status == "completed":
             return task
         if status in UNSUCCESSFUL_STATES:
-            raise CommandError(f"{kind}_{status}", f"{kind.title()} ended with status {status}.", details=task)
+            raise CommandError(f"{kind}_{status}", f"{kind.title()} ended with status {status}.",
+                               details=_job_summary(task) if brief else task)
         if deadline is not None and time.monotonic() >= deadline:
             raise CommandError("wait_timeout", f"Stopped waiting. Query the existing {kind} to resume.",
-                               details=path_parameters)
+                               details={**path_parameters, **_job_summary(task)} if brief else path_parameters)
         time.sleep(1)
+
+
+def _wait(client: SaberClient, args: argparse.Namespace):
+    if args.timeout is not None and args.timeout <= 0:
+        usage("--timeout must be positive.")
+    kind = "job" if args.command == "jobs" else "operation"
+    return _wait_for(client, kind, args.task_id, timeout=args.timeout, brief=args.brief)
+
+
+def _export_with_paper(client: SaberClient, args: argparse.Namespace):
+    download = _named if args.action == "asset" else _export
+    if not args.paper_from:
+        return download(client, args)
+
+    import fitz
+
+    source = args.paper_from.expanduser().resolve()
+    if not args.output or args.output.suffix.lower() != ".pdf" or not source.is_file():
+        usage("Use --paper-from with an existing original PDF and --output result.pdf.")
+    target = args.output.expanduser().absolute()
+    if target.resolve() == source:
+        usage("Choose a different output path from the original PDF.")
+
+    # Only borrow paper geometry. Place the translated pages without rasterizing them again.
+    with staged_output(target, overwrite=args.overwrite) as out:
+        draft = out.with_name("translated.pdf")
+        saved = download(client, argparse.Namespace(**{**vars(args), "output": draft}))
+        try:
+            with fitz.open(source) as original, fitz.open(draft) as translated, fitz.open() as result:
+                if not original.is_pdf or not translated.is_pdf or len(original) != len(translated):
+                    usage("--paper-from requires two PDFs with the same number of pages in the same order.")
+                for index, page in enumerate(original):
+                    rect = page.rect
+                    output = result.new_page(width=rect.width, height=rect.height)
+                    output.show_pdf_page(output.rect, translated, index)
+                result.save(out)
+        except (RuntimeError, ValueError) as exc:
+            raise CommandError("invalid_pdf", f"Could not match the original PDF paper sizes: {exc}") from exc
+    return {**saved, "path": str(target), "bytes": target.stat().st_size}
+
+
+def _export(client: SaberClient, args: argparse.Namespace):
+    if args.output is None:
+        if args.input is None:
+            usage("Supply --input to submit a job, or --output to download the result.")
+        return _named(client, args)
+
+    target = args.output.expanduser().absolute()
+    if target.exists() and not args.overwrite:
+        usage(f"Output already exists: {target}. Choose a new path.")
+    if args.timeout <= 0:
+        usage("--timeout must be positive.")
+    fmt = target.suffix.lstrip(".").lower()
+    body = {"preserveOriginalFilenames": True, "imageFormat": "png"}
+    if args.action == "book":
+        if fmt != "zip":
+            usage("A book export needs a .zip path.")
+        body["bookIds"] = [args.book_id]
+        request = client.call("createBooksExportJob", body=body, key=args.idempotency_key)
+    else:
+        body = _input(args.input) if args.input else {**body, "format": fmt}
+        if fmt not in ("zip", "cbz", "pdf") or body.get("format") != fmt:
+            usage("Use a .zip, .cbz or .pdf path matching the requested format.")
+        request = client.call("createChapterExportJob", arguments={"chapter_id": args.chapter_id},
+                              body=body, key=args.idempotency_key)
+
+    job_id = request["jobIds"][0]
+    print(json.dumps({"jobId": job_id}), file=sys.stderr, flush=True)
+    task = _wait_for(client, "job", job_id, timeout=args.timeout, brief=True)
+    asset = next((a for a in task["artifacts"] if a["kind"] == fmt), None)
+    if not asset:
+        raise CommandError("missing_export", "No matching export artifact.", details={"jobId": job_id})
+    result = client.call("getImmutableAsset", arguments={"asset_id": asset["assetId"]},
+                         output=target, overwrite=args.overwrite)
+    return {**result, "jobId": job_id, "assetId": asset["assetId"]}
 
 
 def _launcher_command(args: argparse.Namespace) -> list[str]:
@@ -258,7 +483,7 @@ def _output_flags(parser, *, required=False):
     parser.add_argument("--overwrite", action="store_true", help="Allow replacing an existing output.")
 
 
-def _input_flag(parser, *, required=False, help_text="Read a JSON body from a file or - for stdin."):
+def _input_flag(parser, *, required=False, help_text="JSON file, inline JSON object or - for stdin."):
     parser.add_argument("--input", required=required, help=help_text)
 
 
@@ -271,11 +496,16 @@ def _parser() -> Parser:
     def group(name, description):
         return sub.add_parser(name, help=description).add_subparsers(dest="action", required=True)
 
+    def add_brief(command):
+        command.add_argument("--brief", action="store_true", help="Return a summary without the full job or document.")
+
     def add_wait(actions, kind):
         wait = actions.add_parser("wait", help=f"Watch a {kind} until it finishes.")
         wait.add_argument("task_id", metavar=kind + "_id")
         wait.add_argument("--timeout", type=float, help="Maximum seconds to wait without affecting the task.")
-        wait.set_defaults(run=_wait)
+        wait.set_defaults(run=_wait, brief=False)
+        if kind == "job":
+            add_brief(wait)
 
     def named(actions, name, operation, *, parameters=(), body=False, keyed=False, download=False, help_text=None):
         command = actions.add_parser(name, help=help_text or operation)
@@ -325,14 +555,72 @@ def _parser() -> Parser:
     named(settings, "get", "getSettings")
     named(settings, "apply", "saveSettingsTransaction", body="required", keyed=True)
 
+    fonts = group("fonts", "Find editor fonts and preview a completed match.")
+    listing = fonts.add_parser("list", help="List font IDs, display names and defaults.")
+    listing.add_argument("--filter", default="", help="Filter by part of the display name.")
+    listing.set_defaults(run=_font_list)
+    samples = fonts.add_parser("preview", help="Save matched font samples as PNG files.")
+    samples.add_argument("job_id")
+    samples.add_argument("--text", required=True)
+    samples.add_argument("--output", type=Path, required=True, help="New directory for the samples.")
+    samples.set_defaults(run=_font_preview)
+
     books = group("books", "Manage the library.")
     named(books, "list", "listBooks")
     named(books, "create", "createBook", body="required")
+    new_book = books.add_parser("import", help="Create a book and chapter from an image folder, PDF or archive.")
+    new_book.add_argument("path", type=Path)
+    new_book.add_argument("--title", required=True)
+    new_book.add_argument("--chapter", required=True, help="Title of the new chapter.")
+    new_book.add_argument("--style", help="JSON text style to apply to imported pages.")
+    new_book.set_defaults(run=_import_chapter, idempotency_key=None)
+    user_review = group("review", "Share a chapter review link and read the reader's per-page feedback.")
+    for action, description in (
+        ("link", "Get the review URL on the current Saber server."),
+        ("feedback", "Read non-empty reader comments and compare page revisions."),
+    ):
+        command = user_review.add_parser(action, help=description)
+        command.add_argument("chapter_id")
+        command.set_defaults(run=_user_review)
+
     chapters = group("chapters", "Manage chapters and import images.")
     named(chapters, "list", "listBookChapters", parameters=("book_id",))
     named(chapters, "create", "createChapter", parameters=("book_id",), body="required")
     named(chapters, "pages", "listChapterPages", parameters=("chapter_id",))
-    importer = chapters.add_parser("import", help="Import a client-side directory or archive.")
+    info = chapters.add_parser("info", help="Show translation defaults, chapter settings and active jobs.")
+    info.add_argument("book_id")
+    info.add_argument("chapter_id")
+    info.set_defaults(run=_chapter_info)
+    review = chapters.add_parser(
+        "review", help="Save reading-order text and side-by-side source/translation sheets.",
+        description="Save dialogue.jsonl (page, file and [n, source, translation] lines), one readable page "
+                    "file per page (0001.json with bubbles, positions and styles) and side-by-side PNGs. "
+                    "review.md links each page revision to its full bands and bubble sheets, with space for notes. "
+                    "Bands overlap. Coordinates refer to the source image.",
+    )
+    review.add_argument("chapter_id")
+    review.add_argument("--pages", nargs="+", type=int, help="One-based page numbers. Defaults to the whole chapter.")
+    review.add_argument("--with-clean", action="store_true", help="Include the clean background in the middle when available.")
+    review.add_argument("--with-bubbles", action="store_true",
+                        help="Pair bubbles with size, alignment and center offsets (requires editor access).")
+    review.add_argument("--with-checkpoints", action="store_true",
+                        help="Also save a restorable project ZIP for each selected editable page.")
+    review.add_argument("--check-unchanged", action="store_true",
+                        help="Group original crops with matching source and target text by page and bubble number.")
+    review.add_argument("--output", type=Path, required=True, help="New local directory for this snapshot.")
+    review.set_defaults(run=chapter_review)
+    revise = chapters.add_parser(
+        "revise", help="Apply corrections by page and bubble number from a review.",
+        description='Patch changed fields with updatePageDocument, or use {"op":"delete"} to remove a box. '
+                    f'Fields: {", ".join(REVIEW_PATCH_FIELDS)}. coords = [left, top, right, bottom] in source pixels. '
+                    'To set readingOrder, list all remaining numbers from this review, e.g. {"1":{"readingOrder":[1,3,2]}}. '
+                    "Each page saves separately. On error check saved pages before retrying.",
+    )
+    revise.add_argument("chapter_id")
+    revise.add_argument("--review", type=Path, required=True, help="Directory produced by chapters review.")
+    _input_flag(revise, required=True, help_text='JSON file, inline object or - for stdin. Example: {"1":{"2":"Text","3":{"fontSize":24}}}')
+    revise.set_defaults(run=lambda c, a: revise_chapter(c, a.chapter_id, a.review, _input(a.input)))
+    importer = chapters.add_parser("import", help="Import a client-side image directory, PDF or archive.")
     importer.add_argument("chapter_id")
     importer.add_argument("path", type=Path)
     importer.add_argument("--style", help="Use a JSON text style file or - for stdin.")
@@ -341,7 +629,7 @@ def _parser() -> Parser:
 
     jobs = group("jobs", "Submit and track durable tasks.")
     named(jobs, "list", "listJobs")
-    named(jobs, "status", "getJob", parameters=("job_id",))
+    add_brief(named(jobs, "status", "getJob", parameters=("job_id",)))
     named(jobs, "log", "downloadJobLog", parameters=("job_id",), download=True,
           help_text="Download this task's diagnostic log with --output.")
     named(jobs, "cancel", "cancelJob", parameters=("job_id",))
@@ -358,9 +646,12 @@ def _parser() -> Parser:
     add_wait(jobs, "job")
 
     pages = group("pages", "Read and edit canonical page documents.")
-    named(pages, "get", "getPageDocument", parameters=("page_id",))
-    named(pages, "edit", "updatePageDocument", parameters=("page_id",), body="required", keyed=True)
+    add_brief(named(pages, "get", "getPageDocument", parameters=("page_id",), download=True,
+                    help_text="Read a page. Use --brief for just the numbered text, positions and styles."))
+    add_brief(named(pages, "edit", "updatePageDocument", parameters=("page_id",), body="required", keyed=True))
     layers = pages.add_parser("layers", help="List layers. Use --layer to inspect effects and rendered bounds.")
+    add_brief(layers)
+    _output_flags(layers)
     commands = pages.add_parser(
         "commands", help="Discover PhotoCraft commands available on this page.",
         description="Use op=command with the returned command ID. In Saber, supply layerId outside params "
@@ -377,16 +668,31 @@ def _parser() -> Parser:
     source.add_argument("--input", help="JSON edit batch or - for stdin. Omit to inspect the saved page.")
     source.add_argument("--revision", type=int, help="Require this version when viewing the saved page.")
     preview.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"), help="Show a region at original resolution.")
+    preview.add_argument("--compare", action="store_true", help="Show original (left) and composite (right) for --region.")
     preview.add_argument("--layer", type=int, help="Isolate one layer or group on transparency.")
     preview.add_argument("--selection", action="store_true", help="Export a full-page binary selection mask.")
     _output_flags(preview, required=True)
     edit = pages.add_parser("edit-layers", help="Commit the reviewed edit batch atomically.")
     _input_flag(edit, required=True)
+    add_brief(edit)
     edit.add_argument("--idempotency-key")
     for command in (preview, edit):
         command.add_argument("page_id")
         command.add_argument("--image", type=Path, help="Local PNG, JPEG or WebP for the place edit.")
         command.set_defaults(run=_edit_layers)
+    repair = pages.add_parser("repair", help="Submit a local repair on a mask or selected rectangles.")
+    repair.add_argument("page_id")
+    repair.add_argument("--revision", type=int, required=True, help="Reviewed document revision.")
+    repair.add_argument("--method", required=True, help="Local repair method such as restore_source, solid or lama_manga.")
+    repair.add_argument("--fill-color", help="Required for solid, in #RRGGBB format.")
+    repair.add_argument("--wait", type=int, metavar="SECONDS",
+                        help="Wait for this repair to finish. A timeout leaves it running.")
+    repair.add_argument("--idempotency-key")
+    area = repair.add_mutually_exclusive_group(required=True)
+    area.add_argument("--mask", type=Path, help="Full-page 8-bit grayscale selection PNG.")
+    area.add_argument("--region", type=int, nargs=4, action="append", metavar=("X", "Y", "W", "H"),
+                      help="Rectangle to repair in original coordinates. Repeat for a union.")
+    repair.set_defaults(run=_repair_page)
     checkpoint = pages.add_parser("checkpoint", help="Back up a page's project and matching business fields locally.")
     checkpoint.add_argument("page_id")
     _output_flags(checkpoint, required=True)
@@ -397,20 +703,44 @@ def _parser() -> Parser:
     restore.add_argument("--revision", type=int, required=True, help="Expected current document revision.")
     restore.add_argument("--idempotency-key")
     restore.set_defaults(run=_page_checkpoint)
-    image = pages.add_parser("image", help="Download one page image, waiting for the matching revision.")
+    image = pages.add_parser(
+        "image", help="Download one page image, waiting for the matching revision.",
+        description="Download original bytes without transcoding. For source use the suffix from "
+                    "logicalSourcePath and check contentType. Crops (--region) are always PNG.",
+    )
     image.add_argument("page_id")
     image.add_argument("kind", choices=("source", "clean", "translated", "upscaled"))
     image.add_argument("--revision", type=int, help="Require this document revision.")
+    image.add_argument("--region", type=int, nargs=4, metavar=("X", "Y", "W", "H"),
+                       help="Save a PNG crop in original page coordinates. Keeps the actual image resolution.")
     image.add_argument("--timeout", type=float, default=30, help="Seconds to wait for rendering (default 30).")
-    _output_flags(image, required=True)
+    result = image.add_mutually_exclusive_group(required=True)
+    result.add_argument("--output", type=Path, help="Save the image to this client-side path.")
+    result.add_argument("--sample", type=int, nargs=4, action="append", metavar=("X", "Y", "W", "H"),
+                        help="Read the median RGB of a source-coordinate rectangle. Repeat for more colors.")
+    image.add_argument("--overwrite", action="store_true", help="Allow replacing the output.")
     image.set_defaults(run=_page_image)
     named(pages, "psd", "exportPagePsd", parameters=("page_id",), download=True)
 
-    exports = group("export", "Create and download chapter exports.")
-    named(exports, "chapter", "createChapterExportJob", parameters=("chapter_id",),
-          body="required", keyed=True)
+    exports = group("export", "Create, download and check chapter exports.")
+    check = exports.add_parser("check", help="Read all ZIP/CBZ pages in archive order, or inspect an image or PSD.")
+    check.add_argument("path", type=Path)
+    check.set_defaults(run=_check_export)
+    chapter = named(exports, "chapter", "createChapterExportJob", parameters=("chapter_id",),
+                    body=True, keyed=True, help_text="Submit chapter export, or save a ZIP, CBZ or PDF with --output.")
+    asset = named(exports, "asset", "getImmutableAsset", parameters=("asset_id",), download=True)
+    for command in (chapter, asset):
+        command.add_argument("--paper-from", type=Path, metavar="ORIGINAL.pdf",
+                             help="Match each output PDF page to the corresponding original paper size.")
+        command.set_defaults(run=_export_with_paper)
+    book = exports.add_parser("book", help="Export all chapters of one book to a ZIP with PNG pages.")
+    book.set_defaults(run=_export)
+    book.add_argument("book_id")
+    book.add_argument("--idempotency-key")
+    for command in (chapter, book):
+        _output_flags(command, required=command is book)
+        command.add_argument("--timeout", type=float, default=300, help="Seconds to wait for the download.")
     named(exports, "text", "exportChapterText", parameters=("chapter_id",), download=True)
-    named(exports, "asset", "getImmutableAsset", parameters=("asset_id",), download=True)
 
     ops = group("ops", "Discover and invoke a current OpenAPI business operation.")
     add_wait(ops, "operation")
@@ -423,8 +753,8 @@ def _parser() -> Parser:
     describe.set_defaults(run=lambda client, args: client.describe(args.operation, request_only=args.request_only))
     call = ops.add_parser("call")
     call.add_argument("operation")
-    call.add_argument("--params", default="{}", help="JSON object with path and query parameters.")
-    call.add_argument("--headers", default="{}", help="JSON object with documented operation headers.")
+    call.add_argument("--params", default="{}", help="Path and query parameters as a JSON object or @file.json.")
+    call.add_argument("--headers", default="{}", help="Documented operation headers as a JSON object or @file.json.")
     call.add_argument("--file", action="append", default=[], help="Multipart FIELD=PATH. Repeat for more files.")
     call.add_argument("--idempotency-key")
     _input_flag(call)
@@ -446,6 +776,8 @@ def main(argv: list[str] | None = None) -> int:
         signing_in = args.command == "auth" and args.action == "login"
         with SaberClient(args.server, load_session=not signing_in) as client:
             result = args.run(client, args)
+            if getattr(args, "brief", False):
+                result = _brief_result(args, result)
     except KeyboardInterrupt:
         error = CommandError("interrupted", "Command interrupted.", exit_code=130)
     except CommandError as caught:

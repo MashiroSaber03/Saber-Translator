@@ -339,6 +339,8 @@ exe = EXE(
 cli = Analysis(
     [os.path.join(PROJECT_ROOT, 'saber_cli', '__main__.py')],
     pathex=[PROJECT_ROOT],
+    # Keep OCR masking and optional PDF table / font editing dependencies out of the CLI.
+    excludes=['cv2', 'pandas', 'fontTools'],
 )
 cli_exe = EXE(
     PYZ(cli.pure),

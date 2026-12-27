@@ -347,6 +347,7 @@ class AuxiliaryTranslationCommands:
                         pages.c.ordinal,
                         pages.c.logical_source_path,
                         pages.c.document_revision,
+                        pages.c.reading_order_json,
                         assets.c.checksum,
                         assets.c.width,
                         assets.c.height,
@@ -369,6 +370,11 @@ class AuxiliaryTranslationCommands:
                 .order_by(pages.c.ordinal, bubbles.c.ordinal)
             ).mappings():
                 bubble_rows_by_page.setdefault(str(row["page_id"]), []).append(row)
+        for page in page_rows:
+            if page["reading_order_json"] is not None:
+                page_id = str(page["id"])
+                by_id = {row["id"]: row for row in bubble_rows_by_page.get(page_id, ())}
+                bubble_rows_by_page[page_id] = [by_id[key] for key in json.loads(page["reading_order_json"])]
         return book_id, page_rows, bubble_rows_by_page
 
     def export_text(self, chapter_id: str) -> dict[str, object]:

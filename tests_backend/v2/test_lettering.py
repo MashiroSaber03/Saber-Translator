@@ -227,6 +227,124 @@ def test_sampled_selection_stays_within_the_work_area(page, pick):
     assert [mask.getpixel((x, 137)) for x in (15, 35, 55, 91)] == [0, 255, 0, 0]
 
 
+@pytest.fixture
+def cli(layer_page, monkeypatch):
+    import httpx
+
+    from saber_cli.cli import main
+    from saber_cli.client import SaberClient
+
+    server, _, _ = layer_page
+    monkeypatch.setattr('saber_cli.cli.SaberClient', lambda origin, **kwargs: SaberClient(
+        origin, transport=httpx.WSGITransport(app=server.application), load_session=False))
+    return main
+
+
+def test_numbered_cli_edits_preserve_source_and_detect_new_versions(cli, layer_page, content_platform,
+                                                                 tmp_path, capsys):
+    server, page_id, document = layer_page
+    book, chapter = content_platform[-2:]
+    assert cli(['--json', 'chapters', 'info', book['id'], chapter['id']]) == 0
+    info = json.loads(capsys.readouterr().out)['data']
+    assert info['chapter']['id'] == chapter['id']
+    assert {'ocrEngine', 'preciseMask'} <= info['defaults'].keys() and 'credentials' not in info
+    original = document['bubbles'][0]
+    assert cli(['--json', 'pages', 'get', page_id, '--brief']) == 0
+    details = json.loads(capsys.readouterr().out)['data']
+    assert details['bubbles'][0]['bubbleId'] == original['bubbleId']
+    assert 'payload' not in details['bubbles'][0]
+    (tmp_path / '0001.json').write_text(json.dumps(details), encoding='utf8')
+    args = ['--json', 'chapters', 'revise', chapter['id'], '--review', str(tmp_path),
+            '--input', json.dumps({'1': {'1': {'translatedText': '风\n声', 'fontSize': 20}}})]
+    assert cli(args) == 0
+    result = json.loads(capsys.readouterr().out)['data']['saved']
+    saved = server.get(f'/api/v2/pages/{page_id}/document').get_json()
+    assert result == [dict(page=1, documentRevision=saved['documentRevision'], bubbles=1)]
+    assert saved['bubbles'][0]['payload']['translatedText'] == '风\n声'
+    assert saved['bubbles'][0]['payload']['fontSize'] == 20
+    assert saved['bubbles'][0]['payload']['originalText'] == original['payload']['originalText']
+    assert cli(args) == 1
+    assert json.loads(capsys.readouterr().out)['error']['code'] == 'revision_conflict'
+    assert server.get(f'/api/v2/pages/{page_id}/document').get_json() == saved
+
+    checkpoint = tmp_path / 'before.zip'
+    assert cli(['--json', 'pages', 'checkpoint', page_id, '--output', str(checkpoint)]) == 0
+    assert json.loads(capsys.readouterr().out)['data']['documentRevision'] == saved['documentRevision']
+    assert cli(['--json', 'pages', 'get', page_id, '--brief']) == 0
+    latest = json.loads(capsys.readouterr().out)['data']
+    (tmp_path / '0001.json').write_text(json.dumps(latest), encoding='utf8')
+    assert cli(args[:-1] + ['{"1":{"1":{"op":"delete"}}}']) == 0
+    deleted = server.get(f'/api/v2/pages/{page_id}/document').get_json()
+    assert not deleted['bubbles']
+    assert cli(['--json', 'pages', 'restore', page_id, str(checkpoint),
+                '--revision', str(deleted['documentRevision'])]) == 0
+    restored = server.get(f'/api/v2/pages/{page_id}/document').get_json()
+    assert restored['bubbles'][0]['bubbleId'] == original['bubbleId']
+    # Recreating a deleted text layer records its original position for future OCR.
+    expected = saved['bubbles'][0]['payload']
+    source = content_platform[2].get_page_summary(page_id)['sourceUrl'].rsplit('/', 1)[-1]
+    region = dict(assetId=source, coords=expected['coords'], rotationAngle=expected['rotationAngle'])
+    assert restored['bubbles'][0]['payload'] == {**expected, 'sourceRegion': region}
+
+
+def test_numbered_correction_moves_mixed_text_without_restyling(cli, page, content_platform, tmp_path):
+    from saber_cli.review import page_summary
+
+    doc = page.apply([command('type.setStyle', page.text['id'], range=[1, 3], size=32, color='#663399')])
+    bubble = doc['bubbles'][0]
+    rich = bubble['payload']['richText']
+    assert len(rich['runs']) > 1
+
+    def revise(review, patch):
+        (tmp_path / '0001.json').write_text(json.dumps(review), encoding='utf8')
+        assert cli(['--json', 'chapters', 'revise', content_platform[-1]['id'], '--review', str(tmp_path),
+                    '--input', json.dumps({'1': {'1': patch}})]) == 0
+        return page.client.get(page.path + '/document').get_json()
+
+    # Echoing the displayed size and colour together with a move must not
+    # apply those summary values to every character in the layer.
+    details = page_summary(doc)
+    assert details['bubbles'][0]['mixedStyles']
+    patch = {key: details['bubbles'][0][key] for key in ('fontSize', 'textColor')}
+    patch['position'] = {'x': 3, 'y': 4}
+    moved = revise(details, patch)
+    saved = moved['bubbles'][0]['payload']
+    left, top, right, bottom = bubble['payload']['coords']
+    assert saved['coords'] == [left + 3, top + 4, right + 3, bottom + 4]
+    assert saved['richText'] == rich
+
+    resized = [left + 3, top + 4, right + 8, bottom + 10]
+    payload = revise(page_summary(moved), {'coords': resized})['bubbles'][0]['payload']
+    assert payload['coords'] == resized
+    assert payload['sourceRegion'] == saved['sourceRegion']
+    assert payload['richText'] == rich
+
+
+def test_cli_repairs_use_native_selection_and_review_version(cli, layer_page, monkeypatch, capsys):
+    from src.backend_v2.operations.repair import PageRepairService
+
+    server, page_id, document = layer_page
+    sent = []
+
+    def capture(service, **request):
+        with Image.open(request.pop('upload')) as image:
+            assert image.mode == 'L' and image.size == (200, 200)
+            assert [image.getpixel((x, 15)) for x in (5, 15, 25, 35, 45)] == [0, 255, 0, 255, 0]
+        sent.append(request)
+        return {'operationId': 'accepted'}, False
+
+    monkeypatch.setattr(PageRepairService, 'create_for_mask', capture)
+    args = ['--json', 'pages', 'repair', page_id, '--method', 'solid', '--fill-color', '#304050',
+            '--region', '10', '10', '10', '10', '--region', '30', '10', '10', '10', '--revision']
+    assert cli(args + [str(document['documentRevision'])]) == 0
+    assert json.loads(capsys.readouterr().out)['data']['operationId'] == 'accepted'
+    assert sent[0]['page_id'] == page_id and sent[0]['base_revision'] == document['documentRevision']
+    assert sent[0]['fill_color'] == '#304050' and sent[0]['method'] == 'solid' and not sent[0]['from_source']
+    assert cli(args + [str(document['documentRevision'] + 1)]) == 1
+    assert len(sent) == 1
+    assert server.get(f'/api/v2/pages/{page_id}/document').get_json() == document
+
+
 def test_clone_from_visible_surface_onto_separate_layer(page):
     page.apply([dict(op='paint', newLayer='样本', size=24, color='#DE3248', hardness=1, points=[[50, 120]])])
     old = page.apply([], preview=True)

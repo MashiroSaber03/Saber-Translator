@@ -2927,6 +2927,46 @@ def test_labelplus_export_uses_bubble_centers_and_layout_text(
     assert "未排版译文" not in exported
 
 
+def test_text_export_follows_reading_order_and_import_keeps_layer_order(translation_platform):
+    platform = translation_platform
+    chapter_id = str(platform["chapter"]["id"])
+    page_id = platform["page_id"]
+    content = ContentRepository(platform["engine"])
+    commands = AuxiliaryTranslationCommands(platform["engine"], profile=LOCAL_PROFILE)
+    result, _ = content.mutate_page_document(
+        page_id=page_id, base_revision=1,
+        mutations=[
+            {"op": "create", "clientMutationId": text,
+             "fields": _bubble_fields(coords=[6, y, 50, y + 10], translatedText=text)}
+            for text, y in (("开头", 2), ("下句", 44), ("补入", 24))
+        ],
+        idempotency_key="export-reading-create",
+    )
+    ids = [b["bubbleId"] for b in result["document"]["bubbles"]]
+    order = [ids[0], ids[2], ids[1]]
+    content.mutate_page_document(
+        page_id=page_id, base_revision=2, mutations=[], reading_order=order,
+        idempotency_key="export-reading-order",
+    )
+    exported = commands.export_text(chapter_id)
+    rows = exported["pages"][0]["bubbles"]
+    assert [row["bubble_id"] for row in rows] == order
+    labels = commands.export_labelplus(chapter_id)
+    assert labels.index("开头") < labels.index("补入") < labels.index("下句")
+
+    rows[1]["translated_text"] = "校后"
+    preview = commands.preview_text_import(chapter_id=chapter_id, document=exported)
+    commands.create_text_import_job(
+        chapter_id=chapter_id, confirmed_pages=preview["pages"],
+        idempotency_key="import-reading-order",
+    )
+    _run_auxiliary_job(platform, kind="text_import")
+    doc = content.get_page_document(page_id)
+    assert doc["readingOrder"] == order
+    assert [b["bubbleId"] for b in doc["bubbles"]] == ids
+    assert [b["payload"]["translatedText"] for b in doc["bubbles"]] == ["开头", "下句", "校后"]
+
+
 def test_labelplus_export_route_returns_bom_encoded_text(
     translation_platform,
 ) -> None:

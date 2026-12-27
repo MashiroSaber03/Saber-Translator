@@ -2,15 +2,15 @@
 
 from __future__ import annotations
 
-from contextlib import ExitStack
+from contextlib import ExitStack, contextmanager
 from dataclasses import dataclass
 from hashlib import sha256
 import json
 import os
 from pathlib import Path
 import re
+import shutil
 import sys
-from tempfile import NamedTemporaryFile
 from urllib.parse import quote
 from uuid import uuid4
 
@@ -107,30 +107,46 @@ def _read_events(response: httpx.Response, output=None) -> dict:
     return {"events": count}
 
 
+@contextmanager
+def staging_directory(parent: Path):
+    # Windows agents need the inherited workspace ACL. tempfile may retry
+    # a denied mkdir as a name collision instead of reporting the bad path.
+    folder = parent / f".saber-{uuid4().hex}"
+    folder.mkdir(mode=0o777 if os.name == "nt" else 0o700)
+    try:
+        yield folder
+    finally:
+        shutil.rmtree(folder)
+
+
+@contextmanager
+def staged_output(destination: Path, *, overwrite: bool = False):
+    """Publish a complete file or directory on the destination filesystem."""
+    if destination.exists() and not overwrite:
+        usage(f"Output already exists: {destination}. Choose a new path.")
+    destination.parent.mkdir(parents=True, exist_ok=True)
+    with staging_directory(destination.parent) as staging:
+        temporary = staging / "output"
+        yield temporary
+        if overwrite:
+            temporary.replace(destination)
+        elif os.name == "nt" or temporary.is_dir():
+            temporary.rename(destination)
+        else:
+            os.link(temporary, destination)
+
+
 def _download(response: httpx.Response, destination: Path, *, overwrite: bool) -> dict:
     destination = destination.expanduser().absolute()
-    if destination.exists() and not overwrite:
-        usage(f"Output already exists: {destination}. Use --overwrite to replace it.")
-    destination.parent.mkdir(parents=True, exist_ok=True)
-    temporary = None
-    try:
-        with NamedTemporaryFile(dir=destination.parent, delete=False) as handle:
-            temporary = Path(handle.name)
+    with staged_output(destination, overwrite=overwrite) as temporary:
+        temporary.touch(mode=0o600)
+        with temporary.open("wb") as handle:
             if response.headers.get("content-type", "").startswith("text/event-stream"):
                 _read_events(response, handle)
             else:
                 for chunk in response.iter_bytes(chunk_size=1024 * 1024):
                     handle.write(chunk)
             size = handle.tell()
-        if overwrite:
-            temporary.replace(destination)
-        elif os.name == "nt":
-            temporary.rename(destination)
-        else:
-            os.link(temporary, destination)
-    finally:
-        if temporary is not None:
-            temporary.unlink(missing_ok=True)
     result = {
         "path": str(destination),
         "bytes": size,
@@ -206,16 +222,10 @@ class SaberClient:
 
     def _save_login(self, session: str, csrf: str) -> None:
         self.session_file.parent.mkdir(parents=True, mode=0o700, exist_ok=True)
-        temporary = None
-        try:
-            with NamedTemporaryFile(mode="w", encoding="utf-8", dir=self.session_file.parent,
-                                    delete=False) as handle:
-                temporary = Path(handle.name)
+        with staged_output(self.session_file, overwrite=True) as temporary:
+            temporary.touch(mode=0o600)
+            with temporary.open("w", encoding="utf-8") as handle:
                 json.dump({"session": session, "csrfToken": csrf}, handle)
-            temporary.replace(self.session_file)
-        finally:
-            if temporary is not None:
-                temporary.unlink(missing_ok=True)
 
     def login(self, username: str, password: str) -> dict:
         if not self.origin.startswith("https://"):
