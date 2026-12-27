@@ -119,11 +119,15 @@ def staging_directory(parent: Path):
         shutil.rmtree(folder)
 
 
+def check_output_path(destination: Path, *, overwrite: bool) -> None:
+    if destination.exists() and (not overwrite or destination.is_dir()):
+        usage(f"Output already exists: {destination}. Choose a new path.")
+
+
 @contextmanager
 def staged_output(destination: Path, *, overwrite: bool = False):
     """Publish a complete file or directory on the destination filesystem."""
-    if destination.exists() and not overwrite:
-        usage(f"Output already exists: {destination}. Choose a new path.")
+    check_output_path(destination, overwrite=overwrite)
     destination.parent.mkdir(parents=True, exist_ok=True)
     with staging_directory(destination.parent) as staging:
         temporary = staging / "output"
@@ -136,17 +140,14 @@ def staged_output(destination: Path, *, overwrite: bool = False):
             os.link(temporary, destination)
 
 
-def _download(response: httpx.Response, destination: Path, *, overwrite: bool) -> dict:
-    destination = destination.expanduser().absolute()
-    with staged_output(destination, overwrite=overwrite) as temporary:
-        temporary.touch(mode=0o600)
-        with temporary.open("wb") as handle:
-            if response.headers.get("content-type", "").startswith("text/event-stream"):
-                _read_events(response, handle)
-            else:
-                for chunk in response.iter_bytes(chunk_size=1024 * 1024):
-                    handle.write(chunk)
-            size = handle.tell()
+def _download(response: httpx.Response, destination: Path, temporary: Path) -> dict:
+    with temporary.open("wb") as handle:
+        if response.headers.get("content-type", "").startswith("text/event-stream"):
+            _read_events(response, handle)
+        else:
+            for chunk in response.iter_bytes(chunk_size=1024 * 1024):
+                handle.write(chunk)
+        size = handle.tell()
     result = {
         "path": str(destination),
         "bytes": size,
@@ -260,6 +261,11 @@ class SaberClient:
             response_started = False
             try:
                 with ExitStack() as stack:
+                    if output is not None:
+                        # Reserve the local output before a request can change the project.
+                        output = output.expanduser().absolute()
+                        temporary = stack.enter_context(staged_output(output, overwrite=overwrite))
+                        temporary.touch(mode=0o600)
                     uploads = {
                         name: (file_path.name, stack.enter_context(file_path.open("rb")))
                         for name, file_path in (files or {}).items()
@@ -279,7 +285,7 @@ class SaberClient:
                             raise _api_error(response)
                         settings = path in {"/settings", "/settings/transactions", "/translation/bootstrap"}
                         if output is not None and not settings:
-                            return _download(response, output, overwrite=overwrite)
+                            return _download(response, output, temporary)
                         if response.status_code == 204:
                             return None
                         content_type = response.headers.get("content-type", "")
@@ -292,7 +298,7 @@ class SaberClient:
                             if settings:
                                 _strip_settings_secrets(document["settings"] if path == "/translation/bootstrap" else document)
                                 if output is not None:
-                                    return _download(httpx.Response(200, json=document), output, overwrite=overwrite)
+                                    return _download(httpx.Response(200, json=document), output, temporary)
                             return document
                         if content_type.startswith("text/event-stream"):
                             return _read_events(response)

@@ -16,7 +16,7 @@ from zipfile import BadZipFile, ZIP_STORED, ZipFile
 import zlib
 
 from saber_cli import continuation
-from saber_cli.client import CommandError, SaberClient, staged_output, staging_directory, usage
+from saber_cli.client import CommandError, SaberClient, check_output_path, staged_output, staging_directory, usage
 from saber_cli.review import (
     REVIEW_PATCH_FIELDS, chapter_review, compare_preview, crop_image, download_checkpoint,
     image_asset, image_status, page_summary, revise_chapter, sample_colors, wait_for_image,
@@ -454,8 +454,7 @@ def _export(client: SaberClient, args: argparse.Namespace):
         return _named(client, args)
 
     target = args.output.expanduser().absolute()
-    if target.exists() and not args.overwrite:
-        usage(f"Output already exists: {target}. Choose a new path.")
+    check_output_path(target, overwrite=args.overwrite)
     if args.timeout <= 0:
         usage("--timeout must be positive.")
     fmt = target.suffix.lstrip(".").lower()

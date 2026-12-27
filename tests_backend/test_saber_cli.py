@@ -275,6 +275,29 @@ def test_binary_output_does_not_overwrite_without_request(tmp_path):
     assert list(tmp_path.iterdir()) == [destination]
 
 
+def test_output_conflict_is_reported_before_mutating_the_project(contract, monkeypatch, tmp_path, capsys):
+    writes = []
+
+    def handle(request):
+        writes.append(request.method)
+        return httpx.Response(200, json={"revision": 2})
+
+    _mock_cli(monkeypatch, contract, handle)
+    destination = tmp_path / "saved.json"
+    destination.write_text('{"revision":1}', encoding="utf-8")
+    args = ["--json", "ops", "call", "updateContinuationPage", "--params", '{"page_id":"page"}',
+            "--input", '{"baseRevision":1,"payload":{}}', "--output", str(destination)]
+    assert main(args) != 0
+    assert "already exists" in capsys.readouterr().out
+    assert main([*args[:-1], str(tmp_path), "--overwrite"]) != 0
+    assert "already exists" in capsys.readouterr().out
+    assert not writes
+    assert json.loads(destination.read_text("utf-8"))["revision"] == 1
+    assert main([*args, "--overwrite"]) == 0
+    assert writes == ["PATCH"]
+    assert json.loads(destination.read_text("utf-8"))["revision"] == 2
+
+
 def test_json_argument_errors_are_machine_readable(capsys):
     assert main(["--json", "ops", "call"]) == 2
     output = json.loads(capsys.readouterr().out)
