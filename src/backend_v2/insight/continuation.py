@@ -653,6 +653,47 @@ class ContinuationRepository:
             )
             return response
 
+    def create_storyboards(
+        self, *, project_id: str, base_revision: int, script_revision: int,
+        pages: list[dict[str, Any]], idempotency_key: str,
+    ) -> dict[str, Any]:
+        """Insert authored pages without queuing a model or replacing existing work."""
+        if not isinstance(pages, list) or not all(isinstance(page, dict) for page in pages):
+            raise ValueError("pages must be a list of storyboards")
+        ordinals = _selected_ordinals([page.get("ordinal") for page in pages])
+        now = utcnow()
+        with immediate_transaction(self.engine) as connection:
+            scope = f"POST:createContinuationStoryboards:{project_id}"
+            request_hash, replay = _idempotency_replay(
+                connection, scope=scope, key=idempotency_key, now=now,
+                payload={"baseRevision": base_revision, "scriptRevision": script_revision, "pages": pages},
+            )
+            if replay is not None:
+                return replay
+            project = self._require_project(connection, project_id)
+            script = connection.scalar(select(continuation_scripts.c.revision).where(
+                continuation_scripts.c.project_id == project_id,
+            ))
+            if project["revision"] != base_revision or script != script_revision:
+                raise InsightConflict("续写设置或剧本已更新，请核对后再保存分镜")
+            if ordinals[-1] > _load(project["payload_json"])["pageCount"]:
+                raise ValueError("分镜页码超出本话篇幅")
+            if connection.scalar(select(continuation_pages.c.id).where(
+                continuation_pages.c.project_id == project_id, continuation_pages.c.ordinal.in_(ordinals),
+            ).limit(1)):
+                raise InsightConflict("已有同页分镜，请取最新校样后按页修改")
+            connection.execute(insert(continuation_pages), [
+                {"id": str(uuid.uuid4()), "project_id": project_id, "ordinal": page["ordinal"],
+                 "revision": 1, "payload_json": _json(_storyboard_payload(page, generated=False))}
+                for page in pages
+            ])
+            response = {"ordinals": ordinals}
+            _record_idempotency(
+                connection, scope=scope, key=idempotency_key, request_hash=request_hash, response=response,
+                http_status=201, resource_type="continuation_project", resource_id=project_id, now=now,
+            )
+            return response
+
     def update_page(
         self,
         *,
@@ -3011,16 +3052,10 @@ class DefaultContinuationAlgorithms:
             + (f"返回已有场景时沿用对应名称：{_json(scene_names)}。\n" if scene_names else "")
             + f"上一页：{_json(previous_context)}\n\n脚本：{_script_for_page(script, ordinal)}"
         )
-        def validate(result: object) -> dict[str, Any]:
-            payload = _validated_generated_page(result)
-            if not payload.get("panels") or "lettering" not in payload:
-                raise ValueError("continuation page response requires ordered panels and dialogue boxes")
-            return payload
-
         return ProviderDerivedAlgorithms._chat_json(
             prompt,
             config=config,
-            validator=validate,
+            validator=lambda result: _storyboard_payload(result, generated=True),
         )
 
     def generate_image(
@@ -5038,33 +5073,21 @@ def _validated_page_payload(payload: Mapping[str, Any], *, arrange_dialogue: boo
     return result
 
 
-def _validated_generated_page(result: object) -> dict[str, Any]:
-    if not isinstance(result, Mapping):
-        raise ValueError("continuation page response is not JSON")
-    structured = "panels" in result
-    text_fields = ("storyText", "continuityText")
-    if not structured:
-        text_fields += ("dialogueText", "finalPrompt")
-    if any(not isinstance(result.get(key), str) for key in text_fields):
-        raise ValueError("continuation page response has invalid text fields")
-    if not result["storyText"].strip() or (not structured and not result["finalPrompt"].strip()):
-        raise ValueError(
-            "continuation page response requires storyText and finalPrompt"
-        )
-    characters = result.get("characters")
-    if not isinstance(characters, list) or any(
-        not isinstance(value, str) for value in characters
-    ):
-        raise ValueError("continuation page response has invalid characters")
-    return _validated_page_payload({
-        "dialogueText": "",
-        "finalPrompt": "",
-        **{key: result[key] for key in text_fields},
-        **({"drawingNotes": result["finalPrompt"]} if not structured else {}),
-        "characters": list(characters),
-        "status": "ready",
-        **{key: result[key] for key in ("scene", "outfitChanges", "lettering", "panels", "readingOrder") if key in result},
-    }, arrange_dialogue=True)
+def _storyboard_payload(result: object, *, generated: bool) -> dict[str, Any]:
+    if not isinstance(result, Mapping) or not result.get("panels"):
+        raise ValueError("continuation page response requires ordered panels")
+    fields = ("storyText", "continuityText", "characters", "scene", "outfitChanges", "readingOrder", "panels")
+    if not generated:
+        fields += ("characterFormIds",)
+        if unknown := result.keys() - {*fields, "ordinal"}:
+            raise ValueError(f"创建分镜不支持字段：{', '.join(sorted(unknown))}")
+    payload = _validated_page_payload({
+        "dialogueText": "", "finalPrompt": "", "status": "ready",
+        **{key: result[key] for key in fields if key in result},
+    }, arrange_dialogue=generated)
+    if not payload["storyText"].strip() or "lettering" not in payload:
+        raise ValueError("continuation page response requires storyText and a box for each dialogue line")
+    return payload
 
 
 def _snapshot_inputs(snapshot: AnalysisInputSnapshot) -> list[dict[str, Any]]:

@@ -1066,6 +1066,17 @@ def create_insight_blueprint(
             )
         )
 
+    @blueprint.post("/continuation/projects/<project_id>/storyboards")
+    def create_continuation_storyboards(project_id: str) -> Response:
+        idempotency_key = _require_idempotency_key()
+        body = _json_body(allowed_keys={"baseRevision", "scriptRevision", "pages"})
+        return jsonify(continuation.create_storyboards(
+            project_id=project_id, idempotency_key=idempotency_key,
+            base_revision=_required_integer(body, "baseRevision", minimum=1),
+            script_revision=_required_integer(body, "scriptRevision", minimum=1),
+            pages=body.get("pages"),
+        )), 201
+
     @blueprint.patch("/continuation/pages/<page_id>")
     def update_continuation_page(page_id: str) -> Response:
         idempotency_key = _require_idempotency_key()

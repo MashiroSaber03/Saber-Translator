@@ -2967,6 +2967,23 @@ export interface paths {
         patch: operations["updateContinuationScript"];
         trace?: never;
     };
+    "/insight/continuation/projects/{project_id}/storyboards": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Save authored storyboards for missing pages without generating or replacing existing work. */
+        post: operations["createContinuationStoryboards"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/insight/continuation/pages/{page_id}": {
         parameters: {
             query?: never;
@@ -6984,6 +7001,31 @@ export interface components {
         ContinuationScriptUpdateCommand: {
             baseRevision: number;
             content: string;
+        };
+        ContinuationStoryboardsCommand: {
+            /** @description Project revision. */
+            baseRevision: number;
+            scriptRevision: number;
+            pages: {
+                ordinal: number;
+                storyText: string;
+                continuityText: string;
+                characters: string[];
+                scene?: string;
+                outfitChanges?: {
+                    [key: string]: string;
+                };
+                characterFormIds?: {
+                    [key: string]: components["schemas"]["Uuid"];
+                };
+                /** @enum {string} */
+                readingOrder?: "rtl" | "ltr";
+                panels: (components["schemas"]["ContinuationPanel"] & {
+                    dialogue?: {
+                        box: components["schemas"]["ContinuationArtworkBox"];
+                    }[];
+                })[];
+            }[];
         };
         ContinuationPageUpdateCommand: {
             baseRevision: number;
@@ -13498,6 +13540,40 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContinuationScript"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    createContinuationStoryboards: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["ContinuationStoryboardsCommand"];
+            };
+        };
+        responses: {
+            /** @description Saved pages in reading order. */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": {
+                        ordinals: number[];
+                    };
                 };
             };
             404: components["responses"]["NotFound"];

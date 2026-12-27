@@ -4136,6 +4136,7 @@ def test_continuation_model_writes_only_one_storyboard(monkeypatch):
         assert '"finalPrompt"' not in prompt
         return validator({
             "storyText": "二人看告示牌", "continuityText": "", "characters": ["甲"], "readingOrder": "rtl",
+            "characterFormIds": {"甲": "invented"},
             "panels": [{"action": "甲抬手指向牌面", "dialogue": [
                 {"speaker": "甲", "text": "还有两处。", "direction": "vertical", "box": [50, 90, 120, 590]},
             ]}],
@@ -4145,6 +4146,7 @@ def test_continuation_model_writes_only_one_storyboard(monkeypatch):
     page = DefaultContinuationAlgorithms().generate_page(ordinal=1, script="剧本", previous=None, config={})
     assert page["dialogueText"] == "甲：还有两处。"
     assert page["finalPrompt"] == "" and "drawingNotes" not in page
+    assert "characterFormIds" not in page
 
 
 def test_continuation_dtos_keep_every_generated_image_version(
@@ -6240,6 +6242,92 @@ def storyboard_platform(insight_platform):
     insight["payload"]["imageEdit"] = {"provider": edit_id}
     settings.save_transaction(settings=(SettingMutation("insight", insight["payload"], insight["revision"]),))
     return insight_platform
+
+
+def test_authored_storyboards_fill_missing_pages_without_replacing_or_regenerating(storyboard_platform, monkeypatch):
+    platform = storyboard_platform
+    engine = platform["engine"]
+    book_id = str(platform["book"]["id"])
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book_id, "scope": "full"}, idempotency_key="authored-analysis",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    repository = ContinuationRepository(engine)
+    project = repository.sync_latest(book_id=book_id, idempotency_key="authored-sync")
+    project_id = project["projectId"]
+    project = repository.update_project(
+        project_id=project_id, base_revision=project["revision"], idempotency_key="authored-config",
+        config={**project["config"], "pageCount": 2, "editableDialogue": True},
+    )
+    script = repository.update_script(
+        project_id=project_id, base_revision=0, content="第 1 页\n举牌\n第 2 页\n空镜", idempotency_key="authored-script",
+    )
+    app = Flask("storyboard-test")
+    app.register_blueprint(create_insight_blueprint(engine=engine, data_root=platform["data_root"], profile=LOCAL_PROFILE))
+    client = app.test_client()
+    character = repository.create_character(
+        project_id=project_id, name="主持人", aliases=[], enabled=True, payload={}, idempotency_key="authored-cast",
+    )
+    form = repository.create_form(
+        character_id=character["characterId"], name="正装", payload={}, idempotency_key="authored-form",
+    )
+    ref_id = repository.story_source(project_id=project_id)["pages"][0]["assetId"]
+    ref = AssetStorageService(platform["data_root"], engine).get_record(ref_id)
+    repository.bind_form_reference(
+        form_id=form["formId"], base_revision=form["revision"], asset_id=ref_id,
+        thumbnail_asset_id=ref_id, content_checksum=ref.checksum, idempotency_key="authored-reference",
+    )
+    first = {"ordinal": 1, "storyText": "举牌", "continuityText": "", "characters": ["主持人"],
+             "characterFormIds": {character["characterId"]: form["formId"]}, "panels": [
+        {"action": "手举牌子", "frame": [30, 40, 950, 960], "figures": [], "dialogue": [
+            {"speaker": "", "text": "开场", "direction": "vertical", "box": [800, 100, 900, 400]},
+        ]},
+    ]}
+    second = {"ordinal": 2, "storyText": "空镜", "continuityText": "", "characters": [],
+              "panels": [{"action": "门外", "dialogue": []}]}
+
+    def save(key, pages, **changes):
+        return client.post(
+            f"/api/v2/insight/continuation/projects/{project_id}/storyboards",
+            headers={"Idempotency-Key": f"save-storyboards-{key}"},
+            json={"baseRevision": project["revision"], "scriptRevision": script["revision"], "pages": pages, **changes},
+        )
+
+    assert save("project", [first], baseRevision=1).status_code == 409
+    assert save("script", [first], scriptRevision=2).status_code == 409
+    assert save("duplicate", [first, first]).status_code == 422
+    assert save("range", [{**first, "ordinal": 3}]).status_code == 422
+    assert save("invalid", [first, {**second, "panels": []}]).status_code == 422
+    assert save("unknown", [{**first, "drawingNotes": "不会传到逐格画面"}]).status_code == 422
+    no_box = {"action": "推门", "dialogue": [{"speaker": "", "text": "咔", "direction": "horizontal"}]}
+    assert save("dialogue", [{**first, "panels": [no_box]}]).status_code == 422
+    assert repository.bootstrap(book_id=book_id)["project"]["pages"] == []
+    assert save("first", [first]).status_code == 201
+    assert save("first", [first]).get_json() == {"ordinals": [1]}
+    assert save("overwrite", [second, {**first, "storyText": "误改"}]).status_code == 409
+    assert save("second", [second]).status_code == 201
+    before = repository.bootstrap(book_id=book_id)["project"]["pages"]
+    assert before[0]["payload"]["dialogueText"] == "开场"
+    assert before[0]["payload"]["characterFormIds"] == first["characterFormIds"]
+    assert before[0]["castReferences"][0]["activeFormId"] == form["formId"]
+    assert before[0]["payload"]["lettering"][0]["box"] == [800, 100, 900, 400]
+    assert before[1]["payload"]["lettering"] == []
+    assert [p["payload"]["storyText"] for p in before] == ["举牌", "空镜"]
+
+    algorithms = FakeContinuationAlgorithms()
+    monkeypatch.setattr(algorithms, "generate_page", lambda **kw: pytest.fail("existing storyboard regenerated"))
+    monkeypatch.setattr("src.backend_v2.insight.continuation.review_page", lambda *args, **kwargs: [])
+    jobs = JobQueueRepository(engine)
+    worker = ContinuationWorkerService(data_root=platform["data_root"], engine=engine, jobs=jobs, algorithms=algorithms)
+    ContinuationCommandService(engine).create_chapter_job(book_id=book_id, idempotency_key="authored-render")
+    fence = jobs.claim_next(worker_epoch_id=platform["epoch_id"])
+    while (step := jobs.next_step(fence)) is not None:
+        worker.handle(fence, step)
+    assert jobs.finish_if_complete(fence) == "completed"
+    assert not algorithms.script_contexts
+    assert len(algorithms.image_prompts) == 2
+    after = repository.bootstrap(book_id=book_id)["project"]["pages"]
+    assert [p["payload"] for p in after] == [p["payload"] for p in before]
 
 
 def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard_platform, monkeypatch):

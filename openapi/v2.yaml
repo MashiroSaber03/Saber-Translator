@@ -4288,6 +4288,32 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /insight/continuation/projects/{project_id}/storyboards:
+    post:
+      tags: [insight]
+      operationId: createContinuationStoryboards
+      summary: Save authored storyboards for missing pages without generating or replacing existing work.
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/ContinuationStoryboardsCommand"}
+      responses:
+        "201":
+          description: Saved pages in reading order.
+          content:
+            application/json:
+              schema:
+                type: object
+                required: [ordinals]
+                properties:
+                  ordinals: {type: array, items: {type: integer, minimum: 1}}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /insight/continuation/pages/{page_id}:
     patch:
       tags: [insight]
@@ -11479,6 +11505,46 @@ components:
       properties:
         baseRevision: {type: integer, minimum: 0}
         content: {type: string, minLength: 1}
+    ContinuationStoryboardsCommand:
+      type: object
+      additionalProperties: false
+      required: [baseRevision, scriptRevision, pages]
+      properties:
+        baseRevision: {type: integer, minimum: 1, description: Project revision.}
+        scriptRevision: {type: integer, minimum: 1}
+        pages:
+          type: array
+          minItems: 1
+          items:
+            type: object
+            additionalProperties: false
+            required: [ordinal, storyText, continuityText, characters, panels]
+            properties:
+              ordinal: {type: integer, minimum: 1}
+              storyText: {type: string, minLength: 1}
+              continuityText: {type: string}
+              characters: {type: array, items: {type: string}}
+              scene: {type: string}
+              outfitChanges: {type: object, additionalProperties: {type: string}}
+              characterFormIds:
+                type: object
+                additionalProperties: {$ref: "#/components/schemas/Uuid"}
+              readingOrder: {type: string, enum: [rtl, ltr]}
+              panels:
+                type: array
+                minItems: 1
+                items:
+                  allOf:
+                    - $ref: "#/components/schemas/ContinuationPanel"
+                    - type: object
+                      properties:
+                        dialogue:
+                          type: array
+                          items:
+                            type: object
+                            required: [box]
+                            properties:
+                              box: {$ref: "#/components/schemas/ContinuationArtworkBox"}
     ContinuationPageUpdateCommand:
       type: object
       additionalProperties: false
