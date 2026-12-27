@@ -298,6 +298,7 @@ def adopted_pages(connection: Connection, project):
     } if chapter_id else {}
     for row in connection.execute(select(
         continuation_pages.c.ordinal, continuation_image_versions.c.asset_id,
+        continuation_image_versions.c.thumbnail_asset_id,
         continuation_image_versions.c.dialogue_layout_json,
         func.json_extract(continuation_image_versions.c.generation_json, "$.dialogueText").label("dialogue"),
     ).join(continuation_image_versions, continuation_image_versions.c.continuation_page_id == continuation_pages.c.id)

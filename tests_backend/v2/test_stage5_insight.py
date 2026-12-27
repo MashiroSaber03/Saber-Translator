@@ -4736,6 +4736,10 @@ def test_continuation_typesetting_updates_adopted_art_and_preserves_native_text(
     assert chapter["bookId"] != book_id
     assert repository.bootstrap(book_id=book_id)["project"]["typesettingChapterId"] == chapter["chapterId"]
     content = ContentRepository(engine)
+    assert content.get_chapter_review(chapter["chapterId"])["continuation"] == {
+        "sourceBookId": book_id, "projectId": project["projectId"], "episode": project["episode"],
+    }
+    assert "continuation" not in content.get_chapter_review(platform["chapter"]["id"])
     imported = content.list_pages(chapter_id=chapter["chapterId"])["items"]
     page_id = imported[0]["id"]
     assert chapter["pageId"] == page_id
@@ -6521,6 +6525,9 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     commands.create_script_job(book_id=book_id, idempotency_key="episode-next-script")
     finish()
     assert next_episode["episode"] == 2 and next_episode["projectId"] != current["projectId"]
+    assert content.get_chapter_review(delivery["chapterId"])["continuation"] == {
+        "sourceBookId": book_id, "projectId": current["projectId"], "episode": 1,
+    }
     assert repository.story_source(project_id=next_episode["projectId"])["previousEpisode"] == (
         algorithms.script_contexts[-1]["previousEpisode"]
     )
@@ -6727,6 +6734,8 @@ def test_continuation_outfit_search_keeps_known_source_ahead_of_text_matches():
 def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storyboard_platform, monkeypatch):
     from src.backend_v2.insight.continuation import original_source_pages
     from src.backend_v2.insight.continuation_delivery import continuation_export_images, open_typesetting_chapter
+    from src.backend_v2.storage.schema import jobs as job_table
+    from src.backend_v2.transfer.commands import TransferCommandService
 
     platform = storyboard_platform
     engine = platform["engine"]
@@ -6932,6 +6941,12 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
     delivery = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
     content = ContentRepository(engine)
     saved_dialogue = content.get_page_document(delivery["pageId"])
+    # A chapter may mix independently lettered pages and complete raster artwork.
+    items = content.get_chapter_review(delivery["chapterId"])["items"]
+    assert items[0]["page"]["translatedUrl"]
+    assert items[2]["page"]["translatedUrl"] == f'/api/v2/assets/{unaffected["assetId"]}'
+    assert items[2]["page"]["isImageTranslation"]
+    assert items[2]["page"]["renderedRevision"] == items[2]["page"]["documentRevision"]
     assert delivery["pendingDialoguePages"] == [1]
     assert [(row["payload"]["originalText"], row["payload"]["translatedText"]) for row in saved_dialogue["bubbles"]] == [
         ("第1页先盖章", ""), ("走吧", ""),
@@ -6944,12 +6959,17 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
     open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=2)
     with engine.connect() as connection:
         assert continuation_export_images(connection, repository.project_by_book(book_id))[0]["assetId"] == baked["assetId"]
+    preview = content.get_chapter_review(delivery["chapterId"])["items"][0]["page"]
+    assert preview["translatedUrl"] == f'/api/v2/assets/{baked["assetId"]}'
+    assert preview["isImageTranslation"]
+    assert content.get_page_document(delivery["pageId"]) == saved_dialogue
     with pytest.raises(InsightConflict, match="采用含字画面"):
         open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
     repository.switch_image_version(continuation_page_id=page1["continuationPageId"], version=1,
                                     idempotency_key="production-restore-editable")
     reopened = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=1)
     assert content.get_page_document(reopened["pageId"]) == saved_dialogue
+    assert content.get_chapter_review(delivery["chapterId"])["items"][0] == items[0]
     finished = repository.bootstrap(book_id=book_id)["project"]
     repository.update_project(
         project_id=project_id, base_revision=finished["revision"], idempotency_key="production-restore-lettering",
@@ -6988,6 +7008,15 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
     assert "第2页先盖章" in previous["ending"][1]["dialogueText"]
     assert "这句话属于新分镜" not in previous["ending"][1]["dialogueText"]
     assert next_episode["sceneReferences"] == finished["sceneReferences"]
+
+    # Feedback for an earlier episode is delivered via its linked lettering chapter.
+    accepted = TransferCommandService(data_root=platform["data_root"], engine=engine).create_export(
+        chapter_id=delivery["chapterId"], export_format="pdf", page_ids=None,
+        preserve_original_filenames=True, image_format="png", idempotency_key="archive-export",
+    )
+    with engine.connect() as connection:
+        frozen = connection.scalar(select(job_table.c.config_json).where(job_table.c.id == accepted["jobIds"][0]))
+    assert json.loads(frozen)["entries"][0]["assetId"] == baked["assetId"]
 
 
 @pytest.mark.parametrize(("order", "left_edges"), [("rtl", [620, 80, 690, 50]), ("ltr", [80, 620, 690, 50])])

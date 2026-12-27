@@ -9981,6 +9981,14 @@ components:
         bookTitle: {type: string}
         chapterId: {$ref: "#/components/schemas/Uuid"}
         chapterTitle: {type: string}
+        continuation:
+          type: object
+          additionalProperties: false
+          required: [sourceBookId, projectId, episode]
+          properties:
+            sourceBookId: {$ref: "#/components/schemas/Uuid"}
+            projectId: {$ref: "#/components/schemas/Uuid"}
+            episode: {type: integer, minimum: 1}
         items:
           type: array
           items:

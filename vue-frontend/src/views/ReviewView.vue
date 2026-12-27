@@ -17,7 +17,9 @@ type ReviewRow = V2ChapterReview['items'][number] & {
 }
 
 const props = defineProps<{ chapterId: string }>()
-const chapter = ref<Pick<V2ChapterReview, 'bookTitle' | 'chapterTitle'>>()
+const chapter = ref<Omit<V2ChapterReview, 'items'>>()
+const sourceLabel = computed(() => chapter.value?.continuation ? '画稿底图' : '原图')
+const resultLabel = computed(() => chapter.value?.continuation ? '排字成品' : '精翻图')
 const rows = ref<ReviewRow[]>([])
 const loadError = ref('')
 let generation = 0
@@ -40,9 +42,9 @@ async function load() {
   if (saving.value || unsaved.value.length) return
   const id = ++generation
   try {
-    const { items, bookTitle, chapterTitle } = await getChapterReview(props.chapterId)
+    const { items, ...summary } = await getChapterReview(props.chapterId)
     if (id !== generation || unsaved.value.length) return
-    chapter.value = { bookTitle, chapterTitle }
+    chapter.value = summary
     rows.value = items.map(item => ({
       ...item, draft: item.feedback?.text ?? '', saving: false, error: '',
     }))
@@ -119,8 +121,8 @@ onBeforeUnmount(() => {
         </div>
       </header>
       <div v-if="rows.length" class="width grid labels">
-        <span>原图</span>
-        <span>精翻图</span>
+        <span>{{ sourceLabel }}</span>
+        <span>{{ resultLabel }}</span>
         <span>修改意见</span>
       </div>
     </template>
@@ -139,19 +141,19 @@ onBeforeUnmount(() => {
         :style="{ '--ratio': `${row.page.width ?? 2} / ${row.page.height ?? 3}` }"
       >
         <div class="art">
-          <ReaderImage :src="row.page.sourceUrl" :alt="`第 ${row.page.ordinal} 页原图`" loading="lazy" full-size-link />
+          <ReaderImage :src="row.page.sourceUrl" :alt="`第 ${row.page.ordinal} 页${sourceLabel}`" loading="lazy" full-size-link />
         </div>
         <div class="art">
           <ReaderImage
             v-if="pageTranslationStatus(row.page) === 'completed' && row.page.translatedUrl"
             :src="row.page.translatedUrl"
-            :alt="`第 ${row.page.ordinal} 页精翻图`"
+            :alt="`第 ${row.page.ordinal} 页${resultLabel}`"
             loading="lazy"
             full-size-link
           />
           <div v-else class="missing">
             <UiIcon name="image" :size="24" />
-            <span>{{ pageTranslationStatus(row.page) === 'processing' ? '正在更新译图' : '暂无可用译图' }}</span>
+            <span>{{ pageTranslationStatus(row.page) === 'processing' ? '正在更新' : '暂无可用' }}{{ resultLabel }}</span>
             <UiButton size="sm" @click="load">刷新</UiButton>
           </div>
         </div>

@@ -6171,6 +6171,11 @@ export interface components {
             bookTitle: string;
             chapterId: components["schemas"]["Uuid"];
             chapterTitle: string;
+            continuation?: {
+                sourceBookId: components["schemas"]["Uuid"];
+                projectId: components["schemas"]["Uuid"];
+                episode: number;
+            };
             items: {
                 page: components["schemas"]["PageSummary"];
                 feedback: components["schemas"]["PageReviewFeedback"] | null;

@@ -37,6 +37,7 @@ describe('逐页审稿', () => {
 
   it('只呈现当前版本的译图，返回窗口后沿用原意见并标明页面已更新', async () => {
     const view = await openReview()
+    expect(view.get('.labels').text()).toContain('原图精翻图')
     expect(apiClient.get).toHaveBeenCalledWith('/api/v2/chapters/c/review')
     expect(view.findAll('img').map(img => img.attributes('src'))).toEqual(['/original/1', '/final/1/7', '/original/2'])
     expect(view.get('a[href="/final/1/7"]').attributes('target')).toBe('_blank')
@@ -47,6 +48,16 @@ describe('逐页审稿', () => {
     expect(view.get('article').text()).toContain('留言后已更新')
     expect(view.find('img[src="/final/1/8"]').exists()).toBe(true)
     expect(apiClient.put).not.toHaveBeenCalled()
+  })
+
+  it('续作审稿根据排字章节关联显示底图和成品，保留原反馈', async () => {
+    vi.mocked(apiClient.get).mockResolvedValue({
+      ...chapter(), continuation: { sourceBookId: 'source', projectId: 'project', episode: 2 },
+    })
+    const view = await openReview()
+    expect(view.get('.labels').text()).toContain('画稿底图排字成品')
+    expect(view.find('img[alt="第 1 页排字成品"]').exists()).toBe(true)
+    expect(view.get('textarea').element.value).toBe('请调整位置')
   })
 
   it('失焦保存清空内容，保存按钮和关闭页面可以提交仍在输入的内容', async () => {

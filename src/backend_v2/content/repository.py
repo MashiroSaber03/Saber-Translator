@@ -32,6 +32,7 @@ from src.backend_v2.content.page_style import (
 )
 from src.backend_v2.editing.checkpoint import PageCheckpoint
 from src.backend_v2.insight.repository import (
+    InsightConflict,
     mark_book_insight_derived_stale,
 )
 from src.backend_v2.jobs.repository import (
@@ -56,6 +57,7 @@ from src.backend_v2.storage.schema import (
     chapter_write_locks,
     chapter_navigation_state,
     chapters,
+    continuation_projects,
     idempotency_records,
     fonts,
     job_items,
@@ -262,6 +264,29 @@ def natural_sort_key(value: object) -> tuple[object, ...]:
         int(part) if part.isdigit() else part.casefold()
         for part in re.split(r"(\d+)", str(value))
     )
+
+
+def continuation_for_chapter(connection: Connection, chapter_id: str):
+    """Resolve the linked episode and its unlayered pages for review and chapter export."""
+    project = connection.execute(select(continuation_projects).where(
+        continuation_projects.c.owner_user_id == effective_owner_id(),
+        func.json_extract(continuation_projects.c.payload_json, "$.typesettingChapterId") == chapter_id,
+    )).mappings().one_or_none()
+    if project is None:
+        return None, {}
+
+    from src.backend_v2.insight.continuation_delivery import adopted_pages, typesetting_page_path
+
+    # An embedded version can be active while the editable one is kept for a later switch.
+    try:
+        embedded = {
+            typesetting_page_path(art.ordinal): art
+            for art, document in adopted_pages(connection, project)
+            if document is None and art.dialogue_layout_json is None
+        }
+    except InsightConflict as error:
+        raise ContentConflict(str(error)) from error
+    return {"sourceBookId": project["book_id"], "projectId": project["id"], "episode": project["episode"]}, embedded
 
 
 class ContentRepository:
@@ -1925,12 +1950,20 @@ class ContentRepository:
                 .where(pages.c.chapter_id == chapter_id)
                 .order_by(pages.c.ordinal)
             ).mappings()
-            return {**chapter, "items": [
-                {"page": self._page_summary(row), "feedback": {
+            continuation, embedded = continuation_for_chapter(connection, chapter_id)
+            items = []
+            for row in rows:
+                page = self._page_summary(row)
+                if art := embedded.get(row["logical_source_path"]):
+                    url = f"/api/v2/assets/{art.asset_id}"
+                    page.update(sourceUrl=url, translatedUrl=url,
+                                thumbnailSourceUrl=f"/api/v2/assets/{art.thumbnail_asset_id}",
+                                cleanUrl=None, upscaledUrl=None, isImageTranslation=True, renderStatus="ready",
+                                renderedRevision=page["documentRevision"])
+                items.append({"page": page, "feedback": {
                     "revision": row["revision"], "documentRevision": row["reviewed_revision"], "text": row["text"],
-                } if row["revision"] is not None else None}
-                for row in rows
-            ]}
+                } if row["revision"] is not None else None})
+            return {**chapter, **({"continuation": continuation} if continuation else {}), "items": items}
 
     def save_page_review_feedback(
         self, *, page_id: str, document_revision: int, base_revision: int, text: str,

@@ -16,13 +16,15 @@ from src.backend_v2.content.page_style import (
     validate_text_style_defaults,
     validate_text_style_payload,
 )
-from src.backend_v2.content.repository import upscale_matches_current_base
+from src.backend_v2.content.repository import ContentConflict, continuation_for_chapter, upscale_matches_current_base
 from src.backend_v2.jobs.repository import (
+    JobConflict,
     JobItemSpec,
     JobQueueRepository,
     JobSpec,
 )
 from src.backend_v2.storage.assets import AssetStorageService
+from src.backend_v2.storage.database import read_transaction
 from src.backend_v2.transfer.images import validate_image_format
 from src.backend_v2.storage.schema import (
     books,
@@ -352,8 +354,14 @@ class TransferCommandService:
         )
         if image_source == "upscaled":
             statement = statement.where(upscale_matches_current_base(page_assets))
-        with self.engine.connect() as connection:
+        with read_transaction(self.engine) as connection:
             rows = list(connection.execute(statement).mappings())
+            embedded = {}
+            if image_source is None:
+                try:
+                    _, embedded = continuation_for_chapter(connection, chapter_id)
+                except ContentConflict as error:
+                    raise JobConflict(str(error)) from error
         selected = set(page_ids or [])
         if page_ids is not None and (
             not page_ids or len(selected) != len(page_ids)
@@ -366,12 +374,13 @@ class TransferCommandService:
             if page_id in seen_pages or (selected and page_id not in selected):
                 continue
             seen_pages.add(page_id)
+            artwork = embedded.get(row["logical_source_path"])
             entries.append(
                 {
                     "pageId": page_id,
                     "logicalPath": str(row["logical_source_path"]),
-                    "assetId": str(row["asset_id"]),
-                    "assetRole": str(row["role"]),
+                    "assetId": str(artwork.asset_id if artwork else row["asset_id"]),
+                    "assetRole": "source" if artwork else str(row["role"]),
                 }
             )
         if page_ids is not None and seen_pages != selected:
