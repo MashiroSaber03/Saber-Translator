@@ -94,6 +94,7 @@ from src.backend_v2.storage.schema import (
     continuation_pages,
     continuation_projects,
     job_asset_inputs,
+    job_credential_snapshots,
     jobs,
     metadata,
     page_assets,
@@ -4921,6 +4922,10 @@ def test_continuation_book_can_select_an_existing_image_card_without_changing_gl
     resolved = SettingsResolver(engine).resolve_insight(book_id=book_id, scope="full")
     assert resolved["imageEdit"]["model_name"] == "drawing-card"
     assert resolved["imageEdit"]["credentialVersionId"]
+    drawing = SettingsResolver(engine).resolve_insight(book_id=book_id, scope="full", model_roles=("imageEdit",))
+    assert set(drawing) == {"executionMode", "scope", "settingsSnapshot", "imageEdit"}
+    assert drawing["imageEdit"] == resolved["imageEdit"]
+    assert set(drawing["settingsSnapshot"]["providerRevisions"]) == {"insight_image_edit"}
 
 
 def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> None:
@@ -6443,8 +6448,14 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     assert len(algorithms.image_prompts) == 6
 
     selected_box = [260, 200, 720, 600]
-    commands.create_images_job(book_id=book_id, ordinals=[6], idempotency_key="episode-redraw",
-                               redraw={"box": selected_box, "instruction": "加雨丝", "version": adopted["version"]})
+    redraw_id, = commands.create_images_job(
+        book_id=book_id, ordinals=[6], idempotency_key="episode-redraw",
+        redraw={"box": selected_box, "instruction": "加雨丝", "version": adopted["version"]},
+    )["jobIds"]
+    with engine.connect() as connection:
+        assert connection.scalars(select(job_credential_snapshots.c.role).where(
+            job_credential_snapshots.c.job_id == redraw_id,
+        )).all() == ["imageEdit"]
     finish()
     versions = repository.bootstrap(book_id=book_id)["project"]["pages"][-1]["imageVersions"]
     candidate = versions[0]
@@ -6475,6 +6486,10 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
         book_id=book_id, output_format="zip", idempotency_key="episode-export-with-pending", data_root=platform["data_root"],
     )["jobIds"]
     assert 6 in jobs.get_job(export_id)["target"]["pendingDialoguePages"]
+    with engine.connect() as connection:
+        assert connection.scalar(select(job_credential_snapshots.c.role).where(
+            job_credential_snapshots.c.job_id == export_id,
+        )) is None
     finish()
     draft_before_next = repository.bootstrap(book_id=book_id)["project"]
     next_episode = repository.start_next_episode(
@@ -6738,6 +6753,8 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
             }
 
         def generate_image(self, *, prompt, reference_paths, config, size=None):
+            assert config["imageEdit"]["model_name"] == "storyboard-image-model"
+            assert not {"vlm", "chat", "embedding", "reranker", "imageGen"}.intersection(config)
             self.image_prompts.append(prompt)
             self.image_reference_paths.append(tuple(reference_paths))
             data = BytesIO()

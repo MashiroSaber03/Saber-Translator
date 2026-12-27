@@ -2469,16 +2469,22 @@ class ContinuationCommandService:
         project = self._project(book_id)
         project_id = str(project["id"])
         project_revision = int(project["revision"])
-        config = self._config(book_id, project)
+        config = self._project_snapshot(book_id, project)
         with self.engine.connect() as connection:
             repairs = _review_repairs(connection, project_id, selected) if review_fixes else {}
             selected_for_job = list(repairs) if review_fixes else selected
+            initial_references = _style_reference_ids(connection, project_id, config)
+            config["initialReferenceAssetIds"] = initial_references
+            # A source image or a redraw always uses the image-edit channel.
+            config.update(self.settings.resolve_insight(
+                book_id=book_id, scope="full",
+                model_roles=("imageEdit",) if initial_references or redraw else ("imageEdit", "imageGen"),
+            ))
             targets = _image_targets(
                 connection, project_id, config, selected_for_job,
                 lettering_by_page={ordinal: source["dialogue_layout_json"] is not None for ordinal, source in repairs.items()},
                 composition_guide=composition_guide and redraw is None and not review_fixes,
             )
-            initial_references = _style_reference_ids(connection, project_id, config)
             for target in targets:
                 if review_fixes:
                     _apply_review_repair(target, repairs[target["ordinal"]])
@@ -2507,8 +2513,7 @@ class ContinuationCommandService:
                 target.pop("lettering", None)
                 if source.dialogue_layout_json is not None:
                     target["lettering"] = lettering_lines(_load(source.dialogue_layout_json))
-        config.update(continuationAction="images", projectId=project_id, targets=targets,
-                      initialReferenceAssetIds=initial_references)
+        config.update(continuationAction="images", projectId=project_id, targets=targets)
         action = "repair" if review_fixes else "images"
         def initialize(connection: Connection, _batch_id: str) -> None:
             self._assert_project_snapshot(
@@ -2688,15 +2693,13 @@ class ContinuationCommandService:
             raise InsightConflict(
                 "continuation has no active images to export"
             )
-        config = self._config(book_id, project)
-        config.update(
-            {
-                "continuationAction": "export",
-                "projectId": project_id,
-                "format": output_format,
-                "images": images,
-            }
-        )
+        config = {
+            "executionMode": "sequential",
+            "continuationAction": "export",
+            "projectId": project_id,
+            "format": output_format,
+            "images": images,
+        }
 
         def initialize(connection: Connection, _batch_id: str) -> None:
             self._assert_project_snapshot(
@@ -2907,10 +2910,12 @@ class ContinuationCommandService:
         book_id: str,
         project: Mapping[str, Any],
     ) -> dict[str, Any]:
-        config = self.settings.resolve_insight(
-            book_id=book_id,
-            scope="full",
-        )
+        return {
+            **self.settings.resolve_insight(book_id=book_id, scope="full"),
+            **self._project_snapshot(book_id, project),
+        }
+
+    def _project_snapshot(self, book_id: str, project: Mapping[str, Any]) -> dict[str, Any]:
         try:
             project_payload = _required_mapping_json(
                 project["payload_json"],
@@ -2933,19 +2938,16 @@ class ContinuationCommandService:
             )
         with self.engine.connect() as connection:
             _, fixed_references = _project_reference_catalog(connection, project["id"])
-        config.update(
-            {
-                "bookId": book_id,
-                "sourceRunId": project["source_run_id"],
-                "projectRevision": int(project["revision"]),
-                "projectConfig": project_config,
-                "analysisInputs": analysis_inputs,
-                "analysisInputFingerprint": analysis_fingerprint,
-                "sceneReferences": fixed_references,
-                **({"previousEpisode": project_payload["previousEpisode"]} if "previousEpisode" in project_payload else {}),
-            }
-        )
-        return config
+        return {
+            "bookId": book_id,
+            "sourceRunId": project["source_run_id"],
+            "projectRevision": int(project["revision"]),
+            "projectConfig": project_config,
+            "analysisInputs": analysis_inputs,
+            "analysisInputFingerprint": analysis_fingerprint,
+            "sceneReferences": fixed_references,
+            **({"previousEpisode": project_payload["previousEpisode"]} if "previousEpisode" in project_payload else {}),
+        }
 
 
 class ContinuationAlgorithms(Protocol):
@@ -4490,7 +4492,9 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
     page_ids = {row["ordinal"]: str(row["id"]) for row in rows}
     if wanted is not None and wanted.difference(page_ids):
         raise ValueError("continuation page ordinal is out of range")
-    style = _style_reference_ids(connection, project_id, config)
+    style = config.get("initialReferenceAssetIds")
+    if style is None:
+        style = _style_reference_ids(connection, project_id, config)
     image_size = _reference_image_size(connection, style)
     characters, forms = _character_reference_catalog(connection, project_id)
     aliases = {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]}

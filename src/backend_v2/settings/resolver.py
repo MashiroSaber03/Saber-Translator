@@ -6,7 +6,7 @@ from copy import deepcopy
 import json
 from typing import Any, Iterable, Mapping
 
-from sqlalchemy import Engine, or_, select
+from sqlalchemy import Engine, or_, select, tuple_
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.credential_broker import credential_reference
@@ -152,8 +152,8 @@ def _resolved_provider_rows(
     return result
 
 
-def _selected_provider_row(
-    connection: Connection, key: tuple[str, str],
+def _selected_provider_rows(
+    connection: Connection, keys: Iterable[tuple[str, str]],
 ) -> dict[tuple[str, str], dict[str, Any]]:
     rows = connection.execute(
         select(
@@ -163,8 +163,7 @@ def _selected_provider_row(
             provider_settings.c.credential_version_id,
             provider_settings.c.revision,
         ).where(
-            provider_settings.c.domain == key[0],
-            provider_settings.c.provider == key[1],
+            tuple_(provider_settings.c.domain, provider_settings.c.provider).in_(keys),
             provider_settings.c.owner_user_id == effective_owner_id(),
         )
     ).mappings()
@@ -504,7 +503,7 @@ class SettingsResolver:
         row = _translation_app_row(connection)
         effective = compose_editable_settings("translation", json.loads(row["payload_json"]))
         domain, selected = self._translation_selection(effective, mode)
-        provider_rows = _selected_provider_row(connection, (domain, selected["provider"]))
+        provider_rows = _selected_provider_rows(connection, [(domain, selected["provider"])])
         return self._translation_channel(domain, selected, provider_rows, mode=mode)
 
     @staticmethod
@@ -661,7 +660,7 @@ class SettingsResolver:
 
             provider_rows: dict[tuple[str, str], Mapping[str, Any]] = {}
             if provider_key is not None:
-                provider_rows = _selected_provider_row(connection, provider_key)
+                provider_rows = _selected_provider_rows(connection, [provider_key])
 
         settings_snapshot: dict[str, Any] = {
             "appRevision": int(row["revision"]),
@@ -819,17 +818,20 @@ class SettingsResolver:
         *,
         book_id: str,
         scope: str,
+        model_roles: tuple[str, ...] | None = None,
     ) -> dict[str, Any]:
-        """Freeze the complete, secret-free configuration for one Insight run."""
+        """Freeze the full analysis profile or just the requested model bindings."""
 
-        prompt_types = (
+        roles = online_models.INSIGHT_ROLES
+        if model_roles is not None:
+            roles = {key: roles[key] for key in model_roles}
+        prompt_types = () if model_roles is not None else (
             "batch_analysis",
             "segment_summary",
             "book_overview",
             "qa_response",
             "analysis_system",
         )
-        provider_domains = tuple(online_models.INSIGHT_ROLES.values())
         with read_transaction(self.engine) as connection:
             app_row = connection.execute(
                 select(
@@ -855,19 +857,16 @@ class SettingsResolver:
                     .exists(),
                 )
             ).mappings().one_or_none()
-            raw_provider_rows = connection.execute(
-                select(
-                    provider_settings.c.domain,
-                    provider_settings.c.provider,
-                    provider_settings.c.payload_json,
-                    provider_settings.c.credential_version_id,
-                    provider_settings.c.revision,
-                ).where(
-                    provider_settings.c.domain.in_(provider_domains),
-                    provider_settings.c.owner_user_id == effective_owner_id(),
-                )
-            ).mappings()
-            provider_rows = _resolved_provider_rows(connection, raw_provider_rows)
+            if app_row is None:
+                raise ValueError("insight settings are missing")
+            # Book settings are a complete current profile, not a sparse patch.
+            effective = (
+                validate_book_setting_payload("insight", json.loads(book_row["payload_json"]))
+                if book_row is not None
+                else compose_editable_settings("insight", json.loads(app_row["payload_json"]))
+            )
+            selected_providers = {domain: effective[key]["provider"] for key, domain in roles.items()}
+            provider_rows = _selected_provider_rows(connection, selected_providers.items())
             prompt_rows = list(
                 connection.execute(
                     select(
@@ -881,24 +880,8 @@ class SettingsResolver:
                         prompts.c.owner_user_id == effective_owner_id(),
                     )
                 ).mappings()
-            )
+            ) if prompt_types else []
 
-        if app_row is None:
-            raise ValueError("insight settings are missing")
-        global_settings = compose_editable_settings(
-            "insight",
-            json.loads(app_row["payload_json"]),
-        )
-        per_book = (
-            validate_book_setting_payload(
-                "insight",
-                json.loads(book_row["payload_json"]),
-            )
-            if book_row
-            else {}
-        )
-        # Book settings are a complete current profile, not a sparse patch.
-        effective = per_book if book_row is not None else global_settings
         factory_by_type: dict[str, Mapping[str, Any]] = {}
         for row in prompt_rows:
             if not row["is_factory_default"]:
@@ -950,39 +933,29 @@ class SettingsResolver:
                 provider_rows=effective_rows,
             )
 
-        analysis = dict(effective["analysis"])
-        batch = dict(analysis["batch"])
-        layers = [{"index": index, **layer} for index, layer in enumerate(batch["layers"])]
-        pages_per_batch = layers[0]["unitsPerGroup"]
-        context_batch_count = batch["contextBatchCount"]
-
-        sections = {key: provider(domain, key) for key, domain in online_models.INSIGHT_ROLES.items()}
-        provider_revisions: dict[str, int] = {}
-        for key, domain in online_models.INSIGHT_ROLES.items():
-            selected = dict(effective[key])
-            provider_revisions[domain] = int(
-                provider_rows.get(
-                    (domain, selected["provider"]),
-                    {},
-                ).get("revision", 0)
-            )
-
-        return {
+        config = {
             "executionMode": "sequential",
             "scope": scope,
-            "analysis": {
-                "pagesPerBatch": pages_per_batch,
-                "contextBatchCount": context_batch_count,
-                "layers": layers,
-            },
-            **sections,
-            "prompts": frozen_prompts,
+            **{key: provider(domain, key) for key, domain in roles.items()},
             "settingsSnapshot": {
                 "appRevision": int(app_row["revision"]),
                 "bookRevision": int(book_row["revision"]) if book_row else 0,
-                "providerRevisions": provider_revisions,
+                "providerRevisions": {
+                    domain: int(provider_rows.get((domain, selected), {}).get("revision", 0))
+                    for domain, selected in selected_providers.items()
+                },
             },
         }
+        if model_roles is None:
+            batch = effective["analysis"]["batch"]
+            layers = [{"index": index, **layer} for index, layer in enumerate(batch["layers"])]
+            config["analysis"] = {
+                "pagesPerBatch": layers[0]["unitsPerGroup"],
+                "contextBatchCount": batch["contextBatchCount"],
+                "layers": layers,
+            }
+            config["prompts"] = frozen_prompts
+        return config
 
     @staticmethod
     def _translation_prompt(
