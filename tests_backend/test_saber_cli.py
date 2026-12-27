@@ -356,7 +356,12 @@ def _mock_cli(monkeypatch, contract, handle):
     ))
 
 
-def test_continuation_reads_frozen_context_and_selected_originals(monkeypatch, contract, tmp_path, capsys):
+@pytest.mark.parametrize("limit,expected_size", [(None, (17, 5)), (10, (10, 3))])
+def test_continuation_reads_frozen_context_and_selected_originals(
+    monkeypatch, contract, tmp_path, capsys, limit, expected_size,
+):
+    from PIL import Image
+
     def handle(request):
         assert request.method == "GET"
         if request.url.path.endswith("/projects/project/source"):
@@ -369,7 +374,10 @@ def test_continuation_reads_frozen_context_and_selected_originals(monkeypatch, c
 
     _mock_cli(monkeypatch, contract, handle)
     target = tmp_path / "source"
-    args = ["--json", "continuation", "source", "project", "--output", str(target), "--pages"]
+    args = ["--json", "continuation", "source", "project", "--output", str(target)]
+    if limit:
+        args += ["--max-side", str(limit)]
+    args.append("--pages")
     assert main([*args, "3"]) != 0
     assert not target.exists()
     capsys.readouterr()
@@ -378,10 +386,16 @@ def test_continuation_reads_frozen_context_and_selected_originals(monkeypatch, c
     assert (target / "book.md").read_text("utf-8") == "已采用的上文"
     assert (target / "previous.png").exists() and (target / "0002.png").exists()
     assert not (target / "0001.png").exists()
+    with Image.open(target / "0002.png") as preview:
+        assert preview.size == expected_size
+    assert json.loads((target / "source.json").read_text("utf-8"))["pages"] == [
+        {"pageNumber": 1, "assetId": "src1"},
+        {"pageNumber": 2, "assetId": "src2", "width": 17, "height": 5},
+    ]
 
 
 def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch, contract, tmp_path, capsys):
-    profile = {role: {"provider": "configured"} for role in ("chat", "vlm", "imageGen", "imageEdit")}
+    profile = {role: {"provider": "configured"} for role in ("chat", "vlm", "embedding", "imageGen", "imageEdit")}
     profile["imageEdit"]["onlineModelId"] = "edit"
 
     def handle(request):
@@ -393,7 +407,9 @@ def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch
             "bookSettings": [{"domain": "insight", "payload": profile, "revision": 3}],
             "settings": [{"domain": "insight", "payload": {}}, {"domain": "online_models", "payload": {
                 "models": [{"id": "edit", "operation": "imageToImage", "modelName": "example",
-                            "connection": {"id": "key", "provider": "configured", "baseUrl": "private"}}],
+                            "connection": {"id": "key", "provider": "configured", "baseUrl": "private"}},
+                           {"id": "index", "operation": "embedding", "modelName": "example-index",
+                            "connection": {"id": "key", "provider": "configured"}}],
             }}],
             "credentials": [{"domain": "online_model_connection", "provider": "key",
                              "secret": "private", "hasKey": True}],
@@ -406,21 +422,46 @@ def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch
     assert "private" not in raw
     settings = json.loads(raw)["data"]["settings"]
     assert settings["scope"] == "book" and settings["cards"][0]["hasKey"]
+    assert settings["selected"]["embedding"] == profile["embedding"]
+    assert settings["cards"][1]["operation"] == "embedding"
     assert json.loads(path.read_text("utf-8")) == {"bookSettings": [
         {"bookId": "book", "baseRevision": 3, "domain": "insight", "payload": profile}
     ]}
+
+
+def test_continuation_saves_utf8_script_with_its_own_revision(monkeypatch, contract, tmp_path, capsys):
+    path = tmp_path / "分镜 剧本.md"
+    text = '第 1 页\n她说："再来一次。"\n\n第 2 页\n静默。'
+    path.write_text(text, encoding="utf-8-sig")
+
+    def handle(request):
+        assert request.method == "PATCH" and request.url.path.endswith("/projects/p/script")
+        assert request.headers["idempotency-key"]
+        assert json.loads(request.content) == {"content": text, "baseRevision": 3}
+        return httpx.Response(200, json={"projectId": "p", "scriptId": "s", "revision": 4, "content": text})
+
+    _mock_cli(monkeypatch, contract, handle)
+    assert main(["--json", "continuation", "save-script", "p", "--input", str(path), "--revision", "3"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"] == {"projectId": "p", "scriptRevision": 4}
 
 
 def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_path, capsys):
     from PIL import Image
     from src.shared.continuation_guide import guide_png
 
-    panels = [{"action": "转身", "frame": [30, 30, 970, 970], "dialogue": [],
+    panels = [{"action": "转身", "frame": [30, 30, 970, 970], "dialogue": [
+                   {"speaker": "甲", "text": "等等！", "direction": "vertical", "box": [670, 70, 840, 250]},
+                   {"speaker": "", "text": "嘭", "direction": "horizontal", "box": [150, 750, 330, 900]},
+               ],
                "figures": [{"character": "甲", "box": [50, 80, 480, 600], "facing": "right"}]}]
-    payload = {"status": "ready", "panels": panels}
+    payload = {"status": "ready", "panels": panels, "scene": "窗边", "continuityText": "朝门外看。",
+               "outfitChanges": {"甲": "深色正装"}, "characterFormIds": {"a": "f"}}
     page = {"ordinal": 1, "revision": 7, "continuationPageId": "pg", "payload": payload, "imageVersions": [],
-            "castReferences": [{"name": "甲", "activeFormId": "f",
-                                "forms": [{"formId": "f", "name": "正装", "assetId": "ref"}]}]}
+            "castReferences": [{"name": "甲", "characterId": "a", "activeFormId": "f", "needsReference": True,
+                                "forms": [{"formId": "f", "name": "正装", "assetId": "ref"}]},
+                               {"name": "乙", "characterId": None, "activeFormId": None, "forms": []},
+                               {"name": "丙", "characterId": "c", "activeFormId": None,
+                                "forms": [], "needsReference": True}]}
     project = {"projectId": "pr", "pages": [page], "script": {"content": "第一幕", "revision": 1}, "revision": 9,
                "config": {"pageCount": 1}, "episode": 1, "sourceRunId": "run",
                "styleAssetIds": ["ref"], "imageSize": "1024x1536"}
@@ -439,8 +480,12 @@ def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_
     args = ["--json", "continuation", "proof", "b", "--output"]
     assert main([*args, str(intro), "--with-references"]) == 0
     assert downloads == ["ref"]
-    assert "正装" in (intro / "references.md").read_text("utf-8")
+    refs = (intro / "references.md").read_text("utf-8")
+    assert "正装" in refs and "乙 · 未关联人物档案" in refs and "丙 · 未选造型" in refs
     assert (intro / "0001-guide.png").read_bytes() == guide_png(panels, (1024, 1536))
+    assert (intro / "panels.md").read_text("utf-8").splitlines() == [
+        "## 第 1 页 窗边", "朝门外看。", "换装 · 甲：深色正装", "", "- P1 转身", "  - 1.1 甲：等等！", "  - 1.2 嘭",
+    ]
     assert json.loads((intro / "0001.json").read_text("utf-8")) == {"baseRevision": 7, "payload": payload}
     project["typesettingChapterId"] = "lettered"
     page["reviewRedrawsRemaining"] = 4
@@ -451,6 +496,8 @@ def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_
     assert main(["--json", "continuation", "status", "b"]) == 0
     status = json.loads(capsys.readouterr().out)["data"]
     assert status["typesettingChapterId"] == "lettered"
+    assert status["pages"][0]["unlinkedCharacters"] == ["乙"]
+    assert status["pages"][0]["needsReference"] == ["丙"]
     assert status["pages"][0]["lettering"] == "editable"
     assert status["pages"][0]["active"] == 1 and status["pages"][0]["review"] == []
     assert downloads == ["ref"]

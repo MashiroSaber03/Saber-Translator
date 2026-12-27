@@ -1,4 +1,4 @@
-"""Read-only views for a continuation. Use the existing OpenAPI commands for edits."""
+"""Continuation files and proofs backed by the workbench API."""
 
 import json
 
@@ -25,10 +25,10 @@ def _book_settings(client, book_id, path):
         {"onlineModelId": model["id"], "model": model["modelName"], "operation": model["operation"],
          "provider": model["connection"]["provider"], "hasKey": model["connection"]["id"] in keys}
         for model in defaults["online_models"]["models"]
-        if model["operation"] in {"vision", "text", "textToImage", "imageToImage"}
+        if model["operation"] in {"vision", "text", "embedding", "textToImage", "imageToImage"}
     ]
     return {"scope": "book" if book else "global", "template": str(path), "cards": cards,
-            "selected": {key: profile[key] for key in ("vlm", "chat", "imageGen", "imageEdit")}}
+            "selected": {key: profile[key] for key in ("vlm", "chat", "embedding", "imageGen", "imageEdit")}}
 
 
 def status(client, args):
@@ -48,7 +48,11 @@ def status(client, args):
             row = {"page": page["ordinal"], "id": page["continuationPageId"], "revision": page["revision"],
                    "board": page["payload"].get("staleReason") or page["payload"]["status"],
                    "active": active.get("version"), "versions": [v["version"] for v in versions]}
-            missing = [role["name"] for role in page.get("castReferences", []) if role.get("needsReference")]
+            cast = page.get("castReferences", [])
+            unlinked = [role["name"] for role in cast if not role["characterId"]]
+            missing = [role["name"] for role in cast if role["characterId"] and not role["activeFormId"]]
+            if unlinked:
+                row["unlinkedCharacters"] = unlinked
             if missing:
                 row["needsReference"] = missing
             if active:
@@ -58,6 +62,16 @@ def status(client, args):
                                     "editable" if active.get("editableDialogue") else "embedded")
             state["pages"].append(row)
     return state
+
+
+def save_script(client, args):
+    try:
+        content = args.input.expanduser().read_text("utf-8-sig")
+    except UnicodeDecodeError:
+        usage("Expected a UTF-8 script.")
+    saved = client.call("updateContinuationScript", arguments={"project_id": args.project_id},
+                        body={"baseRevision": args.revision, "content": content})
+    return {"projectId": saved["projectId"], "scriptRevision": saved["revision"]}
 
 
 def _select(rows, numbers, key):
@@ -70,12 +84,18 @@ def _select(rows, numbers, key):
     return selected
 
 
-def _save_image(client, asset, path):
+def _save_image(client, asset, path, *, max_side=None):
     with asset_image(client, asset, path.parent.parent / "image") as image:
+        original_size = image.size
+        if max_side:
+            image.thumbnail((max_side, max_side))
         image.convert("RGB").save(path, "PNG", compress_level=2)
+        return original_size
 
 
 def source(client, args):
+    if args.max_side is not None and (not args.pages or args.max_side < 1):
+        usage("--max-side needs a positive pixel length and --pages.")
     material = client.call("getContinuationSource", arguments={"project_id": args.project_id})
     target = args.output.expanduser().absolute()
     with staged_output(target) as out:
@@ -84,10 +104,12 @@ def source(client, args):
         if ending := material.pop("previousEpisode", None):
             _write(out / "previous.json", ending)
             _save_image(client, ending["assetId"], out / "previous.png")
-        _write(out / "source.json", material)
         if args.pages:
             for page in _select(material["pages"], args.pages, "pageNumber"):
-                _save_image(client, page["assetId"], out / f'{page["pageNumber"]:04d}.png')
+                page["width"], page["height"] = _save_image(
+                    client, page["assetId"], out / f'{page["pageNumber"]:04d}.png', max_side=args.max_side,
+                )
+        _write(out / "source.json", material)
     return {"directory": str(target), "pages": len(material["pages"]), "tokenCount": material["tokenCount"],
             "previousEpisode": bool(ending), "revision": material["revision"]}
 
@@ -108,7 +130,11 @@ def _references(client, project, pages, out):
         for role in page.get("castReferences", []):
             form = next((f for f in role["forms"] if f["formId"] == role["activeFormId"]), None)
             label = f'第 {page["ordinal"]} 页 · {role["name"]}'
-            lines.append(add(f'{label} · {form["name"]}', form["assetId"]) if form else f"- {label} · 未选造型")
+            if form:
+                lines.append(add(f'{label} · {form["name"]}', form["assetId"]))
+            else:
+                reason = "未选造型" if role["characterId"] else "未关联人物档案"
+                lines.append(f"- {label} · {reason}")
     (out / "references.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
     return len(assets)
 
@@ -144,6 +170,26 @@ def _page_views(client, page, size, versions, out):
     return " · ".join(links).replace("|", "\\|").replace("\n", " ")
 
 
+def _panel_script(pages):
+    lines = []
+    for page in pages:
+        payload = page["payload"]
+        if not (panels := payload.get("panels")):
+            continue
+        lines.append(f'## 第 {page["ordinal"]} 页 {payload.get("scene", "")}'.rstrip())
+        if continuity := payload.get("continuityText"):
+            lines.append(continuity)
+        lines.extend(f"换装 · {name}：{outfit}" for name, outfit in payload.get("outfitChanges", {}).items())
+        lines.append("")
+        for i, panel in enumerate(panels, 1):
+            lines.append(f'- P{i} {panel["action"]}')
+            for j, line in enumerate(panel["dialogue"], 1):
+                speaker = f'{line["speaker"]}：' if line["speaker"] else ""
+                lines.append(f'  - {i}.{j} {speaker}{line["text"]}')
+        lines.append("")
+    return "\n".join(lines)
+
+
 def proof(client, args):
     project = client.call("getContinuationProject", arguments={"book_id": args.book_id})["project"]
     if not project:
@@ -158,6 +204,8 @@ def proof(client, args):
         _write(out / "project.json", {**project, "pages": pages})
         if script := project["script"]:
             (out / "script.md").write_text(script["content"], encoding="utf-8")
+        if panel_script := _panel_script(pages):
+            (out / "panels.md").write_text(panel_script, encoding="utf-8")
         count = _references(client, project, pages, out) if args.with_references else 0
         for page in pages:
             views = _page_views(client, page, size, args.versions, out)
@@ -165,4 +213,5 @@ def proof(client, args):
             sheet.append(f"| {label} | {views} |" + "   |" * (len(headings) - 2))
         (out / "review.md").write_text("\n".join(sheet) + "\n", encoding="utf-8")
     return {"directory": str(target), "projectId": project["projectId"], "revision": project["revision"],
-            "pages": len(pages), "reviewSheet": "review.md", "references": count}
+            "pages": len(pages), "reviewSheet": "review.md", "references": count,
+            "panelScript": "panels.md" if panel_script else None}
