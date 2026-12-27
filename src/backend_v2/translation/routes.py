@@ -102,19 +102,13 @@ def create_translation_blueprint(
                 "styleSourceDocumentRevision",
             }
         )
-        page_ids = body.get("pageIds")
+        config = {"mode": "remove_text", **body}
+        page_ids = config.pop("pageIds", None)
         if page_ids is not None and (
             not isinstance(page_ids, list)
             or not all(isinstance(value, str) for value in page_ids)
         ):
             raise ValueError("pageIds must be a string array")
-        config = {
-            "mode": "remove_text",
-            "executionMode": body.get("executionMode", "sequential"),
-        }
-        for key in ("styleSourcePageId", "styleSourceDocumentRevision"):
-            if key in body:
-                config[key] = body[key]
         result = service.create_chapter_job(
             chapter_id=chapter_id,
             config=config,

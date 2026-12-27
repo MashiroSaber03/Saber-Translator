@@ -171,11 +171,7 @@ class AuxiliaryTranslationCommands:
         )
         resolved = self.settings.resolve_translation(
             chapter_id=chapter_id,
-            command={
-                "mode": "standard",
-                "executionMode": "parallel",
-                "skipCompleted": False,
-            },
+            command={"mode": "standard", "skipCompleted": False},
         )
         config = {
             "deepLearningConcurrency": int(resolved["deepLearningConcurrency"]),

@@ -4671,7 +4671,7 @@ export interface components {
         TranslationBatchSkip: {
             chapterId: components["schemas"]["Uuid"];
             /** @enum {string} */
-            reason: "not_found" | "empty_chapter" | "active_job" | "missing_credentials" | "invalid_configuration";
+            reason: "not_found" | "empty_chapter" | "already_completed" | "active_job" | "missing_credentials" | "invalid_configuration";
             message: string;
         };
         TranslationBatchAccepted: {
@@ -4704,8 +4704,12 @@ export interface components {
         TranslationJobConfig: {
             /** @enum {string} */
             mode?: "standard" | "hq" | "image" | "proofread" | "remove_text";
-            /** @enum {string} */
+            /**
+             * @description If omitted, inherit the effective parallel setting for each chapter when the job is created.
+             * @enum {string}
+             */
             executionMode?: "sequential" | "parallel";
+            /** @description For standard, HQ or image translation, omit pages with a ready translated image for the current document revision. */
             skipCompleted?: boolean;
             /** @description Upscale the clean background 2× with the saved upscaleModel before rendering standard or HQ translation frames. */
             upscale2x?: boolean;
@@ -4722,7 +4726,10 @@ export interface components {
             pageIds?: components["schemas"]["Uuid"][];
         };
         ChapterRemoveTextJobCommand: {
-            /** @enum {string} */
+            /**
+             * @description If omitted, inherit the chapter's effective parallel setting.
+             * @enum {string}
+             */
             executionMode?: "sequential" | "parallel";
             pageIds?: components["schemas"]["Uuid"][];
             /** @description Page whose persisted text style is frozen for every target page. */

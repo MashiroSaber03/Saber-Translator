@@ -956,6 +956,97 @@ def translation_platform(tmp_path: Path):
         engine.dispose()
 
 
+def test_batch_freezes_each_chapters_effective_schedule(translation_platform):
+    platform = translation_platform
+    engine = platform["engine"]
+    content = ContentRepository(engine)
+    first = platform["chapter"]["id"]
+    second = content.create_chapter(book_id=platform["book"]["id"], title="Second")["id"]
+    _import_extra_page(platform, "second.png", chapter_id=second)
+    settings = SettingsRepository(engine)
+    row = settings.load(domains=("translation",))["settings"][0]
+    row["payload"]["parallel"]["enabled"] = True
+    settings.save_transaction(settings=(SettingMutation("translation", row["payload"], row["revision"]),))
+    content.update_chapter_settings_memory(
+        chapter_id=second, base_revision=1, payload={"parallel": {"enabled": False}},
+    )
+
+    service = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    request = dict(chapter_ids=[first, second], config={}, idempotency_key="schedule")
+    batch = service.create_batch(**request)
+    content.update_chapter_settings_memory(chapter_id=second, base_revision=2, payload={})
+    assert service.create_batch(**request) == batch
+    queue = JobQueueRepository(engine)
+    assert [queue.get_job(j)["progress"]["executionMode"] for j in batch["jobIds"]] == [
+        "parallel", "sequential",
+    ]
+
+
+def test_translation_modes_inherit_stage_limits_and_allow_explicit_override(translation_platform):
+    platform = translation_platform
+    _configure_hq_and_proofreading(platform, parallel_batches=2)
+    engine = platform["engine"]
+    chapter = platform["chapter"]["id"]
+    ContentRepository(engine).update_chapter_settings_memory(
+        chapter_id=chapter, base_revision=1,
+        payload={"parallel": {"enabled": True, "maxActiveStages": 3, "deepLearningLockSize": 2}},
+    )
+    resolver = SettingsResolver(engine)
+    for mode in ("standard", "hq", "proofread", "remove_text"):
+        config = resolver.resolve_translation(
+            chapter_id=chapter, command=normalize_translation_command({"mode": mode}),
+        )
+        assert config["executionMode"] == "parallel"
+        assert config["maxActiveStages"] == 3 and config["deepLearningConcurrency"] == 2
+        assert config["stageConcurrency"]["hq_translate"] == 2
+    explicit = normalize_translation_command({"executionMode": "sequential"})
+    assert resolver.resolve_translation(chapter_id=chapter, command=explicit)["executionMode"] == "sequential"
+
+
+def test_skip_completed_queues_only_pending_pages_and_replays_original_selection(translation_platform):
+    platform = translation_platform
+    engine = platform["engine"]
+    service = TranslationJobCommandService(engine, profile=LOCAL_PROFILE)
+    chapter = platform["chapter"]["id"]
+    done = platform["page_id"]
+    pending = _import_extra_page(platform, "pending.png")
+    service.create_chapter_job(chapter_id=chapter, page_ids=[done], config={}, idempotency_key="first")
+    _run_translation_job(platform, DeterministicFakeProvider())
+    content = ContentRepository(engine)
+    before = content.get_page_summary(done)
+    assert before["translatedUrl"]
+    request = dict(chapter_id=chapter, page_ids=[pending, done],
+                   config={"skipCompleted": True}, idempotency_key="complete")
+    result = service.create_chapter_job(**request)
+    detail = JobQueueRepository(engine).get_job(result["jobIds"][0])
+    assert [item["pageId"] for item in detail["items"]] == [pending]
+    _run_translation_job(platform, DeterministicFakeProvider())
+    assert content.get_page_summary(done) == before
+    assert service.create_chapter_job(**request) == result
+    with pytest.raises(ValueError, match="无需重复翻译"):
+        service.create_chapter_job(**{**request, "idempotency_key": "again"})
+
+    # A ready page in a completed chapter is skipped. A stale translated asset is not current.
+    second = content.create_chapter(book_id=platform["book"]["id"], title="Additional")["id"]
+    another = _import_extra_page(platform, "another.png", chapter_id=second)
+    batch = service.create_batch(
+        chapter_ids=[chapter, second], config={"skipCompleted": True}, idempotency_key="pending-batch",
+    )
+    assert [(entry["chapterId"], entry["reason"]) for entry in batch["skipped"]] == [
+        (chapter, "already_completed"),
+    ]
+    queue = JobQueueRepository(engine)
+    assert [i["pageId"] for i in queue.get_job(batch["jobIds"][0])["items"]] == [another]
+    with engine.begin() as connection:
+        connection.execute(update(pages).where(pages.c.id == done).values(
+            render_status="stale", document_revision=pages.c.document_revision + 1,
+        ))
+    stale = service.create_chapter_job(
+        chapter_id=chapter, page_ids=None, config={"skipCompleted": True}, idempotency_key="stale",
+    )
+    assert [i["pageId"] for i in queue.get_job(stale["jobIds"][0])["items"]] == [done]
+
+
 def test_translation_job_executes_all_steps_and_publishes_each_page(
     translation_platform,
 ) -> None:
@@ -1181,6 +1272,8 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         saved = settings.load(domains=("translation",))["settings"][0]
         payload = saved["payload"]
         custom_prompt = "把这张漫画的对话翻译成繁体中文，保留气泡和分镜。"
+        payload["parallel"]["enabled"] = True
+        payload["parallel"]["stageConcurrency"]["image_translate"] = 2
         payload["imageTranslation"].update(
             prompt=custom_prompt, rpmLimit=12, transportRetries=1, businessRetries=1, timeoutSeconds=20.5,
         )
@@ -1201,6 +1294,8 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
             assert (limit["rpm_limit"], limit["request_count"]) == (12, 3)
             config = json.loads(connection.execute(select(jobs.c.config_json).where(jobs.c.id == job)).scalar_one())
             assert config["imageTranslation"]["timeoutSeconds"] == 20.5
+            assert config["executionMode"] == "parallel"
+            assert config["stageConcurrency"]["image_translate"] == 2
 
         output = client.get(f"/api/v2/pages/{page}").get_json()
         assert output["isImageTranslation"] is True and output["renderStatus"] == "ready"
@@ -1213,6 +1308,11 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         assert output["sourceUrl"] == before["sourceUrl"] and output["cleanUrl"] == before["cleanUrl"]
         assert content.get_page_document(page)["bubbles"] == bubbles_before
         assert content.get_page_summary(other_page)["translatedUrl"] is None
+        with pytest.raises(ValueError, match="无需重复翻译"):
+            command.create_chapter_job(
+                chapter_id=chapter, config={"mode": "image", "skipCompleted": True},
+                page_ids=[page], idempotency_key="skip-finished-image",
+            )
         downloaded = client.get(output["translatedUrl"] + "?download=1")
         assert downloaded.data == response_bytes
         with Image.open(BytesIO(downloaded.data)) as raster:
@@ -1266,10 +1366,15 @@ def test_image_translation_runs_only_the_selected_pages_and_preserves_editable_d
         server_thread.join(timeout=5)
 
 
+@pytest.mark.parametrize("options", [{}, {"executionMode": "parallel"}])
 def test_remove_text_uses_the_dedicated_plan_endpoint(
-    translation_platform,
+    translation_platform, options,
 ) -> None:
     platform = translation_platform
+    if not options:
+        ContentRepository(platform["engine"]).update_chapter_settings_memory(
+            chapter_id=platform["chapter"]["id"], base_revision=1, payload={"parallel": {"enabled": True}},
+        )
     app = create_api_app(
         ApiSettings(
             data_root=platform["data_root"],
@@ -1286,7 +1391,7 @@ def test_remove_text_uses_the_dedicated_plan_endpoint(
             f"/api/v2/chapters/{platform['chapter']['id']}/remove-text-jobs",
             headers={"Idempotency-Key": "dedicated-remove-text-route"},
             json={
-                "executionMode": "parallel",
+                **options,
                 "pageIds": [platform["page_id"]],
             },
         )
@@ -2912,6 +3017,7 @@ def test_batch_detect_republishes_changed_translated_page_and_precise_mask(
         idempotency_key="batch-detect-rerender",
     )
     job_id = _run_auxiliary_job(platform, kind="detect")
+    assert JobQueueRepository(platform["engine"]).get_job(job_id)["progress"]["executionMode"] == "sequential"
 
     with platform["engine"].connect() as connection:
         page = connection.execute(
@@ -3275,8 +3381,11 @@ def test_translation_command_rejects_browser_supplied_provider_config() -> None:
     "config",
     (
         {"mode": True},
+        {"executionMode": None},
         {"executionMode": {"value": "parallel"}},
         {"skipCompleted": 1},
+        {"mode": "proofread", "skipCompleted": True},
+        {"mode": "remove_text", "skipCompleted": True},
     ),
 )
 def test_translation_command_rejects_coerced_scalar_types(config) -> None:
@@ -3475,6 +3584,7 @@ def test_failed_item_retry_refreezes_current_backend_settings(
 
     settings_payload = default_translation_settings()
     settings = SettingsRepository(platform["engine"])
+    settings_payload["parallel"]["enabled"] = True
     settings_payload["translation"]["provider"] = add_model_card(
         settings, "custom", "retry-current-model", "text", api_key="new-backend-only-key",
         base_url="https://retry.example/v1",
@@ -3513,6 +3623,7 @@ def test_failed_item_retry_refreezes_current_backend_settings(
     detail = JobQueueRepository(platform["engine"]).get_job(replacement_id)
     assert frozen["translation"]["provider"] == "custom"
     assert frozen["translation"]["model_name"] == "retry-current-model"
+    assert frozen["executionMode"] == "parallel"
     assert frozen["textStyleSnapshot"]["sourceDocumentRevision"] == (
         source_revision + 1
     )
@@ -3621,6 +3732,7 @@ def test_translation_job_resolves_backend_settings_and_reuses_manual_bubbles(
             ).scalars().all()
         )
     assert frozen["translation"]["model_name"] == "backend-model"
+    assert frozen["executionMode"] == "sequential"
     assert frozen["translation"]["prompt_content"] == "backend prompt"
     assert frozen["translation"]["textbox_prompt_content"] == "backend textbox prompt"
     assert frozen["translation"]["translation_mode"] == "batch"
@@ -4515,6 +4627,16 @@ def test_remove_text_uses_existing_bubbles_without_running_detection(
     with platform["engine"].connect() as connection:
         assert connection.execute(select(render_requests.c.id).where(
             render_requests.c.page_id == platform["page_id"])).first() is None
+
+    # A clean background can serve as the preview without being a finished translation.
+    follow_up = TranslationJobCommandService(platform["engine"], profile=LOCAL_PROFILE).create_chapter_job(
+        chapter_id=platform["chapter"]["id"],
+        config={"skipCompleted": True},
+        page_ids=None,
+        idempotency_key="translate-after-remove-text",
+    )
+    pending = JobQueueRepository(platform["engine"]).get_job(follow_up["jobIds"][0])
+    assert [item["pageId"] for item in pending["items"]] == [platform["page_id"]]
 
 
 def test_remove_text_reuses_both_saved_mask_layers_without_detection(translation_platform):

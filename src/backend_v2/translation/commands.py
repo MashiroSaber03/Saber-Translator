@@ -7,7 +7,7 @@ import json
 import math
 from typing import Any
 
-from sqlalchemy import Engine, func, select, update
+from sqlalchemy import Engine, and_, func, select, update
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.credential_broker import (
@@ -52,6 +52,7 @@ from src.shared.paddleocr_vl import PADDLEOCR_VL_LANGUAGE_NAMES
 
 ALLOWED_MODES = frozenset({"standard", "hq", "image", "proofread", "remove_text"})
 ALLOWED_EXECUTION_MODES = frozenset({"sequential", "parallel"})
+ALL_PAGES_COMPLETED = "所选页面均已有当前版本的译图，无需重复翻译"
 ALLOWED_CONFIG_KEYS = frozenset(
     {
         "mode",
@@ -119,6 +120,25 @@ def resolve_chapter_pages(
     return chapter, ordered
 
 
+def _completed_translation_pages(engine: Engine, chapter_id: str) -> set[str]:
+    # settle_page can reuse the clean background as a preview after removing text.
+    clean = page_assets.alias("clean")
+    query = (
+        select(pages.c.id)
+        .join(page_assets, page_assets.c.page_id == pages.c.id)
+        .outerjoin(clean, and_(clean.c.page_id == pages.c.id, clean.c.role == "clean"))
+        .where(
+            pages.c.chapter_id == chapter_id,
+            pages.c.render_status == "ready",
+            pages.c.rendered_revision == pages.c.document_revision,
+            page_assets.c.role == "translated",
+            page_assets.c.asset_id.is_distinct_from(clean.c.asset_id),
+        )
+    )
+    with engine.connect() as connection:
+        return set(connection.scalars(query))
+
+
 def _page_ids_skipping_detection(
     engine: Engine,
     page_ids: Sequence[str],
@@ -178,7 +198,7 @@ class TranslationJobCommandService:
         self.public_access.enforce_translation_command(command)
         mode = command["mode"]
         job_kind = "remove_text" if mode == "remove_text" else "translation"
-        _chapter, ordered_pages = resolve_chapter_pages(
+        chapter, ordered_pages = resolve_chapter_pages(
             self.engine,
             chapter_id=chapter_id,
             requested_page_ids=page_ids,
@@ -198,9 +218,9 @@ class TranslationJobCommandService:
         )
         if replay is not None:
             return replay
-        chapter, ordered_pages, normalized, spec = self._translation_spec(
-            chapter_id=chapter_id,
-            requested_page_ids=page_ids,
+        spec = self._translation_spec(
+            chapter=chapter,
+            ordered_pages=ordered_pages,
             command=command,
             job_kind=job_kind,
             retry_of_job_id=retry_of_job_id,
@@ -289,9 +309,12 @@ class TranslationJobCommandService:
                 )
                 continue
             try:
-                _chapter, _ordered_pages, _normalized, spec = self._translation_spec(
-                    chapter_id=chapter_id,
-                    requested_page_ids=None,
+                chapter, ordered_pages = resolve_chapter_pages(
+                    self.engine, chapter_id=chapter_id, requested_page_ids=None,
+                )
+                spec = self._translation_spec(
+                    chapter=chapter,
+                    ordered_pages=ordered_pages,
                     command=command,
                     job_kind=job_kind,
                 )
@@ -408,18 +431,19 @@ class TranslationJobCommandService:
     def _translation_spec(
         self,
         *,
-        chapter_id: str,
-        requested_page_ids: Sequence[str] | None,
+        chapter: Mapping[str, Any],
+        ordered_pages: list[str],
         command: Mapping[str, Any],
         job_kind: str,
         retry_of_job_id: str | None = None,
         retry_mode: str | None = None,
-    ) -> tuple[Mapping[str, Any], list[str], dict[str, Any], JobSpec]:
-        chapter, ordered_pages = resolve_chapter_pages(
-            self.engine,
-            chapter_id=chapter_id,
-            requested_page_ids=requested_page_ids,
-        )
+    ) -> JobSpec:
+        chapter_id = str(chapter["id"])
+        if command["skipCompleted"]:
+            completed = _completed_translation_pages(self.engine, chapter_id)
+            ordered_pages = [page for page in ordered_pages if page not in completed]
+            if not ordered_pages:
+                raise ValueError(ALL_PAGES_COMPLETED)
         normalized = self.settings.resolve_translation(
             chapter_id=chapter_id,
             command=command,
@@ -461,7 +485,7 @@ class TranslationJobCommandService:
                 )
             )
         validate_translation_job_requirements(normalized, validation_step_kinds)
-        spec = JobSpec(
+        return JobSpec(
             kind=job_kind,
             book_id=str(chapter["book_id"]),
             chapter_id=chapter_id,
@@ -487,7 +511,6 @@ class TranslationJobCommandService:
                 else None
             ),
         )
-        return chapter, ordered_pages, normalized, spec
 
     def _text_style_snapshot(
         self,
@@ -698,15 +721,10 @@ def normalize_translation_command(config: Mapping[str, Any]) -> dict[str, Any]:
             f"unknown translation config fields: {', '.join(sorted(unknown))}"
         )
     mode = config.get("mode", "standard")
-    execution_mode = config.get("executionMode", "sequential")
     if not isinstance(mode, str):
         raise ValueError("mode must be a string")
-    if not isinstance(execution_mode, str):
-        raise ValueError("executionMode must be a string")
     if mode not in ALLOWED_MODES:
         raise ValueError(f"unsupported translation mode: {mode}")
-    if execution_mode not in ALLOWED_EXECUTION_MODES:
-        raise ValueError(f"unsupported execution mode: {execution_mode}")
     source_page_id = config.get("styleSourcePageId")
     source_revision = config.get("styleSourceDocumentRevision")
     if mode == "image" and (source_page_id is not None or source_revision is not None):
@@ -728,11 +746,16 @@ def normalize_translation_command(config: Mapping[str, Any]) -> dict[str, Any]:
     skip_completed = config.get("skipCompleted", False)
     if not isinstance(skip_completed, bool):
         raise ValueError("skipCompleted must be a boolean")
-    normalized = {
-        "mode": mode,
-        "executionMode": execution_mode,
-        "skipCompleted": skip_completed,
-    }
+    if skip_completed and mode not in {"standard", "hq", "image"}:
+        raise ValueError("skipCompleted is only supported for translation")
+    normalized = {"mode": mode, "skipCompleted": skip_completed}
+    if "executionMode" in config:
+        execution_mode = config["executionMode"]
+        if not isinstance(execution_mode, str):
+            raise ValueError("executionMode must be a string")
+        if execution_mode not in ALLOWED_EXECUTION_MODES:
+            raise ValueError(f"unsupported execution mode: {execution_mode}")
+        normalized["executionMode"] = execution_mode
     upscale = config.get("upscale2x", False)
     if not isinstance(upscale, bool) or (upscale and mode not in {"standard", "hq"}):
         raise ValueError("upscale2x must be a boolean and is only supported for translation")
@@ -749,6 +772,8 @@ def normalize_translation_command(config: Mapping[str, Any]) -> dict[str, Any]:
 
 
 def _batch_skip_reason(message: str) -> str:
+    if message == ALL_PAGES_COMPLETED:
+        return "already_completed"
     lowered = message.lower()
     if "chapter not found" in lowered:
         return "not_found"

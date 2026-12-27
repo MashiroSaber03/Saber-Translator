@@ -7256,7 +7256,7 @@ components:
         chapterId: {$ref: "#/components/schemas/Uuid"}
         reason:
           type: string
-          enum: [not_found, empty_chapter, active_job, missing_credentials, invalid_configuration]
+          enum: [not_found, empty_chapter, already_completed, active_job, missing_credentials, invalid_configuration]
         message: {type: string}
     TranslationBatchAccepted:
       type: object
@@ -7317,7 +7317,10 @@ components:
         executionMode:
           type: string
           enum: [sequential, parallel]
-        skipCompleted: {type: boolean}
+          description: If omitted, inherit the effective parallel setting for each chapter when the job is created.
+        skipCompleted:
+          type: boolean
+          description: For standard, HQ or image translation, omit pages with a ready translated image for the current document revision.
         upscale2x:
           type: boolean
           description: Upscale the clean background 2× with the saved upscaleModel before rendering standard or HQ translation frames.
@@ -7356,6 +7359,7 @@ components:
         executionMode:
           type: string
           enum: [sequential, parallel]
+          description: If omitted, inherit the chapter's effective parallel setting.
         pageIds:
           type: array
           minItems: 1

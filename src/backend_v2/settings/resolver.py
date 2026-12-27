@@ -87,6 +87,16 @@ def _effective_translation_settings(
     )
 
 
+def _translation_schedule(effective: Mapping[str, Any], execution_mode: str | None) -> dict[str, Any]:
+    parallel = effective["parallel"]
+    return {
+        "executionMode": execution_mode or ("parallel" if parallel["enabled"] else "sequential"),
+        "deepLearningConcurrency": parallel["deepLearningLockSize"],
+        "maxActiveStages": parallel["maxActiveStages"],
+        "stageConcurrency": parallel["stageConcurrency"],
+    }
+
+
 def _detector_section(effective: Mapping[str, Any]) -> dict[str, Any]:
     box_expand = dict(effective["boxExpand"])
     return {
@@ -349,10 +359,6 @@ class SettingsResolver:
                     }
                     for row in snapshot["providerSettings"]
                 }
-                effective_settings = selected["payload"]
-                command = {**command, "executionMode": (
-                    "parallel" if effective_settings["parallel"]["enabled"] else "sequential"
-                )}
             else:
                 app_row = _translation_app_row(connection)
                 raw_provider_rows = connection.execute(
@@ -447,7 +453,6 @@ class SettingsResolver:
 
         ocr = self._ocr_section(effective, provider_rows)
         precise_mask = dict(effective["preciseMask"])
-        parallel = dict(effective["parallel"])
         inpainting = {
             "mask_dilate_size": precise_mask["dilateSize"],
             "mask_box_expand_ratio": precise_mask["boxExpandRatio"],
@@ -461,10 +466,8 @@ class SettingsResolver:
         }
         return {
             "mode": mode,
-            "executionMode": command["executionMode"],
-            "deepLearningConcurrency": parallel["deepLearningLockSize"],
-            "maxActiveStages": parallel["maxActiveStages"],
-            "stageConcurrency": parallel["stageConcurrency"],
+            # Browser sessions keep the schedule frozen when the session was created.
+            **_translation_schedule(effective, None if browser_book is not None else command.get("executionMode")),
             "targetLanguage": effective["targetLanguage"],
             "detector": detector,
             "ocr": ocr,
@@ -540,7 +543,7 @@ class SettingsResolver:
         )
         return {
             "mode": command["mode"],
-            "executionMode": command["executionMode"],
+            **_translation_schedule(effective, command.get("executionMode")),
             "skipCompleted": command["skipCompleted"],
             "imageTranslation": {
                 "provider": provider,
@@ -583,17 +586,7 @@ class SettingsResolver:
             ).mappings().one_or_none()
         if row is None:
             raise ValueError("page or translation settings not found")
-        global_settings = compose_editable_settings(
-            "translation",
-            json.loads(row["payload_json"]),
-        )
-        chapter_memory = json.loads(row["settings_memory_json"])
-        if not isinstance(chapter_memory, Mapping):
-            raise ValueError("chapter settings memory must be an object")
-        effective = validate_setting_payload(
-            "translation",
-            _deep_merge(global_settings, chapter_memory),
-        )
+        effective = _effective_translation_settings(row, row)
         return {
             "disableResize": effective["lamaDisableResize"],
             "regionalInpainting": effective["lamaRegionalInpainting"],

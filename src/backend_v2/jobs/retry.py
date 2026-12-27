@@ -643,7 +643,6 @@ class JobRetryService:
         source_id = str(source["id"])
         config = _json_object(source.get("config_json"))
         mode = _required_text(config, "mode")
-        execution_mode = _required_text(config, "executionMode")
         style_source: dict[str, object] = {}
         frozen_style = config.get("textStyleSnapshot")
         if frozen_style is not None:
@@ -687,7 +686,6 @@ class JobRetryService:
             chapter_id=str(chapter_id),
             config={
                 "mode": mode,
-                "executionMode": execution_mode,
                 "upscale2x": config.get("upscale2x", False),
                 "skipCompleted": False,
                 **style_source,
