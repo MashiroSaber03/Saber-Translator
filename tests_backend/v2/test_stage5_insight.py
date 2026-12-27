@@ -5183,6 +5183,7 @@ def test_continuation_finds_and_freezes_character_references(insight_platform, m
     assert algorithms.image_reference_paths[0][-1] == storage.resolve_relative_path(second_image.relative_path)
     assert algorithms.image_reference_paths[1][-1] == storage.resolve_relative_path(reference.relative_path)
     assert "中野三玖的造型「雨衣」" in algorithms.image_prompts[0]
+    assert "分镜名：三玖" in algorithms.image_prompts[0]
     assert "把雨伞放在前景" in algorithms.image_prompts[0]
     assert "错认发型" not in algorithms.image_prompts[0]
     assert "过时服装" not in algorithms.image_prompts[0]
@@ -6428,6 +6429,7 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     assert first["castReferences"][0]["activeFormId"] != second["castReferences"][0]["activeFormId"]
     assert second["castReferences"][0]["activeFormId"] == third["castReferences"][0]["activeFormId"]
     assert "黄色雨衣" in algorithms.image_prompts[2]
+    assert "分镜名：三玖" in algorithms.image_prompts[2]
     assert "最后一张是同一场景已采用的画面" in algorithms.image_prompts[2]
     storage = AssetStorageService(platform["data_root"], engine)
     scene_anchor = storage.get_record(second["imageVersions"][0]["assetId"])
@@ -6977,6 +6979,67 @@ def test_continuation_review_rejects_unusable_model_responses():
             _validate_review({"pages": [{"page_number": 1, "issues": [{**expected, "panel": panel}]}]}, 3)
     with pytest.raises(ValueError, match="分镜格号"):
         _validate_review({"pages": [{"page_number": 1, "issues": [expected]}]}, 0)
+
+
+def test_continuation_draw_resolves_outfits_and_visible_speakers_across_aliases(storyboard_platform):
+    from src.backend_v2.insight.continuation import _image_targets
+
+    engine = storyboard_platform["engine"]
+    book_id = str(storyboard_platform["book"]["id"])
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book_id, "scope": "full"}, idempotency_key="outfit-analysis",
+    )
+    assert _run_job(storyboard_platform, FakeInsightAlgorithms()) == "completed"
+    repository = ContinuationRepository(engine)
+    project = repository.sync_latest(book_id=book_id, idempotency_key="outfit-project")
+    pid = project["projectId"]
+    repository.create_character(
+        project_id=pid, name="顾东", aliases=["小顾"], enabled=True, payload={}, idempotency_key="outfit-cast",
+    )
+    script = repository.update_script(
+        project_id=pid, base_revision=0, content="演员换装", idempotency_key="outfit-script",
+    )
+    changes = [{"小顾": "西装"}, {"顾东": "衬衫"}, {"小顾": "风衣"}, {}]
+    panel = {
+        "action": "小顾候场",
+        "figures": [{"character": "小顾", "box": [200, 220, 620, 900]}],
+        "dialogue": [
+            {"speaker": "顾东", "text": "到我了？", "direction": "vertical", "box": [720, 100, 880, 430]},
+            {"speaker": "顾东（心声）", "text": "好紧张", "direction": "vertical", "box": [60, 100, 180, 390]},
+        ],
+    }
+    repository.create_storyboards(
+        project_id=pid, base_revision=project["revision"], script_revision=script["revision"],
+        pages=[{"ordinal": i, "storyText": "候场", "continuityText": "", "characters": ["小顾"],
+                "panels": [panel], "outfitChanges": outfit}
+               for i, outfit in enumerate(changes, 1)], idempotency_key="outfit-boards",
+    )
+    with engine.connect() as connection:
+        config = {"bookId": book_id, "projectConfig": {**project["config"], "editableDialogue": True},
+                  "imageEdit": {"provider": "test"}}
+        target, = _image_targets(connection, pid, config, selected=[4])
+    assert "风衣" in target["prompt"] and "衬衫" not in target["prompt"]
+    assert "1.1 给「小顾」" in target["prompt"]
+    assert "1.2 在 [60, 100, 180, 390] 留一个竖排的无尾空白框" in target["prompt"]
+    assert target["payload"]["panels"][0]["dialogue"][0]["speaker"] == "顾东"
+
+
+def test_continuation_draw_positions_follow_actual_frames_and_their_guide_labels():
+    from src.backend_v2.insight.continuation import _continuation_image_prompt
+
+    panels = [
+        {"frame": frame, "action": action, "dialogue": [], "figures": []}
+        for frame, action in [
+            ([570, 10, 990, 480], "推门"), ([10, 10, 540, 480], "回头"), ([10, 500, 990, 980], "定格"),
+        ]
+    ]
+    page = {"panels": panels, "characters": [], "dialogueText": ""}
+    prompt = _continuation_image_prompt(page, {}, with_guide=True)
+    assert "P1（上右）：推门" in prompt and "P2（上左）：回头" in prompt and "P3（下）：定格" in prompt
+    panels[0], panels[1] = panels[1], panels[0]
+    page["readingOrder"] = "ltr"
+    assert "P1（上左）：回头" in _continuation_image_prompt(page, {}, with_guide=True)
+    assert "P1" not in _continuation_image_prompt(page, {})
 
 
 def test_continuation_reaudits_legacy_images_on_the_canonical_plan():

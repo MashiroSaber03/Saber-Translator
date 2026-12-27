@@ -744,17 +744,18 @@ class ContinuationRepository:
             ).join(continuation_projects, continuation_projects.c.id == continuation_pages.c.project_id)
               .where(continuation_pages.c.id == page_id)).one()
             self._require_project(connection, project_id)
-            row, _, scene_start, _ = next(
-                entry for entry in _scene_pages(_continuation_page_rows(connection, project_id))
+            characters, forms = _character_reference_catalog(connection, project_id)
+            row, page_payload, scene_start, names = next(
+                entry for entry in _scene_pages(_continuation_page_rows(connection, project_id), characters, forms)
                 if entry[0]["id"] == page_id
             )
             versions = connection.execute(select(continuation_image_versions).where(
                 continuation_image_versions.c.continuation_page_id == page_id,
             ).order_by(continuation_image_versions.c.version.desc())).mappings().all()
-            characters, forms = _character_reference_catalog(connection, project_id)
             unplaced = unplaced_dialogue_paths(connection, chapter_id)
             response = _page_dto(
-                row, characters=characters, forms=forms, image_versions=versions, scene_start=scene_start,
+                row, page_payload, image_versions=versions,
+                cast=_page_cast(page_payload, characters, forms, names, scene_start),
                 lettering_pending=typesetting_page_path(row["ordinal"]) in unplaced,
             )
             _record_idempotency(
@@ -1941,19 +1942,16 @@ class ContinuationRepository:
                 raise ValueError(
                     "analysisInputFingerprint must be SHA-256"
                 )
-            scene_starts = {item["id"]: start for item, _, start, _ in _scene_pages(pages_rows)}
             chapter = typesetting_chapter(connection, project_payload.get("typesettingChapterId"))
             unplaced = unplaced_dialogue_paths(connection, chapter["id"]) if chapter else set()
             page_items = [
                 _page_dto(
-                    page,
+                    page, payload,
                     image_versions=versions_by_page.get(str(page["id"]), ()),
-                    characters=characters,
-                    forms=forms,
-                    scene_start=scene_starts[page["id"]],
+                    cast=_page_cast(payload, characters, forms, names, scene_start),
                     lettering_pending=typesetting_page_path(page["ordinal"]) in unplaced,
                 )
-                for page in pages_rows
+                for page, payload, scene_start, names in _scene_pages(pages_rows, characters, forms)
             ]
             character_items = [
                 _character_dto(character)
@@ -3632,8 +3630,8 @@ class ContinuationWorkerService:
                             reference_asset_ids = [*reference_asset_ids, anchor[role]["id"]]
                             reference_paths.append(self.storage.resolve_relative_path(str(anchor[role]["relative_path"])))
                             prompt += (
-                                "\n\n最后一张是同一场景已采用的画面。保持场景布置、道具以及同一配角的脸和服装，"
-                                "按本页分镜推进动作与构图。主要角色的造型继续以本页选定的造型参考为准。"
+                                "\n\n最后一张是同一场景已采用的画面，参考空间关系和道具外形。"
+                                "人物、物品的位置及状态按本页分镜推进，画风以原稿为准。"
                             )
                     base_prompt = prompt
                     if "repairOf" in target:
@@ -4278,6 +4276,7 @@ def _mapping(value: object) -> dict[str, Any]:
 def _continuation_image_prompt(
     payload: Mapping[str, Any], references: Mapping[str, Sequence[str]],
     *, editable: bool = False, outfits: Mapping[str, str] | None = None, with_guide: bool = False,
+    cast_names: Mapping[str, str] | None = None,
 ) -> str:
     panels = payload.get("panels")
     dialogue = payload["dialogueText"].strip()
@@ -4293,7 +4292,10 @@ def _continuation_image_prompt(
             )
         sections = [
             ("场景", payload.get("scene", "")),
-            ("逐格分镜", describe_panels(panels, editable=editable, first_side=first_side, next_side=next_side)),
+            ("逐格分镜", describe_panels(
+                panels, editable=editable, first_side=first_side, next_side=next_side,
+                with_guide=with_guide, cast_names=cast_names or {},
+            )),
             ("出场角色", characters),
         ]
     else:
@@ -4323,19 +4325,17 @@ def _continuation_image_prompt(
         )
         lines.append(
             f"参考图用途（按输入顺序）：{purpose}。"
-            "用对应造型图辨认角色的发型、发饰、服装和用色。"
-            "画风参考用于笔触、色调与场景，避免照抄对白、分格和人物。"
+            "画风参考不照搬对白、分格和人物。"
         )
     if outfits:
         lines.append(
-            "服装以上述角色对应的以下设定为准，参考裁片未覆盖的服装细节也按设定绘制。"
-            "角色身份、脸、发型及发饰继续以该角色的参考为准。服装设定：" + _json(outfits)
+            "本页服装设定：" + _json(outfits) + "。这些人物用造型图辨认五官、发型及发饰，衣着以本页设定为准。"
         )
     if editable:
         lines.append(
             "整页不生成对白文字。按下列坐标留干净空白气泡，文字由排版编辑器添加。"
             "坐标是相对整页左上到右下 0–1000 的气泡内部，画面无需显示坐标。"
-            "有说话人的气泡尾巴指向该角色。"
+            "有尾气泡只指向本格可见的发言人，无尾框保持封闭。"
         )
         if not panels:
             lines.append(_json([line["box"] for line in payload["lettering"]]))
@@ -4356,16 +4356,29 @@ def _continuation_page_rows(connection: Connection, project_id: str) -> list[Map
     ).order_by(continuation_pages.c.ordinal)).mappings().all()
 
 
-def _scene_pages(rows):
-    """Yield page, payload and the start of its current scene or costume change."""
-    scene, start, changes = "", 1, {}
+def _scene_pages(rows, characters, forms):
+    """Resolve the same identities for the cast, clothing and dialogue on each page."""
+    aliases = {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]}
+    scene, start = "", 1
     for row in rows:
-        payload = _validated_page_payload(_mapping(_load(row["payload_json"])))
+        try:
+            payload = _validated_page_payload(_required_mapping_json(row["payload_json"], "continuation page"))
+        except (TypeError, ValueError) as exc:
+            raise InsightConflict("continuation page data is invalid; clear the project") from exc
         label = payload.get("scene", scene)
         if label != scene or payload.get("outfitChanges"):
             scene, start = label, int(row["ordinal"])
-        changes = {**changes, **payload.get("outfitChanges", {})}
-        yield row, payload, start, changes
+        requested = set(payload["characters"])
+        requested.update(payload.get("outfitChanges", {}))
+        for panel in payload.get("panels", ()):
+            requested.update(figure["character"] for figure in panel.get("figures", ()))
+            requested.update(line["speaker"] for line in panel["dialogue"] if line["speaker"])
+        yield row, payload, start, match_cast_names(list(requested), aliases, with_reference=forms)
+
+
+def _outfit_changes(payload, names):
+    changes = payload.get("outfitChanges", {})
+    return {names.get(name.casefold(), name): outfit for name, outfit in changes.items()}
 
 
 def _project_reference_catalog(connection, project_id):
@@ -4412,17 +4425,15 @@ def _reference_scenes(connection, project_id, config):
         for row in rows
     ]
     characters, forms = _character_reference_catalog(connection, project_id)
-    aliases = {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]}
     scenes = {}
-    for _, payload, start, _ in _scene_pages(rows):
+    for _, payload, start, names in _scene_pages(rows, characters, forms):
         group = scenes.setdefault(start, {"cast": {}, "stories": [], "outfits": {}})
         if payload["storyText"] and len(group["stories"]) < 3:
             group["stories"].append(payload["storyText"])
-        changes = match_cast_names(list(payload.get("outfitChanges", {})), aliases)
-        for name, description in payload.get("outfitChanges", {}).items():
-            if canonical := changes.get(name.casefold()):
-                group["outfits"][canonical] = description
-        for role in _page_cast(payload, characters, forms, scene_start=start):
+        for name, outfit in _outfit_changes(payload, names).items():
+            if name in names.values():
+                group["outfits"][name] = outfit
+        for _, role in _page_cast(payload, characters, forms, names, start):
             name = role["name"]
             outfit = group["outfits"].get(name)
             already_matched = any(form.get("sceneStart") == start and form.get("sceneOutfit") == outfit
@@ -4497,10 +4508,12 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
         style = _style_reference_ids(connection, project_id, config)
     image_size = _reference_image_size(connection, style)
     characters, forms = _character_reference_catalog(connection, project_id)
-    aliases = {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]}
     continuation_asset = config.get("previousEpisode", {}).get("assetId")
     targets = []
-    for row, payload, scene_start, outfits in _scene_pages(rows):
+    outfits = {}
+    for row, payload, scene_start, names in _scene_pages(rows, characters, forms):
+        # Resolve aliases before carrying changes forward, including pages outside this batch.
+        outfits.update(_outfit_changes(payload, names))
         ordinal = int(row["ordinal"])
         if wanted is not None and ordinal not in wanted:
             continue
@@ -4518,30 +4531,27 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
             else:
                 purpose = f"固定道具「{ref['name']}」，只在本页分镜要求出现时使用"
             references.setdefault(ref["assetId"], []).append(purpose)
-        cast = _page_cast(payload, characters, forms, scene_start=scene_start)
         page_outfits = {}
-        for role in cast:
+        for requested, role in _page_cast(payload, characters, forms, names, scene_start):
             chosen = next((form for form in forms.get(role["name"].casefold(), ())
                            if form["formId"] == role["activeFormId"]), None)
             if chosen:
-                references.setdefault(chosen["assetId"], []).append(f"{role['name']}的造型「{chosen['name']}」")
-                if known_outfit := chosen.get("sceneOutfit"):
-                    page_outfits[role["name"]] = known_outfit
+                label = f"{role['name']}的造型「{chosen['name']}」"
+                if requested != role["name"]:
+                    label += f"（分镜名：{requested}）"
+                references.setdefault(chosen["assetId"], []).append(label)
+            outfit = outfits.get(role["name"]) or (chosen and chosen.get("sceneOutfit"))
+            if outfit:
+                page_outfits[role["name"] if chosen else requested] = outfit
         editable = (lettering_by_page or {}).get(ordinal, config["projectConfig"].get("editableDialogue", False))
         editable = editable and "lettering" in payload
-        outfit_names = match_cast_names(list(outfits), aliases)
-        present = {role["name"] for role in cast}
-        page_outfits.update({
-            outfit_names.get(name.casefold(), name): outfit for name, outfit in outfits.items()
-            if outfit_names.get(name.casefold(), name) in present
-        })
         with_guide = composition_guide and bool(payload.get("panels")) and bool(config.get("imageEdit", {}).get("provider"))
         if with_guide:
             payload["panels"] = composition_panels(
                 payload["panels"], reading_order=payload["readingOrder"], characters=payload["characters"],
             )
         prompt = _continuation_image_prompt(
-            payload, references, editable=editable, outfits=page_outfits, with_guide=with_guide,
+            payload, references, editable=editable, outfits=page_outfits, with_guide=with_guide, cast_names=names,
         )
         if not prompt:
             raise InsightConflict(f"第 {ordinal} 页需要分镜或绘制说明")
@@ -4555,6 +4565,8 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
             **({"sceneAnchorPageId": scene_anchor_page_id} if scene_anchor_page_id else {}),
             **({"lettering": payload["lettering"]} if editable else {}),
         })
+        if wanted is not None and len(targets) == len(wanted):
+            break
     if not targets:
         raise InsightConflict("continuation has no pages to illustrate")
     return targets
@@ -5108,24 +5120,12 @@ def _snapshot_inputs(snapshot: AnalysisInputSnapshot) -> list[dict[str, Any]]:
 
 def _page_dto(
     row: Mapping[str, Any],
+    payload: dict[str, Any],
     *,
-    characters: Mapping[str, Mapping[str, Any]],
-    forms: Mapping[str, Sequence[dict[str, Any]]],
+    cast: Sequence[tuple[str, dict[str, Any]]],
     image_versions: Sequence[Mapping[str, Any]] = (),
-    scene_start: int | None = None,
     lettering_pending: bool = False,
 ) -> dict[str, Any]:
-    try:
-        payload = _validated_page_payload(
-            _required_mapping_json(
-                row["payload_json"],
-                "continuation page",
-            )
-        )
-    except (json.JSONDecodeError, TypeError, ValueError) as exc:
-        raise InsightConflict(
-            "continuation page data is invalid; clear the project"
-        ) from exc
     if "panels" in payload:
         payload["panels"] = composition_panels(
             payload["panels"], reading_order=payload["readingOrder"], characters=payload["characters"],
@@ -5137,7 +5137,7 @@ def _page_dto(
         "ordinal": int(row["ordinal"]),
         "revision": int(row["revision"]),
         "payload": payload,
-        "castReferences": _page_cast(payload, characters, forms, scene_start=scene_start),
+        "castReferences": [role for _, role in cast],
         "reviewRedrawsRemaining": max(0, remaining),
         **({"letteringPending": True} if lettering_pending and any(
             version["is_active"] and version["dialogue_layout_json"] is not None for version in image_versions
@@ -5220,27 +5220,20 @@ def _page_cast(
     payload: Mapping[str, Any],
     characters: Mapping[str, Mapping[str, Any]],
     forms: Mapping[str, Sequence[dict[str, Any]]],
-    *, scene_start: int | None = None,
-) -> list[dict[str, Any]]:
-    cast = match_cast_names(
-        payload["characters"],
-        {name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]},
-        with_reference=forms,
-    )
-    changes = payload.get("outfitChanges", {})
-    outfit_names = match_cast_names(list(changes), {
-        name: _load(row["aliases_json"]) for name, row in characters.items() if row["enabled"]
-    })
-    outfits = {outfit_names.get(name.casefold(), name): value for name, value in changes.items()}
+    names: Mapping[str, str],
+    scene_start: int,
+) -> list[tuple[str, dict[str, Any]]]:
+    """Keep the storyboard name next to the resolved profile used to select a reference."""
+    outfits = _outfit_changes(payload, names)
     selected = payload.get("characterFormIds", {})
     roles = {}
     for requested in payload["characters"]:
-        canonical = cast.get(requested.casefold())
+        canonical = names.get(requested.casefold())
         character_id = characters[canonical]["id"] if canonical else None
         name = canonical or requested
         choices = list(forms.get(name.casefold(), ())) if canonical else []
         eligible = [form for form in choices
-                    if "sceneStart" not in form or scene_start is not None and form["sceneStart"] <= scene_start]
+                    if "sceneStart" not in form or form["sceneStart"] <= scene_start]
         default = max(eligible, key=lambda form: (form.get("sceneStart", 0), form.get("preferred", False)), default=None)
         active = next(
             (form for form in choices if form["formId"] == selected.get(character_id)),
@@ -5249,7 +5242,7 @@ def _page_cast(
         needs_outfit = name in outfits and not any(
             form.get("sceneStart") == scene_start and form.get("sceneOutfit") == outfits[name] for form in choices
         )
-        roles.setdefault(character_id or requested.casefold(), {
+        roles.setdefault(character_id or requested.casefold(), (requested, {
             "characterId": character_id,
             "name": name,
             "activeFormId": active["formId"] if active else None,
@@ -5259,7 +5252,7 @@ def _page_cast(
                  if key not in ("preferred", "sceneStart", "sceneOutfit", "sourcePage")}
                 for form in choices
             ],
-        })
+        }))
     return list(roles.values())
 
 

@@ -69,20 +69,49 @@ def dialogue_text(lines: Sequence[Mapping[str, Any]]) -> str:
     return "\n".join(f"{line['speaker']}：{line['text']}" if line["speaker"] else line["text"] for line in lines)
 
 
+def _panel_position(panels: Sequence[Mapping[str, Any]], frame: Sequence[int]) -> str:
+    """Locate a frame relative to its neighbours, independent of reading order."""
+    def axis(start: int, before: str, after: str) -> str:
+        lower = any(p["frame"][start + 2] <= frame[start] for p in panels)
+        higher = any(p["frame"][start] >= frame[start + 2] for p in panels)
+        if lower and higher:
+            return "中"
+        return after if lower else before if higher else ""
+
+    row, column = axis(1, "上", "下"), axis(0, "左", "右")
+    return row if row == column else row + column
+
+
 def describe_panels(
     panels: Sequence[Mapping[str, Any]], *, editable: bool, first_side: str, next_side: str,
+    with_guide: bool, cast_names: Mapping[str, str],
 ) -> str:
+    def identity(name: str) -> str:
+        key = name.casefold()
+        return cast_names.get(key, key)
+
     result = []
     for ordinal, panel in enumerate(panels, 1):
-        result.append(f"第 {ordinal} 格：{panel['action']}")
+        label = f"第 {ordinal} 格"
+        if with_guide:
+            position = _panel_position(panels, panel["frame"])
+            label = f"P{ordinal}" + (f"（{position}）" if position else "")
+        result.append(f"{label}：{panel['action']}")
         dialogue = panel["dialogue"]
         if not dialogue:
             result.append("本格无对白。")
+        visible = {identity(f["character"]): f["character"] for f in panel["figures"]} if with_guide and editable else {}
         for index, line in enumerate(dialogue, 1):
             direction = "竖排" if line["direction"] == "vertical" else "横排"
             speaker = line["speaker"] or "旁白或音效"
             if editable:
-                result.append(f"给「{speaker}」在 {line['box']} 留一个{direction}的空白气泡。")
+                number = f"{ordinal}.{index} " if with_guide else ""
+                if with_guide:
+                    speaker = visible.get(identity(line["speaker"]))
+                if not speaker:
+                    result.append(f"{number}在 {line['box']} 留一个{direction}的无尾空白框。")
+                else:
+                    result.append(f"{number}给「{speaker}」在 {line['box']} 留一个{direction}的空白气泡。")
             else:
                 text = f"「{speaker}」的{direction}文字，逐字写一次：「{line['text']}」"
                 if len(dialogue) > 1:
