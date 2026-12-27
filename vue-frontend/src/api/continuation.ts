@@ -684,5 +684,5 @@ export async function activatePageImageVersion(
   if (!page?.imageVersions.some(item => item.version === version)) {
     throw new Error('未找到要采用的图片版本')
   }
-  await activateV2ContinuationImage(page.continuationPageId, version)
+  await activateV2ContinuationImage(page.continuationPageId, version, page.revision)
 }

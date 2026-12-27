@@ -155,6 +155,16 @@ describe('continuation v2 api facade', () => {
     vi.restoreAllMocks()
   })
 
+  it('adopts the candidate against the page revision that was reviewed', async () => {
+    const { activatePageImageVersion, prepareContinuation } = await import('@/api/continuation')
+    const { saved_data } = await prepareContinuation(project.bookId)
+    await activatePageImageVersion(saved_data.project!, 1, 1)
+    expect(postMock).toHaveBeenCalledWith(
+      '/api/v2/insight/continuation/pages/continuation-page-1/image-versions/1/activate',
+      { baseRevision: 4 }, expect.anything()
+    )
+  })
+
   it('hydrates the existing workflow shape from backend-owned v2 state', async () => {
     const { getCharacters, prepareContinuation } = await import('@/api/continuation')
 

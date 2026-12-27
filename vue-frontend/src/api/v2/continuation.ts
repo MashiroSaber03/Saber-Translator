@@ -216,10 +216,11 @@ export function updateV2ContinuationPage(
 export function activateV2ContinuationImage(
   pageId: string,
   version: number,
+  baseRevision: number,
 ): Promise<V2ContinuationImageActivation> {
   return apiClient.post(
     `${ROOT}/continuation/pages/${encodeURIComponent(pageId)}/image-versions/${version}/activate`,
-    {},
+    { baseRevision },
     { headers: { 'Idempotency-Key': newIdempotencyKey() } },
   )
 }
