@@ -25,9 +25,11 @@ from src.backend_v2.serialization import canonical_json as _json
 from src.backend_v2.insight.continuation_artwork import (
     artwork_box, enclosing_panel_box, lettering_lines, omit_panel_from_reference, paste_redraw, redraw_input,
 )
-from src.backend_v2.insight.continuation_composition import DEFAULT_GUIDE_SIZE, composition_panels, figure_labels, guide_png
+from src.backend_v2.insight.continuation_composition import DEFAULT_GUIDE_SIZE, composition_panels
+from src.shared.continuation_guide import figure_labels, guide_png
 from src.backend_v2.insight.continuation_delivery import (
-    adopted_pages, continuation_export_images, open_typesetting_chapter, typesetting_page_path, unplaced_dialogue_paths,
+    adopted_pages, continuation_export_images, open_typesetting_chapter, typesetting_chapter, typesetting_page_path,
+    unplaced_dialogue_paths,
 )
 from src.backend_v2.insight.continuation_production import describe_panels, dialogue_text, page_panels, scene_references
 from src.backend_v2.insight.continuation_references import (
@@ -733,6 +735,7 @@ class ContinuationRepository:
         idempotency_key: str,
         continuation_page_id: str,
         version: int,
+        base_revision: int | None = None,
     ) -> dict[str, Any]:
         version = _positive_integer(version, "version")
         now = utcnow()
@@ -745,13 +748,13 @@ class ContinuationRepository:
                 connection,
                 scope=scope,
                 key=idempotency_key,
-                payload={},
+                payload={"baseRevision": base_revision} if base_revision is not None else {},
                 now=now,
             )
             if replay is not None:
                 return replay
             target = connection.execute(
-                select(continuation_image_versions, continuation_pages.c.project_id)
+                select(continuation_image_versions, continuation_pages.c.project_id, continuation_pages.c.revision)
                 .join(continuation_pages, continuation_pages.c.id == continuation_image_versions.c.continuation_page_id)
                 .where(
                     continuation_image_versions.c.continuation_page_id
@@ -762,6 +765,8 @@ class ContinuationRepository:
             if target is None:
                 raise InsightNotFound("continuation image version not found")
             self._require_project(connection, target["project_id"])
+            if base_revision is not None and target["revision"] != base_revision:
+                raise InsightConflict("续写页面已更新，请重新核对画面后再采用")
             if not target["is_active"]:
                 _activate_image_version(connection, continuation_page_id, target["id"], now)
             response = {
@@ -1493,6 +1498,25 @@ class ContinuationRepository:
             raise InsightNotFound("continuation project not found")
         return row
 
+    def story_source(self, *, project_id: str) -> dict[str, Any]:
+        """Read the same analysis edition, cutoff and adopted ending as the script job."""
+        with self.engine.connect() as connection:
+            project = self._require_project(connection, project_id)
+            book_id = project["book_id"]
+            originals = original_source_pages(connection, book_id)
+        snapshot = self._project_snapshot_or_none(book_id=book_id, project=project)
+        if snapshot is None:
+            raise InsightConflict("续写工程引用的原作分析已不可用，请核对分析版本")
+        payload = _required_mapping_json(project["payload_json"], "continuation project")
+        source_page = payload.get("sourcePage")
+        context = _story_context(self.derived, snapshot, source_page, originals)
+        return {
+            "projectId": project_id, "revision": project["revision"],
+            "bookId": book_id, "content": context["content"], "tokenCount": context["tokenCount"],
+            "pages": originals[:source_page or context["pageCount"]],
+            **({"previousEpisode": payload["previousEpisode"]} if "previousEpisode" in payload else {}),
+        }
+
     def start_next_episode(
         self, *, book_id: str, base_revision: int, idempotency_key: str, expected_project_id: str | None = None,
     ) -> dict[str, Any]:
@@ -1877,7 +1901,8 @@ class ContinuationRepository:
                     "analysisInputFingerprint must be SHA-256"
                 )
             scene_starts = {item["id"]: start for item, _, start, _ in _scene_pages(pages_rows)}
-            unplaced = unplaced_dialogue_paths(connection, project_payload.get("typesettingChapterId"))
+            chapter = typesetting_chapter(connection, project_payload.get("typesettingChapterId"))
+            unplaced = unplaced_dialogue_paths(connection, chapter["id"]) if chapter else set()
             page_items = [
                 _page_dto(
                     page,
@@ -1910,6 +1935,8 @@ class ContinuationRepository:
             "revision": int(row["revision"]),
             "config": public_config,
             "imageSize": _reference_image_size(connection, style) or DEFAULT_GUIDE_SIZE,
+            "styleAssetIds": style,
+            **({"typesettingChapterId": chapter["id"]} if chapter else {}),
             "scriptAlternatives": project_payload.get("scriptAlternatives", []),
             "script": (
                 {
@@ -4134,22 +4161,14 @@ class ContinuationWorkerService:
         ):
             raise JobConflict("continuation analysis snapshot changed")
         source_page = project_config.get("sourcePage")
-        through = None
+        originals = []
         if source_page is not None:
             with self.engine.connect() as connection:
                 originals = original_source_pages(connection, book_id)
-            if source_page > len(originals):
-                raise InsightConflict("找不到选定的原作承接页")
-            page_id = originals[source_page - 1]["pageId"]
-            through = next((p["pageNumber"] for p in snapshot.pages if p["pageId"] == page_id), None)
-            if through is None:
-                raise InsightConflict("选定的原作承接页尚未完成分析")
-            if through == snapshot.pages[-1]["pageNumber"]:
-                through = None
         return {
             "direction": project_config["direction"],
             "pageCount": project_config["pageCount"],
-            "bookContext": self.derived.book_context(snapshot, through_page=through)["content"],
+            "bookContext": _story_context(self.derived, snapshot, source_page, originals)["content"],
             **({"sourcePage": source_page} if source_page is not None else {}),
             **({"previousEpisode": config["previousEpisode"]} if "previousEpisode" in config else {}),
             **({"场景和道具": [
@@ -4184,6 +4203,20 @@ def _script_for_page(script: str, ordinal: int) -> str:
     end = headings[index + 1].start() if index + 1 < len(headings) else len(script)
     return "\n\n".join(part for part in (script[:headings[0].start()].strip(),
                                          script[headings[index].start():end].strip()) if part)
+
+
+def _story_context(derived, snapshot, source_page, originals):
+    through = None
+    if source_page is not None:
+        if source_page > len(originals):
+            raise InsightConflict("找不到选定的原作承接页")
+        page_id = originals[source_page - 1]["pageId"]
+        through = next((p["pageNumber"] for p in snapshot.pages if p["pageId"] == page_id), None)
+        if through is None:
+            raise InsightConflict("选定的原作承接页尚未完成分析")
+        if through == snapshot.pages[-1]["pageNumber"]:
+            through = None
+    return derived.book_context(snapshot, through_page=through)
 
 
 def _missing_prerequisites(
@@ -4328,6 +4361,13 @@ def _style_reference_ids(connection, project_id, config) -> list[str]:
     return list(dict.fromkeys([*selected, *(page["assetId"] for page in reversed(originals))]))[:count]
 
 
+def _reference_descriptions(characters, cast):
+    return {
+        name: description for name in cast
+        if (description := _load(characters[name]["payload_json"]).get("description"))
+    }
+
+
 def _reference_scenes(connection, project_id, config):
     rows = _continuation_page_rows(connection, project_id)
     snapshots = [
@@ -4385,8 +4425,11 @@ def _reference_scenes(connection, project_id, config):
         if sources:
             groups.append({
                 "start": start, "cast": group["cast"], "sources": sources,
-                "scene": {"direction": config["projectConfig"]["direction"],
-                          "story": group["stories"], "outfits": group["outfits"]},
+                "scene": {
+                    "direction": config["projectConfig"]["direction"],
+                    "story": group["stories"], "outfits": group["outfits"],
+                    "characterDescriptions": _reference_descriptions(characters, group["cast"]),
+                },
             })
     return groups, snapshots
 

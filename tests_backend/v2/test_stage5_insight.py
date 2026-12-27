@@ -4336,6 +4336,9 @@ def test_continuation_script_and_page_loops_are_worker_owned(
     assert "第 1 页摘要" in algorithms.script_contexts[0]["bookContext"]
     assert "第 2 页摘要" in algorithms.script_contexts[0]["bookContext"]
     assert "artifacts" not in algorithms.script_contexts[0]
+    source = repository.story_source(project_id=project["projectId"])
+    assert source["content"] == algorithms.script_contexts[0]["bookContext"]
+    assert [p["pageId"] for p in source["pages"]] == list(platform["page_ids"])
 
     script_before_race = repository.bootstrap(
         book_id=str(platform["book"]["id"])
@@ -4681,6 +4684,7 @@ def test_continuation_typesetting_updates_adopted_art_and_preserves_native_text(
     assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
     repository = ContinuationRepository(engine)
     project = repository.sync_latest(book_id=book_id, idempotency_key="typesetting-sync")
+    assert "typesettingChapterId" not in project
     assert client.post(url, json={}).status_code == 409
 
     def adopt_art(ordinal: int, *, dialogue: list[dict] | None = None) -> str:
@@ -4717,6 +4721,7 @@ def test_continuation_typesetting_updates_adopted_art_and_preserves_native_text(
     chapter = response.get_json()
     assert chapter["pagesAdded"] == 1
     assert chapter["bookId"] != book_id
+    assert repository.bootstrap(book_id=book_id)["project"]["typesettingChapterId"] == chapter["chapterId"]
     content = ContentRepository(engine)
     imported = content.list_pages(chapter_id=chapter["chapterId"])["items"]
     page_id = imported[0]["id"]
@@ -4896,6 +4901,26 @@ def test_continuation_freezes_a_composed_page_analysis_snapshot(
     assert "artifacts" not in algorithms.script_contexts[0]
 
 
+def test_continuation_book_can_select_an_existing_image_card_without_changing_global(insight_platform):
+    from src.backend_v2.storage.platform_repositories import BookSettingMutation
+    from tests_backend.v2.online_model_fixture import add_model_card
+
+    engine = insight_platform["engine"]
+    book_id = str(insight_platform["book"]["id"])
+    settings = SettingsRepository(engine)
+    edit_id = add_model_card(settings, "openai", "drawing-card", "imageToImage", api_key="fixture-edit")
+    app, = settings.load(domains=("insight",))["settings"]
+    selection = {"provider": "openai", "onlineModelId": edit_id}
+    profile = {**app["payload"], "imageEdit": selection}
+    settings.save_transaction(book_settings_edits=(BookSettingMutation(book_id, "insight", profile, 0),))
+    saved = settings.load(domains=("insight",), book_id=book_id)
+    assert saved["settings"] == [app]
+    assert saved["bookSettings"][0]["payload"]["imageEdit"] == selection
+    resolved = SettingsResolver(engine).resolve_insight(book_id=book_id, scope="full")
+    assert resolved["imageEdit"]["model_name"] == "drawing-card"
+    assert resolved["imageEdit"]["credentialVersionId"]
+
+
 def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> None:
     platform = insight_platform
     engine = platform["engine"]
@@ -5043,6 +5068,18 @@ def test_continuation_image_jobs_use_their_own_model_cards(insight_platform) -> 
         server.server_close()
 
 
+def test_continuation_reference_crop_rounds_inside_the_source():
+    from src.backend_v2.insight.continuation_references import crop_character_reference
+
+    source = BytesIO()
+    with Image.new("RGB", (80, 40), "white") as image:
+        image.putpixel((79, 39), (40, 80, 120))
+        image.save(source, format="PNG")
+    with Image.open(BytesIO(crop_character_reference(source.getvalue(), [999, 999.5, 1000, 1000]))) as crop:
+        assert crop.size == (1, 1)
+        assert crop.getpixel((0, 0)) == (40, 80, 120)
+
+
 def test_continuation_finds_and_freezes_character_references(insight_platform, monkeypatch):
     from src.backend_v2.insight.continuation_references import match_cast_names
 
@@ -5058,7 +5095,7 @@ def test_continuation_finds_and_freezes_character_references(insight_platform, m
     project = repository.sync_latest(book_id=book_id, idempotency_key="reference-project")
     character = repository.create_character(
         project_id=project["projectId"], name="中野三玖", aliases=[], enabled=True,
-        payload={}, idempotency_key="reference-character",
+        payload={"description": "长发，戴耳机。"}, idempotency_key="reference-character",
     )
     class ShortNamedCast(FakeContinuationAlgorithms):
         def generate_page(self, **kwargs):
@@ -5089,6 +5126,7 @@ def test_continuation_finds_and_freezes_character_references(insight_platform, m
         assert len(images) == len(platform["page_ids"])
         assert characters == ["中野三玖"]
         assert scene["story"] == ["第 1 页剧情", "第 2 页剧情"]
+        assert scene["characterDescriptions"] == {"中野三玖": "长发，戴耳机。"}
         return [{
             "name": "中野三玖", "pageNumber": page_numbers[0], "box": [0, 0, 500, 500],
             "appearance": "蓝色外套",
@@ -6209,7 +6247,7 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
         continuation_export_images,
         open_typesetting_chapter,
     )
-    from src.backend_v2.insight.continuation_artwork import pixel_box
+    from src.shared.continuation_guide import pixel_box
 
     platform = storyboard_platform
     engine = platform["engine"]
@@ -6287,6 +6325,10 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     assert algorithms.script_contexts[0]["direction"] == ""
     assert "第 1 页摘要" in algorithms.script_contexts[0]["bookContext"]
     assert "第 2 页摘要" not in algorithms.script_contexts[0]["bookContext"]
+    source = repository.story_source(project_id=project["projectId"])
+    assert source["content"] == algorithms.script_contexts[0]["bookContext"]
+    assert [page["pageNumber"] for page in source["pages"]] == [1]
+    assert project["styleAssetIds"] == [source["pages"][0]["assetId"]]
     assert len(requests) == 2 and requests[1]["outfits"] == {"中野三玖": "黄色雨衣"}
     current = repository.bootstrap(book_id=book_id)["project"]
     first, second, third, *_, last = current["pages"]
@@ -6325,8 +6367,12 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
         left, top, right, bottom = pixel_box(selected_box, previous.size)
         changed = diff.getbbox()
         assert changed and left <= changed[0] < changed[2] <= right and top <= changed[1] < changed[3] <= bottom
-    repository.switch_image_version(idempotency_key="episode-adopt", continuation_page_id=last["continuationPageId"],
-                                    version=candidate["version"])
+    adoption = dict(idempotency_key="episode-adopt", continuation_page_id=last["continuationPageId"],
+                    version=candidate["version"], base_revision=last["revision"])
+    adopted_version = repository.switch_image_version(**adoption)
+    assert repository.switch_image_version(**adoption) == adopted_version
+    with pytest.raises(InsightConflict, match="重新核对画面"):
+        repository.switch_image_version(**{**adoption, "idempotency_key": "stale-adopt", "version": adopted["version"]})
 
     delivery = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=6)
     content = ContentRepository(engine)
@@ -6349,6 +6395,9 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     commands.create_script_job(book_id=book_id, idempotency_key="episode-next-script")
     finish()
     assert next_episode["episode"] == 2 and next_episode["projectId"] != current["projectId"]
+    assert repository.story_source(project_id=next_episode["projectId"])["previousEpisode"] == (
+        algorithms.script_contexts[-1]["previousEpisode"]
+    )
     assert next_episode["config"]["direction"] == ""
     with pytest.raises(InsightConflict, match="切换续写草稿"):
         ContinuationCommandService(engine, expected_project_id=current["projectId"]).create_script_job(

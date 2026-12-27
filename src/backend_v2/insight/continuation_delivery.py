@@ -15,7 +15,8 @@ from sqlalchemy.sql import func
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.content.repository import ContentRepository, natural_sort_key
 from src.backend_v2.editing.native import NativeEditor
-from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork, lettering_lines, pixel_box
+from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork, lettering_lines
+from src.shared.continuation_guide import pixel_box
 from src.backend_v2.insight.repository import (
     InsightConflict, InsightNotFound, mark_book_insight_derived_stale,
 )
@@ -39,6 +40,17 @@ from src.core.config_models import BubbleState
 
 def typesetting_page_path(ordinal: int) -> str:
     return f"续写-{ordinal:06d}.png"
+
+
+def typesetting_chapter(connection: Connection, chapter_id: str | None):
+    """Look up a saved lettering chapter without opening or synchronizing it."""
+    if not chapter_id:
+        return None
+    return connection.execute(
+        select(chapters.c.id, chapters.c.book_id)
+        .join(books, books.c.id == chapters.c.book_id)
+        .where(chapters.c.id == chapter_id, books.c.owner_user_id == effective_owner_id())
+    ).mappings().one_or_none()
 
 
 def open_typesetting_chapter(
@@ -65,14 +77,7 @@ def open_typesetting_chapter(
             raise InsightNotFound("没有找到这本书的续写草稿")
 
         content = json.loads(project["payload_json"])
-        chapter = connection.execute(
-            select(chapters.c.id, chapters.c.book_id)
-            .join(books, books.c.id == chapters.c.book_id)
-            .where(
-                chapters.c.id == content.get("typesettingChapterId"),
-                books.c.owner_user_id == owner_id,
-            )
-        ).mappings().one_or_none()
+        chapter = typesetting_chapter(connection, content.get("typesettingChapterId"))
         images = connection.execute(
             select(
                 continuation_pages.c.ordinal,

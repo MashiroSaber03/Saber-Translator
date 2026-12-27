@@ -11,6 +11,8 @@ from typing import Any
 
 from PIL import Image, ImageOps
 
+from src.shared.continuation_guide import pixel_box
+
 
 def artwork_box(value: object) -> list[int]:
     if (
@@ -20,17 +22,6 @@ def artwork_box(value: object) -> list[int]:
     ):
         raise ValueError("选区必须是画面内有效的矩形")
     return value
-
-
-def pixel_box(box: Sequence[int], size: tuple[int, int]) -> tuple[int, int, int, int]:
-    width, height = size
-    left = min(width - 1, round(box[0] * width / 1000))
-    top = min(height - 1, round(box[1] * height / 1000))
-    return (
-        left, top,
-        max(left + 1, round(box[2] * width / 1000)),
-        max(top + 1, round(box[3] * height / 1000)),
-    )
 
 
 def lettering_lines(value: object) -> list[dict[str, Any]]:

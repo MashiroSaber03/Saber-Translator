@@ -70,6 +70,40 @@ def test_chat_schema_failure_retries_over_real_http():
         thread.join()
 
 
+def test_cast_reference_labels_bind_images_independently_of_printed_folios():
+    import json
+    import pytest
+    from src.backend_v2.insight.continuation_references import find_character_regions, validated_regions
+    from src.core.manga_insight.config_models import VLMConfig
+
+    config = VLMConfig(
+        provider="custom", api_key="test-key", model="vlm-model", base_url="https://example.com/v1",
+        openai_options=OpenAICompatibleOptions(execution=OpenAICompatibleExecutionOptions(use_stream=False)),
+        image_max_size=0,
+    )
+    selected = {"image": "REF2", "name": "甲", "appearance": "眼镜", "box": [0, 20, 100, 200]}
+    reply = json.dumps({"references": [selected]})
+    with (
+        mock.patch("src.backend_v2.insight.continuation_references.frozen_vlm_config", return_value=config),
+        mock.patch("src.core.manga_insight.vlm_client.AsyncOpenAICompatibleTransport.complete",
+                   new=mock.AsyncMock(return_value=reply)) as send,
+    ):
+        regions = find_character_regions(
+            images=[_png_bytes(), _png_bytes()], page_numbers=[8, 91], characters=["甲", "乙"], scene={}, config={},
+        )
+    assert regions == [{"pageNumber": 91, "name": "甲", "appearance": "眼镜", "box": [0, 20, 100, 200]}]
+    send.assert_awaited_once()
+    parts = send.call_args.args[0].messages[0]["content"]
+    assert [part.get("text", part["type"]) for part in parts[:-1]] == ["REF1", "image_url", "REF2", "image_url"]
+    assert "page_number" not in parts[-1]["text"]
+    mapping = {"REF1": 8, "REF2": 91}
+    assert validated_regions({"references": []}, ["甲"], mapping) == []
+    for invalid in ([{**selected, "image": "91"}], [{**selected, "image": "REF3"}],
+                    [selected, selected], [{**selected, "box": [10, 10, 2, 500]}]):
+        with pytest.raises(ValueError):
+            validated_regions({"references": invalid}, ["甲"], mapping)
+
+
 class MangaInsightSharedTransportTests(unittest.IsolatedAsyncioTestCase):
     def test_incomplete_http_response_is_transport_retryable(self) -> None:
         import httpx

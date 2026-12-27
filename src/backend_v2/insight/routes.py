@@ -713,6 +713,10 @@ def create_insight_blueprint(
             )
         )
 
+    @blueprint.get("/continuation/projects/<project_id>/source")
+    def continuation_source(project_id: str) -> Response:
+        return jsonify(continuation.story_source(project_id=project_id))
+
     @blueprint.patch("/continuation/projects/<project_id>")
     def update_continuation_project(project_id: str) -> Response:
         idempotency_key = _require_idempotency_key()
@@ -1090,12 +1094,13 @@ def create_insight_blueprint(
         version: int,
     ) -> Response:
         idempotency_key = _require_idempotency_key()
-        _json_body(allowed_keys=set())
+        body = _json_body(allowed_keys={"baseRevision"})
         return jsonify(
             continuation.switch_image_version(
                 idempotency_key=idempotency_key,
                 continuation_page_id=page_id,
                 version=version,
+                base_revision=_required_integer(body, "baseRevision", minimum=1) if "baseRevision" in body else None,
             )
         )
 

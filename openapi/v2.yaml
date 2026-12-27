@@ -3974,6 +3974,20 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /insight/continuation/projects/{project_id}/source:
+    get:
+      tags: [insight]
+      operationId: getContinuationSource
+      parameters:
+        - $ref: "#/components/parameters/ProjectId"
+      responses:
+        "200":
+          description: Project-bound book context and original artwork through the selected page.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContinuationSource"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
   /insight/continuation/projects/{project_id}:
     patch:
       tags: [insight]
@@ -4306,7 +4320,11 @@ paths:
       requestBody:
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/EmptyCommand"}
+            schema:
+              type: object
+              additionalProperties: false
+              properties:
+                baseRevision: {type: integer, minimum: 1, description: Page revision at review time.}
       responses:
         "200":
           description: Active page image switched.
@@ -11162,6 +11180,36 @@ components:
         direction: {type: string}
         sourcePage: {type: integer, minimum: 1}
         editableDialogue: {type: boolean}
+    ContinuationSource:
+      type: object
+      additionalProperties: false
+      required: [projectId, revision, bookId, content, tokenCount, pages]
+      properties:
+        projectId: {$ref: "#/components/schemas/Uuid"}
+        revision: {type: integer, minimum: 1}
+        bookId: {$ref: "#/components/schemas/Uuid"}
+        content: {type: string}
+        tokenCount: {type: integer, minimum: 1}
+        pages:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [pageNumber, pageId, assetId]
+            properties:
+              pageNumber: {type: integer, minimum: 1}
+              pageId: {$ref: "#/components/schemas/Uuid"}
+              assetId: {$ref: "#/components/schemas/Uuid"}
+        previousEpisode:
+          type: object
+          required: [episode, ending, script, assetId]
+          properties:
+            episode: {type: integer, minimum: 1}
+            ending:
+              type: array
+              items: {type: object, additionalProperties: true}
+            script: {type: string}
+            assetId: {$ref: "#/components/schemas/Uuid"}
     ContinuationProject:
       type: object
       additionalProperties: false
@@ -11187,6 +11235,7 @@ components:
         episode: {type: integer, minimum: 1}
         config: {$ref: "#/components/schemas/ContinuationProjectConfig"}
         imageSize: {type: string, enum: [1024x1536, 1536x1024, 1024x1024]}
+        typesettingChapterId: {$ref: "#/components/schemas/Uuid"}
         script:
           oneOf:
             - $ref: "#/components/schemas/ContinuationScript"
@@ -11197,6 +11246,10 @@ components:
         pages:
           type: array
           items: {$ref: "#/components/schemas/ContinuationPage"}
+        styleAssetIds:
+          type: array
+          description: Effective style references in order, including automatically selected originals.
+          items: {$ref: "#/components/schemas/Uuid"}
         referenceAssets:
           type: array
           items: {$ref: "#/components/schemas/ContinuationReferenceAsset"}

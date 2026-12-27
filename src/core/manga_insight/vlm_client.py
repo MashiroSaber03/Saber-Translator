@@ -4,7 +4,8 @@ Manga Insight VLM client using shared async transport.
 
 import base64
 import logging
-from typing import Any, Callable
+from collections.abc import Callable, Sequence
+from typing import Any, TypeVar
 
 from src.shared.ai_providers import (
     VLM_CAPABILITY,
@@ -24,6 +25,7 @@ from src.shared.vision_image import prepare_image
 from .config_models import VLMConfig
 
 logger = logging.getLogger("MangaInsight.VLM")
+T = TypeVar("T")
 
 
 class VLMClient:
@@ -94,10 +96,28 @@ class VLMClient:
                     f"第{page_label}页批量 JSON 解析失败：{exc}"
                 ) from exc
 
+        parsed = await self.analyze_images(image_bytes, prompt, parser=parser)
+        if not isinstance(parsed, dict):
+            raise TypeError("VLM page analysis must be an object")
+        return parsed
+
+    async def analyze_images(
+        self,
+        image_bytes: Sequence[bytes],
+        prompt: str,
+        *,
+        parser: Callable[[str], T],
+        labels: Sequence[str] | None = None,
+    ) -> T:
+        """Use the same provider and retry policy for page analysis and labelled image selection."""
+        if labels is not None and len(labels) != len(image_bytes):
+            raise ValueError("Each image needs a matching label")
         provider = self.provider
         base_url = self._base_url
         content: list[dict[str, Any]] = []
-        for image in image_bytes:
+        for index, image in enumerate(image_bytes):
+            if labels is not None:
+                content.append({"type": "text", "text": labels[index]})
             prepared, media_type = prepare_image(
                 image,
                 self.config.image_max_size,
@@ -137,10 +157,7 @@ class VLMClient:
             parser=parser,
             logger_instance=logger,
         )
-        parsed = result.parsed
-        if not isinstance(parsed, dict):
-            raise TypeError("VLM page analysis must be an object")
-        return parsed
+        return result.parsed
 
     def _parse_page_analysis(
         self,

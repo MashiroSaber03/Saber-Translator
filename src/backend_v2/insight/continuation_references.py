@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection
 from src.backend_v2.insight.provider_runtime import frozen_vlm_config
 from src.backend_v2.serialization import canonical_json
 from src.backend_v2.storage.schema import chapters, page_assets, pages
+from src.shared.continuation_guide import pixel_box
 
 SOURCE_PAGE_LIMIT = 6
 
@@ -119,10 +120,13 @@ def find_character_regions(
     config: Mapping[str, Any],
 ) -> list[dict[str, Any]]:
     from src.core.manga_insight.vlm_client import VLMClient
+    from src.shared.openai_execution import OpenAICompatibleBusinessRetryableError, parse_json_block_from_text
 
+    # Printed folios, filenames and book ordinals can all differ. Only the caller knows the mapping.
+    sources = {f"REF{i}": number for i, number in enumerate(page_numbers, 1)}
     prompt = (
         "从给定漫画原图中找出当前续写场景的角色造型参考。"
-        "先按发型、发饰和上下文认人，再按当前场景要求选择服装。"
+        "结合人物档案、发型、发饰和上下文认人，再按当前场景要求选择服装。"
         "若明确要求换装，只在能确认相应服装时返回，保留已辨认角色的特征。"
         "对每位目标人物，在所有给出的画格中选择一处能同时看清脸和当时上装的区域。"
         "未画出下装时，可按可见的上装确认，但不能把不同的上装当成同一套服装。"
@@ -130,53 +134,53 @@ def find_character_regions(
         "若只能看到远景、无法区分人物或衣服属于另一场景，省略该人物。"
         "每人最多选一次，保留给定的确切角色名。坐标以原整页为准，"
         "左上(0,0)、右下(1000,1000)，box 为左、上、右、下。\n"
-        '输出 JSON {"pages":[{"page_number":原页码,"references":'
-        '[{"name":"角色名","appearance":"本场服装及辨认细节","box":[左,上,右,下]}]}]}。'
-        "每张输入图对应一项，未选中参考的页填空数组。\n"
-        + canonical_json({"pageNumbers": page_numbers, "characters": characters, "opening": scene})
+        '输出 JSON {"references":[{"image":"REF1","name":"角色名","appearance":"本场服装及辨认细节",'
+        '"box":[左,上,右,下]}]}。image 使用对应图片前的标签，忽略画面里的页码。没有合适的参考时返回空数组。\n'
+        + canonical_json({"characters": characters, "opening": scene})
     )
     client = VLMClient(frozen_vlm_config(config))
-    recognitions: list[dict[str, Any]] = []
 
-    def validate(result: dict[str, Any]) -> dict[str, Any]:
-        recognitions[:] = validated_regions(result, characters)
-        return result
+    def parse(text: str) -> list[dict[str, Any]]:
+        try:
+            return validated_regions(parse_json_block_from_text(text), characters, sources)
+        except (ValueError, TypeError) as exc:
+            raise OpenAICompatibleBusinessRetryableError(f"角色参考解析失败：{exc}") from exc
 
-    asyncio.run(client.analyze_batch(list(images), list(page_numbers), prompt, validator=validate))
-    return recognitions
+    return asyncio.run(client.analyze_images(images, prompt, labels=list(sources), parser=parse))
 
 
 def validated_regions(
-    result: Mapping[str, Any], characters: Sequence[str]
+    result: Mapping[str, Any], characters: Sequence[str], sources: Mapping[str, int],
 ) -> list[dict[str, Any]]:
+    if not isinstance(result, Mapping) or not isinstance(result.get("references"), list):
+        raise ValueError("原作参考结果缺少 references")
     remaining = set(characters)
     regions = []
-    for page in result["pages"]:
-        references = page.get("references")
-        if not isinstance(references, list):
-            raise ValueError("原作参考结果缺少 references")
-        for reference in references:
-            if not isinstance(reference, Mapping):
-                raise ValueError("原作参考必须包含角色、造型和框选区域")
-            name = reference.get("name")
-            box = reference.get("box")
-            appearance = reference.get("appearance")
-            if not isinstance(name, str) or name not in remaining:
-                raise ValueError("原作参考角色无效或重复")
-            if (
-                not isinstance(box, list)
-                or len(box) != 4
-                or any(type(value) not in {int, float} or not 0 <= value <= 1000 for value in box)
-                or not (box[0] < box[2] and box[1] < box[3])
-                or not isinstance(appearance, str)
-                or not appearance.strip()
-            ):
-                raise ValueError("原作参考的造型描述或框选无效")
-            remaining.remove(name)
-            regions.append({
-                "name": name, "pageNumber": page["page_number"],
-                "appearance": appearance.strip(), "box": box,
-            })
+    for reference in result["references"]:
+        if not isinstance(reference, Mapping):
+            raise ValueError("原作参考必须包含角色、造型和框选区域")
+        source = reference.get("image")
+        name = reference.get("name")
+        box = reference.get("box")
+        appearance = reference.get("appearance")
+        if not isinstance(source, str) or source not in sources:
+            raise ValueError("原作参考图片标签无效")
+        if not isinstance(name, str) or name not in remaining:
+            raise ValueError("原作参考角色无效或重复")
+        if (
+            not isinstance(box, list)
+            or len(box) != 4
+            or any(type(value) not in {int, float} or not 0 <= value <= 1000 for value in box)
+            or not (box[0] < box[2] and box[1] < box[3])
+            or not isinstance(appearance, str)
+            or not appearance.strip()
+        ):
+            raise ValueError("原作参考的造型描述或框选无效")
+        remaining.remove(name)
+        regions.append({
+            "name": name, "pageNumber": sources[source],
+            "appearance": appearance.strip(), "box": box,
+        })
     return regions
 
 
@@ -185,12 +189,7 @@ def crop_character_reference(image_bytes: bytes, box: Sequence[float]) -> bytes:
 
     with Image.open(BytesIO(image_bytes)) as input_image:
         image = ImageOps.exif_transpose(input_image)
-        width, height = image.size
-        left, top, right, bottom = (
-            round(value * dimension / 1000)
-            for value, dimension in zip(box, (width, height, width, height), strict=True)
-        )
-        with image.crop((left, top, right, bottom)).convert("RGB") as crop:
+        with image.crop(pixel_box(box, image.size)).convert("RGB") as crop:
             output = BytesIO()
             crop.save(output, format="PNG")
     return output.getvalue()

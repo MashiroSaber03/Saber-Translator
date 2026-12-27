@@ -2753,6 +2753,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insight/continuation/projects/{project_id}/source": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getContinuationSource"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/insight/continuation/projects/{project_id}": {
         parameters: {
             query?: never;
@@ -6806,6 +6822,26 @@ export interface components {
             sourcePage?: number;
             editableDialogue?: boolean;
         };
+        ContinuationSource: {
+            projectId: components["schemas"]["Uuid"];
+            revision: number;
+            bookId: components["schemas"]["Uuid"];
+            content: string;
+            tokenCount: number;
+            pages: {
+                pageNumber: number;
+                pageId: components["schemas"]["Uuid"];
+                assetId: components["schemas"]["Uuid"];
+            }[];
+            previousEpisode?: {
+                episode: number;
+                ending: {
+                    [key: string]: unknown;
+                }[];
+                script: string;
+                assetId: components["schemas"]["Uuid"];
+            };
+        };
         ContinuationProject: {
             projectId: components["schemas"]["Uuid"];
             bookId: components["schemas"]["Uuid"];
@@ -6815,9 +6851,12 @@ export interface components {
             config: components["schemas"]["ContinuationProjectConfig"];
             /** @enum {string} */
             imageSize?: "1024x1536" | "1536x1024" | "1024x1024";
+            typesettingChapterId?: components["schemas"]["Uuid"];
             script: components["schemas"]["ContinuationScript"] | null;
             scriptAlternatives?: components["schemas"]["ContinuationScriptAlternative"][];
             pages: components["schemas"]["ContinuationPage"][];
+            /** @description Effective style references in order, including automatically selected originals. */
+            styleAssetIds?: components["schemas"]["Uuid"][];
             referenceAssets: components["schemas"]["ContinuationReferenceAsset"][];
             sceneReferences?: components["schemas"]["ContinuationSceneReference"][];
             characters: components["schemas"]["ContinuationCharacter"][];
@@ -12973,6 +13012,30 @@ export interface operations {
             422: components["responses"]["ValidationError"];
         };
     };
+    getContinuationSource: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                project_id: components["parameters"]["ProjectId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Project-bound book context and original artwork through the selected page. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinuationSource"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+        };
+    };
     updateContinuationProject: {
         parameters: {
             query?: never;
@@ -13489,7 +13552,10 @@ export interface operations {
         };
         requestBody?: {
             content: {
-                "application/json": components["schemas"]["EmptyCommand"];
+                "application/json": {
+                    /** @description Page revision at review time. */
+                    baseRevision?: number;
+                };
             };
         };
         responses: {
