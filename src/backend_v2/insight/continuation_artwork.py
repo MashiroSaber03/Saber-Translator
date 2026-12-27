@@ -146,16 +146,22 @@ def fit_lettering_to_artwork(
 
     matches = nx.Graph()
     fallbacks: dict[int, set[int]] = {}
+    fits: dict[int, set[int]] = {}
     balloon_offset = len(lines)
     for index, line in enumerate(lines):
         left, top, right, bottom = pixel_box(line["box"], (width, height))
         w, h = right - left, bottom - top
         expected_panel = bisect_right(gutters, (top + bottom) / 2)
-        for label, (_, cx, cy, bw, bh) in balloons.items():
+        for label, (box, cx, cy, bw, bh) in balloons.items():
+            # Compare the usable interior, not the white region including its tail.
+            # A small highlight inside the planned box is not a place for a line.
+            if not (w / 3 <= box[2] - box[0] <= 2 * w and h / 3 <= box[3] - box[1] <= 2 * h):
+                continue
+            fits.setdefault(label, set()).add(index)
             area = stats[label, cv2.CC_STAT_AREA]
             dx = abs(cx - (left + right) / 2) / max(w, bw)
             dy = abs(cy - (top + bottom) / 2) / max(h, bh)
-            overlap = np.count_nonzero(labels[top:bottom, left:right] == label) / min(area, w * h)
+            overlap = 2 * np.count_nonzero(labels[top:bottom, left:right] == label) / (area + w * h)
             same_panel = bisect_right(gutters, cy) == expected_panel
             nearby = dx + dy <= .65 or (dx <= 2.2 and dy <= .32)
             aligned_in_panel = bool(gutters) and dx <= .9
@@ -177,14 +183,18 @@ def fit_lettering_to_artwork(
         if len(nodes) == 1 and claims[node := next(iter(nodes))] == 1:
             assigned[index] = node
 
-    # If the drawing has all the balloons, recover a changed layout using the
-    # drawn gutters and dialogue order. A strong positional match must agree.
-    if len(assigned) < len(lines) == len(balloons):
-        anchors = {index: node for index, node in assigned.items()
-                   if matches.get_edge_data(index, node, {}).get("anchored")}
-        ordered = _balloons_in_reading_order(white, gutters, balloons, right_to_left=reading_order == "rtl")
-        if anchors and all(ordered[index] + balloon_offset == node for index, node in anchors.items()):
-            assigned = {index: label + balloon_offset for index, label in enumerate(ordered)}
+    # Recover a reflow only when reading order is supported by the drawing
+    # and does not contradict a strong positional match.
+    if 0 < len(assigned) < len(lines) == len(fits):
+        ordered = _balloons_in_reading_order(
+            white, gutters, {label: balloons[label] for label in fits}, right_to_left=reading_order == "rtl",
+        )
+        proposed = {index: label + balloon_offset for index, label in enumerate(ordered)}
+        if (all(index in fits[label] for index, label in enumerate(ordered))
+                and any(proposed[i] == node for i, node in assigned.items())
+                and all(proposed[i] == node for i, node in assigned.items()
+                        if matches.get_edge_data(i, node, {}).get("anchored"))):
+            assigned = proposed
 
     positions: list[tuple[int, int, int, int] | None] = [None] * len(lines)
     for index, node in assigned.items():

@@ -4771,7 +4771,7 @@ def test_continuation_typesetting_updates_adopted_art_and_preserves_native_text(
     vertical, horizontal = (bubble["payload"] for bubble in new_dialogue)
     assert (vertical["textDirection"], vertical["inlineAlign"]) == ("vertical", "start")
     assert (horizontal["textDirection"], horizontal["inlineAlign"]) == ("horizontal", "center")
-    assert vertical["blockAlign"] == horizontal["blockAlign"] == "center"
+    assert vertical["blockAlign"] == horizontal["blockAlign"] == DEFAULT_TEXT_STYLE["blockAlign"] == "center-center"
     storage = AssetStorageService(platform["data_root"], engine)
     image_bytes = BytesIO()
     with Image.new("RGB", (64, 64), "purple") as image:
@@ -7131,6 +7131,45 @@ def test_continuation_page_prompt_keeps_the_shared_direction_and_its_own_scene()
     assert _script_for_page(unstructured, 2) == unstructured
 
 
+def test_continuation_typesetting_measures_authored_lines_only_on_first_import(insight_platform):
+    from PIL import ImageDraw
+
+    from src.backend_v2.editing.native import NativeEditor
+    from src.backend_v2.insight.continuation_delivery import _insert_dialogue
+
+    engine, root = insight_platform["engine"], insight_platform["data_root"]
+    content = ContentRepository(engine)
+    storage = AssetStorageService(root, engine)
+    editor = NativeEditor(storage)
+    stream = BytesIO()
+    with Image.new("RGB", (600, 600), "grey") as art:
+        ImageDraw.Draw(art).ellipse((70, 40, 395, 130), fill="white")
+        art.save(stream, "PNG")
+    imported, _ = ImageImportService(data_root=root, repository=content, storage=storage).import_page(
+        chapter_id=insight_platform["chapter"]["id"], logical_path="art.png",
+        text_style=dict(DEFAULT_TEXT_STYLE), upload=BytesIO(stream.getvalue()), idempotency_key="art",
+    )
+    page_id = imported["page"]["id"]
+    layout = [
+        {"text": "一\n二\n三\n四", "direction": "horizontal", "box": [110, 60, 670, 220]},
+        {"text": "未定位", "direction": "vertical", "box": [660, 500, 800, 760]},
+    ]
+    with engine.begin() as connection:
+        source = connection.scalar(select(page_assets.c.asset_id).where(
+            page_assets.c.page_id == page_id, page_assets.c.role == "source",
+        ))
+        version = dict(asset_id=source, dialogue_layout_json=json.dumps(layout), reading_order="rtl")
+        _insert_dialogue(connection, editor, page_id, version)
+    document = content.get_page_document(page_id)
+    placed, pending = (item["payload"] for item in document["bubbles"])
+    assert placed["translatedText"] == layout[0]["text"]
+    assert 0 < placed["fontSize"] * 4 <= placed["coords"][3] - placed["coords"][1] + 1
+    assert pending["translatedText"] == "" and pending["originalText"] == "未定位"
+    with engine.begin() as connection:
+        _insert_dialogue(connection, editor, page_id, version)
+    assert content.get_page_document(page_id) == document
+
+
 def test_continuation_dialogue_aligns_to_drawn_balloons_without_crossing_rows(tmp_path):
     from PIL import ImageDraw
 
@@ -7148,6 +7187,44 @@ def test_continuation_dialogue_aligns_to_drawn_balloons_without_crossing_rows(tm
     ])
     assert 153 < upper[0] < upper[2] < 218 and 20 < upper[1] < upper[3] < 77
     assert 25 < lower[0] < lower[2] < 90 and 158 < lower[1] < lower[3] < 216
+
+
+@pytest.mark.parametrize("has_balloon", [False, True])
+def test_continuation_dialogue_ignores_small_highlights_in_planned_box(tmp_path, has_balloon):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "highlights.png"
+    with Image.new("RGB", (600, 600), "grey") as art:
+        draw = ImageDraw.Draw(art)
+        draw.ellipse((206, 111, 250, 149), fill="white")
+        if has_balloon:
+            draw.ellipse((148, 162, 384, 255), fill="white")
+        art.save(source)
+    [box] = fit_lettering_to_artwork(source, [{"box": [200, 160, 600, 320]}])
+    if has_balloon:
+        assert 162 < box[1] < box[3] < 255
+    else:
+        assert box is None
+
+
+def test_continuation_dialogue_does_not_anchor_a_short_line_in_a_large_reflowed_box(tmp_path):
+    from PIL import ImageDraw
+
+    from src.backend_v2.insight.continuation_artwork import fit_lettering_to_artwork
+
+    source = tmp_path / "reflow.png"
+    with Image.new("RGB", (600, 600), "grey") as art:
+        draw = ImageDraw.Draw(art)
+        for y in (200, 400):
+            draw.rectangle((0, y - 3, 599, y + 3), fill="white")
+        for box in ((342, 23, 460, 130), (35, 219, 185, 345), (427, 492, 505, 560)):
+            draw.ellipse(box, fill="white")
+        art.save(source)
+    lines = [{"box": [550, 70, 750, 230]}, {"box": [80, 180, 230, 280]}, {"box": [125, 420, 213, 500]}]
+    first, second, third = fit_lettering_to_artwork(source, lines)
+    assert first[3] < 130 and 219 < second[1] < 345 and third[1] > 492
 
 
 def test_continuation_dialogue_follows_balloons_shifted_within_panels(tmp_path):

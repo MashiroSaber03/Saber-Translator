@@ -20,6 +20,7 @@ from src.shared.continuation_guide import pixel_box
 from src.backend_v2.insight.repository import (
     InsightConflict, InsightNotFound, mark_book_insight_derived_stale,
 )
+from src.backend_v2.rendering.fonts import resolve_font_path
 from src.backend_v2.serialization import canonical_json
 from src.backend_v2.storage.assets import AssetStorageService
 from src.backend_v2.storage.database import immediate_transaction
@@ -251,11 +252,24 @@ def _insert_dialogue(connection, editor, page_id, image) -> None:
             translated_text=line["text"] if position else "", coords=(left, top, right, bottom),
             font_size=max(1, size), text_direction=direction, auto_text_direction=direction,
             inline_align="start" if direction == "vertical" else "center",
-            block_align="center", stroke_enabled=False,
+            stroke_enabled=False,
         ).to_dict()
         payload.pop("fontFamily")
         documents.append({"bubbleId": str(uuid.uuid4()), "fontId": None, "payload": payload})
-    revision = connection.scalar(select(pages.c.document_revision).where(pages.c.id == page_id))
+    revision, font_id = connection.execute(
+        select(pages.c.document_revision, pages.c.default_font_id).where(pages.c.id == page_id)
+    ).one()
+    if any(positions):
+        # Keep the initial whitespace budget, but measure actual glyphs and
+        # line breaks with the same font and engine that will draw this page.
+        font = resolve_font_path(connection, editor.storage, font_id)
+        sizes = editor.fit_payloads(
+            [dict(item["payload"], fontFamily=font) for item in documents],
+            fonts=editor.font_files(connection, page_id, documents),
+            size_limits={str(i): item["payload"]["fontSize"] for i, item in enumerate(documents)},
+        )
+        for index, size in sizes.items():
+            documents[int(index)]["payload"]["fontSize"] = size
     result = editor.prepare(connection, page_id, documents=documents, render=True)
     connection.execute(update(pages).where(pages.c.id == page_id).values(
         document_revision=revision + 1, rendered_revision=revision + 1, render_status="ready", updated_at=utcnow(),
