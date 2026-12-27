@@ -18,17 +18,22 @@ def contract():
 
 def test_skill_guides_are_reachable_and_use_current_operations(contract):
     skill = Path(__file__).resolve().parents[1] / "skills" / "saber-translator"
-    entry = (skill / "SKILL.md").read_text("utf-8")
-    guides = set((skill / "references").glob("*.md"))
-    assert guides == {skill / ref for ref in re.findall(r"\]\((references/[^)]+\.md)\)", entry)}
     operations = {op["operationId"] for path in contract["paths"].values()
                   for op in path.values() if isinstance(op, dict) and "operationId" in op}
-    for guide in guides:
+    pending = {skill / "SKILL.md"}
+    visited = set()
+    while pending:
+        guide = pending.pop()
+        visited.add(guide)
         text = guide.read_text("utf-8")
-        for link in re.findall(r"\]\(([^)]+\.md)\)", text):
-            assert (guide.parent / link).is_file(), (guide, link)
+        for link in re.findall(r"\]\(([^)]+\.md)(?:#[^)]*)?\)", text):
+            target = (guide.parent / link).resolve()
+            assert target.is_relative_to(skill) and target.is_file(), (guide, link)
+            if target not in visited:
+                pending.add(target)
         for name in re.findall(r"ops (?:call|describe) (\w+)", text):
             assert name in operations, (guide, name)
+    assert visited == set(skill.rglob("*.md"))
 
 
 def test_discovers_existing_settings_and_editing_contracts(contract):
@@ -326,6 +331,138 @@ def _mock_cli(monkeypatch, contract, handle):
     monkeypatch.setattr("saber_cli.cli.SaberClient", lambda origin, **kwargs: SaberClient(
         origin, transport=httpx.MockTransport(serve), load_session=False,
     ))
+
+
+def test_continuation_reads_frozen_context_and_selected_originals(monkeypatch, contract, tmp_path, capsys):
+    def handle(request):
+        assert request.method == "GET"
+        if request.url.path.endswith("/projects/project/source"):
+            return httpx.Response(200, json={
+                "content": "已采用的上文", "pages": [{"pageNumber": i, "assetId": f"src{i}"} for i in (1, 2)],
+                "previousEpisode": {"episode": 1, "assetId": "end"}, "tokenCount": 72, "revision": 3,
+            })
+        assert request.url.path.split("/")[-1] in {"src2", "end"}
+        return _png(17, 5, "blue")
+
+    _mock_cli(monkeypatch, contract, handle)
+    target = tmp_path / "source"
+    args = ["--json", "continuation", "source", "project", "--output", str(target), "--pages"]
+    assert main([*args, "3"]) != 0
+    assert not target.exists()
+    capsys.readouterr()
+    assert main([*args, "2"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["pages"] == 2
+    assert (target / "book.md").read_text("utf-8") == "已采用的上文"
+    assert (target / "previous.png").exists() and (target / "0002.png").exists()
+    assert not (target / "0001.png").exists()
+
+
+def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch, contract, tmp_path, capsys):
+    profile = {role: {"provider": "configured"} for role in ("chat", "vlm", "imageGen", "imageEdit")}
+    profile["imageEdit"]["onlineModelId"] = "edit"
+
+    def handle(request):
+        assert request.method == "GET"
+        if request.url.path.endswith("/continuation"):
+            return httpx.Response(200, json={"project": None, "ready": False, "missing": ["analysis", "timeline"]})
+        assert request.url.params["book_id"] == "book"
+        return httpx.Response(200, json={
+            "bookSettings": [{"domain": "insight", "payload": profile, "revision": 3}],
+            "settings": [{"domain": "insight", "payload": {}}, {"domain": "online_models", "payload": {
+                "models": [{"id": "edit", "operation": "imageToImage", "modelName": "example",
+                            "connection": {"id": "key", "provider": "configured", "baseUrl": "private"}}],
+            }}],
+            "credentials": [{"domain": "online_model_connection", "provider": "key",
+                             "secret": "private", "hasKey": True}],
+        })
+
+    _mock_cli(monkeypatch, contract, handle)
+    path = tmp_path / "book.json"
+    assert main(["--json", "continuation", "status", "book", "--settings", str(path)]) == 0
+    raw = capsys.readouterr().out
+    assert "private" not in raw
+    settings = json.loads(raw)["data"]["settings"]
+    assert settings["scope"] == "book" and settings["cards"][0]["hasKey"]
+    assert json.loads(path.read_text("utf-8")) == {"bookSettings": [
+        {"bookId": "book", "baseRevision": 3, "domain": "insight", "payload": profile}
+    ]}
+
+
+def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_path, capsys):
+    from PIL import Image
+    from src.shared.continuation_guide import guide_png
+
+    panels = [{"action": "转身", "frame": [30, 30, 970, 970], "dialogue": [],
+               "figures": [{"character": "甲", "box": [50, 80, 480, 600], "facing": "right"}]}]
+    payload = {"status": "ready", "panels": panels}
+    page = {"ordinal": 1, "revision": 7, "continuationPageId": "pg", "payload": payload, "imageVersions": [],
+            "castReferences": [{"name": "甲", "activeFormId": "f",
+                                "forms": [{"formId": "f", "name": "正装", "assetId": "ref"}]}]}
+    project = {"projectId": "pr", "pages": [page], "script": {"content": "第一幕", "revision": 1}, "revision": 9,
+               "config": {"pageCount": 1}, "episode": 1, "sourceRunId": "run",
+               "styleAssetIds": ["ref"], "imageSize": "1024x1536"}
+    downloads = []
+
+    def handle(request):
+        assert request.method == "GET"
+        if request.url.path.endswith("/continuation"):
+            return httpx.Response(200, json={"project": project})
+        asset = request.url.path.split("/")[-1]
+        downloads.append(asset)
+        return _png(12, 18, "red" if asset == "first" else "blue")
+
+    _mock_cli(monkeypatch, contract, handle)
+    intro, proof = tmp_path / "boards", tmp_path / "proof"
+    args = ["--json", "continuation", "proof", "b", "--output"]
+    assert main([*args, str(intro), "--with-references"]) == 0
+    assert downloads == ["ref"]
+    assert "正装" in (intro / "references.md").read_text("utf-8")
+    assert (intro / "0001-guide.png").read_bytes() == guide_png(panels, (1024, 1536))
+    assert json.loads((intro / "0001.json").read_text("utf-8")) == {"baseRevision": 7, "payload": payload}
+    project["typesettingChapterId"] = "lettered"
+    page["reviewRedrawsRemaining"] = 4
+    page["imageVersions"] = [{"active": False, "version": 2, "assetId": "new"},
+                             {"active": True, "version": 1, "assetId": "first", "review": {"issues": []},
+                              "editableDialogue": True}]
+    capsys.readouterr()
+    assert main(["--json", "continuation", "status", "b"]) == 0
+    status = json.loads(capsys.readouterr().out)["data"]
+    assert status["typesettingChapterId"] == "lettered"
+    assert status["pages"][0]["lettering"] == "editable"
+    assert status["pages"][0]["active"] == 1 and status["pages"][0]["review"] == []
+    assert downloads == ["ref"]
+    assert main([*args, str(proof), "--pages", "1", "--versions", "2"]) == 0
+    assert downloads == ["ref", "first", "new"]
+    with Image.open(proof / "0001-compare.png") as image:
+        assert image.getpixel((960, 480)) == (255, 0, 0)
+        assert image.getpixel((1600, 480)) == (0, 0, 255)
+    sheet = (proof / "review.md").read_text("utf-8")
+    assert "当前草图 A=甲" in sheet and "采用 v1" in sheet and "候选 v2" in sheet
+    assert main([*args, str(proof)]) != 0
+    assert (proof / "review.md").read_text("utf-8") == sheet
+
+
+def test_check_pdf_renders_file_order(tmp_path, capsys):
+    import fitz
+    from PIL import Image
+
+    path = tmp_path / "chapter.pdf"
+    with fitz.open() as doc:
+        doc.new_page(width=200, height=300)
+        doc.new_page(width=300, height=200)
+        doc.save(path)
+    output = tmp_path / "pages"
+    assert main(["--json", "export", "check", str(path), "--output", str(output)]) == 0
+    result = json.loads(capsys.readouterr().out)["data"]
+    assert [row["file"] for row in result["pages"]] == ["0001.png", "0002.png"]
+    with Image.open(output / "0002.png") as page:
+        assert page.width > page.height
+    assert main(["--json", "export", "check", str(path), "--output", str(tmp_path / "small"),
+                 "--max-side", "900"]) == 0
+    small = json.loads(capsys.readouterr().out)["data"]["pages"]
+    assert [(p["width"], p["height"]) for p in small] == [(600, 900), (900, 600)]
+    assert small[0]["widthPt"] == result["pages"][0]["widthPt"]
+    assert main(["--json", "export", "check", str(path), "--max-side", "900"]) != 0
 
 
 def test_reader_review_link_and_feedback(monkeypatch, contract, capsys):

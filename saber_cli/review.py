@@ -49,7 +49,7 @@ def image_asset(page: dict, kind: str) -> str:
 
 
 @contextmanager
-def _image(client, asset_id, path):
+def asset_image(client, asset_id, path):
     from PIL import Image, ImageOps
 
     client.call("getImmutableAsset", arguments={"asset_id": asset_id}, output=path, overwrite=True)
@@ -64,9 +64,9 @@ def _page_bitmap(client, asset_id, page, directory):
     if None in size:
         source_id = image_asset(page, "source")
         if source_id != asset_id:
-            with _image(client, source_id, directory / "source") as source:
+            with asset_image(client, source_id, directory / "source") as source:
                 size = source.size
-    with _image(client, asset_id, directory / "asset") as image:
+    with asset_image(client, asset_id, directory / "asset") as image:
         yield image, image.size if None in size else size
 
 
@@ -223,7 +223,7 @@ def _bubble_tiles(rows, width, height):
             yield row, region, size, []
 
 
-def _save_columns(columns, path, top=0, bottom=None):
+def save_columns(columns, path, top=0, bottom=None):
     from PIL import Image
 
     width, height = columns[0].size
@@ -245,13 +245,13 @@ def compare_preview(client, page, params, body, files, args):
         preview = result.parent / "preview"
         client.call("previewPageLayers", arguments=params, body=body, files=files, output=preview)
         with (
-            _image(client, image_asset(page, "source"), result.parent / "source") as original,
+            asset_image(client, image_asset(page, "source"), result.parent / "source") as original,
             original.crop((x, y, x + w, y + h)) as crop,
             Image.open(preview) as draft,
         ):
             if draft.size != crop.size:
                 raise CommandError("invalid_response", "Preview dimensions differ from the requested region.")
-            _save_columns([crop, draft], result)
+            save_columns([crop, draft], result)
     return {"path": str(target), "bytes": target.stat().st_size, "contentType": "image/png",
             "region": args.region, "documentRevision": page["documentRevision"], "views": ["source", "preview"]}
 
@@ -263,7 +263,7 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
     columns = []
     tiles = []
     for kind, asset_id in assets.items():
-        with _image(client, asset_id, output.parent / kind) as image:
+        with asset_image(client, asset_id, output.parent / kind) as image:
             if kind == "source":
                 width, height = image.size
                 w = min(width, 960)
@@ -294,7 +294,7 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
         top = round(index * (h - overlap) / count)
         bottom = round((index + 1) * (h - overlap) / count) + overlap
         name = f'{ordinal:04d}-{index + 1:02d}of{count:02d}.png'
-        _save_columns(columns, output / name, top, bottom)
+        save_columns(columns, output / name, top, bottom)
         sheets.append({"file": name, "y": [round(top * height / h), round(bottom * height / h)]})
     return width, height, sheets, bubble_sheets
 

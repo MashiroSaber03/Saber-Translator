@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import argparse
+from contextlib import nullcontext
 from getpass import getpass
 import json
 import os
@@ -14,6 +15,7 @@ import time
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
 import zlib
 
+from saber_cli import continuation
 from saber_cli.client import CommandError, SaberClient, staged_output, staging_directory, usage
 from saber_cli.review import (
     REVIEW_PATCH_FIELDS, chapter_review, compare_preview, crop_image, download_checkpoint,
@@ -164,6 +166,34 @@ def _check_export(_, args):
     from PIL import Image
 
     path = args.path.expanduser()
+    if args.max_side is not None and (not args.output or args.max_side < 1):
+        usage("--max-side needs a positive pixel length and --output for a PDF.")
+    if path.suffix.lower() == ".pdf":
+        import fitz
+
+        pages = []
+        destination = args.output.expanduser().absolute() if args.output else None
+        longest = (args.max_side or 1800) if destination else 160
+        try:
+            with fitz.open(path) as pdf, staged_output(destination) if destination else nullcontext() as out:
+                if not pdf.is_pdf or not len(pdf) or pdf.needs_pass:
+                    usage("Expected a readable, non-empty PDF.")
+                if out:
+                    out.mkdir()
+                for index, page in enumerate(pdf, 1):
+                    rect = page.rect
+                    scale = longest / max(rect.width, rect.height)
+                    bitmap = page.get_pixmap(matrix=fitz.Matrix(scale, scale))
+                    entry = {"page": index, "widthPt": rect.width, "heightPt": rect.height}
+                    if out:
+                        entry.update(file=f"{index:04d}.png", width=bitmap.width, height=bitmap.height)
+                        bitmap.save(str(out / entry["file"]))
+                    pages.append(entry)
+        except (RuntimeError, ValueError) as exc:
+            raise CommandError("invalid_pdf", f"Could not render PDF: {exc}") from exc
+        return {"count": len(pages), "pages": pages, **({"directory": str(destination)} if destination else {})}
+    if args.output:
+        usage("--output is for rendering PDF pages.")
     if path.suffix.lower() not in (".zip", ".cbz"):
         with Image.open(path) as image:
             image.load()
@@ -722,9 +752,29 @@ def _parser() -> Parser:
     image.set_defaults(run=_page_image)
     named(pages, "psd", "exportPagePsd", parameters=("page_id",), download=True)
 
+    stories = group("continuation", "Inspect a continuation, the source material and storyboard proofs.")
+    state = stories.add_parser("status", help="Check analysis, episode, page versions and review status.")
+    state.add_argument("book_id")
+    state.add_argument("--settings", type=Path, metavar="FILE",
+                       help="Show model selections and write a book-only settings template without applying it.")
+    state.set_defaults(run=continuation.status)
+    source = stories.add_parser("source", help="Read the project's book context and optionally selected originals.")
+    source.add_argument("project_id")
+    source.set_defaults(run=continuation.source)
+    proof = stories.add_parser("proof", help="Save storyboards, artwork, edits and a per-page review sheet.")
+    proof.add_argument("book_id")
+    proof.add_argument("--with-references", action="store_true", help="Include style, scene and selected cast images.")
+    proof.add_argument("--versions", type=int, nargs="+", help="Compare candidates with the adopted image.")
+    proof.set_defaults(run=continuation.proof)
+    for command in (source, proof):
+        command.add_argument("--pages", type=int, nargs="+", help="One-based page numbers in this source or episode.")
+        command.add_argument("--output", type=Path, required=True, help="New directory for this snapshot.")
+
     exports = group("export", "Create, download and check chapter exports.")
-    check = exports.add_parser("check", help="Read all ZIP/CBZ pages in archive order, or inspect an image or PSD.")
+    check = exports.add_parser("check", help="Read PDF, ZIP or CBZ pages in order, or inspect an image or PSD.")
     check.add_argument("path", type=Path)
+    check.add_argument("--output", type=Path, help="Render a PDF to a new directory of numbered PNGs.")
+    check.add_argument("--max-side", type=int, help="Long edge in pixels for PDF proofs (default 1800).")
     check.set_defaults(run=_check_export)
     chapter = named(exports, "chapter", "createChapterExportJob", parameters=("chapter_id",),
                     body=True, keyed=True, help_text="Submit chapter export, or save a ZIP, CBZ or PDF with --output.")
