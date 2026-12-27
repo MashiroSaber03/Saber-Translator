@@ -5185,7 +5185,7 @@ def test_continuation_finds_and_freezes_character_references(insight_platform, m
     )
     assert updated["castReferences"][0]["activeFormId"] == next_form["formId"]
     commands.create_images_job(book_id=book_id, ordinals=[1, 2], idempotency_key="reference-image")
-    repository.update_form(
+    disabled = repository.update_form(
         idempotency_key="reference-disable-after-queue", form_id=next_form["formId"],
         base_revision=next_form["revision"], name=next_form["name"], payload={"enabled": False},
     )
@@ -5201,6 +5201,17 @@ def test_continuation_finds_and_freezes_character_references(insight_platform, m
     assert page["castReferences"][0]["activeFormId"] == form["formId"]
     with pytest.raises(InsightConflict, match="已有参考图"):
         commands.create_reference_job(book_id=book_id, idempotency_key="preserve-bound-reference")
+
+    # Historical inputs must survive both replacing a reference and clearing the job log.
+    assert page["imageVersions"][0]["referenceAssetIds"][-1] == second_image.id
+    repository.bind_form_reference(
+        form_id=disabled["formId"], base_revision=disabled["revision"], idempotency_key="unbind-old-crop",
+        asset_id=None, thumbnail_asset_id=None,
+    )
+    queue.clear_history()
+    assert storage.collect_garbage(asset_ids={second_image.id}, grace_seconds=0).marked == 0
+    repository.clear(book_id=book_id, idempotency_key="clear-frozen-references")
+    assert storage.collect_garbage(asset_ids={second_image.id}, grace_seconds=0).marked == 1
 
 
 def test_continuation_character_forms_and_sheet_are_versioned(

@@ -708,6 +708,9 @@ class AssetStorageService:
                             .where(column == assets.c.id)
                         )
                     )
-        # A version keeps its actual guide for review after its job history is cleared.
-        guide_id = func.json_extract(continuation_image_versions.c.generation_json, "$.guideAssetId")
-        return or_(*references, assets.c.id.in_(select(guide_id).where(guide_id.is_not(None))))
+        # The frozen inputs include the guide and crops that may since have been replaced.
+        inputs = func.json_each(
+            continuation_image_versions.c.generation_json, "$.referenceAssetIds"
+        ).table_valued("value", joins_implicitly=True)
+        saved_inputs = select(inputs.c.value).select_from(continuation_image_versions).where(inputs.c.value.is_not(None))
+        return or_(*references, assets.c.id.in_(saved_inputs))
