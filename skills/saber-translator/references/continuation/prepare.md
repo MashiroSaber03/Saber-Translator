@@ -2,7 +2,7 @@
 
 先核对要续的原作、从哪里接、用户给定的设想、篇幅、语言、交付格式及需要停下来确认的节点。用户只交原稿时，沿用原作读序和表现形式，对白用委托语言。只依据用户提供或授权的资料，不搜索原作后续剧情。
 
-新委托按[导入说明](../prepare.md#导入)导入提供的文件夹、压缩包或 PDF，多话保持章节与页序。用 `chapters pages <chapter_id>` 核对原稿总数、顺序。用户指定已有书或工程时，用 `books list`、`chapters list <book_id>` 定位原书。同名旧续作和排字副本不能当作本次原稿。续写不用翻译配置、OCR 或去字。
+已有原书链接或 ID 就直接用，只有书名时用 `books list` 定位。新原稿按[导入说明](../prepare.md#导入)导入文件夹、压缩包或 PDF。用 `chapters list <book_id>`、`chapters pages <chapter_id>` 核对原书章节、页数和顺序，排除同名旧续作和排字副本。续写不用翻译配置、OCR 或去字。
 
 ```sh
 continuation status <book_id> --settings book-settings.json

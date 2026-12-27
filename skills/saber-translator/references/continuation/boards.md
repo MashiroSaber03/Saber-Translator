@@ -6,9 +6,10 @@
 
 从零创作时，由你按定稿主笔逐格分镜。用 `continuation status <book_id>` 取版本。`boards.json` 的三个顶层字段是 `baseRevision`（工程的 `revision`）、`scriptRevision`（剧本修订号）和 `pages`（分镜页数组），可按场面分批保存。
 
-- 每页写 `ordinal`（从 1 起）、`storyText`（本页情节）、`continuityText`（前后衔接）、`characters`（出场者姓名数组）、`scene`、`readingOrder`（rtl 或 ltr）和按阅读顺序排列的 `panels`。相同场景沿用同名，换装时用 `outfitChanges` 按人物名写明。
-- 每格写 `action`、`frame`、`figures`、`dialogue`。绘制看每格的 `action`，把神态、景别和动作写在这里。转折依赖位置或视角时，从揭示那一格往前看，人物站在哪儿、能看见什么、哪一步改变了眼前的景象？在相关镜头中留出能认出方位的参照。独立排字时画师看不到台词原句。
-- `figures` 从远到近，每人写 `character`、`box` 和 `facing`（left、right、front、back）。`dialogue` 按读序，每句写 `speaker`、`text`、`direction`（horizontal 或 vertical）和 `box`。无人或无字时相应数组留空。格框、人物、对白均用整页 0–1000 的 [左, 上, 右, 下]，对白避开脸和关键动作。
+- 每页写 `ordinal`（从 1 起）、`storyText`（本页情节）、`continuityText`（前后衔接）、`characters`（出场者姓名数组）、`scene`、`readingOrder`（rtl 或 ltr）和按阅读顺序排列的 `panels`。`scene` 会原样交给画师，用画面中能看见的具体地点和环境，同一场景沿用同名。页内切景在对应格写明。
+- 每格写 `action`、`frame`、`figures`、`dialogue`。画师看到的是每格的 `action`，独立排字时看不到台词原句。把神态、景别、动作和画外发声写在这里。反打时交代镜头朝向和人物身后的景物，连续动作让人看清变化前后的状态。
+- `figures` 从远到近，每人写 `character`、`box` 和 `facing`（left、right、front、back）。`dialogue` 按读序，每句写 `speaker`、`text`、`direction`（horizontal 或 vertical）和 `box`。无人或无字时相应数组留空。
+- 格框、人物、对白都用整页 0–1000 的 [左, 上, 右, 下]，对白避开脸和关键动作。配草图独立排字时，画内发言人沿用本格人物名或已绑定的别名。画外声和心声要与画内发言区分，未对应到本格人物的对白留无尾框。
 
 ```sh
 ops call createContinuationStoryboards --params '{"project_id":"…"}' --input boards.json
@@ -18,11 +19,17 @@ ops call createContinuationStoryboards --params '{"project_id":"…"}' --input b
 
 ## 对照原图选参考
 
-**画风、场景和道具。** 从看过的原页中选能代表正文的线条、上色和构图的画面。用 `ops call updateContinuationReferences --params '{"project_id":"…"}' --input refs.json --output refs-saved.json` 保存。文件含工程 `baseRevision` 和按优先顺序排列的原图 `assetIds`，数量与 `styleReferencePages` 一致，缺额会从承接处往前补。需要固定场景或道具时一并提交完整 `sceneReferences`，每项写 `kind`（location 或 prop）、`scene`（与分镜同名）、`name`、`assetId`。
+**画风。** 选能体现上述画法、又贴近本场人物和景别的原页。即使只作画风参考，抢眼的旁人、旧装或无关布景也容易被画进去。重复的图不用凑数，缺哪种画法才补哪张。把[工程配置](story.md#更新配置)里的 `styleReferencePages` 调成实选数量，缺额会从承接处往前自动补。
+
+用 `ops call updateContinuationReferences --params '{"project_id":"…"}' --input refs.json --output refs-saved.json` 保存工程 `baseRevision` 和按优先顺序排列的原页 `assetIds`。
+
+**场景和道具。** 需要固定时在同一请求里给出完整 `sceneReferences`。每项写 `kind`（location 或 prop）、`scene`（与分镜同名）、`name`（说明取什么）和 `assetId`。参考图提供空间或物品外形，物品现在何处、在谁手里看当前格的 `action`。
 
 **人物。** 按分析资料定位原页，亲自看相邻画格，确认身份、发型和当时的服装。对照本话 `characters` 和 `continuation status`。遇到 `unlinkedCharacters` 先核对称呼，必要时用 `updateContinuationCharacter` 修正本话别名和描述，确实缺人才用 `createContinuationCharacter`。参数见 `ops describe <接口名> --request-only`。
 
-**造型。** 从校样或 `listContinuationForms` 查已有造型，合适就复用。缺少或需要新造型时，从原图选能看清特征、尽量不混入旁人的区域。按 `source.json` 中下载页的 `width`、`height` 换算为原图像素，依次传左上角 X、Y 和宽、高。打开裁片核对后再绑定。
+**造型。** 从校样或 `listContinuationForms` 查已有造型，合适就复用。裁片保留脸、发型和饰物，避开旁人的脸。换装时尽量避开旧衣，在换装页写 `"outfitChanges":{"人物名":"新衣的可见特征"}`，后续页沿用到下次变化。
+
+按 `source.json` 中的原图 `width`、`height` 换算像素，依次传左上角 X、Y 和宽、高。打开裁片核对后再绑定。
 
 ```sh
 pages image <原页pageId> source --region X Y W H --output cast.png

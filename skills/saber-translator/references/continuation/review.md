@@ -4,7 +4,9 @@
 continuation proof <book_id> --output art
 ```
 
-在 `art/review.md` 逐页填写检查结果，记下通过、疑点或修改位置及办法。表中草图来自当前分镜，可能与旧画稿绘制时不同。需核对当时的草图时，用 `imageVersions[].guideUrl` 末尾的 ID 执行 `export asset <asset_id> --output guide.png`。原画没有对白时看预留气泡，台词和字效在排字后检查。
+在 `art/review.md` 逐页填写检查结果，记下通过、疑点或修改位置及办法。原画没有对白时看预留气泡，台词和字效在排字后检查。
+
+校样草图来自当前分镜。查旧稿时看 `project.json` 中对应的 `imageVersions[]`。整页画法 `artDirection`、按输入顺序保存的 `referenceAssetIds` 和草图 `guideUrl` 均来自当时的整页绘制，局部重绘沿用这份记录，早期画稿可能缺项。用 `export asset <asset_id> --output ref.png` 查看原参考。
 
 1. 按顺序打开每页实际画面，结合分镜与草图，核对动作、出场人物、表情、跨格关系、说话人和气泡读序。疑点看原尺寸图。
 2. 对照原作及已选参考，检查人物身份、造型、画风和重要道具。连读相邻页，检查空间、换装和物品交接。读得懂且自然的镜头、站位变化可以保留。
@@ -18,7 +20,7 @@ continuation proof <book_id> --output art
 {"kind":"images","ordinals":[2],"redraw":{"version":1,"box":[220,300,620,680],"instruction":"补全手中道具，保留手势和背景"}}
 ```
 
-整页关系错误先[改分镜或参考](boards.md)，再只对该页用 `images`。改分镜不会自动替换已采用画面。
+整页关系错误先[改分镜或参考](boards.md)，再沿用本话画法只重画该页。改分镜不会自动替换已采用画面。
 
 每次重绘前明确想改善什么，记下版本、原因和本次委托累计尝试。整页和局部合计每页最多重绘五次，用户预算更紧时从其要求。续做时接着计数，网页自动返工的剩余次数与这里的手动绘制分开。没有更好的改法就停在较优版。
 
