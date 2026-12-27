@@ -19,6 +19,7 @@ from .v3_5_10 import convert as atomic_model_cards
 from .v3_5_11 import convert as page_reading_order
 from .v3_5_12 import convert as continuation_episodes
 from .v3_5_13 import convert as continuation_production
+from .v3_5_14 import convert as page_review_feedback
 
 
 @dataclass(frozen=True)
@@ -43,6 +44,7 @@ MIGRATIONS: tuple[Migration, ...] = (
     Migration("3.5.10", "3.5.11", page_reading_order),
     Migration("3.5.11", "3.5.12", continuation_episodes),
     Migration("3.5.12", "3.5.13", continuation_production),
+    Migration("3.5.13", "3.5.14", page_review_feedback),
 )
 SOURCE_PREPARERS = {"3.5.0": stop_unfinished, "3.5.1": stop_unfinished, "3.5.2": stop_unfinished, "3.5.3": stop_unfinished}
 SOURCE_PREPARERS["3.5.4"] = stop_unfinished
@@ -55,6 +57,7 @@ SOURCE_PREPARERS["3.5.10"] = stop_unfinished
 SOURCE_PREPARERS["3.5.11"] = stop_unfinished
 SOURCE_PREPARERS["3.5.12"] = stop_unfinished
 SOURCE_PREPARERS["3.5.13"] = stop_unfinished
+SOURCE_PREPARERS["3.5.14"] = stop_unfinished
 VERSION_VALIDATORS = {"3.5.0": validate, "3.5.1": validate_directory_fonts, "3.5.2": validate_directory_fonts, "3.5.3": validate_directory_fonts}
 VERSION_VALIDATORS["3.5.4"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.5"] = validate_directory_fonts
@@ -66,6 +69,7 @@ VERSION_VALIDATORS["3.5.10"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.11"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.12"] = validate_directory_fonts
 VERSION_VALIDATORS["3.5.13"] = validate_directory_fonts
+VERSION_VALIDATORS["3.5.14"] = validate_directory_fonts
 
 
 def migration_chain(source: str, target: str, steps=MIGRATIONS) -> list[Migration]:

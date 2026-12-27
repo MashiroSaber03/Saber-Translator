@@ -1863,6 +1863,38 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/chapters/{chapter_id}/review": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getChapterReview"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/pages/{page_id}/review-feedback": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["savePageReviewFeedback"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/chapters/{chapter_id}/pages": {
         parameters: {
             query?: never;
@@ -6094,6 +6126,22 @@ export interface components {
             renderStatus: "not_rendered" | "ready" | "stale" | "rendering" | "render_failed" | "awaiting_repair" | "repair_failed";
             translatedUrl: string | null;
             cleanUrl: string | null;
+        };
+        PageReviewFeedback: {
+            revision: number;
+            /** @description Document version visible when the comment was saved. */
+            documentRevision: number;
+            text: string;
+        };
+        ChapterReview: {
+            bookId: components["schemas"]["Uuid"];
+            bookTitle: string;
+            chapterId: components["schemas"]["Uuid"];
+            chapterTitle: string;
+            items: {
+                page: components["schemas"]["PageSummary"];
+                feedback: components["schemas"]["PageReviewFeedback"] | null;
+            }[];
         };
         PageList: {
             items: components["schemas"]["PageSummary"][];
@@ -10882,6 +10930,66 @@ export interface operations {
             409: components["responses"]["Conflict"];
             422: components["responses"]["ValidationError"];
             423: components["responses"]["Locked"];
+        };
+    };
+    getChapterReview: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                chapter_id: components["parameters"]["ChapterId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Ordered original and translated page references with the reader's latest feedback. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ChapterReview"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+        };
+    };
+    savePageReviewFeedback: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                page_id: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    /** @description Feedback revision or zero for a new note. */
+                    baseRevision: number;
+                    documentRevision: number;
+                    /** @description An empty string clears the feedback. */
+                    text: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Saved feedback without modifying the page document or triggering a render. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PageReviewFeedback"];
+                };
+            };
+            403: components["responses"]["Forbidden"];
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
         };
     };
     listChapterPages: {

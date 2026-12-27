@@ -534,6 +534,17 @@ pages = Table(
     ),
 )
 
+page_review_feedback = Table(
+    "page_review_feedback",
+    metadata,
+    Column("page_id", String(UUID_LENGTH), ForeignKey("pages.id", ondelete="CASCADE"), primary_key=True),
+    Column("revision", Integer, nullable=False),
+    Column("document_revision", Integer, nullable=False),
+    Column("text", Text, nullable=False),
+    CheckConstraint("revision >= 1", name="revision_positive"),
+    CheckConstraint("document_revision >= 1", name="document_revision_positive"),
+)
+
 chapter_navigation_state = Table(
     "chapter_navigation_state",
     metadata,

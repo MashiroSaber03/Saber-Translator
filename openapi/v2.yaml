@@ -2528,6 +2528,48 @@ paths:
         "409": {$ref: "#/components/responses/Conflict"}
         "423": {$ref: "#/components/responses/Locked"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /chapters/{chapter_id}/review:
+    get:
+      tags: [content]
+      operationId: getChapterReview
+      parameters:
+        - $ref: "#/components/parameters/ChapterId"
+      responses:
+        "200":
+          description: Ordered original and translated page references with the reader's latest feedback.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ChapterReview"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+  /pages/{page_id}/review-feedback:
+    put:
+      tags: [content]
+      operationId: savePageReviewFeedback
+      parameters:
+        - $ref: "#/components/parameters/PageId"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseRevision, documentRevision, text]
+              properties:
+                baseRevision: {type: integer, minimum: 0, description: Feedback revision or zero for a new note.}
+                documentRevision: {type: integer, minimum: 1}
+                text: {type: string, maxLength: 10000, description: An empty string clears the feedback.}
+      responses:
+        "200":
+          description: Saved feedback without modifying the page document or triggering a render.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/PageReviewFeedback"}
+        "403": {$ref: "#/components/responses/Forbidden"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /chapters/{chapter_id}/pages:
     parameters:
       - $ref: "#/components/parameters/ChapterId"
@@ -9878,6 +9920,35 @@ components:
             - repair_failed
         translatedUrl: {type: [string, "null"]}
         cleanUrl: {type: [string, "null"]}
+    PageReviewFeedback:
+      type: object
+      additionalProperties: false
+      required: [revision, documentRevision, text]
+      properties:
+        revision: {type: integer, minimum: 1}
+        documentRevision: {type: integer, minimum: 1, description: Document version visible when the comment was saved.}
+        text: {type: string, maxLength: 10000}
+    ChapterReview:
+      type: object
+      additionalProperties: false
+      required: [bookId, bookTitle, chapterId, chapterTitle, items]
+      properties:
+        bookId: {$ref: "#/components/schemas/Uuid"}
+        bookTitle: {type: string}
+        chapterId: {$ref: "#/components/schemas/Uuid"}
+        chapterTitle: {type: string}
+        items:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [page, feedback]
+            properties:
+              page: {$ref: "#/components/schemas/PageSummary"}
+              feedback:
+                oneOf:
+                  - $ref: "#/components/schemas/PageReviewFeedback"
+                  - type: "null"
     PageList:
       type: object
       additionalProperties: false

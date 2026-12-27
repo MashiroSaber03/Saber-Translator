@@ -5,6 +5,7 @@ import type { TextStyleSettings } from '@/types/settings'
 
 export type V2BookDetail = components['schemas']['BookDetail']
 export type V2Chapter = components['schemas']['Chapter']
+export type V2ChapterReview = components['schemas']['ChapterReview']
 export type V2ChapterNavigation = components['schemas']['ChapterNavigation']
 export type V2ChapterSettingsMemory = components['schemas']['ChapterSettingsMemory']
 export type V2ContainerImportAccepted = components['schemas']['JobBatchAccepted']
@@ -111,6 +112,20 @@ export async function listChapterPages(
     `${API_ROOT}/chapters/${encodeURIComponent(chapterId)}/pages${suffix}`,
     { signal: options.signal },
   )
+}
+
+export function getChapterReview(chapterId: string): Promise<V2ChapterReview> {
+  return apiClient.get(`${API_ROOT}/chapters/${encodeURIComponent(chapterId)}/review`)
+}
+
+export function savePageReviewFeedback(
+  pageId: string,
+  body: operations['savePageReviewFeedback']['requestBody']['content']['application/json'],
+): Promise<components['schemas']['PageReviewFeedback']> {
+  return apiClient.put(`${API_ROOT}/pages/${encodeURIComponent(pageId)}/review-feedback`, body, {
+    adapter: 'fetch',
+    fetchOptions: { keepalive: true },
+  })
 }
 
 export async function getPageSummary(

@@ -62,6 +62,7 @@ from src.backend_v2.storage.schema import (
     jobs,
     operations,
     page_assets,
+    page_review_feedback,
     pages,
     render_requests,
     studio_chat_sessions,
@@ -1647,6 +1648,7 @@ class ContentRepository:
         source_asset_id: str,
         thumbnail_asset_id: str,
     ) -> None:
+        connection.execute(delete(page_review_feedback).where(page_review_feedback.c.page_id == page_id))
         for role, asset_id, parent in (
             ("source", source_asset_id, None),
             ("thumbnail_source", thumbnail_asset_id, source_asset_id),
@@ -1904,6 +1906,62 @@ class ContentRepository:
             "nextCursor": visible[-1]["ordinal"] if has_more and visible else None,
             "pageOrderRevision": chapter_revision,
         }
+
+    def get_chapter_review(self, chapter_id: str) -> dict[str, object]:
+        with read_transaction(self.engine) as connection:
+            chapter = connection.execute(
+                select(books.c.id.label("bookId"), books.c.title.label("bookTitle"),
+                       chapters.c.id.label("chapterId"), chapters.c.title.label("chapterTitle"))
+                .join(chapters, chapters.c.book_id == books.c.id)
+                .where(chapters.c.id == chapter_id, books.c.owner_user_id == effective_owner_id())
+            ).mappings().one_or_none()
+            if chapter is None:
+                raise ContentNotFound("chapter not found")
+            feedback = page_review_feedback.c
+            rows = connection.execute(
+                self._page_summary_statement()
+                .outerjoin(page_review_feedback, feedback.page_id == pages.c.id)
+                .add_columns(feedback.text, feedback.revision, feedback.document_revision.label("reviewed_revision"))
+                .where(pages.c.chapter_id == chapter_id)
+                .order_by(pages.c.ordinal)
+            ).mappings()
+            return {**chapter, "items": [
+                {"page": self._page_summary(row), "feedback": {
+                    "revision": row["revision"], "documentRevision": row["reviewed_revision"], "text": row["text"],
+                } if row["revision"] is not None else None}
+                for row in rows
+            ]}
+
+    def save_page_review_feedback(
+        self, *, page_id: str, document_revision: int, base_revision: int, text: str,
+    ) -> dict[str, object]:
+        if not isinstance(text, str) or len(text) > 10000:
+            raise ValueError("修改意见应为不超过 10000 字的文本")
+        feedback = page_review_feedback.c
+        with immediate_transaction(self.engine) as connection:
+            page = connection.execute(
+                select(pages.c.document_revision, feedback.revision, feedback.text,
+                       feedback.document_revision.label("reviewed_revision"))
+                .join(chapters, chapters.c.id == pages.c.chapter_id)
+                .join(books, books.c.id == chapters.c.book_id)
+                .outerjoin(page_review_feedback, feedback.page_id == pages.c.id)
+                .where(pages.c.id == page_id, books.c.owner_user_id == effective_owner_id())
+            ).mappings().one_or_none()
+            if page is None:
+                raise ContentNotFound("page not found")
+            if page["document_revision"] != document_revision:
+                raise ContentConflict("页面已有新版，请核对最新译图后再保存意见")
+            revision = page["revision"] or 0
+            if (page["text"], page["reviewed_revision"]) != (text, document_revision):
+                if base_revision != revision:
+                    raise ContentConflict("其他窗口已修改此页意见，请核对后再保存")
+                revision += 1
+                values = dict(text=text, revision=revision, document_revision=document_revision)
+                if base_revision:
+                    connection.execute(update(page_review_feedback).where(feedback.page_id == page_id).values(**values))
+                else:
+                    connection.execute(insert(page_review_feedback).values(page_id=page_id, **values))
+        return {"text": text, "revision": revision, "documentRevision": document_revision}
 
     def get_page_summary(self, page_id: str) -> dict[str, object]:
         with self.engine.connect() as connection:

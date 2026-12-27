@@ -24,6 +24,7 @@ def baseline(tmp_path_factory):
     initialize_database(root)
     # The migration protocol fixtures need existing files, not real font payloads.
     with closing(sqlite3.connect(root / "saber.sqlite3")) as db, db:
+        db.execute("DROP TABLE page_review_feedback")
         db.execute("ALTER TABLE pages DROP COLUMN is_manually_annotated")
         db.execute("ALTER TABLE pages DROP COLUMN reading_order_json")
         # Use the actual historical contract, not today's schema with an old label.
@@ -73,8 +74,8 @@ def manager(root, **kwargs):
 
 
 def test_version_numeric_and_registry():
-    assert STORAGE_VERSION == "3.5.13"
-    assert parse_version("3.5.13") > parse_version("3.5.12")
+    assert STORAGE_VERSION == "3.5.14"
+    assert parse_version("3.5.14") > parse_version("3.5.13")
     for value in ("3.5", "3.05.0", "3.6.0-rc1", "v3.5.1"):
         with pytest.raises(ValueError):
             parse_version(value)
@@ -84,23 +85,14 @@ def test_version_numeric_and_registry():
         migration_chain("3.5.1", "3.6.1", [Migration("3.5.1", "3.6.0")])
 
 
+def _convert_baseline(root):
+    for step in migration_chain("3.5.1", STORAGE_VERSION):
+        if step.convert:
+            step.convert(root)
+
+
 def test_current_check_and_readonly_cli(root):
-    from src.storage_migrator.v3_5_3 import convert as add_user_masks
-    from src.storage_migrator.v3_5_4 import convert as add_editor_documents
-    from src.storage_migrator.v3_5_5 import convert as add_manual_marker
-    from src.storage_migrator.v3_5_6 import convert as add_font_matching
-    add_user_masks(root)
-    add_editor_documents(root)
-    add_manual_marker(root)
-    add_font_matching(root)
-    from src.storage_migrator.v3_5_9 import convert as add_upscale_assets
-    add_upscale_assets(root)
-    from src.storage_migrator.v3_5_11 import convert as add_reading_order
-    add_reading_order(root)
-    from src.storage_migrator.v3_5_12 import convert as add_continuation_episodes
-    add_continuation_episodes(root)
-    from src.storage_migrator.v3_5_13 import convert as add_continuation_production
-    add_continuation_production(root)
+    _convert_baseline(root)
     with closing(sqlite3.connect(root / "saber.sqlite3")) as db, db:
         db.execute("UPDATE schema_metadata SET storage_version=?", (STORAGE_VERSION,))
     assert StorageManager(root, "local").check()["status"] == "current"
@@ -108,6 +100,29 @@ def test_current_check_and_readonly_cli(root):
     assert result.returncode == 0, result.stderr
     assert json.loads(result.stdout)["status"] == "current"
     assert not control_root(root).exists()
+
+
+def test_review_upgrade_keeps_pages_and_starts_with_no_feedback(root):
+    import uuid
+
+    with StorageManager(root, "local", target="3.5.13") as migration:
+        migration.prepare(initialize_database)
+        migration.before_start()
+        migration.confirm_ready()
+    page_id = str(uuid.uuid4())
+    with closing(sqlite3.connect(root / "saber.sqlite3")) as db, db:
+        chapter_id = db.execute("SELECT id FROM chapters LIMIT 1").fetchone()[0]
+        db.execute("INSERT INTO pages(id,chapter_id,ordinal,logical_source_path,document_revision) VALUES(?,?,?,?,?)",
+                   (page_id, chapter_id, 1, "review.png", 9))
+        before = db.execute("SELECT * FROM pages WHERE id=?", (page_id,)).fetchone()
+    with StorageManager(root, "local") as migration:
+        assert migration.prepare(initialize_database)["status"] == "awaiting_health"
+        migration.before_start()
+        migration.confirm_ready()
+    with closing(sqlite3.connect(root / "saber.sqlite3")) as db:
+        assert db.execute("SELECT * FROM pages WHERE id=?", (page_id,)).fetchone() == before
+        assert db.execute("SELECT COUNT(*) FROM page_review_feedback").fetchone() == (0,)
+        validate_schema(db, contract_sql(STORAGE_VERSION))
 
 
 def test_manual_marker_upgrade_preserves_existing_pages_and_artwork(root):
@@ -1119,22 +1134,7 @@ def test_real_launcher_confirms_candidate_and_cleans_backup(root):
     def fixture_convert(work):
         with closing(sqlite3.connect(work / "saber.sqlite3")) as db, db:
             db.execute("ALTER TABLE app_settings DROP COLUMN old_fixture_column")
-        from src.storage_migrator.v3_5_3 import convert as add_user_masks
-        from src.storage_migrator.v3_5_4 import convert as add_editor_documents
-        from src.storage_migrator.v3_5_5 import convert as add_manual_marker
-        from src.storage_migrator.v3_5_6 import convert as add_font_matching
-        add_user_masks(work)
-        add_editor_documents(work)
-        add_manual_marker(work)
-        add_font_matching(work)
-        from src.storage_migrator.v3_5_9 import convert as add_upscale_assets
-        add_upscale_assets(work)
-        from src.storage_migrator.v3_5_11 import convert as add_reading_order
-        add_reading_order(work)
-        from src.storage_migrator.v3_5_12 import convert as add_continuation_episodes
-        add_continuation_episodes(work)
-        from src.storage_migrator.v3_5_13 import convert as add_continuation_production
-        add_continuation_production(work)
+        _convert_baseline(work)
     ready = threading.Event()
     errors = []
     with socket.socket() as listener:

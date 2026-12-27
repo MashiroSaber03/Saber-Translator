@@ -1,9 +1,18 @@
 <script setup lang="ts">
-import { ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import UiButton from '@/components/ui/UiButton.vue'
-const props = defineProps<{ src: string; alt: string; badge?: string }>()
+const props = defineProps<{
+  src: string
+  alt: string
+  badge?: string
+  loading?: 'lazy' | 'eager'
+  fullSizeLink?: boolean
+}>()
 const emit = defineEmits<{ size: [width: number, height: number] }>()
 const failed = ref(false)
+const link = computed(() => props.fullSizeLink && !failed.value
+  ? { href: props.src, target: '_blank', rel: 'noopener', title: '在新标签页查看大图' }
+  : undefined)
 watch(
   () => props.src,
   () => {
@@ -16,12 +25,13 @@ function loaded(event: Event) {
 }
 </script>
 <template>
-  <div class="reader-image">
+  <component :is="link ? 'a' : 'div'" class="reader-image" v-bind="link">
     <img
       v-if="!failed"
       class="virtual-page-stream__image"
       :src="src"
       :alt="alt"
+      :loading="loading"
       draggable="false"
       decoding="async"
       @load="loaded"
@@ -32,13 +42,18 @@ function loaded(event: Event) {
       <UiButton variant="inverse" size="sm" @click.stop="failed = false">重试</UiButton>
     </div>
     <span v-if="badge" class="reader-image__badge">{{ badge }}</span>
-  </div>
+  </component>
 </template>
 <style scoped>
 .reader-image {
   position: relative;
   width: 100%;
   height: 100%;
+}
+
+a.reader-image {
+  display: block;
+  cursor: zoom-in;
 }
 
 .reader-image img {

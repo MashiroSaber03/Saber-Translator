@@ -47,6 +47,13 @@ const routes: RouteRecordRaw[] = [
     meta: { title: '翻译', publicFeature: 'translation' }
   },
   {
+    path: APP_ROUTE_PATHS.review,
+    name: 'review',
+    component: () => import('@/views/ReviewView.vue'),
+    meta: { title: '漫画审稿', standalone: true, publicFeature: 'translation' },
+    props: true,
+  },
+  {
     path: APP_ROUTE_PATHS.reader,
     name: 'reader',
     component: () => import('@/views/ReaderView.vue'),

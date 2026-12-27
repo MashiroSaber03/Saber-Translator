@@ -291,6 +291,22 @@ def create_content_blueprint(
         deleted_count = repository.clear_chapter_pages(chapter_id)
         return jsonify({"deletedCount": deleted_count})
 
+    @blueprint.get("/chapters/<chapter_id>/review")
+    def get_chapter_review(chapter_id: str) -> Response:
+        public_access.require_feature("translation")
+        return jsonify(repository.get_chapter_review(chapter_id))
+
+    @blueprint.put("/pages/<page_id>/review-feedback")
+    def save_review_feedback(page_id: str) -> Response:
+        public_access.require_feature("translation")
+        body = _json_body(allowed_keys={"baseRevision", "documentRevision", "text"})
+        return jsonify(repository.save_page_review_feedback(
+            page_id=page_id,
+            document_revision=_required_integer(body, "documentRevision", minimum=1),
+            base_revision=_required_integer(body, "baseRevision", minimum=0),
+            text=body.get("text"),
+        ))
+
     @blueprint.get("/pages/<page_id>")
     def get_page(page_id: str) -> Response:
         return jsonify(repository.get_page_summary(page_id))

@@ -53,6 +53,7 @@ UNKEYED_STATE_COMMANDS = frozenset(
         "updateBookTranslationConstraints",
         "updateChapter",
         "updateChapterLastVisitedPage",
+        "savePageReviewFeedback",
         "updateChapterSettingsMemory",
         "updateTag",
     }

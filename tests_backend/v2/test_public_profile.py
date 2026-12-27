@@ -1048,6 +1048,12 @@ def test_admin_can_control_public_user_features_and_admin_is_unrestricted(
     ).get_json()["publicUserPolicy"] == policy
 
     blocked_requests = (
+        alice_client.get(f"/api/v2/chapters/{chapter_id}/review", base_url=PUBLIC_BASE),
+        alice_client.put(
+            f"/api/v2/pages/{page_id}/review-feedback", base_url=PUBLIC_BASE,
+            headers={"X-CSRF-Token": alice_csrf},
+            json={"baseRevision": 0, "documentRevision": 1, "text": "调整字号"},
+        ),
         alice_client.get(f"/api/v2/pages/{page_id}/layer-commands", base_url=PUBLIC_BASE),
         alice_client.get(f"/api/v2/pages/{page_id}/layers", base_url=PUBLIC_BASE),
         alice_client.post(

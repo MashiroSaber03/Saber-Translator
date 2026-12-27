@@ -1953,7 +1953,7 @@ def test_page_document_allows_propagating_current_style_without_a_style_patch(
 
     payload = result["document"]["bubbles"][0]["payload"]
     assert payload["inlineAlign"] == "start"
-    assert payload["blockAlign"] == "start"
+    assert payload["blockAlign"] == "center-center"
 
 
 def test_page_document_rejects_malformed_bubble_payload(
@@ -2286,6 +2286,59 @@ def test_content_routes_reject_scalar_coercion_and_missing_required_fields(
         app.extensions["saber_v2_runtime"].close()
 
 
+def test_chapter_review_tracks_page_identity_without_changing_artwork(content_platform):
+    from src.backend_v2.auth.ownership import owner_scope
+    from src.backend_v2.storage.schema import page_review_feedback
+
+    root, engine, repository, _, importer, book, chapter = content_platform
+    ids = []
+    for i in (1, 2):
+        result, _ = _import(repository, importer, chapter_id=chapter["id"], payload=_image_bytes((60, 80)),
+                            logical_path=f"{i}.png", key=f"review-{i}")
+        ids.append(result["page"]["id"])
+    original = repository.get_page_summary(ids[0])
+    app = create_api_app(ApiSettings(root, RuntimeIdentity("review", "test", True), engine))
+    client = app.test_client()
+    url = f"/api/v2/chapters/{chapter['id']}/review"
+    note_url = f"/api/v2/pages/{ids[0]}/review-feedback"
+    change = dict(baseRevision=0, documentRevision=1, text="左上对白\n稍微往下移")
+    try:
+        review = client.get(url).get_json()
+        assert review["bookId"] == book["id"] and review["chapterId"] == chapter["id"]
+        assert review["items"][0] == {"page": original, "feedback": None}
+        for bad in (dict(text=None), dict(text="a" * 10001), dict(baseRevision=True), dict(comment="test")):
+            assert client.put(note_url, json={**change, **bad}).status_code == 422
+        with owner_scope(str(uuid.uuid4())):
+            assert client.get(url).status_code == 404
+            assert client.put(note_url, json=change).status_code == 404
+        note = {"revision": 1, "documentRevision": 1, "text": change["text"]}
+        assert client.put(note_url, json=change).get_json() == note
+        assert client.put(note_url, json=change).get_json() == note
+        assert client.put(note_url, json={**change, "text": "另一条"}).status_code == 409
+        assert repository.get_page_summary(ids[0]) == original
+
+        revision = repository.list_pages(chapter_id=chapter["id"])["pageOrderRevision"]
+        repository.reorder_pages(chapter_id=chapter["id"], ordered_ids=ids[::-1], base_revision=revision)
+        items = client.get(url).get_json()["items"]
+        assert [row["feedback"] for row in items] == [None, note]
+        assert items[1]["page"]["id"] == ids[0] and items[1]["page"]["ordinal"] == 2
+        repository.mutate_page_document(page_id=ids[0], base_revision=1, idempotency_key="review-edit",
+            mutations=[dict(op="create", clientMutationId="insert", fields=_bubble_fields(coords=[1, 2, 42, 48]))])
+        updated = client.get(url).get_json()["items"][1]
+        assert updated["page"]["documentRevision"] == 2 and updated["feedback"] == note
+        clear = dict(baseRevision=1, documentRevision=1, text="")
+        assert client.put(note_url, json=clear).status_code == 409
+        clear["documentRevision"] = 2
+        assert client.put(note_url, json=clear).get_json() == dict(revision=2, documentRevision=2, text="")
+        assert client.put(note_url, json={**clear, "text": "已被清除的旧意见"}).status_code == 409
+        repository.delete_page(ids[0])
+        assert client.put(note_url, json=clear).status_code == 404
+        with engine.connect() as db:
+            assert db.execute(select(page_review_feedback)).first() is None
+    finally:
+        app.extensions["saber_v2_runtime"].close()
+
+
 def test_plan_page_source_bubble_and_render_status_routes(
     content_platform,
 ) -> None:
@@ -2328,6 +2381,8 @@ def test_plan_page_source_bubble_and_render_status_routes(
     )
     client = app.test_client()
     try:
+        repository.save_page_review_feedback(page_id=page_id, base_revision=0,
+                                             document_revision=seeded["document"]["documentRevision"], text="旧稿")
         replaced = client.put(
             f"/api/v2/pages/{page_id}/source",
             headers={"Idempotency-Key": "plan-source-replace"},
@@ -2338,6 +2393,7 @@ def test_plan_page_source_bubble_and_render_status_routes(
             content_type="multipart/form-data",
         )
         assert replaced.status_code == 200
+        assert repository.get_chapter_review(chapter["id"])["items"][0]["feedback"] is None
         assert "/api/v2/pages/<page_id>/replace-source" not in {
             rule.rule for rule in app.url_map.iter_rules()
         }
