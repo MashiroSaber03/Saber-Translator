@@ -9,7 +9,9 @@ chapters review <chapter_id> --with-bubbles --output lettered
 
 核对 `pendingDialoguePages`、`dialogue.jsonl` 和逐页分镜。空白底图对应原图栏，带字成品对应译图栏。旧图直接含字时避免重复叠字。底图更换后重新同步，检查原有排字是否还合适。不要在续写排字章节启动翻译。
 
-按 `lettered/review.md` 逐页打开全部整图和近照，对照最终台词检查漏字、说话人、气泡归属、字号、断句和留白。按[改字与排版](../revision.md)写改动，缺字补框，按需用[字效](../lettering.md)、[局部修底](../retouching.md)和 [PhotoCraft 图层](../layers.md)处理拟声字、标题及遮挡。
+按 `lettered/review.md` 逐页打开整图和近照，对照最终台词检查漏字、说话人、气泡归属、字号、断句和留白。按[整章改字](../revision.md#先落实整章对白)写 `changes.json`，缺字[原位补框](../lettering.md#原位补字和局部旁译)。
+
+标题和拟声字从本地字体选字形，用[字效](../lettering.md#再做字效)和 [PhotoCraft 图层](../layers.md)处理。需要补线或遮挡时用[仿制和画笔](../retouching.md#需要精确取笔画补线或遮挡时)。这里只借用编辑工具，不启动识别、字体匹配或模型修复。
 
 ```sh
 chapters revise <chapter_id> --review lettered --input changes.json

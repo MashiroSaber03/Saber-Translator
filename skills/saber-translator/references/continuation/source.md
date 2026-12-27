@@ -1,6 +1,6 @@
 # 2　分析原图，读懂承接位置
 
-先看 `continuation status <book_id>` 和[分析指南](../analysis.md)。已具备分析和对应时间线就复用。当前工程绑定旧分析时沿用它，除非用户要求更新。
+先看 `continuation status <book_id>`。`ready` 为真就直接读工程资料，不调用智能问答或重建概览和索引。当前工程绑定旧分析时沿用它，除非用户要求更新。
 
 新书没有分析才运行：
 
@@ -11,7 +11,7 @@ ops call getInsightRun --params '{"run_id":"…"}' --output analysis.json
 continuation status <book_id>
 ```
 
-核对发布状态、失败页和缺页；能补缺就用增量或指定页。全书任务已包含分层汇总和时间线，完成后仍缺时间线才用 `ops call rebuildInsightTimeline --input '{"bookId":"…"}'` 并等待。不要另做一轮全书总结。
+核对发布状态、失败页和缺页。有部分结果时按[分析指南](../analysis.md)补缺。全书任务已包含分层汇总和时间线，完成后仍缺时间线才用 `ops call rebuildInsightTimeline --input '{"bookId":"…"}'` 并等待。
 
 资料就绪且没有工程才用 `ops call syncContinuationAnalysis --params '{"book_id":"…"}' --input '{}' --output draft.json` 建立草稿。记下 `projectId`。用户指定从中间某页接起时，先按[更新配置](story.md#更新配置)保存 `sourcePage`，只读截止该处的资料。
 
@@ -19,6 +19,18 @@ continuation status <book_id>
 continuation source <project_id> --output source
 ```
 
-读 `book.md`，长书先看导读，再按涉及的人物、事件和页码定位。用 `source.json` 对应全书页码、原页和图片 ID。另取代表性原图和承接位置附近的连续原图，实际打开看。可直接看本次导入的原稿，也可在取资料时加 `--pages <页码…>`，或 `pages image <page_id> source --output original.png`。
+## 从资料找回画面
 
-跳过广告、附录和预告，找到最后一个实际场景。核对谁在场、知道什么、手中物品、未完成的动作和情绪；看人物说话方式、画风、分格与读序。有上一话时一起读 `previous.json` 和已采用的 `previous.png`。区分原作事实和新创作，缺失的资料不要当成已发生的事。进入[剧本](story.md)。
+读 `book.md` 的导读和逐页资料。单话短稿按顺序通读原图。长书从人物档案的 `key_moments`、事件和页码定位典型场面，连读前后镜头及结尾。
+
+可直接看本次原稿，或在取资料时加 `--pages <页码…>`。通读可加 `--max-side 800` 取缩略图，细节看原尺寸图或局部裁片。`source.json` 给出原页和图片 ID，已取页的 `width`、`height` 始终是原图像素尺寸。
+
+人物和事件线索可查 `ops call getInsightTimeline --params '{"bookId":"…"}' --output timeline.json`。仅在版本与工程 `sourceRunId` 一致、范围不越过承接点时使用。分析有矛盾时看原图中的动作、气泡指向和前后反应，存疑处留白。
+
+## 带着什么去写
+
+- **人物**。同一个人独处、面对不同对象或遇到意外时，先做什么，嘴上如何说，实际又怎么做？找能解释选择的具体场面。
+- **讲法**。顺着读序看一段戏怎样用景别、动作间隔、无字格和翻页传递信息。留意笑点、紧张感或情绪余韵究竟落在哪一格。
+- **承接点**。跳过广告、附录和预告，分清已经发生的事、人物各自知道的事与尚未兑现的意向。有已采用的上一话时一起看 `previous.json` 和 `previous.png`。
+
+把会左右本话的依据和页码简记在工作清单中。读完再进入[剧本](story.md)决定走向和篇幅。

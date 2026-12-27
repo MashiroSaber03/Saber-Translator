@@ -1,12 +1,36 @@
 # 4　分镜、参考与草图
 
-新剧本先用[续写任务](../continuation.md#共用操作) `{"kind":"pages"}` 拆成逐页分镜。接手时只对缺失或需重新设计的页传 `ordinals`，这个任务会改写指定页。检查 `continuation status <book_id>` 的 `board`，不要拿过期分镜绘制。
+## 从剧本到画格
 
-## 核对参考
+按场面连着设计几页。想清读者先看到什么、人物怎样反应、翻页才揭示什么。参考原作的远近、动静和留白。连续动作可拆开或只画最传神的一瞬。多人互动时让视线、动作和说话顺序接得上。
 
-- 画风参考选能代表正文线条、上色和构图的原页。看实际选中的 `styleAssetIds`，必要时从 `source.json` 选画面。用 `ops call updateContinuationReferences --params '{"project_id":"…"}' --input refs.json --output refs-saved.json`。文件包含工程 `baseRevision`、按优先顺序排列的 `assetIds`。固定场景或道具时一并提交完整 `sceneReferences` 列表，项为 `kind`（location 或 prop）、`scene`、`name`、`assetId`。未改场景列表可省略。
-- 从原图核对 `characters` 的姓名、别名和外貌。若档案混淆人物，先用 `updateContinuationCharacter` 修正本话的 `payload.description`，缺人用 `createContinuationCharacter`。已有合适造型就复用，缺参考或换装时再提交 `{"kind":"references"}`。
-- 指定造型可用 `listContinuationForms` 查，`createContinuationForm` 新建。要修正错误裁图，用 `pages image <原页ID> source --region X Y W H --output cast.png` 取原图像素裁片，再用 `uploadContinuationFormReference` 传 `form_id`、`--file file=cast.png` 和含 `baseRevision` 的输入。需要定妆才用 `character_sheet` 和 `formId`，看图后用 `adoptContinuationFormImageVersion`。参数见 `ops describe <接口名> --request-only`。
+从零创作时，由你按定稿主笔逐格分镜。用 `continuation status <book_id>` 取版本。`boards.json` 的三个顶层字段是 `baseRevision`（工程的 `revision`）、`scriptRevision`（剧本修订号）和 `pages`（分镜页数组），可按场面分批保存。
+
+- 每页写 `ordinal`（从 1 起）、`storyText`（本页情节）、`continuityText`（前后衔接）、`characters`（出场者姓名数组）、`scene`、`readingOrder`（rtl 或 ltr）和按阅读顺序排列的 `panels`。相同场景沿用同名，换装时用 `outfitChanges` 按人物名写明。
+- 每格写 `action`、`frame`、`figures`、`dialogue`。绘制看每格的 `action`，把神态、景别和动作写在这里。转折依赖位置或视角时，从揭示那一格往前看，人物站在哪儿、能看见什么、哪一步改变了眼前的景象？在相关镜头中留出能认出方位的参照。独立排字时画师看不到台词原句。
+- `figures` 从远到近，每人写 `character`、`box` 和 `facing`（left、right、front、back）。`dialogue` 按读序，每句写 `speaker`、`text`、`direction`（horizontal 或 vertical）和 `box`。无人或无字时相应数组留空。格框、人物、对白均用整页 0–1000 的 [左, 上, 右, 下]，对白避开脸和关键动作。
+
+```sh
+ops call createContinuationStoryboards --params '{"project_id":"…"}' --input boards.json
+```
+
+只提交尚未创建的页，混入已有页会整批拒绝。已有分镜直接看校样并[按页修改](#按页保存)。Saber 根据分镜生成草图。
+
+## 对照原图选参考
+
+**画风、场景和道具。** 从看过的原页中选能代表正文的线条、上色和构图的画面。用 `ops call updateContinuationReferences --params '{"project_id":"…"}' --input refs.json --output refs-saved.json` 保存。文件含工程 `baseRevision` 和按优先顺序排列的原图 `assetIds`，数量与 `styleReferencePages` 一致，缺额会从承接处往前补。需要固定场景或道具时一并提交完整 `sceneReferences`，每项写 `kind`（location 或 prop）、`scene`（与分镜同名）、`name`、`assetId`。
+
+**人物。** 按分析资料定位原页，亲自看相邻画格，确认身份、发型和当时的服装。对照本话 `characters` 和 `continuation status`。遇到 `unlinkedCharacters` 先核对称呼，必要时用 `updateContinuationCharacter` 修正本话别名和描述，确实缺人才用 `createContinuationCharacter`。参数见 `ops describe <接口名> --request-only`。
+
+**造型。** 从校样或 `listContinuationForms` 查已有造型，合适就复用。缺少或需要新造型时，从原图选能看清特征、尽量不混入旁人的区域。按 `source.json` 中下载页的 `width`、`height` 换算为原图像素，依次传左上角 X、Y 和宽、高。打开裁片核对后再绑定。
+
+```sh
+pages image <原页pageId> source --region X Y W H --output cast.png
+ops call createContinuationForm --params '{"character_id":"…"}' --input '{"name":"造型名","payload":{}}'
+ops call uploadContinuationFormReference --params '{"form_id":"…"}' --input '{"baseRevision":1}' --file file=cast.png
+```
+
+上传用造型的 `formId` 和当前 `revision`。不同服装分开保存。创建分镜或[按页修改](#按页保存)时，都能用 `characterFormIds` 将人物 ID 映射到选定的造型 ID。
 
 ## 绘制前看图
 
@@ -14,12 +38,18 @@
 continuation proof <book_id> --with-references --output boards
 ```
 
-从 `references.md` 打开图片，对照原页辨认人物、服装、场景及道具。认错人、裁掉关键特征或取图反复失败时，直接从原图裁片替换。按 `review.md` 打开各页草图。对照剧本，检查镜头能否连起来、人物动作和气泡是否读得顺。草图里的 P 是画格，字母对应人物，蓝框编号表示格号和句序。
+`continuation status` 的 `needsReference` 列出缺图的人物。从 `references.md` 逐一打开已选图，对照逐格台本 `panels.md` 的换装说明核对造型。
 
-`project.json` 含各页 ID、人物造型和历史版本。复制页码对应的 `0001.json` 等文件，保留 `baseRevision` 和完整 `payload`。改 `panels` 中的动作、格框、人物或对白，使用 `readingOrder` 指定 rtl / ltr。矩形为整页 0–1000 的左、上、右、下。每句独立对白要有位置框。改造型用 `characterFormIds` 将人物 ID 映射到造型 ID。同场景沿用名称，换装发生时写 `outfitChanges`。
+对照 `script.md` 和台本，从 `review.md` 打开每页草图。P 是画格，字母对应人物。按格号和句序检查蓝框是否落在预期的画格、人物旁。
+
+顺着视线读，能否看出动作变化、分清说话人、在恰当的时机看到重点？相似构图可用于停顿和对比，若只剩轮流说话，回看原作怎样画类似的戏。读者必须看清的字要落实到对应格的 `dialogue`，只写在画面说明里不会进入独立排字。
+
+## 按页保存
+
+`project.json` 含各页 ID、人物造型和历史版本。复制页码对应的 `0001.json` 等文件，保留 `baseRevision` 和完整 `payload`，修改相应字段。过期页按最新剧本修订，确认定稿后去掉 `staleReason` 并将 `status` 设为 `ready`。
 
 ```sh
 ops call updateContinuationPage --params '{"page_id":"…"}' --input edited.json --output saved-page.json
 ```
 
-改完用 `--pages <页码…>` 重新取校样复看，确认后进入[绘制](draw.md)。
+改完给 `continuation proof` 加 `--pages <页码…>` 重新取校样复看。核对 `status` 中各页 `board` 都已就绪，进入[绘制](draw.md)。
