@@ -1166,7 +1166,7 @@ def test_render_completion_retries_sqlite_busy_without_rerendering_or_failing(op
             raise sqlite3.OperationalError('database is locked')
         return complete(fence, publisher=publisher)
 
-    def prepare(fence):
+    def prepare(fence, _stopping):
         prepared.append(fence)
         return lambda _connection: published.append(fence.rendering_revision)
 

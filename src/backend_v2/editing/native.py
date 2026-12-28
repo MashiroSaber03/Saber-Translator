@@ -7,7 +7,7 @@ the project's assets, fonts and filesystem paths before invoking Rust.
 from __future__ import annotations
 
 from collections.abc import Callable
-from concurrent.futures import ThreadPoolExecutor, wait
+from concurrent.futures import Future, wait
 from contextlib import contextmanager
 from dataclasses import dataclass
 from copy import deepcopy
@@ -20,6 +20,7 @@ import os
 from pathlib import Path
 import subprocess
 from tempfile import TemporaryDirectory
+from threading import BoundedSemaphore, Event, Thread
 from time import perf_counter
 from io import BytesIO
 from zipfile import BadZipFile, ZipFile
@@ -41,6 +42,12 @@ from src.shared.path_helpers import resource_path
 
 LOGGER = logging.getLogger("saber.editing")
 SLOW_EDIT_SECONDS = 2
+PREVIEW_CHECK_SECONDS = 0.75
+PREVIEW_WORKERS = 2
+KERNEL_TIMEOUT = 120
+# A stalled OS launch can outlive its preview. Keep its slot until the child
+# has actually been reaped. Waiting revisions stay with the render executor.
+_PREVIEW_SLOTS = BoundedSemaphore(PREVIEW_WORKERS)
 
 
 @contextmanager
@@ -81,24 +88,27 @@ class RenderSuperseded(Exception):
     """A newer committed revision owns this preview."""
 
 
-def _communicate(process: subprocess.Popen, payload: bytes, superseded: Callable[[], bool] | None) -> bytes:
-    if superseded is None:
-        return process.communicate(payload, timeout=120)[0]
-    # Windows can block inside the stdin write itself. Keep the entire exchange
-    # off the polling thread, and kill the child before joining on cancellation.
-    deadline = perf_counter() + 120
-    with ThreadPoolExecutor(max_workers=1, thread_name_prefix="preview-io") as io:
-        result = io.submit(process.communicate, payload)
+def _start_preview(run: Callable[[], dict], check: Callable[[], None]) -> Future[dict]:
+    result: Future[dict] = Future()
+
+    def execute() -> None:
         try:
-            while not wait([result], timeout=0.75).done:
-                if superseded():
-                    raise RenderSuperseded
-                if perf_counter() >= deadline:
-                    raise subprocess.TimeoutExpired(process.args, 120)
-            return result.result()[0]
+            result.set_result(run())
+        except BaseException as exc:
+            result.set_exception(exc)
         finally:
-            if not result.done():
-                process.kill()
+            _PREVIEW_SLOTS.release()
+
+    # Do not enqueue documents behind blocked launches, or make Python wait
+    # for an uninterruptible CreateProcess call at interpreter shutdown.
+    while not _PREVIEW_SLOTS.acquire(timeout=PREVIEW_CHECK_SECONDS):
+        check()
+    try:
+        Thread(target=execute, name="preview-io", daemon=True).start()
+    except BaseException:
+        _PREVIEW_SLOTS.release()
+        raise
+    return result
 
 
 # Native layers own these fields. Everything else (OCR, source text, repair
@@ -256,28 +266,57 @@ class NativeEditor:
         executable = Path(resource_path("native/saber-editor.exe" if os.name == "nt" else "native/saber-editor"))
         if not executable.is_file():
             raise RuntimeError("缺少编辑内核，请退出后重新启动以准备内核；发行包请重新完整解压")
-        with time_edit("kernel", request["pageId"], revision) as timings:
-            payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
-            env = _editor_env()
-            started = perf_counter()
-            with owned_process([str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
-                               stderr=subprocess.PIPE, env=env) as process:
-                spawned = perf_counter()
-                timings.update(pid=process.pid, spawn_ms=round((spawned - started) * 1000))
+        cancelled = Event()
+        process: subprocess.Popen | None = None
+
+        def run() -> dict:
+            nonlocal process
+            with time_edit("kernel", request["pageId"], revision) as timings:
+                payload = json.dumps(request, ensure_ascii=False).encode("utf-8")
+                with owned_process([str(executable)], stdin=subprocess.PIPE, stdout=subprocess.PIPE,
+                                   stderr=subprocess.PIPE, env=_editor_env(), spawn_timings=timings) as child:
+                    # Publish the handle before checking cancellation. A late launch
+                    # must never receive paths into a discarded preview directory.
+                    process = child
+                    if cancelled.is_set():
+                        raise RenderSuperseded
+                    spawned = perf_counter()
+                    try:
+                        output = child.communicate(payload, timeout=KERNEL_TIMEOUT)[0]
+                    finally:
+                        timings["communicate_ms"] = round((perf_counter() - spawned) * 1000)
+                received = perf_counter()
                 try:
-                    output = _communicate(process, payload, superseded)
+                    answer = json.loads(output)
+                except (ValueError, UnicodeError) as exc:
+                    raise RuntimeError("PhotoCraft 编辑内核未返回有效结果") from exc
                 finally:
-                    timings["communicate_ms"] = round((perf_counter() - spawned) * 1000)
-            received = perf_counter()
-            try:
-                answer = json.loads(output)
-            except (ValueError, UnicodeError) as exc:
-                raise RuntimeError("PhotoCraft 编辑内核未返回有效结果") from exc
-            finally:
-                timings["decode_ms"] = round((perf_counter() - received) * 1000)
-        if process.returncode or not answer.get("ok"):
-            raise ValueError(answer.get("error", "PhotoCraft 编辑失败"))
-        return answer["document"]
+                    timings["decode_ms"] = round((perf_counter() - received) * 1000)
+            if child.returncode or not answer.get("ok"):
+                raise ValueError(answer.get("error", "PhotoCraft 编辑失败"))
+            return answer["document"]
+
+        if superseded is None:
+            return run()
+        deadline = perf_counter() + KERNEL_TIMEOUT
+
+        def check() -> None:
+            if superseded():
+                raise RenderSuperseded
+            if perf_counter() >= deadline:
+                raise subprocess.TimeoutExpired([str(executable)], KERNEL_TIMEOUT)
+
+        result = _start_preview(run, check)
+        try:
+            while not wait([result], timeout=PREVIEW_CHECK_SECONDS).done:
+                check()
+            return result.result()
+        finally:
+            if not result.done():
+                cancelled.set()
+                if process is not None:
+                    process.kill()
+                    wait([result])
 
     @staticmethod
     def fit_payloads(payloads, *, minimum=1, maximum=80, fonts=None, size_limits=None):

@@ -3,14 +3,14 @@
 from __future__ import annotations
 
 from collections.abc import Callable, Mapping
-from concurrent.futures import ThreadPoolExecutor
+from concurrent.futures import ThreadPoolExecutor, wait
 import logging
 import threading
 import time
 from typing import Any
 
 from src.backend_v2.auth.ownership import owner_scope
-from src.backend_v2.editing.native import time_edit
+from src.backend_v2.editing.native import PREVIEW_CHECK_SECONDS, PREVIEW_WORKERS, time_edit
 from src.backend_v2.operations.repository import (
     OperationFence,
     OperationFenced,
@@ -36,7 +36,7 @@ OperationHandler = Callable[
     [OperationFence, Mapping[str, Any]],
     Mapping[str, Any],
 ]
-RenderHandler = Callable[[RenderFence], Callable[[Any], None]]
+RenderHandler = Callable[[RenderFence, Callable[[], bool]], Callable[[Any], None]]
 LOGGER = logging.getLogger("saber.operations")
 
 
@@ -244,7 +244,7 @@ class WorkerOperationRunner:
 
 
 class DurableRenderExecutor:
-    """One render worker coalesces repeated revisions of the same page."""
+    """Keep a second slot for other pages when a preview stalls."""
 
     def __init__(
         self,
@@ -277,7 +277,15 @@ class DurableRenderExecutor:
 
     def _run(self) -> None:
         assert self.handler is not None
+        with ThreadPoolExecutor(max_workers=PREVIEW_WORKERS, thread_name_prefix="api-render") as pool:
+            self._dispatch(pool)
+
+    def _dispatch(self, pool: ThreadPoolExecutor) -> None:
+        active = set()
         while not self._stop.wait(self.poll_seconds):
+            active = {task for task in active if not task.done()}
+            if len(active) == PREVIEW_WORKERS:
+                continue
             try:
                 fence = self.repository.claim_next(api_epoch_id=self.api_epoch_id)
             except OperationFenced:
@@ -296,7 +304,11 @@ class DurableRenderExecutor:
             self._scheduler_log.report_recovery()
             if fence is None:
                 continue
-            self._execute(fence)
+            task = pool.submit(self._execute, fence)
+            active.add(task)
+            # Normally finish one page before claiming another. The repository
+            # still coalesces all edits to the same page under one render fence.
+            wait([task], timeout=PREVIEW_CHECK_SECONDS)
 
     def _execute(self, fence: RenderFence) -> None:
         assert self.handler is not None
@@ -312,7 +324,7 @@ class DurableRenderExecutor:
             )
             try:
                 with owner_scope(fence.owner_user_id):
-                    publisher = self.handler(fence)
+                    publisher = self.handler(fence, self._stop.is_set)
                     while True:
                         try:
                             with time_edit("preview_commit", fence.page_id, fence.rendering_revision):

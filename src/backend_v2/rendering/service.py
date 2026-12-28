@@ -10,7 +10,7 @@ from PIL import Image
 from sqlalchemy import Engine, select
 from sqlalchemy.engine import Connection
 
-from src.backend_v2.operations.repository import RenderFence
+from src.backend_v2.operations.repository import OperationFenced, RenderFence
 from src.backend_v2.editing.native import NativeEditor, RenderSuperseded, time_edit
 from src.backend_v2.storage.assets import AssetRecord, AssetStorageService
 from src.backend_v2.storage.database import read_transaction
@@ -57,10 +57,14 @@ class AuthoritativeRenderService:
         self.engine = engine
         self.storage = AssetStorageService(data_root, engine)
 
-    def prepare(self, fence: RenderFence):
+    def prepare(self, fence: RenderFence, stopping: Callable[[], bool] | None = None):
         revision = select(pages.c.document_revision).where(pages.c.id == fence.page_id)
 
         def superseded() -> bool:
+            if stopping and stopping():
+                # Epoch recovery requeues interrupted work, even if the page
+                # revision did not change. Never publish a cancelled preview.
+                raise OperationFenced("render executor stopping")
             # The render's read transaction is pinned to the original WAL snapshot.
             with self.engine.connect() as latest:
                 return latest.scalar(revision) != fence.rendering_revision

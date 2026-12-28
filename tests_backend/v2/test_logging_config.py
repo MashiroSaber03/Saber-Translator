@@ -675,7 +675,7 @@ def test_live_render_keeps_success_detail_at_debug_and_failures_visible() -> Non
     executor = DurableRenderExecutor(
         repository,  # type: ignore[arg-type]
         api_epoch_id="epoch",
-        handler=lambda _fence: lambda _connection: None,
+        handler=lambda _fence, _stopping: lambda _connection: None,
     )
 
     with TestCase().assertLogs("saber.user", level="DEBUG") as captured:
@@ -688,7 +688,7 @@ def test_live_render_keeps_success_detail_at_debug_and_failures_visible() -> Non
     failing = DurableRenderExecutor(
         repository,  # type: ignore[arg-type]
         api_epoch_id="epoch",
-        handler=lambda _fence: (_ for _ in ()).throw(RuntimeError("字体不可用")),
+        handler=lambda _fence, _stopping: (_ for _ in ()).throw(RuntimeError("字体不可用")),
     )
     with TestCase().assertLogs("saber.user", level="ERROR") as captured:
         failing._execute(fence)

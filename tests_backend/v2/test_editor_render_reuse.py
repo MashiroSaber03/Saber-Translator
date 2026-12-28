@@ -6,6 +6,8 @@ import json
 import os
 from pathlib import Path
 import sys
+from threading import Event
+from unittest.mock import Mock
 import uuid
 
 from PIL import Image, ImageDraw
@@ -14,6 +16,7 @@ from sqlalchemy import insert, select
 
 from src.backend_v2.editing import native
 from src.backend_v2.editing.native import NativeEditor
+from src.backend_v2.operations.executor import DurableRenderExecutor
 from src.backend_v2.operations.repository import RenderRequestRepository
 from src.backend_v2.rendering.service import AuthoritativeRenderService
 from src.backend_v2.storage.epochs import EpochRegistration, ProcessEpochRepository
@@ -52,14 +55,147 @@ def test_editor_respects_locale_override(monkeypatch):
     assert "PHOTOCRAFT_LOCALE" not in native._editor_env()
 
 
-def test_superseded_preview_releases_child_and_requeues_latest_revision(content_platform, monkeypatch):
-    page, document, *_ = _text_page(content_platform)
-    root, engine, repository, *_ = content_platform
-    epoch = str(uuid.uuid4())
-    ProcessEpochRepository(engine).register(EpochRegistration(epoch, "token", "api", os.getpid()))
+@pytest.fixture
+def previews(content_platform):
+    root, engine, *_ = content_platform
+    epoch = EpochRegistration(str(uuid.uuid4()), "token", "api", os.getpid())
+    ProcessEpochRepository(engine).register(epoch)
     queue = RenderRequestRepository(engine)
     service = AuthoritativeRenderService(data_root=root, engine=engine)
-    first = queue.claim_next(api_epoch_id=epoch)
+    executor = DurableRenderExecutor(queue, api_epoch_id=epoch.epoch_id, handler=service.prepare, poll_seconds=0.01)
+    return epoch, queue, service, executor
+
+
+def test_saturated_preview_slots_do_not_queue_obsolete_documents(monkeypatch):
+    release = Event()
+    monkeypatch.setattr(native, 'PREVIEW_CHECK_SECONDS', 0.02)
+
+    def blocked():
+        assert release.wait(5)
+        return {}
+
+    def obsolete():
+        raise native.RenderSuperseded
+
+    active = [native._start_preview(blocked, obsolete) for _ in range(native.PREVIEW_WORKERS)]
+    try:
+        with pytest.raises(native.RenderSuperseded):
+            native._start_preview(blocked, obsolete)
+    finally:
+        release.set()
+        for task in active:
+            task.result(timeout=5)
+
+
+def test_blocked_launch_does_not_hold_other_pages_or_the_next_revision(content_platform, previews, monkeypatch):
+    page, document, *_ = _text_page(content_platform)
+    _, _, repository, _, importer, _, chapter = content_platform
+    other, _ = importer.import_page(chapter_id=chapter['id'], logical_path='other.png',
+        text_style=dict(DEFAULT_TEXT_STYLE), upload=BytesIO(_image_bytes((200, 200))),
+        idempotency_key='other')
+    second = other['page']['id']
+    _, queue, _, executor = previews
+    launching, release, reaped = Event(), Event(), Event()
+    published = {page: Event(), second: Event()}
+    owned, complete = native.owned_process, queue.complete
+    children = []
+
+    @contextmanager
+    def slow_start(cmd, **kwargs):
+        monkeypatch.setattr(native, 'owned_process', owned)
+        launching.set()
+        assert release.wait(15)
+        try:
+            with owned(cmd, **kwargs) as child:
+                child.communicate = Mock(wraps=child.communicate)
+                children.append(child)
+                yield child
+        finally:
+            reaped.set()
+
+    def track_publication(fence, *, publisher):
+        saved = complete(fence, publisher=publisher)
+        if saved:
+            published[fence.page_id].set()
+        return saved
+
+    monkeypatch.setattr(native, 'owned_process', slow_start)
+    monkeypatch.setattr(queue, 'complete', track_publication)
+    executor.start()
+    try:
+        assert launching.wait(5)
+        repository.mutate_page_document(page_id=second, base_revision=1, idempotency_key='other-text',
+            mutations=[dict(op='create', clientMutationId='other', fields=_bubble_fields(translatedText='B'))])
+        # Even without another edit on A, page B can finish.
+        assert published[second].wait(5)
+        assert not published[page].is_set()
+        revision = document['documentRevision']
+        repository.mutate_page_document(page_id=page, base_revision=revision, idempotency_key='latest',
+            mutations=[dict(op='patch', clientMutationId='edit', bubbleId=document['bubbles'][0]['bubbleId'],
+                            fields={'translatedText': 'latest'})])
+        assert published[page].wait(5)
+        assert repository.get_page_summary(page)['renderedRevision'] == revision + 1
+    finally:
+        release.set()
+        executor.close()
+    assert reaped.wait(5)
+    assert len(children) == 1 and children[0].returncode is not None
+    children[0].communicate.assert_not_called()
+    assert all(pipe.closed for pipe in (children[0].stdin, children[0].stdout, children[0].stderr))
+    assert repository.get_page_document(page)['bubbles'][0]['payload']['translatedText'] == 'latest'
+    assert repository.get_page_summary(page)['renderedRevision'] == revision + 1
+
+
+@pytest.mark.parametrize("starting", [True, False], ids=["during-launch", "during-communication"])
+def test_shutdown_releases_render_and_restart_finishes_the_saved_revision(
+    content_platform, previews, monkeypatch, starting,
+):
+    page, document, *_ = _text_page(content_platform)
+    _, engine, repository, *_ = content_platform
+    epoch, queue, service, executor = previews
+    entered, release, reaped = Event(), Event(), Event()
+    owned = native.owned_process
+
+    @contextmanager
+    def stalled(cmd, **kwargs):
+        if starting:
+            entered.set()
+            assert release.wait(10)
+        try:
+            with owned([sys.executable, "-c", "import time; time.sleep(12)"], **kwargs) as child:
+                entered.set()
+                yield child
+        finally:
+            reaped.set()
+
+    with monkeypatch.context() as patch:
+        patch.setattr(native, "owned_process", stalled)
+        executor.start()
+        try:
+            assert entered.wait(5)
+            executor.close()
+            assert not executor._thread.is_alive()
+            if not starting:
+                assert reaped.is_set()
+        finally:
+            release.set()
+    assert reaped.wait(5)
+    epochs = ProcessEpochRepository(engine)
+    epochs.close(epoch)
+    assert repository.get_page_summary(page)["renderStatus"] == "stale"
+    new_epoch = str(uuid.uuid4())
+    epochs.register(EpochRegistration(new_epoch, "next", "api", os.getpid()))
+    pending = queue.claim_next(api_epoch_id=new_epoch)
+    assert pending.rendering_revision == document["documentRevision"]
+    assert queue.complete(pending, publisher=service.prepare(pending))
+    assert repository.get_page_summary(page)["renderedRevision"] == document["documentRevision"]
+
+
+def test_superseded_preview_releases_child_and_requeues_latest_revision(content_platform, previews, monkeypatch):
+    page, document, *_ = _text_page(content_platform)
+    _, _, repository, *_ = content_platform
+    epoch, queue, service, _ = previews
+    first = queue.claim_next(api_epoch_id=epoch.epoch_id)
     owned = native.owned_process
     children = []
 
@@ -77,7 +213,7 @@ def test_superseded_preview_releases_child_and_requeues_latest_revision(content_
     monkeypatch.setattr(native, "owned_process", blocked_preview)
     assert not queue.complete(first, publisher=service.prepare(first))
     assert len(children) == 1 and children[0].returncode not in (None, 0)
-    latest = queue.claim_next(api_epoch_id=epoch)
+    latest = queue.claim_next(api_epoch_id=epoch.epoch_id)
     assert latest.rendering_revision == first.rendering_revision + 1
     assert queue.complete(latest, publisher=service.prepare(latest))
     assert repository.get_page_summary(page)["renderedRevision"] == latest.rendering_revision
