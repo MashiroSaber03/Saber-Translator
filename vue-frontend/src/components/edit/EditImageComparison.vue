@@ -10,6 +10,7 @@ import { showToast } from '@/utils/toast'
 import type { MaskOverlay } from '@/utils/maskPreview'
 import BubbleEditor from './BubbleEditor.vue'
 import BubbleOverlay from './BubbleOverlay.vue'
+import { buildDrawingRectStyle } from './bubbleOverlayGeometry'
 import type { TextStyleTemplate } from './textStyleClipboard'
 import type { FontStyleSnapshot, RunStylePatch } from './richTextDocument'
 
@@ -35,7 +36,6 @@ const props = defineProps<{
   currentImageWidth: number
   currentImageHeight: number
   currentDrawingRect: [number, number, number, number] | null
-  drawingRectStyle: Record<string, string>
   originalTransformStyle: Record<string, string>
   translatedTransformStyle: Record<string, string>
   isOcrLoading: boolean
@@ -49,6 +49,9 @@ const props = defineProps<{
   translatedTextOpacity?: number
 }>()
 
+const drawingRectStyle = computed(() => buildDrawingRectStyle(props.currentDrawingRect))
+const selectedBubbles = computed(() =>
+  props.selectedIndices.flatMap(index => props.bubbles[index] ?? []))
 const originalTextLoaded = ref(false)
 const translatedTextLoaded = ref(false)
 const textPreviewFailed = ref(false)
@@ -413,7 +416,7 @@ defineExpose({
           :font-match-active="fontMatchActive"
           @update="emit('bubbleUpdate', $event)"
           :selected-count="selectedIndices.length || 1"
-          :selected-bubbles="selectedIndices.flatMap(index => bubbles[index] ? [bubbles[index]!] : [])"
+          :selected-bubbles="selectedBubbles"
           @format-text="(style, reset) => emit('formatText', style, reset)"
           @restore-fonts="emit('restoreFonts', $event)"
           @open-font-matching-settings="emit('openFontMatchingSettings')"

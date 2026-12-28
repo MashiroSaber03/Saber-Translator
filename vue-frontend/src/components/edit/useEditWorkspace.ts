@@ -71,7 +71,6 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     handleBubbleRotateEnd,
     toggleDrawingMode,
     handleDrawBubble,
-    getDrawingRectStyle,
     handleBubbleUpdate,
     updateBubbles,
     deleteSelectedBubbles,
@@ -93,8 +92,6 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     brushSize,
     isBrushSubmitting,
     isBrushPainting,
-    mouseX,
-    mouseY,
     toggleBrushMode,
     exitBrushMode,
     startBrushPainting,
@@ -1198,14 +1195,15 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     duplicateBubbles()
   }
 
-  function handleGlobalMouseMove(event: MouseEvent): void {
-    continueBrushPainting(event)
-  }
-
-  function handleGlobalMouseUp(): void {
-    finishBrushPainting()
-  }
-
+  watch(isBrushPainting, (painting, _, onCleanup) => {
+    if (!painting) return
+    document.addEventListener('mousemove', continueBrushPainting)
+    document.addEventListener('mouseup', finishBrushPainting)
+    onCleanup(() => {
+      document.removeEventListener('mousemove', continueBrushPainting)
+      document.removeEventListener('mouseup', finishBrushPainting)
+    })
+  }, { flush: 'sync' })
 
   async function applyAndNext(focusText = false): Promise<void> {
     await navigateAfterPersist(() => {
@@ -1246,8 +1244,6 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     document.addEventListener('keyup', handleKeyUp)
     window.addEventListener('blur', cancelBrushShortcut)
     updatePixelRatio()
-    document.addEventListener('mousemove', handleGlobalMouseMove)
-    document.addEventListener('mouseup', handleGlobalMouseUp)
 
     loadBubbleStatesFromImage()
     nextTick(() => {
@@ -1269,8 +1265,6 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     window.removeEventListener('blur', cancelBrushShortcut)
     pixelRatioQuery?.removeEventListener('change', updatePixelRatio)
     viewportObserver?.disconnect()
-    document.removeEventListener('mousemove', handleGlobalMouseMove)
-    document.removeEventListener('mouseup', handleGlobalMouseUp)
     document.removeEventListener('mousemove', handleDrawingMove)
     document.removeEventListener('mouseup', handleDrawingEnd)
     document.removeEventListener('mousemove', handleDragMove)
@@ -1355,15 +1349,12 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
     handleBubbleResizeEnd,
     handleBubbleRotateEnd,
     toggleDrawingMode,
-    getDrawingRectStyle,
     deleteSelectedBubbles: deleteSelectedBubblesWhenIdle,
     duplicateSelectedBubbles,
     brushMode,
     cloneSource,
     brushShape,
     brushSize,
-    mouseX,
-    mouseY,
     isBusy,
     startDividerDrag,
     startPanelResize,

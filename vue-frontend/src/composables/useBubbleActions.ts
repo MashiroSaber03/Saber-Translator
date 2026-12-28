@@ -14,7 +14,6 @@ import { useBubbleStore } from '@/stores/bubbleStore'
 import { useImageStore } from '@/stores/imageStore'
 import { showToast } from '@/utils/toast'
 import type { BubbleState, BubbleCoords } from '@/types/bubble'
-import { buildDrawingRectStyle } from '@/components/edit/bubbleOverlayGeometry'
 import { deepClone } from '@/utils/deepClone'
 
 export interface BubbleActionCallbacks {
@@ -73,10 +72,6 @@ export function useBubbleActions(callbacks?: BubbleActionCallbacks) {
     bubbleStore.addBubble(coords)
     bubbleStore.selectBubble(bubbleStore.bubbleCount - 1)
     void requestPreview()
-  }
-
-  function getDrawingRectStyle(): Record<string, string> {
-    return buildDrawingRectStyle(currentDrawingRect.value)
   }
 
   async function requestPreview(): Promise<void> {
@@ -267,7 +262,6 @@ export function useBubbleActions(callbacks?: BubbleActionCallbacks) {
     handleBubbleRotateEnd,
     toggleDrawingMode,
     handleDrawBubble,
-    getDrawingRectStyle,
     handleBubbleUpdate,
     updateBubbles,
     deleteSelectedBubbles,

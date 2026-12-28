@@ -1,6 +1,7 @@
 import { mount } from '@vue/test-utils'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import EditImageComparison from '@/components/edit/EditImageComparison.vue'
+import { createBubbleState } from '@/utils/bubbleFactory'
 import { TEXT_STYLE_DEFAULTS } from '@/defaults/textStyleDefaults'
 import type { ImageData } from '@/types/image'
 
@@ -33,7 +34,7 @@ function comparison(currentImage = createImage()) {
       selectedBubble: null, selectedBubbleIndex: -1, selectedIndices: [],
       scale: 0.5, originalScale: 0.5, isDrawingMode: false, brushMode: null,
       currentImageWidth: 800, currentImageHeight: 1200, currentDrawingRect: null,
-      drawingRectStyle: {}, originalTransformStyle: { transform: 'translate(10px, 20px) scale(0.5)' },
+      originalTransformStyle: { transform: 'translate(10px, 20px) scale(0.5)' },
       translatedTransformStyle: { transform: 'translate(10px, 20px) scale(0.5)' },
       isOcrLoading: false, isTranslateLoading: false, isBusy: false,
     },
@@ -50,6 +51,26 @@ async function loadTextLayers(wrapper: ReturnType<typeof comparison>): Promise<v
 }
 
 describe('clean image comparison', () => {
+  it('reuses the sidebar selection while drawing and updates it when selection changes', async () => {
+    const wrapper = comparison()
+    const bubbles = [createBubbleState(), createBubbleState({ translatedText: '多选' })]
+    await wrapper.setProps({ bubbles, selectedIndices: [1, 0] })
+    const editor = wrapper.getComponent({ name: 'BubbleEditor' })
+    const selection = editor.props('selectedBubbles')
+    expect(selection).toEqual([bubbles[1], bubbles[0]])
+    await wrapper.setProps({ currentDrawingRect: [40, 70, 10, 20], scale: 1 })
+    expect(editor.props('selectedBubbles')).toBe(selection)
+    const rects = wrapper.findAll<HTMLElement>('.edit-image-comparison__drawing-rect')
+    expect(rects).toHaveLength(2)
+    for (const rect of rects) expect(rect.element.style).toMatchObject({
+      position: 'absolute', left: '10px', top: '20px', width: '30px', height: '50px',
+    })
+    await wrapper.setProps({ selectedIndices: [0], currentDrawingRect: null })
+    expect(editor.props('selectedBubbles')).toEqual([bubbles[0]])
+    expect(wrapper.find('.edit-image-comparison__drawing-rect').exists()).toBe(false)
+    wrapper.unmount()
+  })
+
   it('redraws both mask canvases when pixels change and when a viewport remounts', async () => {
     const wrapper = comparison()
     const overlay = mask()

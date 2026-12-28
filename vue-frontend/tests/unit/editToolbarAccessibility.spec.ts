@@ -26,14 +26,36 @@ function createToolbarProps() {
     hasSelection: true,
     brushMode: null,
     brushSize: 24,
-    mouseX: 10,
-    mouseY: 20,
     isBusy: false,
     isRepairLoading: false,
   }
 }
 
 describe('EditToolbar accessibility', () => {
+  it('moves only the mounted round brush cursor and stops tracking when inactive', async () => {
+    const wrapper = mount(EditToolbar, { props: createToolbarProps() })
+    const selector = '.edit-toolbar__brush-cursor'
+    const move = (x: number) => document.dispatchEvent(new MouseEvent('mousemove', { clientX: x, clientY: 37 }))
+    expect(wrapper.find(selector).exists()).toBe(false)
+    await wrapper.setProps({ brushMode: 'repair' })
+    const cursor = wrapper.get<HTMLElement>(selector).element
+    move(42)
+    expect(cursor.style.transform).toContain('42px, 37px')
+    await wrapper.setProps({ brushSize: 48, brushMode: 'restore' })
+    expect(cursor.style.width).toBe('48px')
+    expect(cursor.style.transform).toContain('42px, 37px')
+    await wrapper.setProps({ brushShape: 'rectangle' })
+    move(75)
+    expect(wrapper.find(selector).exists()).toBe(false)
+    expect(cursor.style.transform).toContain('42px, 37px')
+    await wrapper.setProps({ brushShape: 'brush', brushMode: 'clone' })
+    const clone = wrapper.get<HTMLElement>(selector).element
+    move(52)
+    wrapper.unmount()
+    move(63)
+    expect(clone.style.transform).toContain('52px, 37px')
+  })
+
   it.each([false, true])('offers the shared opacity slider in either editing mode (range=%s)', async (maskMode) => {
     const wrapper = mount(EditToolbar, {
       props: { ...createToolbarProps(), maskMode, canOverlaySource: true, originalTextOpacity: 0 },

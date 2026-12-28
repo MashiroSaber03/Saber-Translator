@@ -71,8 +71,6 @@ export function useBrush(callbacks?: BrushCallbacks) {
   const isBrushPainting = ref(false)
   const isBrushSubmitting = ref(false)
   const brushPath = ref<BrushPosition[]>([])
-  const mouseX = ref(0)
-  const mouseY = ref(0)
   const abortController = new AbortController()
   let activeSurface: BrushSurface | null = null
   let brushCanvas: HTMLCanvasElement | null = null
@@ -144,8 +142,6 @@ export function useBrush(callbacks?: BrushCallbacks) {
   }
 
   function continueBrushPainting(event: MouseEvent): void {
-    mouseX.value = event.clientX
-    mouseY.value = event.clientY
     if (!isBrushPainting.value || !isActive.value) return
     const position = getBrushPositionInImage(event, activeSurface, true)
     if (position) {
@@ -431,8 +427,6 @@ export function useBrush(callbacks?: BrushCallbacks) {
     brushSize,
     isBrushSubmitting,
     isBrushPainting,
-    mouseX,
-    mouseY,
     exitBrushMode,
     toggleBrushMode,
     adjustBrushSize,

@@ -27,8 +27,6 @@
         :brush-size="brushSize"
         :brush-shape="brushShape"
         @brush-shape="brushShape = $event"
-        :mouse-x="mouseX"
-        :mouse-y="mouseY"
         :is-busy="isBusy"
         :can-reorder="canReorder"
         :reordering="!!readingOrderDraft"
@@ -129,7 +127,6 @@
         :current-image-width="currentImageWidth"
         :current-image-height="currentImageHeight"
         :current-drawing-rect="currentDrawingRect"
-        :drawing-rect-style="getDrawingRectStyle()"
         :original-transform-style="originalTransformStyle"
         :translated-transform-style="translatedTransformStyle"
         :is-ocr-loading="isOcrLoading"
@@ -367,15 +364,12 @@ const {
   handleBubbleResizeEnd,
   handleBubbleRotateEnd,
   toggleDrawingMode,
-  getDrawingRectStyle,
   deleteSelectedBubbles,
   duplicateSelectedBubbles,
   brushMode,
   cloneSource,
   brushShape,
   brushSize,
-  mouseX,
-  mouseY,
   isBusy,
   startDividerDrag,
   startPanelResize,

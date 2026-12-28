@@ -207,18 +207,6 @@ describe('useBubbleActions backend-first operations', () => {
     expect(onDelayedPreview).toHaveBeenCalledTimes(2)
   })
 
-  it('keeps drawing rectangle output limited to interaction geometry', () => {
-    const actions = useBubbleActions()
-    actions.currentDrawingRect.value = [10, 20, 40, 70]
-    expect(actions.getDrawingRectStyle()).toEqual({
-      position: 'absolute',
-      left: '10px',
-      top: '20px',
-      width: '30px',
-      height: '50px',
-    })
-  })
-
   it('duplicates the selected text with independent rich styles and fresh identities', () => {
     const store = useBubbleStore()
     store.updateBubble(0, { translatedText: '中文！', position: { x: 3, y: 4 }, richText: {

@@ -324,7 +324,13 @@
         </UiButton>
       </div>
     </div>
-    <div v-if="brushMode && (!brushShape || brushShape === 'brush')" class="edit-toolbar__brush-cursor" :style="brushCursorStyle"></div>
+    <div
+      v-if="brushMode && (!brushShape || brushShape === 'brush')"
+      ref="brushCursor"
+      class="edit-toolbar__brush-cursor"
+      :class="{ 'edit-toolbar__brush-cursor--restore': brushMode === 'restore' }"
+      :style="{ width: brushSize + 'px', height: brushSize + 'px' }"
+    ></div>
   </div>
 </template>
 
@@ -336,10 +342,10 @@ import UiIconButton from '@/components/ui/UiIconButton.vue'
 import UiInput from '@/components/ui/UiInput.vue'
 import UiSelect from '@/components/ui/UiSelect.vue'
 import type { BrushShape } from '@/composables/useBrush'
-import { computed, onMounted, onUnmounted, ref } from 'vue'
+import { onMounted, onUnmounted, ref, watch } from 'vue'
 import EditToolbarHelp from './EditToolbarHelp.vue'
 
-const props = defineProps<{
+defineProps<{
   currentImageIndex: number
   imageCount: number
   canGoPrevious: boolean
@@ -357,8 +363,6 @@ const props = defineProps<{
   cloneSource?: { x: number; y: number } | null
   brushSize: number
   brushShape?: BrushShape
-  mouseX: number
-  mouseY: number
   isBusy: boolean
   isRepairLoading?: boolean
   maskMode?: boolean
@@ -419,25 +423,14 @@ function closeComparisonOutside(event: PointerEvent): void {
 onMounted(() => document.addEventListener('pointerdown', closeComparisonOutside))
 onUnmounted(() => document.removeEventListener('pointerdown', closeComparisonOutside))
 
-const brushCursorStyle = computed(() => {
-  const color = props.brushMode === 'repair' || props.brushMode === 'clone'
-    ? { fill: 'var(--edit-toolbar-brush-repair-fill)', border: 'var(--edit-toolbar-brush-repair-border)' }
-    : { fill: 'var(--edit-toolbar-brush-restore-fill)', border: 'var(--edit-toolbar-brush-restore-border)' }
-
-  return {
-    position: 'fixed' as const,
-    left: `${props.mouseX}px`,
-    top: `${props.mouseY}px`,
-    width: `${props.brushSize}px`,
-    height: `${props.brushSize}px`,
-    borderRadius: '50%',
-    border: `2px solid ${color.border}`,
-    backgroundColor: color.fill,
-    pointerEvents: 'none' as const,
-    zIndex: 'var(--z-toast)',
-    transform: 'translate(-50%, -50%)',
-    display: props.brushMode ? 'block' : 'none'
+const brushCursor = ref<HTMLElement>()
+watch(brushCursor, (cursor, _, onCleanup) => {
+  if (!cursor) return
+  const move = (event: MouseEvent) => {
+    cursor.style.transform = `translate(${event.clientX}px, ${event.clientY}px) translate(-50%, -50%)`
   }
+  document.addEventListener('mousemove', move)
+  onCleanup(() => document.removeEventListener('mousemove', move))
 })
 </script>
 
@@ -661,8 +654,21 @@ const brushCursorStyle = computed(() => {
 }
 
 .edit-toolbar__brush-cursor {
+  position: absolute;
+  top: 0;
+  left: 0;
+  z-index: var(--z-toast);
+  transform: translate(-100%, -100%);
+  border-radius: 50%;
+  border: 2px solid var(--edit-toolbar-brush-repair-border);
+  background: var(--edit-toolbar-brush-repair-fill);
   pointer-events: none;
   transition: width 0.1s, height 0.1s;
+}
+
+.edit-toolbar__brush-cursor--restore {
+  border-color: var(--edit-toolbar-brush-restore-border);
+  background: var(--edit-toolbar-brush-restore-fill);
 }
 
 .edit-toolbar__annotation-tools {
