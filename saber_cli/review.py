@@ -15,6 +15,7 @@ TEXT_FIELDS = ("translatedText", "coords", "fontSize", "lineSpacing", "textDirec
                "blockAlign", "textColor", "strokeEnabled", "strokeColor", "strokeWidth")
 OMITTED_DEFAULTS = {"position": {"x": 0, "y": 0}, "rotationAngle": 0}
 REVIEW_PATCH_FIELDS = (*TEXT_FIELDS, "fontId", *OMITTED_DEFAULTS)
+SHEET_HEIGHT = 1600
 
 
 def image_status(page):
@@ -224,6 +225,10 @@ def _bubble_tiles(rows, width, height):
             yield row, region, size, []
 
 
+def as_rgb(image):
+    return image if image.mode == "RGB" else image.convert("RGB")
+
+
 def save_columns(columns, path, top=0, bottom=None):
     from PIL import Image
 
@@ -261,6 +266,26 @@ def rendered_pixels(width, height, samples):
     return {"width": width, "height": height, "rgbSha256": sha256(samples).hexdigest()}
 
 
+def page_view_size(width, height, max_width):
+    w = min(width, max_width)
+    return w, max(1, round(height * w / width))
+
+
+def save_page_views(columns, prefix, original_height):
+    # Divide strips evenly, keeping enough shared context to read across cuts.
+    h = columns[0].height
+    overlap = 128
+    count = max(1, math.ceil((h - overlap) / (SHEET_HEIGHT - overlap)))
+    sheets = []
+    for index in range(count):
+        top = round(index * (h - overlap) / count)
+        bottom = round((index + 1) * (h - overlap) / count) + overlap
+        path = prefix.with_name(f"{prefix.stem}-{index + 1:02d}of{count:02d}.png")
+        save_columns(columns, path, top, bottom)
+        sheets.append({"file": path.name, "y": [round(top * original_height / h), round(bottom * original_height / h)]})
+    return sheets
+
+
 def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
     from PIL import Image
 
@@ -271,11 +296,10 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
         with asset_image(client, asset_id, output.parent / kind) as image:
             if kind == "source":
                 width, height = image.size
-                w = min(width, 960)
-                h = max(1, round(height * w / width))
+                w, h = page_view_size(width, height, 960)
                 if with_bubbles:
                     tiles = list(_bubble_tiles(rows, width, height))
-            rgb = image if image.mode == "RGB" else image.convert("RGB")
+            rgb = as_rgb(image)
             if kind == "translated":
                 # Bind the review to the full-size result, before making proof thumbnails.
                 rendered = rendered_pixels(rgb.width, rgb.height, rgb.tobytes())
@@ -294,16 +318,7 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
         _save_grid(output / name, group, 2, 576, 306)
         bubble_sheets.append(name)
 
-    # Divide strips evenly to avoid a sliver at the end. Keep shared context at cuts.
-    overlap = 128
-    count = max(1, math.ceil((h - overlap) / (1600 - overlap)))
-    sheets = []
-    for index in range(count):
-        top = round(index * (h - overlap) / count)
-        bottom = round((index + 1) * (h - overlap) / count) + overlap
-        name = f'{ordinal:04d}-{index + 1:02d}of{count:02d}.png'
-        save_columns(columns, output / name, top, bottom)
-        sheets.append({"file": name, "y": [round(top * height / h), round(bottom * height / h)]})
+    sheets = save_page_views(columns, output / f"{ordinal:04d}", height)
     return width, height, sheets, bubble_sheets, rendered
 
 

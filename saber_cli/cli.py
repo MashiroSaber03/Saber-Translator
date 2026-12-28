@@ -18,7 +18,7 @@ import zlib
 from saber_cli import continuation
 from saber_cli.client import CommandError, SaberClient, check_output_path, staged_output, staging_directory, usage
 from saber_cli.review import (
-    REVIEW_PATCH_FIELDS, chapter_review, compare_preview, crop_image, download_checkpoint,
+    REVIEW_PATCH_FIELDS, SHEET_HEIGHT, as_rgb, chapter_review, compare_preview, crop_image, download_checkpoint,
     image_asset, image_status, page_summary, rendered_pixels, revise_chapter, sample_colors, wait_for_image,
 )
 
@@ -228,7 +228,7 @@ def _check_archive(path, out, longest, expected):
                     index = len(pages) + 1
                     entry = {"file": item.filename, "width": image.width, "height": image.height}
                     if index in expected:
-                        rgb = image if image.mode == "RGB" else image.convert("RGB")
+                        rgb = as_rgb(image)
                         if rendered_pixels(*rgb.size, rgb.tobytes()) == expected[index]:
                             matched.add(index)
                     if out:
@@ -817,7 +817,8 @@ def _parser() -> Parser:
     save_script.set_defaults(run=continuation.save_script)
     source = stories.add_parser("source", help="Read the project's book context and optionally selected originals.")
     source.add_argument("project_id")
-    source.add_argument("--max-side", type=int, help="Limit the long edge of --pages previews in pixels.")
+    source.add_argument("--max-side", type=int, help="Limit overview size in pixels. For previews up to "
+                        f"{SHEET_HEIGHT}px, tall strips also get sections with original y ranges in source.json.")
     source.set_defaults(run=continuation.source)
     proof = stories.add_parser("proof", help="Save panel scripts, storyboard guides, artwork, edits and a review sheet.")
     proof.add_argument("book_id")

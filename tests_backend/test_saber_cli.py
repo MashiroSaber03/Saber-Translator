@@ -394,6 +394,50 @@ def test_continuation_reads_frozen_context_and_selected_originals(
     ]
 
 
+@pytest.mark.parametrize("limit", [600, 4000])
+def test_continuation_strip_preview_keeps_readable_sections_and_original_offsets(
+    monkeypatch, contract, tmp_path, limit,
+):
+    from io import BytesIO
+    from PIL import Image
+
+    def handle(request):
+        if request.url.path.endswith("/projects/project/source"):
+            return httpx.Response(200, json={
+                "content": "原稿", "pages": [{"pageNumber": 1, "assetId": "long"}],
+                "tokenCount": 2, "revision": 1,
+            })
+        assert request.url.path.endswith("/assets/long")
+        with BytesIO() as stream, Image.new("L", (900, 7500)) as image:
+            image.paste(255, (0, 3750, 900, 7500))
+            image.save(stream, "PNG")
+            return httpx.Response(200, content=stream.getvalue(), headers={"Content-Type": "image/png"})
+
+    _mock_cli(monkeypatch, contract, handle)
+    target = tmp_path / "source"
+    assert main(["--json", "continuation", "source", "project", "--pages", "1",
+                 "--max-side", str(limit), "--output", str(target)]) == 0
+    page, = json.loads((target / "source.json").read_text("utf-8"))["pages"]
+    assert (page["width"], page["height"]) == (900, 7500)
+    with Image.open(target / "0001.png") as overview:
+        assert overview.size == (round(limit * 900 / 7500), limit)
+    if limit == 4000:
+        assert "segments" not in page
+        assert list(target.glob("*.png")) == [target / "0001.png"]
+        return
+    segments = page["segments"]
+    assert segments[0]["y"][0] == 0 and segments[-1]["y"][1] == 7500
+    for before, after in zip(segments, segments[1:]):
+        assert before["y"][0] < after["y"][0] < before["y"][1] < after["y"][1]
+    for segment in segments:
+        with Image.open(target / segment["file"]) as view:
+            assert view.width == 600 and view.height <= 1600
+            top, bottom = segment["y"]
+            assert abs(view.height * 1.5 - (bottom - top)) <= 1
+            assert view.getpixel((0, 0)) == ((0, 0, 0) if top < 3750 else (255, 255, 255))
+            assert view.getpixel((0, view.height - 1)) == ((255, 255, 255) if bottom > 3750 else (0, 0, 0))
+
+
 def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch, contract, tmp_path, capsys):
     profile = {role: {"provider": "configured"} for role in ("chat", "vlm", "embedding", "imageGen", "imageEdit")}
     profile["imageEdit"]["onlineModelId"] = "edit"

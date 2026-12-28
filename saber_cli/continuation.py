@@ -3,7 +3,7 @@
 import json
 
 from saber_cli.client import staged_output, usage
-from saber_cli.review import asset_image, save_columns
+from saber_cli.review import SHEET_HEIGHT, as_rgb, asset_image, page_view_size, save_columns, save_page_views
 
 
 def _write(path, data):
@@ -86,11 +86,16 @@ def _select(rows, numbers, key):
 
 def _save_image(client, asset, path, *, max_side=None):
     with asset_image(client, asset, path.parent.parent / "image") as image:
-        original_size = image.size
+        info = {"width": image.width, "height": image.height}
         if max_side:
+            w, h = page_view_size(*image.size, max_side)
+            if max_side <= SHEET_HEIGHT and h > max(2 * w, SHEET_HEIGHT):
+                # Convert once, otherwise each sheet paste converts the entire strip.
+                strip = image if image.size == (w, h) else image.resize((w, h))
+                info["segments"] = save_page_views([as_rgb(strip)], path, image.height)
             image.thumbnail((max_side, max_side))
-        image.convert("RGB").save(path, "PNG", compress_level=2)
-        return original_size
+        as_rgb(image).save(path, "PNG", compress_level=2)
+        return info
 
 
 def source(client, args):
@@ -106,9 +111,9 @@ def source(client, args):
             _save_image(client, ending["assetId"], out / "previous.png")
         if args.pages:
             for page in _select(material["pages"], args.pages, "pageNumber"):
-                page["width"], page["height"] = _save_image(
+                page.update(_save_image(
                     client, page["assetId"], out / f'{page["pageNumber"]:04d}.png', max_side=args.max_side,
-                )
+                ))
         _write(out / "source.json", material)
     return {"directory": str(target), "pages": len(material["pages"]), "tokenCount": material["tokenCount"],
             "previousEpisode": bool(ending), "revision": material["revision"]}
