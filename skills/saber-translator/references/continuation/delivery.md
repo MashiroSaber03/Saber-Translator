@@ -33,4 +33,6 @@ review feedback <排字章节ID>
 
 ## 继续下一话
 
-先实际读完上一话结尾，核对采用图和最终对白。用 `ops call startNextContinuationEpisode --params '{"book_id":"…"}' --input next.json --output next-draft.json`，文件含当前 `projectId` 和工程 `baseRevision`。确认新话号与工程 ID，回[读原作](source.md)看继承的结尾和造型。
+切换前读完本话结尾。有排字章节就看最新带字成品，否则看采用画稿。`previous.png` 只含末页画稿，不含独立排字和图层精修。`previous.json` 保存切换时的结尾，之后若返修了上一话，回看改过的页再承接。
+
+用 `ops call startNextContinuationEpisode --params '{"book_id":"…"}' --input next.json --output next-draft.json`，文件含当前 `projectId` 和工程 `baseRevision`。确认新话号与工程 ID，回[读原作](source.md)看继承的结尾和造型。

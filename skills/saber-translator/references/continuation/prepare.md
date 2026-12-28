@@ -11,7 +11,7 @@ continuation status <book_id> --settings book-settings.json
 先看 `ready`、`missing`、已有工程与采用页。只核对委托会用到的模型。
 
 - 已有资料。带原画、草图或裁片绘制与重绘用 `imageEdit`（图生图）。仅在没有任何图像输入时才用 `imageGen`。只改剧本、分镜、排字或导出，无需绘制。
-- 缺原作分析。现有分析流程需要 `vlm` 读图、`chat` 汇总、`embedding` 建索引。只缺时间线就只需 `chat`。
+- 新建工程缺资料。原作分析用 `vlm` 读图、`chat` 汇总、`embedding` 建索引。单独补时间线只用 `chat`。
 
 按 `settings.selected` 的 `onlineModelId` 对照 `cards` 的能力和密钥状态。单有供应商名不能确认已绑定。缺卡先核对[设置](../connection.md#核对模型卡)。只有一张符合能力且获授权的卡可直接选用，涉及未授权的服务或费用先确认。不试画探测。
 

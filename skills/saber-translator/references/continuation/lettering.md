@@ -16,7 +16,7 @@ chapters review <chapter_id> --with-bubbles --output lettered
 
 ## 改对白或做局部精修
 
-**普通对白。** 按[校样框号改稿](../revision.md#先落实整章对白)，框号以本轮 `dialogue.jsonl` 为准。待排句保存在原文栏，在原框补 `translatedText`，按实际画面给 `coords` 原图像素的左、上、右、下。换句或分行可直接写字符串。确实没框再补字。
+**普通对白。** 按[校样框号改稿](../revision.md#先落实整章对白)，框号以本轮 `dialogue.jsonl` 为准。待排句保存在原文栏，在原框补 `translatedText`，按实际画面给 `coords` 原图像素的左、上、右、下。换句或分行可直接写字符串。确实没框再补字。补字后回读新版 `dialogue.jsonl`，与画面读序不符时用 `readingOrder` 调整。
 
 ```sh
 chapters revise <chapter_id> --review lettered --input changes.json

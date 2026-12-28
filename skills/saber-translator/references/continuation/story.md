@@ -22,7 +22,7 @@ ops call updateContinuationProject --params '{"project_id":"…"}' --input confi
 
 接手已有稿，用 `continuation proof <book_id> --output script` 读回 `script.md`，沿稿修订。
 
-通读整话。对照原页检查人物能否知道、会不会这样做，换个人说这句话还一样吗？连着几页只在准备、解释或重演原作时，回到场面本身取舍。对上配置页数后，用 `continuation status` 的 `scriptRevision`（新稿为 0）保存新写或修改的稿子。
+从承接处连读整话。人物知道这些事吗，会这样做吗？换个人说这句话还一样吗？让转折成立的条件，读者从哪一格能看出来？压紧重复的铺垫和解释。对上配置页数后，用 `continuation status` 的 `scriptRevision`（新稿为 0）保存新写或修改的稿子。
 
 ```sh
 continuation save-script <project_id> --revision <scriptRevision> --input script.md
