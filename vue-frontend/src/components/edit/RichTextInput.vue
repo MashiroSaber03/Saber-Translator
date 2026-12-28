@@ -7,11 +7,11 @@ import { baseKeymap, joinBackward, splitBlockKeepMarks } from 'prosemirror-comma
 import { keymap } from 'prosemirror-keymap'
 import { history, undo, redo } from 'prosemirror-history'
 import type { BubbleState } from '@/types/bubble'
-import { defaultParagraph, defaultRun, externalClipboardText, fromTextDocument, patchRunStyle, restoreFontRuns, textSchema, toTextDocument, type EditorFont, type RunStyle, type RunStylePatch } from './richTextDocument'
+import { defaultParagraph, defaultRun, externalClipboardText, fromTextDocument, patchRunStyle, restoreFontRuns, textSchema, toTextDocument, type RunStyle, type RunStylePatch } from './richTextDocument'
 
 type TextScope = { active: boolean; count: number; range?: [number, number]; styles: RunStyle[] }
 
-const props = defineProps<{ bubble: BubbleState; fonts: EditorFont[]; disabled?: boolean }>()
+const props = defineProps<{ bubble: BubbleState; fontStyle?: RunStyle; disabled?: boolean }>()
 const emit = defineEmits<{
   update: [value: Partial<BubbleState>]
   selection: [value: TextScope]
@@ -21,9 +21,7 @@ let view: EditorView | undefined
 let identity: string | undefined
 let previousBubble: BubbleState | undefined
 let active = false
-let disposed = false
-const faces = new Map<string, FontFace>()
-const fallback = () => defaultRun(props.bubble, props.fonts.find(f => f.id === props.bubble.fontFamily)?.style)
+const fallback = () => defaultRun(props.bubble, props.fontStyle)
 const plugins = () => [history(), keymap({
   'Mod-z': undo, 'Mod-y': redo, 'Mod-Shift-z': redo,
   // Reapply the DOM selection even if the logical range is unchanged: Chrome's
@@ -111,24 +109,6 @@ function sync(): void {
   previousBubble = props.bubble
   view.setProps({ editable: () => !props.disabled })
   selection()
-  void loadFonts()
-}
-
-async function loadFonts(): Promise<void> {
-  const styles = props.bubble.richText?.runs.map(run => run.style) ?? [fallback()]
-  const used = props.fonts.filter(font => font.id === props.bubble.fontFamily || styles.some(style =>
-    style.postscript_name ? style.postscript_name === font.style.postscript_name : style.font_family === font.style.font_family))
-  const ids = new Set(used.map(font => font.id))
-  for (const [id, face] of faces) if (!ids.has(id)) { document.fonts.delete(face); faces.delete(id) }
-  for (const font of used) {
-    if (faces.has(font.id)) continue
-    const face = new FontFace(String(font.style.font_family), `url("${font.url}")`, {
-      weight: String(font.style.weight ?? 400), style: font.style.italic ? 'italic' : 'normal',
-    })
-    faces.set(font.id, face)
-    try { await face.load(); if (!disposed && faces.get(font.id) === face) document.fonts.add(face) }
-    catch { if (faces.get(font.id) === face) faces.delete(font.id) }
-  }
 }
 
 function format(patch: RunStylePatch, replace = false): void {
@@ -174,7 +154,7 @@ function clearScope(event: PointerEvent): void {
   if (event.target instanceof Element && !event.target.closest('.bubble-editor, [role="listbox"], [role="dialog"]')
     && !container.value?.closest('.edit-workspace--picking-color')) { active = false; selection() }
 }
-function publish(): void { if (view && !disposed) emit('update', fromTextDocument(view.state.doc, fallback())) }
+function publish(): void { if (view) emit('update', fromTextDocument(view.state.doc, fallback())) }
 function toggle(field: string): boolean {
   if (!view) return false
   format({ [field]: !stylesInScope().every(style => style[field]) })
@@ -244,13 +224,11 @@ onMounted(() => {
   document.addEventListener('pointerdown', clearScope)
   sync()
 })
-watch(() => [props.bubble, props.fonts, props.disabled], sync, { deep: true, flush: 'post' })
+watch(() => [props.bubble, props.fontStyle, props.disabled], sync, { deep: true, flush: 'post' })
 onBeforeUnmount(() => {
-  disposed = true
   document.removeEventListener('pointerdown', clearScope)
   view?.destroy()
-  for (const face of faces.values()) document.fonts.delete(face)
-  faces.clear()
+  view = undefined
 })
 defineExpose({
   format,

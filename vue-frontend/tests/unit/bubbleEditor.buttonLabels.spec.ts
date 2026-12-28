@@ -48,6 +48,70 @@ function makeBubble(): BubbleState {
 }
 
 describe('BubbleEditor button labels', () => {
+  describe('sidebar fonts', () => {
+    const fonts = ['a', 'b', 'c', 'd', 'e'].map(id => ({
+      id, displayName: id, url: '/' + id, scope: 'shared',
+      style: { font_family: id, postscript_name: id, weight: 400 },
+    }))
+    const faceLoad = vi.fn<() => Promise<void>>()
+    const bubble = (fontFamily: string) => ({ ...makeBubble(), fontFamily })
+    beforeEach(() => {
+      vi.mocked(apiClient.get).mockResolvedValueOnce({ items: fonts })
+      faceLoad.mockReset().mockResolvedValue(undefined)
+      vi.stubGlobal('FontFace', class { load = faceLoad })
+      Object.defineProperty(document, 'fonts', { configurable: true, value: new Set() })
+    })
+    afterEach(() => { Reflect.deleteProperty(document, 'fonts') })
+
+    it('reuses recent faces across selection changes and evicts the least recently used', async () => {
+      const wrapper = mount(BubbleEditor, { props: { bubble: bubble('a'), bubbleIndex: 0 } })
+      await flushPromises()
+      const first = [...document.fonts][0]
+      expect(first).toBeDefined()
+      for (const id of ['b', 'c', 'd', 'a', 'e']) await wrapper.setProps({ bubble: bubble(id) })
+      await wrapper.setProps({ bubble: null })
+      expect(document.fonts.size).toBe(0)
+      await wrapper.setProps({ bubble: bubble('a') })
+      expect([...document.fonts][0]).toBe(first)
+      expect(faceLoad).toHaveBeenCalledTimes(5)
+      await wrapper.setProps({ bubble: bubble('b') })
+      expect(faceLoad).toHaveBeenCalledTimes(6)
+      wrapper.unmount()
+      expect(document.fonts.size).toBe(0)
+    })
+
+    it('keeps every visible mixed face even when the text exceeds the cache size', async () => {
+      const mixed = { ...bubble('a'), translatedText: 'abcde', richText: {
+        runs: fonts.map(font => ({ len: 1, style: { ...font.style, size_pt: 24 } })),
+        paragraphs: [{ len: 5, style: { align: 'Left' } }],
+      } }
+      const wrapper = mount(BubbleEditor, { props: { bubble: mixed, bubbleIndex: 0 } })
+      await flushPromises()
+      expect(document.fonts.size).toBe(5)
+      await wrapper.setProps({ bubble: bubble('e') })
+      expect(document.fonts.size).toBe(1)
+      expect(faceLoad).toHaveBeenCalledTimes(5)
+      wrapper.unmount()
+    })
+
+    it('retries a failed load and never registers a late face after unmount', async () => {
+      let finish!: () => void
+      faceLoad.mockRejectedValueOnce(new Error('load failed'))
+        .mockReturnValueOnce(new Promise(resolve => { finish = resolve }))
+      const wrapper = mount(BubbleEditor, { props: { bubble: bubble('a'), bubbleIndex: 0 } })
+      await flushPromises()
+      expect(document.fonts.size).toBe(0)
+      await wrapper.setProps({ bubble: bubble('b') })
+      await wrapper.setProps({ bubble: bubble('a') })
+      expect(faceLoad).toHaveBeenCalledTimes(3)
+      expect(document.fonts.size).toBe(1)
+      wrapper.unmount()
+      finish()
+      await flushPromises()
+      expect(document.fonts.size).toBe(0)
+    })
+  })
+
   it('shows the OpenType options common to the selected font faces and reflects mixed values', async () => {
     const regular = { font_family: 'Test Face', weight: 400 }
     const heavy = { font_family: 'Test Face', weight: 900 }

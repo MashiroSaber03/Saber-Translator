@@ -45,7 +45,7 @@ describe('mask editing shares ordinary workspace shortcuts', () => {
   it('handles Ctrl+Enter before the real rich-input library suppresses native Enter, without taking over normal input or Escape', async () => {
     const h = harness()
     h.maskActive.value = false
-    const wrapper = mount(RichTextInput, { props: { bubble: createBubbleState({ translatedText: '校对文字' }), fonts: [] }, attachTo: document.body })
+    const wrapper = mount(RichTextInput, { props: { bubble: createBubbleState({ translatedText: '校对文字' }) }, attachTo: document.body })
     document.addEventListener('keydown', h.handleShortcutCapture, true)
     document.addEventListener('keydown', h.handleKeyDown)
     try {

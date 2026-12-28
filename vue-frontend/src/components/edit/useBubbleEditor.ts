@@ -1,4 +1,4 @@
-import { ref, shallowRef, watch, computed, onMounted, onUnmounted, nextTick } from 'vue'
+import { ref, shallowRef, watch, watchEffect, computed, onMounted, onUnmounted, nextTick } from 'vue'
 import {
   FONT_SIZE_PRESETS,
   FONT_SIZE_MIN,
@@ -73,6 +73,8 @@ const verticalOrientationOptions = [
 ] as const
 type VerticalOrientation = typeof verticalOrientationOptions[number]['value']
 
+const FONT_CACHE_SIZE = 4
+
 export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit) {
   const { favorites, name: favoriteName, save: saveFavorite, remove: deleteFavorite } = useTextStyleFavorites()
   const layerStyleGroups = ref<Awaited<ReturnType<typeof listEditorLayerStyles>>>([])
@@ -101,7 +103,11 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
 
   const originalTextInput = ref<TextareaFieldRef | null>(null)
   const translatedTextInput = ref<TextareaFieldRef | null>(null)
-  const editorFonts = ref<EditorFont[]>([])
+  const editorFonts = shallowRef<EditorFont[]>([])
+  const baseFont = computed(() => {
+    const id = props.bubble?.fontFamily
+    return id ? editorFonts.value.find(font => font.id === id) : undefined
+  })
   const textSelection = ref<{ active: boolean; count: number; range?: [number, number]; styles: RunStyle[] }>({ active: false, count: 0, styles: [] })
   const fontMatchScope = computed(() => JSON.stringify([
     props.bubbleIndex, props.bubble?.backendBubbleId ?? props.bubble?.clientMutationId,
@@ -136,6 +142,40 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
         && Boolean(font.style.italic) === Boolean(style.italic)
         && (!style.font_style || font.style.font_style === style.font_style))
   }
+
+  // Keep recent faces across bubble and page changes. Only the visible runs
+  // participate in CSS matching, even when two files share a family name.
+  const faces = new Map<EditorFont, FontFace>()
+  function loadFace(font: EditorFont): FontFace {
+    const face = new FontFace(String(font.style.font_family), `url("${font.url}")`, {
+      weight: String(font.style.weight ?? 400), style: font.style.italic ? 'italic' : 'normal',
+    })
+    face.load().catch(() => {
+      document.fonts.delete(face)
+      if (faces.get(font) === face) faces.delete(font)
+    })
+    return face
+  }
+
+  watchEffect(() => {
+    const used = new Set<EditorFont>()
+    if (baseFont.value) used.add(baseFont.value)
+    for (const run of props.bubble?.richText?.runs ?? []) {
+      const font = fontForStyle(run.style)
+      if (font) used.add(font)
+    }
+    for (const font of used) {
+      const face = faces.get(font) ?? loadFace(font)
+      faces.delete(font)
+      faces.set(font, face)
+      if (!document.fonts.has(face)) document.fonts.add(face)
+    }
+    for (const [font, face] of faces) {
+      if (used.has(font)) continue
+      if (document.fonts.has(face)) document.fonts.delete(face)
+      if (faces.size > FONT_CACHE_SIZE) faces.delete(font)
+    }
+  })
 
   const openTypeOptions = computed(() => {
     const styles = selectedStyles.value
@@ -189,7 +229,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
 
   function clearFormatting(): void {
     if (!props.bubble) return
-    const base = plainRun(props.bubble, editorFonts.value.find(font => font.id === props.bubble!.fontFamily)?.style)
+    const base = plainRun(props.bubble, baseFont.value?.style)
     if (!textSelection.value.active && (props.selectedBubbles?.length ?? 0) > 1) emit('formatText', {}, true)
     else translatedTextInput.value?.format?.(base, true)
   }
@@ -611,6 +651,8 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
 
   onUnmounted(() => {
     isOwnerMounted = false
+    for (const face of faces.values()) document.fonts.delete(face)
+    faces.clear()
   })
 
   return {
@@ -619,7 +661,7 @@ export function useBubbleEditor(props: BubbleEditorProps, emit: BubbleEditorEmit
     canCopyStyle,
     copyStyle,
     pasteStyle,
-    editorFonts,
+    baseFont,
     textScope,
     pasteLabel,
     copyLabel,

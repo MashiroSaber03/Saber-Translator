@@ -78,7 +78,7 @@
       <RichTextInput
         ref="translatedTextInput"
         :bubble="bubble"
-        :fonts="editorFonts"
+        :font-style="baseFont?.style"
         :disabled="disabled"
         @update="handleRichChange"
         @selection="handleRichSelection"
@@ -563,7 +563,7 @@ const {
   canCopyStyle,
   copyStyle,
   pasteStyle,
-  editorFonts,
+  baseFont,
   textScope,
   pasteLabel,
   copyLabel,

@@ -17,7 +17,7 @@ beforeAll(() => {
 
 function editor(text = '中文😀') {
   const bubble = createBubbleState({ coords: [0, 0, 100, 200], fontFamily: '', translatedText: text })
-  const wrapper = mount(RichTextInput, { props: { bubble, fonts: [] }, attachTo: document.body })
+  const wrapper = mount(RichTextInput, { props: { bubble }, attachTo: document.body })
   wrappers.push(wrapper)
   const vm = wrapper.vm as unknown as { format: (value: RunStylePatch) => void; insertText: (text: string) => void; deleteBackward: () => void }
   return { wrapper, vm, bubble }
