@@ -39,7 +39,8 @@ transformers==5.17.0  # PaddleOCR-VL, Manga OCR and Valen
 einops
 ultralytics
 seaborn
-litelama==0.1.7
+# LiteLama 0.1.7 is missing from the PyPI index. Pin the matching upstream source.
+litelama @ https://github.com/novitalabs/litelama/archive/6b9441248a25c48b58a98a7384853617349a5916.zip#sha256=64e957c046e802e8f1411a57a0efb135022dee213612c10359f3deb78afc0371
 kornia==0.8.2
 
 dill

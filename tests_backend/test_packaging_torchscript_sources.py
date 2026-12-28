@@ -22,11 +22,16 @@ class PackagingTorchscriptSourceTests(unittest.TestCase):
         self.assertIn("torchvision==0.26.0", cpu_text)
         requirements = {line.partition("#")[0].strip() for line in common_text.splitlines()}
         for dependency in (
-            "litelama==0.1.7", "kornia==0.8.2",
+            "kornia==0.8.2",
             "comfy-kitchen==0.2.37", "comfy-aimdo==0.5.6", "gguf==0.19.0", "torchsde==0.2.6",
             "aiohttp>=3.11.8", "av>=17.0.0", "simpleeval>=1.0.0", "blake3>=1.0.0",
         ):
             self.assertIn(dependency, requirements)
+        self.assertRegex(
+            common_text,
+            r"(?m)^litelama @ https://github\.com/novitalabs/litelama/archive/"
+            r"6b9441248a25c48b58a98a7384853617349a5916\.zip#sha256=[0-9a-f]{64}$",
+        )
         for manifest in (cpu_text, gpu_text):
             self.assertIn("-r requirements-common.txt", manifest)
         for manifest in (cpu_text, gpu_text, common_text):
