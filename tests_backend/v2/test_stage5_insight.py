@@ -6391,6 +6391,9 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     class SceneAlgorithms(FakeContinuationAlgorithms):
         def generate_page(self, **kwargs):
             ordinal = kwargs["ordinal"]
+            dialogue = [{"speaker": "三玖", "box": [400, 100, 800, 500], "text": "你好", "direction": "vertical"}]
+            if ordinal == 6:
+                dialogue.append({"speaker": "", "box": [100, 550, 320, 900], "text": "雨停了", "direction": "vertical"})
             return {
                 **super().generate_page(**kwargs),
                 "scene": "车站" if ordinal == 1 else "雨中",
@@ -6398,7 +6401,7 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
                 "characters": ["三玖"] if ordinal <= 3 else [],
                 "panels": [{
                     "action": "三玖挥手" if ordinal <= 3 else "雨落在屋檐上",
-                    "dialogue": [{"speaker": "三玖", "box": [400, 100, 800, 500], "text": "你好", "direction": "vertical"}],
+                    "dialogue": dialogue,
                 }],
             }
 
@@ -6518,6 +6521,20 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
             job_credential_snapshots.c.job_id == export_id,
         )) is None
     finish()
+    # A later caption can be read before the first balloon without changing layer order.
+    first, caption = [row["bubbleId"] for row in document["bubbles"]]
+    content.mutate_page_document(
+        page_id=delivery["pageId"], base_revision=document["documentRevision"],
+        mutations=[{"op": "patch", "bubbleId": caption, "clientMutationId": "caption",
+                    "fields": {"translatedText": "雨过天晴。"}}],
+        reading_order=[caption, first], idempotency_key="episode-ending-order",
+    )
+    # Removing the last editable line is an intentional silent page.
+    silent = content.get_page_document(content.list_pages(chapter_id=delivery["chapterId"])["items"][-3]["id"])
+    content.mutate_page_document(
+        page_id=silent["pageId"], base_revision=silent["documentRevision"], idempotency_key="episode-clear",
+        mutations=[{"op": "delete", "bubbleId": silent["bubbles"][0]["bubbleId"], "clientMutationId": "clear"}],
+    )
     draft_before_next = repository.bootstrap(book_id=book_id)["project"]
     next_episode = repository.start_next_episode(
         book_id=book_id, base_revision=current["revision"], idempotency_key="episode-next",
@@ -6559,7 +6576,10 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
         repository.start_next_episode(book_id=book_id, expected_project_id=current["projectId"],
                                       base_revision=next_episode["revision"], idempotency_key="stale-next")
     assert algorithms.script_contexts[-1]["previousEpisode"]["assetId"] == candidate["assetId"]
-    assert algorithms.script_contexts[-1]["previousEpisode"]["ending"][-1]["dialogueText"] == "你好"
+    ending = algorithms.script_contexts[-1]["previousEpisode"]["ending"]
+    assert ending[-3]["dialogueText"] == ""
+    assert ending[-2]["dialogueText"] == "你好"
+    assert ending[-1]["dialogueText"] == "雨过天晴。\n你好"
     assert open_typesetting_chapter(engine, platform["data_root"], book_id, episode=1)["chapterId"] == delivery["chapterId"]
     commands.create_pages_job(book_id=book_id, ordinals=[1], idempotency_key="episode-next-page")
     finish()
@@ -6956,7 +6976,7 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
     baked = finish()[0]
     repository.switch_image_version(continuation_page_id=page1["continuationPageId"], version=baked["version"],
                                     idempotency_key="production-adopt-baked")
-    open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=2)
+    ink_page = open_typesetting_chapter(engine, platform["data_root"], book_id, page_ordinal=2)
     with engine.connect() as connection:
         assert continuation_export_images(connection, repository.project_by_book(book_id))[0]["assetId"] == baked["assetId"]
     preview = content.get_chapter_review(delivery["chapterId"])["items"][0]["page"]
@@ -7000,6 +7020,13 @@ def test_continuation_orders_dialogue_and_repairs_only_reviewed_versions(storybo
         mutations=[{"op": "patch", "bubbleId": saved_dialogue["bubbles"][0]["bubbleId"],
                     "clientMutationId": "old-lettering", "fields": {"translatedText": "旧版排字"}}],
         idempotency_key="old-lettering",
+    )
+    # Retouching a raster page adds an editor document without replacing its baked dialogue.
+    ink = content.get_page_document(ink_page["pageId"])
+    content.mutate_page_document(
+        page_id=ink_page["pageId"], base_revision=ink["documentRevision"], mutations=[],
+        layer_edits=[{"op": "paint", "newLayer": "补线", "points": [[1, 1], [3, 3]], "size": 2, "color": "#222222"}],
+        idempotency_key="production-ink",
     )
     next_episode = repository.start_next_episode(book_id=book_id, base_revision=finished["revision"], idempotency_key="production-next")
     previous = json.loads(repository.project_by_book(book_id)["payload_json"])["previousEpisode"]

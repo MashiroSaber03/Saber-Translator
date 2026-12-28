@@ -285,7 +285,8 @@ def adopted_pages(connection: Connection, project):
         row.logical_source_path: row
         for row in connection.execute(
             select(
-                pages.c.id, pages.c.logical_source_path, current_source.c.asset_id.label("source_id"),
+                pages.c.id, pages.c.logical_source_path, pages.c.reading_order_json,
+                current_source.c.asset_id.label("source_id"),
                 translated.c.asset_id.label("result_id"),
             )
             .join(current_source, (current_source.c.page_id == pages.c.id) & (current_source.c.role == "source"))
@@ -310,6 +311,19 @@ def adopted_pages(connection: Connection, project):
                 raise InsightConflict(f"第 {row.ordinal} 页排字与采用的画面不一致，请打开排字页同步后再继续")
             rendered = None
         yield row, rendered
+
+
+def typeset_dialogue(connection: Connection, document) -> str:
+    """Read the saved text in reading order, including lines still pending placement."""
+    rows = connection.execute(
+        select(bubbles.c.id, bubbles.c.payload_json)
+        .where(bubbles.c.page_id == document.id)
+        .order_by(bubbles.c.ordinal)
+    )
+    texts = {key: json.loads(payload) for key, payload in rows}
+    order = json.loads(document.reading_order_json) if document.reading_order_json else texts
+    lines = (texts[key].get("translatedText") or texts[key].get("originalText") for key in order)
+    return "\n".join(filter(None, lines))
 
 
 def continuation_export_images(connection: Connection, project) -> list[dict[str, Any]]:

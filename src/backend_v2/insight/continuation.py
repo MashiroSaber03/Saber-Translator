@@ -29,7 +29,7 @@ from src.backend_v2.insight.continuation_composition import DEFAULT_GUIDE_SIZE, 
 from src.shared.continuation_guide import figure_labels, guide_png
 from src.backend_v2.insight.continuation_delivery import (
     adopted_pages, continuation_export_images, open_typesetting_chapter, typesetting_chapter, typesetting_page_path,
-    unplaced_dialogue_paths,
+    typeset_dialogue, unplaced_dialogue_paths,
 )
 from src.backend_v2.insight.continuation_production import describe_panels, dialogue_text, page_panels, scene_references
 from src.backend_v2.insight.continuation_references import (
@@ -76,7 +76,6 @@ from src.backend_v2.storage.schema import (
     continuation_project_reference_assets,
     continuation_projects,
     continuation_scripts,
-    bubbles,
     jobs,
     job_artifacts,
     page_assets,
@@ -1596,16 +1595,13 @@ class ContinuationRepository:
             for artwork, document in adopted_pages(connection, current):
                 if artwork.ordinal not in dialogue:
                     continue
-                if document is not None:
-                    texts = connection.scalars(select(bubbles.c.payload_json).where(
-                        bubbles.c.page_id == document.id,
-                    ).order_by(bubbles.c.ordinal))
-                    lines = (json.loads(text) for text in texts)
-                    dialogue[artwork.ordinal] = "\n".join(filter(None, (
-                        line.get("translatedText") or line.get("originalText") for line in lines
-                    )))
-                elif artwork.dialogue is not None:
+                if artwork.dialogue is not None:
                     dialogue[artwork.ordinal] = artwork.dialogue
+                if document is not None:
+                    saved = typeset_dialogue(connection, document)
+                    # A paint-only edit has no text layers. Only independent lettering can be cleared.
+                    if saved or artwork.dialogue_layout_json is not None:
+                        dialogue[artwork.ordinal] = saved
             payload["previousEpisode"] = {
                 "episode": current["episode"],
                 "ending": [
