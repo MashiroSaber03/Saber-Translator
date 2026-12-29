@@ -55,11 +55,10 @@ QPushButton#windowControl {
     border-radius: 7px;
     background: transparent;
     color: #6B6569;
-    font-size: 15px;
-    font-weight: 500;
 }
-QPushButton#windowControl:hover { background: #EEECEE; color: #292529; }
-QPushButton#windowControl[danger="true"]:hover { background: #D94F62; color: white; }
+QPushButton#windowControl:disabled { color: #B7B1B5; }
+QPushButton#windowControl:hover { background: #EEECEE; }
+QPushButton#windowControl[danger="true"]:hover { background: #D94F62; }
 QWidget#page, QWidget#settingsContent, QWidget#settingRow,
 QWidget#actionCell { background: transparent; }
 QFrame#card, QFrame#settingsCard, QFrame#toolbarCard {

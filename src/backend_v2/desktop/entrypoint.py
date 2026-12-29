@@ -16,7 +16,7 @@ import threading
 import webbrowser
 
 from PySide6.QtCore import QObject, QTimer, Signal
-from PySide6.QtGui import QAction, QFont, QFontDatabase, QIcon
+from PySide6.QtGui import QFont, QFontDatabase, QIcon
 from PySide6.QtWidgets import QApplication, QMenu, QMessageBox, QSystemTrayIcon
 
 from src.backend_v2.desktop.pet import PetWindow
@@ -134,8 +134,7 @@ class DesktopController(QObject):
         )
         self.tasks = TaskApiClient(self)
         self.tray = QSystemTrayIcon(QIcon(str(native_icon_path)), self)
-        self._tray_available = QSystemTrayIcon.isSystemTrayAvailable()
-        self.window.set_close_to_tray_enabled(self._tray_available)
+        self._tray_hint_shown = False
         self._configure_tray()
         self._connect_signals()
         self.app.aboutToQuit.connect(self._prepare_app_exit)
@@ -146,7 +145,7 @@ class DesktopController(QObject):
 
     def show(self) -> None:
         self.window.show()
-        if self._tray_available:
+        if QSystemTrayIcon.isSystemTrayAvailable():
             self.tray.show()
         if self.settings.pet_enabled:
             self._set_pet_visible(True)
@@ -204,7 +203,7 @@ class DesktopController(QObject):
         )
         if active_count:
             answer = QMessageBox.question(
-                self.window,
+                self.window if self.window.isVisible() else None,
                 "停止后端",
                 f"停止后端会将 {active_count} 个正在执行的任务标记为已中断，"
                 "稍后可从检查点继续。确定停止吗？",
@@ -257,13 +256,14 @@ class DesktopController(QObject):
             pet_position_y=self.settings.pet_position_y,
         )
         if not self._store_settings(updated):
+            self.window.settings.apply_desktop_settings(self.settings)
             return
         if updated.log_level != previous_log_level:
             set_backend_console_level(updated.log_level)
             self.log_level_changed.emit(updated.log_level)
         self.pet.set_scale_percent(self.settings.pet_scale_percent)
         self.pet.set_always_on_top(self.settings.pet_always_on_top)
-        self.window.settings.apply_pet_settings(self.settings)
+        self.window.settings.apply_desktop_settings(self.settings)
         self._set_pet_visible(self.settings.pet_enabled)
         if restart_required and self._status.state in {
             LauncherState.STARTING,
@@ -288,24 +288,35 @@ class DesktopController(QObject):
         enabled = not self.pet.isVisible()
         self.apply_settings(self.settings.updated(pet_enabled=enabled))
 
-    def request_quit(self) -> None:
+    def request_quit(self, *, from_window: bool = False) -> None:
         if self._quitting:
             return
-        if self._status.state in {
-            LauncherState.STARTING,
-            LauncherState.RUNNING,
-            LauncherState.DEGRADED,
-            LauncherState.STOPPING,
-        }:
-            answer = QMessageBox.question(
-                self.window,
-                "退出 Saber-Translator",
-                "退出会停止 API、Worker 和正在运行的任务，确定继续吗？",
-                QMessageBox.StandardButton.Yes | QMessageBox.StandardButton.No,
-                QMessageBox.StandardButton.No,
+        action = "quit"
+        if from_window and self.tray.isVisible() and QSystemTrayIcon.isSystemTrayAvailable():
+            action = self.settings.close_action
+        running = self._status.state != LauncherState.STOPPED or self._supervisor_thread is not None
+        if action == "ask" or (action == "quit" and running):
+            action, remember = self.window.ask_close(
+                offer_tray=action == "ask", backend_running=running,
             )
-            if answer != QMessageBox.StandardButton.Yes:
+            if action is None:
                 return
+            if remember:
+                updated = self.settings.updated(close_action=action)
+                if action == "quit":
+                    # _finish_quit saves settings together with the normal window size.
+                    self.settings = updated
+                else:
+                    self.apply_settings(updated)
+        if action == "tray":
+            self.window.hide()
+            if not self._tray_hint_shown:
+                self.tray.showMessage(
+                    "Saber 已最小化到托盘",
+                    "双击托盘图标可恢复控制中心。要关闭程序，请右键选择「退出 Saber-Translator」。",
+                )
+                self._tray_hint_shown = True
+            return
         self._quitting = True
         self.stop_backend()
         if self._supervisor_thread is None or not self._supervisor_thread.is_alive():
@@ -319,8 +330,7 @@ class DesktopController(QObject):
         open_action = menu.addAction("打开网页")
         pet_action = menu.addAction("显示 / 隐藏桌宠")
         menu.addSeparator()
-        quit_action = QAction("退出", menu)
-        menu.addAction(quit_action)
+        quit_action = menu.addAction("退出 Saber-Translator")
         show_action.triggered.connect(self._show_main)
         service_action.triggered.connect(self._toggle_service)
         open_action.triggered.connect(self.open_web)
@@ -342,7 +352,7 @@ class DesktopController(QObject):
         self.window.settings_changed.connect(self.apply_settings)
         self.window.job_command_requested.connect(self.tasks.command)
         self.window.queue_pause_requested.connect(self.tasks.set_queue_paused)
-        self.window.quit_requested.connect(self.request_quit)
+        self.window.close_requested.connect(lambda: self.request_quit(from_window=True))
         self.launcher_status.connect(self._on_launcher_status)
         self.launcher_output.connect(self.window.add_log)
         self.launcher_finished.connect(self._on_launcher_finished)
@@ -459,7 +469,16 @@ class DesktopController(QObject):
             self.start_backend()
 
     def _show_main(self) -> None:
-        self.window.show()
+        if self.window.isMinimized():
+            # On Windows, restoring straight to maximized can overwrite the normal geometry.
+            maximized = self.window.isMaximized()
+            normal = self.window.normalGeometry()
+            self.window.showNormal()
+            if maximized:
+                self.window.setGeometry(normal)
+                self.window.showMaximized()
+        else:
+            self.window.show()
         self.window.raise_()
         self.window.activateWindow()
 
@@ -674,7 +693,7 @@ def run_desktop(args: object) -> int:
     preparation.progress.connect(report)
     preparation.prepared.connect(ready)
     preparation.failed.connect(lambda message: window.show_storage_preparation(message, failed=True))
-    window.quit_requested.connect(lambda: app.quit() if controller is None else None)
+    window.close_requested.connect(lambda: app.quit() if controller is None else None)
     window.show()
     preparation.thread.start()
     try:

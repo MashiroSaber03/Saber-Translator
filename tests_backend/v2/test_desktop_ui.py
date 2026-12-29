@@ -20,6 +20,7 @@ from PySide6.QtWidgets import (
     QLineEdit,
     QMessageBox,
     QPushButton,
+    QSystemTrayIcon,
 )
 
 from src.backend_v2.desktop.entrypoint import (
@@ -186,7 +187,7 @@ def test_task_command_rejects_an_empty_job_id() -> None:
         client.command("", "pause")
 
 
-def test_settings_page_accepts_pet_menu_updates(tmp_path) -> None:
+def test_settings_page_reflects_menu_and_close_choices_without_saving_twice(tmp_path) -> None:
     _app()
     page = SettingsPage(DesktopSettings(), tmp_path)
     changes: list[DesktopSettings] = []
@@ -195,13 +196,15 @@ def test_settings_page_accepts_pet_menu_updates(tmp_path) -> None:
         pet_enabled=False,
         pet_always_on_top=False,
         pet_scale_percent=150,
+        close_action="quit",
     )
 
-    page.apply_pet_settings(updated)
+    page.apply_desktop_settings(updated)
 
     assert not page.pet_enabled.isChecked()
     assert not page.pet_top.isChecked()
     assert page.pet_scale.currentText() == "150%"
+    assert page.close_action.currentData() == "quit"
     assert changes == []
     assert [page.log_level.itemText(index) for index in range(page.log_level.count())] == [
         "DEBUG",
@@ -1148,21 +1151,163 @@ def test_message_box_fits_text_without_stretching_the_icon(message, background) 
     app.processEvents()
 
 
-def test_window_close_requests_quit_when_system_tray_is_unavailable(tmp_path: Path) -> None:
+@pytest.fixture
+def desktop(tmp_path, monkeypatch):
     app = _app()
-    window = DesktopWindow(
-        DesktopSettings(),
+    monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: True)
+    controller = DesktopController(
+        app,
+        data_root=tmp_path,
+        settings_store=DesktopSettingsStore(tmp_path),
+        settings=DesktopSettings(pet_enabled=False),
         native_icon_path=NATIVE_ICON,
         brand_logo_path=BRAND_LOGO,
-        data_root=tmp_path,
     )
-    requests: list[bool] = []
-    window.quit_requested.connect(lambda: requests.append(True))
-    window.set_close_to_tray_enabled(False)
-
-    window.request_close_to_tray()
-
-    assert requests == [True]
-    window.allow_close()
-    window.deleteLater()
+    controller.show()
     app.processEvents()
+    try:
+        yield controller
+    finally:
+        controller._pet_timer.stop()
+        controller.tray.hide()
+        controller.pet.close()
+        controller.window.allow_close()
+        controller.deleteLater()
+        app.processEvents()
+
+
+def test_title_controls_switch_to_restore_on_window_state_change(desktop):
+    window = desktop.window
+    window.resize(960, 680)
+    normal = window.geometry()
+    buttons = window.title_bar.findChildren(QPushButton, "windowControl")
+    assert [b.accessibleName() for b in buttons] == ["最小化", "最大化", "关闭"]
+    assert all(not b.text() and (b.width(), b.height()) == (38, 32) for b in buttons)
+    buttons[1].click()
+    assert window.isMaximized() and buttons[1].accessibleName() == "还原"
+    window.showNormal()
+    assert buttons[1].accessibleName() == "最大化"
+    buttons[0].click()
+    assert window.isMinimized() and not desktop._quitting
+    desktop._tray_menu.actions()[0].trigger()
+    assert not window.isMinimized() and not window.isMaximized()
+    window.showMaximized()
+    window.showMinimized()
+    desktop._tray_menu.actions()[0].trigger()
+    assert not window.isMinimized() and window.isMaximized()
+    buttons[1].click()
+    assert window.geometry() == normal
+
+
+def test_close_choices_cancel_remember_restore_and_reset(desktop, monkeypatch):
+    window = desktop.window
+    combo = window.settings.close_action
+    notices, dialogs, stops = [], [], []
+    monkeypatch.setattr(desktop.tray, "showMessage", lambda *args: notices.append(args))
+    monkeypatch.setattr(desktop, "stop_backend", lambda: stops.append(True))
+    desktop._status = LauncherStatus(LauncherState.RUNNING, "运行中")
+
+    def choose(box):
+        dialogs.append(box.informativeText())
+        box.show()
+        box.checkBox().setChecked(remember)
+        next(b for b in box.buttons() if b.text() == choice).click()
+
+    monkeypatch.setattr(QMessageBox, "exec", choose)
+    choice, remember = "取消", True
+    window.title_bar.close_button.click()
+    assert window.isVisible() and combo.currentData() == "ask"
+    assert not desktop.settings_store.path.exists()
+
+    choice, remember = "最小化到托盘", False
+    window.close()
+    assert not window.isVisible() and desktop.settings.close_action == "ask"
+    desktop._tray_menu.actions()[0].trigger()
+    assert window.isVisible()
+    remember = True
+    window.title_bar.close_button.click()
+    assert not window.isVisible() and combo.currentData() == "tray"
+    assert desktop.settings_store.load().close_action == "tray"
+    desktop._tray_menu.actions()[0].trigger()
+    window.close()
+    assert not window.isVisible() and len(dialogs) == 3
+    assert len(notices) == 1 and "退出" in notices[0][1]
+
+    desktop._tray_menu.actions()[0].trigger()
+    combo.setCurrentText("每次询问")
+    assert desktop.settings_store.load().close_action == "ask"
+    assert not stops and not desktop._restart_pending
+    choice = "直接退出"
+    window.close()
+    assert len(dialogs) == 4 and "正在运行的任务" in dialogs[-1]
+    assert desktop.settings_store.load().close_action == "quit"
+    assert desktop._quitting and len(stops) == 1
+
+
+@pytest.mark.parametrize("entry", ["button", "system", "tray"])
+def test_explicit_quit_or_no_tray_never_hides_a_running_service(desktop, monkeypatch, entry):
+    window = desktop.window
+    window.settings.close_action.setCurrentText("最小化到托盘")
+    if entry != "tray":
+        monkeypatch.setattr(QSystemTrayIcon, "isSystemTrayAvailable", lambda: False)
+    desktop._status = LauncherStatus(LauncherState.RUNNING, "运行中")
+    prompts = []
+
+    def choose(*, offer_tray, backend_running):
+        prompts.append((offer_tray, backend_running))
+        return (None if len(prompts) == 1 else "quit"), False
+
+    monkeypatch.setattr(window, "ask_close", choose)
+    close = {
+        "button": window.title_bar.close_button.click,
+        "system": window.close,
+        "tray": desktop._tray_menu.actions()[-1].trigger,
+    }[entry]
+    close()
+    assert window.isVisible() and not desktop._quitting
+    close()
+    assert desktop._quitting and prompts == [(False, True), (False, True)]
+    assert desktop.settings_store.load().close_action == "tray"
+
+
+def test_tray_exit_while_hidden_can_be_cancelled_and_window_restored(desktop, monkeypatch):
+    desktop._status = LauncherStatus(LauncherState.RUNNING, "运行中")
+    desktop.window.hide()
+    prompts = []
+
+    def cancel(box):
+        prompts.append((box.parent(), box.defaultButton().text(), box.checkBox()))
+        box.reject()
+
+    monkeypatch.setattr(QMessageBox, "exec", cancel)
+    desktop._tray_menu.actions()[-1].trigger()
+    assert prompts == [(None, "取消", None)]
+    assert not desktop._quitting
+    desktop._tray_menu.actions()[0].trigger()
+    assert desktop.window.isVisible()
+
+
+def test_unavailable_close_preferences_allow_startup_and_revert_unsaved_choice(desktop, monkeypatch):
+    store = desktop.settings_store
+    store.preferences_path.mkdir()
+    errors = []
+    monkeypatch.setattr(desktop.window, "show_error", errors.append)
+    combo = desktop.window.settings.close_action
+    combo.setCurrentText("直接退出")
+    assert len(errors) == 1
+    assert combo.currentData() == desktop.settings.close_action == "ask"
+    desktop.apply_settings(desktop.settings.updated(port=5182))
+    saved = store.load()
+    assert saved.port == 5182 and saved.close_action == "ask"
+    assert len(errors) == 1
+
+
+@pytest.mark.parametrize("entry", ["button", "system"])
+def test_saved_quit_with_stopped_backend_exits_without_prompt(desktop, monkeypatch, entry):
+    desktop.window.settings.close_action.setCurrentText("直接退出")
+    monkeypatch.setattr(QMessageBox, "exec", lambda box: pytest.fail("unexpected dialog"))
+    if entry == "button":
+        desktop.window.title_bar.close_button.click()
+    else:
+        desktop.window.close()
+    assert desktop._quitting and not desktop.window.isVisible()

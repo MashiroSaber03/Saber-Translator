@@ -14,6 +14,7 @@ from src.backend_v2.local_models import normalize_resident_models
 
 PET_SCALES = (75, 100, 125, 150)
 LOG_LEVELS = ("DEBUG", "INFO", "WARNING", "ERROR")
+CLOSE_ACTIONS = {"ask": "每次询问", "tray": "最小化到托盘", "quit": "直接退出"}
 MAX_WINDOW_SIZE = 16_777_215
 
 
@@ -38,6 +39,7 @@ class DesktopSettings:
     pet_position_y: float = 1.0
     window_width: int = 1080
     window_height: int = 720
+    close_action: str = "ask"
 
     def updated(self, **changes: Any) -> "DesktopSettings":
         return replace(self, **changes)
@@ -46,15 +48,26 @@ class DesktopSettings:
 class DesktopSettingsStore:
     def __init__(self, data_root: Path) -> None:
         self.path = data_root / "launcher-settings.json"
+        # The frozen storage validator and older launchers reject extra keys in launcher-settings.json.
+        self.preferences_path = data_root / "desktop-preferences.json"
 
     def load(self, defaults: DesktopSettings | None = None) -> DesktopSettings:
-        fallback = defaults or DesktopSettings()
-        if not self.path.exists():
-            return fallback
-        payload = json.loads(self.path.read_text(encoding="utf-8"))
-        return self._decode(payload)
+        settings = defaults or DesktopSettings()
+        if self.path.exists():
+            settings = self._decode(json.loads(self.path.read_text(encoding="utf-8")))
+        return settings.updated(close_action=self._load_close_action())
+
+    def _load_close_action(self) -> str:
+        try:
+            preferences = json.loads(self.preferences_path.read_text(encoding="utf-8"))
+        except (OSError, ValueError):
+            return "ask"
+        action = preferences.get("closeAction") if isinstance(preferences, dict) else None
+        return action if isinstance(action, str) and action in CLOSE_ACTIONS else "ask"
 
     def save(self, settings: DesktopSettings) -> None:
+        if settings.close_action not in CLOSE_ACTIONS:
+            raise ValueError("invalid desktop close action")
         self.path.parent.mkdir(parents=True, exist_ok=True)
         payload = {
             "server": {
@@ -84,12 +97,18 @@ class DesktopSettingsStore:
             },
         }
         self._decode(payload)
-        temporary = self.path.with_suffix(".json.tmp")
+        self._write(self.path, payload)
+        if settings.close_action != self._load_close_action():
+            self._write(self.preferences_path, {"closeAction": settings.close_action})
+
+    @staticmethod
+    def _write(path: Path, payload: dict) -> None:
+        temporary = path.with_suffix(".json.tmp")
         temporary.write_text(
             json.dumps(payload, ensure_ascii=False, indent=2, sort_keys=True),
             encoding="utf-8",
         )
-        os.replace(temporary, self.path)
+        os.replace(temporary, path)
 
     @staticmethod
     def _decode(payload: object) -> DesktopSettings:

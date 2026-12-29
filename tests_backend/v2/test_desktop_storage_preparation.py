@@ -84,7 +84,7 @@ def test_failed_preparation_stays_in_main_window_and_allows_exit(tmp_path):
     window = DesktopWindow(None, native_icon_path=ASSETS / "app-icon.ico",
                            brand_logo_path=ASSETS / "app-icon.png", data_root=tmp_path)
     exits = []
-    window.quit_requested.connect(lambda: exits.append(True))
+    window.close_requested.connect(lambda: exits.append(True))
     window.show()
     application.processEvents()
     try:
@@ -92,7 +92,7 @@ def test_failed_preparation_stays_in_main_window_and_allows_exit(tmp_path):
         assert window.preparation_progress.isHidden()
         assert not window.sidebar.isEnabled()
         assert not window.findChildren(SettingsPage)
-        window.request_close_to_tray()
+        window.title_bar.close_button.click()
         assert exits == [True]
     finally:
         window.allow_close()

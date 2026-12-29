@@ -10,13 +10,14 @@ import secrets
 from pathlib import Path
 from typing import Iterable, Mapping
 
-from PySide6.QtCore import QRect, QRectF, Qt, QTimer, Signal
+from PySide6.QtCore import QEvent, QRect, QRectF, Qt, QTimer, Signal
 from PySide6.QtGui import (
     QColor,
     QCloseEvent,
     QIcon,
     QMouseEvent,
     QPainter,
+    QPen,
     QPixmap,
     QResizeEvent,
     QShowEvent,
@@ -26,6 +27,7 @@ from PySide6.QtWidgets import (
     QAbstractButton,
     QAbstractItemView,
     QApplication,
+    QCheckBox,
     QComboBox,
     QFrame,
     QGridLayout,
@@ -48,7 +50,7 @@ from PySide6.QtWidgets import (
     QWidget,
 )
 
-from src.backend_v2.desktop.settings import DesktopSettings, LOG_LEVELS, PET_SCALES
+from src.backend_v2.desktop.settings import CLOSE_ACTIONS, DesktopSettings, LOG_LEVELS, PET_SCALES
 from src.backend_v2.launcher.entrypoint import LauncherState, LauncherStatus
 from src.backend_v2.local_models import LOCAL_MODEL_OPTIONS
 from src.shared.model_catalog import installed_model_ids
@@ -138,6 +140,45 @@ class ToggleSwitch(QAbstractButton):
         painter.drawEllipse(QRectF(knob_x, 3, 16, 16))
 
 
+class WindowControl(QPushButton):
+    """Use the button's normal hover and focus styling, with a centered vector glyph."""
+
+    def __init__(self, action: str) -> None:
+        super().__init__()
+        self.setObjectName("windowControl")
+        self.set_action(action)
+
+    def set_action(self, action: str) -> None:
+        self._action = action
+        self.setAccessibleName(action)
+        self.setToolTip(action)
+        self.update()
+
+    def paintEvent(self, event) -> None:
+        super().paintEvent(event)
+        painter = QPainter(self)
+        painter.setRenderHint(QPainter.RenderHint.Antialiasing)
+        painter.translate(self.width() / 2, self.height() / 2)
+        color = self.palette().buttonText().color()
+        if self.isEnabled() and self.underMouse():
+            color = QColor("white" if self.property("danger") else "#292529")
+        painter.setPen(QPen(color, 1.3))
+        match self._action:
+            case "最小化":
+                painter.drawLine(-5, 0, 5, 0)
+            case "最大化":
+                painter.drawRect(-5, -5, 10, 10)
+            case "还原":
+                painter.drawRect(-5, -2, 7, 7)
+                painter.drawLine(-2, -2, -2, -5)
+                painter.drawLine(-2, -5, 5, -5)
+                painter.drawLine(5, -5, 5, 2)
+                painter.drawLine(5, 2, 2, 2)
+            case "关闭":
+                painter.drawLine(-5, -5, 5, 5)
+                painter.drawLine(-5, 5, 5, -5)
+
+
 class TitleBar(QFrame):
     def __init__(self, window: "DesktopWindow") -> None:
         super().__init__()
@@ -150,19 +191,16 @@ class TitleBar(QFrame):
         self.title = _label("概览", "pageTitle")
         layout.addWidget(self.title)
         layout.addStretch()
-        minimize = QPushButton("—")
-        maximize = QPushButton("□")
-        close = QPushButton("×")
-        self.close_button = close
-        for button in (minimize, maximize, close):
-            button.setObjectName("windowControl")
-        close.setProperty("danger", True)
+        minimize = WindowControl("最小化")
+        self.maximize_button = WindowControl("最大化")
+        self.close_button = WindowControl("关闭")
+        self.close_button.setProperty("danger", True)
         minimize.clicked.connect(window.showMinimized)
-        maximize.clicked.connect(window.toggle_maximized)
-        close.clicked.connect(window.request_close_to_tray)
+        self.maximize_button.clicked.connect(window.toggle_maximized)
+        self.close_button.clicked.connect(window.close)
         layout.addWidget(minimize)
-        layout.addWidget(maximize)
-        layout.addWidget(close)
+        layout.addWidget(self.maximize_button)
+        layout.addWidget(self.close_button)
 
     def mousePressEvent(self, event: QMouseEvent) -> None:
         if event.button() == Qt.MouseButton.LeftButton:
@@ -932,6 +970,13 @@ class SettingsPage(QWidget):
         self.log_level.setCurrentText(settings.log_level)
         self.open_browser = ToggleSwitch(settings.open_browser_on_start)
         self.open_browser.setAccessibleName("自动打开网页")
+        self.close_action = QComboBox()
+        self.close_action.setAccessibleName("关闭窗口时")
+        self.close_action.setCursor(Qt.CursorShape.PointingHandCursor)
+        self.close_action.setFixedWidth(190)
+        for action, label in CLOSE_ACTIONS.items():
+            self.close_action.addItem(label, action)
+        self.close_action.setCurrentIndex(self.close_action.findData(settings.close_action))
         data_path = QLineEdit(str(data_root))
         data_path.setReadOnly(True)
         data_path.setMinimumWidth(300)
@@ -947,10 +992,15 @@ class SettingsPage(QWidget):
                 "控制中心本次启动后，首次运行后端时打开默认浏览器",
                 self.open_browser,
             ),
+            _setting_row(
+                "关闭窗口时",
+                "点击 × 或按 Alt+F4 时生效。收起到托盘后，后台任务会继续运行。",
+                self.close_action,
+            ),
             _setting_row("数据目录", "当前数据位置，仅供查看", data_path),
         )
         server_card, self.server_description = _settings_card(
-            "后端启动设置",
+            "启动与窗口设置",
             "修改会自动保存；运行中调整端口、网络或日志时会自动重启后端。",
             server_rows,
         )
@@ -1043,6 +1093,7 @@ class SettingsPage(QWidget):
         self.allow_lan.toggled.connect(self._emit_settings)
         self.log_level.currentTextChanged.connect(self._emit_settings)
         self.open_browser.toggled.connect(self._emit_settings)
+        self.close_action.currentIndexChanged.connect(self._emit_settings)
         self.browser_extension_enabled.toggled.connect(self._emit_settings)
         copy_token.clicked.connect(
             lambda: QApplication.clipboard().setText(
@@ -1084,6 +1135,7 @@ class SettingsPage(QWidget):
             allow_lan=self.allow_lan.isChecked(),
             log_level=self.log_level.currentText(),
             open_browser_on_start=self.open_browser.isChecked(),
+            close_action=self.close_action.currentData(),
             browser_extension_enabled=self.browser_extension_enabled.isChecked(),
             browser_extension_token=self.browser_extension_token.text(),
             resident_models=tuple(
@@ -1101,11 +1153,12 @@ class SettingsPage(QWidget):
         self.browser_extension_token.setText(secrets.token_urlsafe(32))
         self._emit_settings()
 
-    def apply_pet_settings(self, settings: DesktopSettings) -> None:
-        """Keep tray and pet-menu changes reflected without emitting a duplicate write."""
+    def apply_desktop_settings(self, settings: DesktopSettings) -> None:
+        """Reflect changes made outside the settings page without saving twice."""
 
         self._applying = True
         try:
+            self.close_action.setCurrentIndex(self.close_action.findData(settings.close_action))
             self.pet_enabled.setChecked(settings.pet_enabled)
             self.pet_top.setChecked(settings.pet_always_on_top)
             self.pet_scale.setCurrentText(f"{settings.pet_scale_percent}%")
@@ -1138,7 +1191,7 @@ class DesktopWindow(QMainWindow):
     stop_requested = Signal()
     restart_requested = Signal()
     open_web_requested = Signal()
-    quit_requested = Signal()
+    close_requested = Signal()
     settings_changed = Signal(object)
     job_command_requested = Signal(str, str)
     queue_pause_requested = Signal(bool)
@@ -1155,7 +1208,6 @@ class DesktopWindow(QMainWindow):
         self._preparing = settings is None
         self._preparation_failed = False
         self._allow_close = False
-        self._close_to_tray_enabled = True
         self.setWindowTitle("Saber-Translator")
         self.setWindowIcon(QIcon(str(native_icon_path)))
         self.setWindowFlags(Qt.WindowType.FramelessWindowHint | Qt.WindowType.Window)
@@ -1226,7 +1278,7 @@ class DesktopWindow(QMainWindow):
         self._preparation_failed = failed
         self.sidebar.setEnabled(False)
         self.title_bar.close_button.setEnabled(failed)
-        self.title_bar.close_button.setToolTip("" if failed else "启动准备完成后可关闭")
+        self.title_bar.close_button.setToolTip("关闭" if failed else "启动准备完成后可关闭")
         self.title_bar.title.setText("启动准备失败" if failed else "正在准备启动")
         self.preparation_title.setText("启动准备未完成" if failed else "正在准备启动")
         self.preparation_message.setText(message)
@@ -1258,7 +1310,7 @@ class DesktopWindow(QMainWindow):
         self._restore_window_geometry(settings)
         self._preparing = False
         self.title_bar.close_button.setEnabled(True)
-        self.title_bar.close_button.setToolTip("")
+        self.title_bar.close_button.setToolTip("关闭")
         self.sidebar.setEnabled(True)
         self.sidebar.select(0, "概览")
 
@@ -1272,32 +1324,48 @@ class DesktopWindow(QMainWindow):
         else:
             self.showMaximized()
 
-    def request_close_to_tray(self) -> None:
-        if self._preparing:
-            if self._preparation_failed:
-                self.quit_requested.emit()
-            return
-        if self._close_to_tray_enabled:
-            self.hide()
-        else:
-            self.quit_requested.emit()
-
-    def set_close_to_tray_enabled(self, enabled: bool) -> None:
-        self._close_to_tray_enabled = enabled
+    def changeEvent(self, event: QEvent) -> None:
+        super().changeEvent(event)
+        if event.type() == QEvent.Type.WindowStateChange:
+            self.title_bar.maximize_button.set_action("还原" if self.isMaximized() else "最大化")
 
     def allow_close(self) -> None:
         self._allow_close = True
         self.close()
 
     def closeEvent(self, event: QCloseEvent) -> None:
-        if self._allow_close:
-            event.accept()
-        else:
-            if self._preparing:
-                self.request_close_to_tray()
-            else:
-                self.hide()
-            event.ignore()
+        if not self._allow_close and (not self._preparing or self._preparation_failed):
+            self.close_requested.emit()
+        event.setAccepted(self._allow_close or self._preparation_failed)
+
+    def ask_close(self, *, offer_tray: bool, backend_running: bool) -> tuple[str | None, bool]:
+        # A tray-only confirmation must remain reachable when the main window is hidden.
+        box = QMessageBox(self if self.isVisible() else None)
+        box.setWindowTitle("关闭控制中心" if offer_tray else "退出 Saber-Translator")
+        box.setText("要退出 Saber，还是让它在后台运行？" if offer_tray else "确定退出 Saber-Translator 吗？")
+        detail = "直接退出后，可重新打开同一数据目录。"
+        if backend_running:
+            detail = "退出会停止后端和正在运行的任务，并释放数据目录锁。"
+        if offer_tray:
+            detail = "最小化到托盘后，Saber 会继续在后台运行。\n" + detail
+            remember = QCheckBox("记住选择（可在设置中更改）", box)
+            box.setCheckBox(remember)
+            tray = QPushButton(CLOSE_ACTIONS["tray"])
+            tray.setObjectName("primaryButton")
+            box.addButton(tray, QMessageBox.ButtonRole.AcceptRole)
+        box.setInformativeText(detail)
+        quit_button = QPushButton(CLOSE_ACTIONS["quit"])
+        quit_button.setObjectName("dangerButton")
+        box.addButton(quit_button, QMessageBox.ButtonRole.DestructiveRole)
+        cancel = box.addButton("取消", QMessageBox.ButtonRole.RejectRole)
+        box.setDefaultButton(cancel)
+        box.setEscapeButton(cancel)
+        box.exec()
+        clicked = box.clickedButton()
+        box.deleteLater()
+        if clicked is None or clicked is cancel:
+            return None, False
+        return ("quit" if clicked is quit_button else "tray"), offer_tray and remember.isChecked()
 
     def show_error(self, message: str) -> None:
         QMessageBox.warning(self, "Saber-Translator", message)
