@@ -8,6 +8,48 @@ from collections.abc import Sequence
 from PIL import Image
 
 
+def direction_from_coords(coords: Sequence[int]) -> str:
+    return "vertical" if coords[3] - coords[1] > coords[2] - coords[0] else "horizontal"
+
+
+def bubble_fields(style, coords, direction, *, polygon, angle, textlines, source_asset_id=None):
+    """Initial editable fields shared by detected boxes and manual additions."""
+    text_direction = (
+        direction
+        if style["layoutDirection"] == "auto"
+        else style["layoutDirection"]
+    )
+    payload = {
+        "originalText": "",
+        "translatedText": "",
+        "textboxText": "",
+        "coords": coords,
+        "polygon": polygon,
+        "fontSize": style["fontSize"],
+        "textDirection": text_direction,
+        "autoTextDirection": direction,
+        "textColor": style["textColor"],
+        "fillColor": style["fillColor"],
+        "rotationAngle": angle,
+        "position": {"x": 0, "y": 0},
+        "strokeEnabled": style["strokeEnabled"],
+        "strokeColor": style["strokeColor"],
+        "strokeWidth": style["strokeWidth"],
+        "lineSpacing": style["lineSpacing"],
+        "inlineAlign": style["inlineAlign"],
+        "blockAlign": style["blockAlign"],
+        "inpaintMethod": style["inpaintMethod"],
+        "autoFgColor": None,
+        "autoBgColor": None,
+        "colorConfidence": 0,
+        "textlines": textlines,
+        "ocrResult": None,
+    }
+    if source_asset_id:
+        payload["sourceRegion"] = {"assetId": source_asset_id, "coords": coords, "rotationAngle": angle}
+    return payload
+
+
 def source_bubbles(bubbles, source_id: str, *, manually_annotated: bool) -> list[dict]:
     """Automatic typesetting may widen a frame. Read and erase the original
     region on that page, but always honour user-edited boxes.

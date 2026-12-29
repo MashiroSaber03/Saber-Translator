@@ -2534,6 +2534,10 @@ paths:
       operationId: getChapterReview
       parameters:
         - $ref: "#/components/parameters/ChapterId"
+        - name: pages
+          in: query
+          description: Comma-separated one-based ordinals. Omit to read the entire chapter.
+          schema: {type: string, pattern: '^[0-9]+(,[0-9]+)*$'}
       responses:
         "200":
           description: Ordered original and translated page references with the reader's latest feedback.
@@ -3189,6 +3193,10 @@ paths:
       operationId: getTranslationBootstrap
       description: Supply bookId and chapterId together for a library chapter. Omit both for the quick workspace.
       parameters:
+        - name: pageLimit
+          in: query
+          description: Return only the first page summaries up to this limit. All pages are included by default.
+          schema: {type: integer, minimum: 1, maximum: 200}
         - name: bookId
           in: query
           schema: {$ref: "#/components/schemas/Uuid"}
@@ -10007,6 +10015,10 @@ components:
       additionalProperties: false
       required: [bookId, bookTitle, chapterId, chapterTitle, items]
       properties:
+        pageCount:
+          type: integer
+          minimum: 0
+          description: Total chapter size when filtering the pages.
         bookId: {$ref: "#/components/schemas/Uuid"}
         bookTitle: {type: string}
         chapterId: {$ref: "#/components/schemas/Uuid"}

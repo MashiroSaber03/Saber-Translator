@@ -294,7 +294,11 @@ def create_content_blueprint(
     @blueprint.get("/chapters/<chapter_id>/review")
     def get_chapter_review(chapter_id: str) -> Response:
         public_access.require_feature("translation")
-        return jsonify(repository.get_chapter_review(chapter_id))
+        numbers = request.args.get("pages")
+        ordinals = None if numbers is None else [
+            _integer_value(n, "pages", minimum=1) for n in numbers.split(",")
+        ]
+        return jsonify(repository.get_chapter_review(chapter_id, ordinals=ordinals))
 
     @blueprint.put("/pages/<page_id>/review-feedback")
     def save_review_feedback(page_id: str) -> Response:
@@ -870,6 +874,8 @@ def create_content_blueprint(
         result = repository.translation_bootstrap(
             book_id=book_id,
             chapter_id=chapter_id,
+            page_limit=_integer_value(request.args["pageLimit"], "pageLimit", minimum=1)
+            if "pageLimit" in request.args else None,
         )
         result["settings"] = settings_repository.load()
         result["fonts"] = font_repository.list()

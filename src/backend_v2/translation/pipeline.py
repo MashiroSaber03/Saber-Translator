@@ -57,7 +57,7 @@ from src.backend_v2.storage.schema import (
     render_requests,
     translation_constraints,
 )
-from src.core.bubble_geometry import rotated_box_polygon, source_bubbles
+from src.core.bubble_geometry import bubble_fields, rotated_box_polygon, source_bubbles
 from src.core.config_models import validate_bubble_payload
 from src.core.ocr_types import OcrResult
 from src.core.translation_layout import break_instruction, line_hint
@@ -3841,39 +3841,8 @@ class TranslationPipelineService:
         if direction not in {"vertical", "horizontal"}:
             raise JobConflict("detected bubble direction is invalid")
         validated_style = validate_page_style(style, partial=False)
-        text_direction = (
-            direction
-            if validated_style["layoutDirection"] == "auto"
-            else validated_style["layoutDirection"]
-        )
-        payload = {
-            "originalText": "",
-            "translatedText": "",
-            "textboxText": "",
-            "coords": coords,
-            "polygon": polygon,
-            "fontSize": validated_style["fontSize"],
-            "textDirection": text_direction,
-            "autoTextDirection": direction,
-            "textColor": validated_style["textColor"],
-            "fillColor": validated_style["fillColor"],
-            "rotationAngle": angle,
-            "position": {"x": 0, "y": 0},
-            "strokeEnabled": validated_style["strokeEnabled"],
-            "strokeColor": validated_style["strokeColor"],
-            "strokeWidth": validated_style["strokeWidth"],
-            "lineSpacing": validated_style["lineSpacing"],
-            "inlineAlign": validated_style["inlineAlign"],
-            "blockAlign": validated_style["blockAlign"],
-            "inpaintMethod": validated_style["inpaintMethod"],
-            "autoFgColor": None,
-            "autoBgColor": None,
-            "colorConfidence": 0,
-            "textlines": textlines,
-            "ocrResult": None,
-        }
-        if source_asset_id:
-            payload["sourceRegion"] = {"assetId": source_asset_id, "coords": coords, "rotationAngle": angle}
+        payload = bubble_fields(validated_style, coords, direction, polygon=polygon, angle=angle,
+                                textlines=textlines, source_asset_id=source_asset_id)
         try:
             return validate_bubble_payload(payload, render=False)
         except (TypeError, ValueError) as exc:

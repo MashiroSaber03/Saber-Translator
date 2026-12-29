@@ -73,10 +73,12 @@ from src.backend_v2.storage.schema import (
     translation_constraints,
     web_import_drafts,
 )
+from src.core.bubble_geometry import direction_from_coords
 from src.core.config_models import (
     STORED_BUBBLE_FIELDS,
     validate_bubble_payload,
 )
+from src.shared.translation_settings import merge_settings
 
 
 _MISSING = object()
@@ -127,14 +129,6 @@ def upscale_matches_current_base(upscaled: FromClause) -> ColumnElement[bool]:
         .scalar_subquery()
     )
     return upscaled.c.parent_asset_id == current_base_id
-
-
-def _auto_text_direction_from_coords(coords: list[int]) -> str:
-    return (
-        "vertical"
-        if coords[3] - coords[1] > coords[2] - coords[0]
-        else "horizontal"
-    )
 
 
 _CHAPTER_MEMORY_FORBIDDEN_KEYS = frozenset(
@@ -209,22 +203,9 @@ def _validate_chapter_settings_memory(payload: dict[str, object]) -> None:
 
     visit(payload)
 
-    def merge(
-        base: dict[str, object],
-        override: dict[str, object],
-    ) -> dict[str, object]:
-        result = json.loads(_json(base))
-        for key, value in override.items():
-            current = result.get(key)
-            if isinstance(current, dict) and isinstance(value, dict):
-                result[key] = merge(current, value)
-            else:
-                result[key] = value
-        return result
-
     validated = validate_setting_payload(
         "translation",
-        merge(default_translation_settings(), payload),
+        merge_settings(default_translation_settings(), payload),
     )
     parallel = payload.get("parallel")
     if isinstance(parallel, dict) and "deepLearningLockSize" in parallel:
@@ -968,6 +949,7 @@ class ContentRepository:
         *,
         book_id: str | None = None,
         chapter_id: str | None = None,
+        page_limit: int | None = None,
     ) -> dict[str, object]:
         if bool(book_id) != bool(chapter_id):
             raise ValueError("bookId and chapterId must be provided together")
@@ -1114,7 +1096,8 @@ class ContentRepository:
             },
             "pages": self.list_pages(
                 chapter_id=chapter_id,
-                all_pages=True,
+                all_pages=page_limit is None,
+                limit=page_limit if page_limit is not None else 50,
             ),
             "navigation": {
                 "lastVisitedPageId": (
@@ -1932,7 +1915,7 @@ class ContentRepository:
             "pageOrderRevision": chapter_revision,
         }
 
-    def get_chapter_review(self, chapter_id: str) -> dict[str, object]:
+    def get_chapter_review(self, chapter_id: str, *, ordinals: list[int] | None = None) -> dict[str, object]:
         with read_transaction(self.engine) as connection:
             chapter = connection.execute(
                 select(books.c.id.label("bookId"), books.c.title.label("bookTitle"),
@@ -1943,13 +1926,19 @@ class ContentRepository:
             if chapter is None:
                 raise ContentNotFound("chapter not found")
             feedback = page_review_feedback.c
-            rows = connection.execute(
+            statement = (
                 self._page_summary_statement()
                 .outerjoin(page_review_feedback, feedback.page_id == pages.c.id)
                 .add_columns(feedback.text, feedback.revision, feedback.document_revision.label("reviewed_revision"))
                 .where(pages.c.chapter_id == chapter_id)
                 .order_by(pages.c.ordinal)
-            ).mappings()
+            )
+            if ordinals is not None:
+                statement = statement.where(pages.c.ordinal.in_(ordinals))
+                chapter = {**chapter, "pageCount": connection.scalar(
+                    select(func.count()).select_from(pages).where(pages.c.chapter_id == chapter_id)
+                )}
+            rows = connection.execute(statement).mappings()
             continuation, embedded = continuation_for_chapter(connection, chapter_id)
             items = []
             for row in rows:
@@ -2219,7 +2208,7 @@ class ContentRepository:
                 )
                 if "coords" in payload_fields:
                     payload_fields["autoTextDirection"] = (
-                        _auto_text_direction_from_coords(payload_fields["coords"])
+                        direction_from_coords(payload_fields["coords"])
                     )
                 if operation != "patch":
                     payload_fields = validate_bubble_payload(

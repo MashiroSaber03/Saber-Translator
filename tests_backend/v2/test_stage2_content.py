@@ -2322,6 +2322,14 @@ def test_chapter_review_tracks_page_identity_without_changing_artwork(content_pl
         items = client.get(url).get_json()["items"]
         assert [row["feedback"] for row in items] == [None, note]
         assert items[1]["page"]["id"] == ids[0] and items[1]["page"]["ordinal"] == 2
+        partial = client.get(url, query_string={"pages": "2"}).get_json()
+        assert partial["items"] == items[1:] and partial["pageCount"] == 2
+        assert client.get(url, query_string={"pages": "0"}).status_code == 422
+        bootstrap = client.get("/api/v2/translation/bootstrap", query_string={
+            "bookId": book["id"], "chapterId": chapter["id"], "pageLimit": 1,
+        }).get_json()
+        assert bootstrap["pages"]["nextCursor"] == 1
+        assert [p["id"] for p in bootstrap["pages"]["items"]] == [ids[1]]
         repository.mutate_page_document(page_id=ids[0], base_revision=1, idempotency_key="review-edit",
             mutations=[dict(op="create", clientMutationId="insert", fields=_bubble_fields(coords=[1, 2, 42, 48]))])
         updated = client.get(url).get_json()["items"][1]

@@ -6184,6 +6184,8 @@ export interface components {
             text: string;
         };
         ChapterReview: {
+            /** @description Total chapter size when filtering the pages. */
+            pageCount?: number;
             bookId: components["schemas"]["Uuid"];
             bookTitle: string;
             chapterId: components["schemas"]["Uuid"];
@@ -11043,7 +11045,10 @@ export interface operations {
     };
     getChapterReview: {
         parameters: {
-            query?: never;
+            query?: {
+                /** @description Comma-separated one-based ordinals. Omit to read the entire chapter. */
+                pages?: string;
+            };
             header?: never;
             path: {
                 chapter_id: components["parameters"]["ChapterId"];
@@ -11909,6 +11914,8 @@ export interface operations {
     getTranslationBootstrap: {
         parameters: {
             query?: {
+                /** @description Return only the first page summaries up to this limit. All pages are included by default. */
+                pageLimit?: number;
                 bookId?: components["schemas"]["Uuid"];
                 chapterId?: components["schemas"]["Uuid"];
             };
