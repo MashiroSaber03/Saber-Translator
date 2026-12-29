@@ -90,6 +90,13 @@ class InsightAnalysisCommandService:
         self.jobs = JobQueueRepository(engine)
         self.settings = SettingsResolver(engine)
 
+    def analysis_config(self, *, book_id: str, scope: str) -> dict[str, Any]:
+        config = self.settings.resolve_insight(
+            book_id=book_id, scope=scope, model_roles=("vlm", "chat", "embedding"),
+        )
+        validate_insight_job_requirements(config, scope=scope)
+        return config
+
     def create_analysis_job(
         self,
         *,
@@ -118,11 +125,7 @@ class InsightAnalysisCommandService:
         with self.engine.connect() as connection:
             targets, reused = self._reuse_book_results(connection, book_id, targets, scope)
         run_id = str(uuid.uuid4())
-        config = self.settings.resolve_insight(
-            book_id=book_id,
-            scope=scope,
-        )
-        validate_insight_job_requirements(config, scope=scope)
+        config = self.analysis_config(book_id=book_id, scope=scope)
         config["runId"] = run_id
         config["bookId"] = book_id
         config["targetCount"] = len(targets)

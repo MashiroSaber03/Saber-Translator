@@ -2576,6 +2576,13 @@ def test_derived_artifacts_timeline_and_vectors_publish_as_generations(
     status = repository.qa_status(book_id=str(platform["book"]["id"]))
     assert status["available"]
     assert status["coverage"] == {"pages": 2, "events": 2}
+    with platform["engine"].connect() as connection:
+        configs = [json.loads(row) for row in connection.scalars(select(jobs.c.config_json))]
+    roles = {"vlm", "chat", "embedding", "reranker", "imageGen", "imageEdit"}
+    assert {c.get("derivedKind", "analysis"): roles.intersection(c) for c in configs} == {
+        "analysis": {"vlm", "chat", "embedding"},
+        "overview": {"chat"}, "timeline": {"chat"}, "compressed_context": set(), "vector": {"embedding"},
+    }
 
 
 def test_vector_rebuild_accepts_saved_text_events_without_reanalyzing_pages(

@@ -27,7 +27,6 @@ from src.backend_v2.jobs.repository import (
     latest_failed_translation_job_id,
 )
 from src.backend_v2.timestamps import utcnow
-from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.public_policy import PublicUserPolicyAccess
 from src.backend_v2.runtime_profile import RuntimeProfile
 from src.backend_v2.storage.schema import (
@@ -775,14 +774,10 @@ class JobRetryService:
         scope = _required_text(original, "scope")
         if scope not in {"full", "incremental", "chapter", "page"}:
             raise JobConflict("Insight retry scope is invalid")
-        config = (
-            SettingsResolver(self.engine).resolve_insight(
-                book_id=book_id,
-                scope=scope,
-            )
-            if strategy == "current"
-            else dict(original)
-        )
+        from src.backend_v2.insight.commands import InsightAnalysisCommandService, analysis_final_steps
+
+        commands = InsightAnalysisCommandService(self.engine)
+        config = commands.analysis_config(book_id=book_id, scope=scope) if strategy == "current" else dict(original)
 
         source_id = str(source["id"])
         selected_page_ids = {
@@ -899,11 +894,6 @@ class JobRetryService:
                 retry_page_ids.add(page_id)
 
         # Freeze current book order and include valid results outside the original task.
-        from src.backend_v2.insight.commands import (
-            InsightAnalysisCommandService, analysis_final_steps,
-        )
-
-        commands = InsightAnalysisCommandService(self.engine)
         with self.engine.connect() as connection:
             _, current_targets = commands._resolve_targets_in_connection(
                 connection, book_id=book_id, scope="full", chapter_ids=(), page_ids=(),

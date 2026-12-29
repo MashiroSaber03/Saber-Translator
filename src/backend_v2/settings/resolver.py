@@ -6,7 +6,7 @@ from copy import deepcopy
 import json
 from typing import Any, Iterable, Mapping
 
-from sqlalchemy import Engine, or_, select, tuple_
+from sqlalchemy import Engine, select, tuple_
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.credential_broker import credential_reference
@@ -14,6 +14,7 @@ from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.runtime_profile import resolve_runtime_profile
 from src.shared.ai_providers import get_provider_manifest
 from src.shared.model_catalog import upscale_model_id
+from src.shared.translation_settings import merge_settings
 from src.backend_v2.content.translation_constraints import (
     validate_translation_constraints,
 )
@@ -47,20 +48,6 @@ def _object(value: object, label: str) -> dict[str, Any]:
     return dict(value)
 
 
-def _deep_merge(
-    base: Mapping[str, Any],
-    override: Mapping[str, Any],
-) -> dict[str, Any]:
-    result = deepcopy(dict(base))
-    for key, value in override.items():
-        current = result.get(key)
-        if isinstance(current, Mapping) and isinstance(value, Mapping):
-            result[key] = _deep_merge(current, value)
-        else:
-            result[key] = deepcopy(value)
-    return result
-
-
 def _translation_app_row(connection: Connection) -> Mapping[str, Any]:
     row = connection.execute(
         select(app_settings.c.payload_json, app_settings.c.revision).where(
@@ -83,7 +70,7 @@ def _effective_translation_settings(
         raise ValueError("chapter settings memory must be an object")
     return validate_setting_payload(
         "translation",
-        _deep_merge(global_settings, dict(chapter_memory_value)),
+        merge_settings(global_settings, chapter_memory_value),
     )
 
 
@@ -170,6 +157,14 @@ def _selected_provider_rows(
     return _resolved_provider_rows(connection, rows)
 
 
+def _ocr_provider_key(effective: Mapping[str, Any]) -> tuple[str, str] | None:
+    if effective["ocrEngine"] == "baidu_ocr":
+        return "ocr", effective["baiduOcr"]["provider"]
+    if effective["ocrEngine"] == "ai_vision":
+        return "ai_vision_ocr", effective["aiVisionOcr"]["provider"]
+    return None
+
+
 def _frozen_openai_options(
     value: object,
     *,
@@ -215,7 +210,7 @@ def _provider_payload(
 ) -> dict[str, Any]:
     provider = selected["provider"]
     row = provider_rows.get((domain, provider), {})
-    return _deep_merge(selected, dict(row["payload"]) if row else {})
+    return merge_settings(selected, row["payload"] if row else {})
 
 
 def _browser_credential_reference(domain: str, provider: str) -> str | None:
@@ -360,48 +355,40 @@ class SettingsResolver:
                 }
             else:
                 app_row = _translation_app_row(connection)
-                raw_provider_rows = connection.execute(
-                    select(
-                        provider_settings.c.domain,
-                        provider_settings.c.provider,
-                        provider_settings.c.payload_json,
-                        provider_settings.c.credential_version_id,
-                        provider_settings.c.revision,
-                    ).where(
-                        provider_settings.c.owner_user_id == effective_owner_id(),
-                        or_(
-                            provider_settings.c.domain.in_(
-                                ("translation", "hq", "ai_vision_ocr", "ocr")
-                            ),
-                            provider_settings.c.domain.like("proofreading_%"),
-                        )
-                    )
-                ).mappings()
-                provider_rows = _resolved_provider_rows(connection, raw_provider_rows)
+
+            effective = _effective_translation_settings(app_row, chapter_row)
+            mode = command["mode"]
+            # Only freeze credentials and enforce model permissions for steps this job will run.
+            channels = []
+            if mode in {"standard", "hq"}:
+                channels.append(self._translation_selection(effective, mode))
+            elif mode == "proofread":
+                proofreading = effective["proofreading"]
+                if not proofreading["enabled"]:
+                    raise ValueError("请在设置 → 翻译服务 → AI 校对中启用校对")
+                if not proofreading["rounds"]:
+                    raise ValueError("AI 校对至少需要一轮已保存的校对配置")
+                channels = [(f"proofreading_{r['id']}", r) for r in proofreading["rounds"]]
+            needs_ocr = mode in {"standard", "hq"} or (mode == "remove_text" and effective["removeTextWithOcr"])
+            provider_keys = [(domain, section["provider"]) for domain, section in channels]
+            if needs_ocr and (key := _ocr_provider_key(effective)):
+                provider_keys.append(key)
+            if browser_book is None:
+                provider_rows = _selected_provider_rows(connection, provider_keys) if provider_keys else {}
 
         if constraint_row is None:
             raise ValueError("translation constraints are missing")
-        effective = _effective_translation_settings(app_row, chapter_row)
         constraints = validate_translation_constraints(
             json.loads(constraint_row["payload_json"])
         )
-        mode = command["mode"]
 
-        proofreading = dict(effective["proofreading"])
-        raw_rounds = proofreading["rounds"]
+        sections: dict[str, Any] = {}
         proofreading_rounds: list[dict[str, Any]] = []
-        provider_revision_keys: list[tuple[str, str]] = []
         if mode == "proofread":
-            if not proofreading["enabled"]:
-                raise ValueError("请在设置 → 翻译服务 → AI 校对中启用校对")
-            if not isinstance(raw_rounds, list) or not raw_rounds:
-                raise ValueError("AI 校对至少需要一轮已保存的校对配置")
-            for index, raw_round in enumerate(raw_rounds):
-                selected_round = dict(raw_round)
-                domain = f"proofreading_{selected_round['id']}"
+            for index, (domain, raw_round) in enumerate(channels):
                 selected_round = _provider_payload(
                     domain=domain,
-                    selected=selected_round,
+                    selected=raw_round,
                     provider_rows=provider_rows,
                 )
                 section = _provider_section(
@@ -424,12 +411,9 @@ class SettingsResolver:
                     }
                 )
                 proofreading_rounds.append(section)
-                provider_revision_keys.append(
-                    (domain, selected_round["provider"])
-                )
-            translation = proofreading_rounds[0]
-        else:
-            domain, selected = self._translation_selection(effective, mode)
+            sections["translation"] = proofreading_rounds[0]
+        elif channels:
+            domain, selected = channels[0]
             translation = self._translation_channel(
                 domain, selected, provider_rows,
                 mode=mode,
@@ -446,31 +430,30 @@ class SettingsResolver:
                         "textbox_prompt_content": effective["textboxPrompt"],
                     }
                 )
-            provider_revision_keys.append((domain, selected["provider"]))
+            sections["translation"] = translation
 
-        detector = _detector_section(effective)
-
-        ocr = self._ocr_section(effective, provider_rows)
-        precise_mask = dict(effective["preciseMask"])
-        inpainting = {
-            "mask_dilate_size": precise_mask["dilateSize"],
-            "mask_box_expand_ratio": precise_mask["boxExpandRatio"],
-            "disable_resize": effective["lamaDisableResize"],
-            "regional_inpainting": effective["lamaRegionalInpainting"],
-        }
+        if needs_ocr:
+            sections["ocr"] = self._ocr_section(effective, provider_rows)
+        if mode != "proofread":
+            sections["detector"] = _detector_section(effective)
+            precise_mask = effective["preciseMask"]
+            sections["inpainting"] = {
+                "mask_dilate_size": precise_mask["dilateSize"],
+                "mask_box_expand_ratio": precise_mask["boxExpandRatio"],
+                "disable_resize": effective["lamaDisableResize"],
+                "regional_inpainting": effective["lamaRegionalInpainting"],
+            }
 
         provider_revisions = {
             domain: int(provider_rows.get((domain, provider), {}).get("revision", 0))
-            for domain, provider in provider_revision_keys
+            for domain, provider in provider_keys
         }
         return {
             "mode": mode,
             # Browser sessions keep the schedule frozen when the session was created.
             **_translation_schedule(effective, None if browser_book is not None else command.get("executionMode")),
             "targetLanguage": effective["targetLanguage"],
-            "detector": detector,
-            "ocr": ocr,
-            "translation": translation,
+            **sections,
             "proofreadingRounds": proofreading_rounds,
             "aiLineBreaks": effective["aiLineBreaks"],
             "removeTextWithOcr": effective["removeTextWithOcr"],
@@ -478,7 +461,6 @@ class SettingsResolver:
                 {"upscale2x": True, "upscaleModel": effective["upscaleModel"]}
                 if command.get("upscale2x") else {}
             ),
-            "inpainting": inpainting,
             "render": {},
             "translationConstraints": constraints,
             "translationConstraintRevision": (
@@ -649,14 +631,7 @@ class SettingsResolver:
                     str(dict(effective["translation"])["provider"]),
                 )
             elif kind == "bubble_ocr":
-                engine = effective["ocrEngine"]
-                if engine == "baidu_ocr":
-                    provider_key = ("ocr", effective["baiduOcr"]["provider"])
-                elif engine == "ai_vision":
-                    provider_key = (
-                        "ai_vision_ocr",
-                        str(dict(effective["aiVisionOcr"])["provider"]),
-                    )
+                provider_key = _ocr_provider_key(effective)
 
             provider_rows: dict[tuple[str, str], Mapping[str, Any]] = {}
             if provider_key is not None:
@@ -825,7 +800,7 @@ class SettingsResolver:
         roles = online_models.INSIGHT_ROLES
         if model_roles is not None:
             roles = {key: roles[key] for key in model_roles}
-        prompt_types = () if model_roles is not None else (
+        prompt_types = () if "chat" not in roles else (
             "batch_analysis",
             "segment_summary",
             "book_overview",
@@ -946,7 +921,7 @@ class SettingsResolver:
                 },
             },
         }
-        if model_roles is None:
+        if "vlm" in roles:
             batch = effective["analysis"]["batch"]
             layers = [{"index": index, **layer} for index, layer in enumerate(batch["layers"])]
             config["analysis"] = {
@@ -954,6 +929,7 @@ class SettingsResolver:
                 "contextBatchCount": batch["contextBatchCount"],
                 "layers": layers,
             }
+        if frozen_prompts:
             config["prompts"] = frozen_prompts
         return config
 
@@ -1001,7 +977,7 @@ class SettingsResolver:
             selected = dict(effective["baiduOcr"])
             selector = selected["provider"]
             row = provider_rows.get(("ocr", selector), {})
-            payload = _deep_merge(selected, dict(row["payload"]) if row else {})
+            payload = merge_settings(selected, row["payload"] if row else {})
             result.update(
                 {
                     "baidu_version": payload["version"],

@@ -1411,6 +1411,10 @@ def test_remove_text_uses_the_dedicated_plan_endpoint(
     assert detail["kind"] == "remove_text"
     assert detail["configSummary"]["mode"] == "remove_text"
     assert detail["progress"]["executionMode"] == "parallel"
+    with platform["engine"].connect() as connection:
+        assert connection.execute(select(job_credential_snapshots.c.role).where(
+            job_credential_snapshots.c.job_id == response.get_json()["jobIds"][0]
+        )).first() is None
 
 
 @pytest.mark.parametrize("failure", [
@@ -3875,6 +3879,32 @@ def test_translation_resolver_uses_provider_specific_hq_and_ocr_parameters(
     assert hq["translation"]["prompt_content"] == "provider hq prompt"
     assert hq["translation"]["batchSize"] == 7
     assert hq["translation"]["compress_vision_images"] is False
+
+    chapter_id = platform["chapter"]["id"]
+    command = normalize_translation_command({"mode": "remove_text"})
+    clean = resolver.resolve_translation(chapter_id=chapter_id, command=command)
+    assert "translation" not in clean and "ocr" not in clean
+    assert clean["settingsSnapshot"]["providerRevisions"] == {}
+
+    ContentRepository(platform["engine"]).update_chapter_settings_memory(
+        chapter_id=chapter_id, base_revision=1, payload={"removeTextWithOcr": True},
+    )
+    with_ocr = resolver.resolve_translation(chapter_id=chapter_id, command=command)
+    assert "translation" not in with_ocr and with_ocr["ocr"] == standard["ocr"]
+    assert set(with_ocr["settingsSnapshot"]["providerRevisions"]) == {"ai_vision_ocr"}
+    detect = resolver.resolve_translation(chapter_id=chapter_id, command={"mode": "detect", "skipCompleted": False})
+    assert detect["settingsSnapshot"]["providerRevisions"] == {}
+    assert detect["detector"] == standard["detector"]
+
+
+def test_proofreading_uses_existing_pages_without_detector_ocr_or_inpainting(translation_platform):
+    _configure_hq_and_proofreading(translation_platform)
+    config = SettingsResolver(translation_platform["engine"]).resolve_translation(
+        chapter_id=translation_platform["chapter"]["id"], command=normalize_translation_command({"mode": "proofread"}),
+    )
+    assert not {"ocr", "inpainting", "detector"}.intersection(config)
+    assert len(config["proofreadingRounds"]) == 2
+    assert all(k.startswith("proofreading_") for k in config["settingsSnapshot"]["providerRevisions"])
 
 
 def test_page_operations_resolve_only_the_settings_they_execute(

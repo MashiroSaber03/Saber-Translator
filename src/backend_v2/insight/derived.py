@@ -3406,8 +3406,8 @@ class InsightDerivedCommandService:
             raise ValueError(f"{kind} template must be default")
         frozen = self.repository.snapshot(book_id=book_id)
         config = self.settings.resolve_insight(
-            book_id=book_id,
-            scope="full",
+            book_id=book_id, scope="full",
+            model_roles={"vector": ("embedding",), "compressed_context": ()}.get(kind, ("chat",)),
         )
         config.update(
             {
