@@ -6368,15 +6368,237 @@ def test_authored_storyboards_fill_missing_pages_without_replacing_or_regenerati
     assert [p["payload"] for p in after] == [p["payload"] for p in before]
 
 
-def _artwork_import_case(platform):
+def _reading_body(platform):
+    pages = InsightRepository(platform["engine"]).list_pages(
+        book_id=platform["book"]["id"], chapter_id=None, after=0, limit=100,
+    )["items"]
+    return {
+        "pages": [{"pageNumber": p["displayPageNumber"], "pageId": p["pageId"], "assetId": p["sourceAssetId"]}
+                  for p in pages],
+        "sections": [{"endPage": 1, "text": "旅人进站。"}, {"endPage": 2, "text": "车已经开走。"}],
+    }
+
+
+def test_continuation_reading_is_scoped_versioned_and_bound_to_originals(insight_platform, monkeypatch):
+    platform = insight_platform
+    engine, book = platform["engine"], platform["book"]["id"]
+    app = Flask("continuation-reading")
+    app.register_blueprint(create_insight_blueprint(engine=engine, data_root=platform["data_root"], profile=LOCAL_PROFILE))
+    client = app.test_client()
+    url = f"/api/v2/insight/books/{book}/continuation"
+    body = _reading_body(platform)
+
+    def save(key, **changes):
+        return client.put(url + "/reading", headers={"Idempotency-Key": key}, json={**body, **changes})
+
+    monkeypatch.setattr(SettingsResolver, "resolve_insight", lambda *a, **k: pytest.fail("unexpected model lookup"))
+    for sections in ([], [{"endPage": 2, "text": " "}], body["sections"][:1], body["sections"] * 2):
+        assert save("invalid", sections=sections).status_code == 422
+    assert save("mismatch", pages=body["pages"][::-1]).status_code == 409
+    assert client.get(url).get_json()["project"] is None
+    initial = {"旅人": "第 1 页，灰色大衣。"}
+    assert save("invalid-character", characters={"旅人": " "}).status_code == 422
+    result = save("create", characters=initial)
+    assert result.status_code == 200, result.get_json()
+    project = result.get_json()
+    assert project["sourceKind"] == "reading" and project["sourceRunId"] is None
+    assert save("create", characters=initial).get_json() == project
+    assert project["characters"][0]["payload"]["description"] == initial["旅人"]
+    assert save("overwrite").status_code == 409
+    assert client.get(url).get_json()["ready"]
+    repo = ContinuationRepository(engine)
+    pid = project["projectId"]
+    context = repo.story_source(project_id=pid)
+    assert context["pages"] == body["pages"] and context["reading"] == body["sections"]
+    repo.update_project(project_id=pid, base_revision=1, idempotency_key="cut",
+                        config={**project["config"], "sourcePage": 1, "pageCount": 3})
+    cut = repo.story_source(project_id=pid)
+    assert cut["pages"] == body["pages"][:1] and cut["reading"] == body["sections"][:1]
+    assert "进站" in cut["content"] and "开走" not in cut["content"]
+    assert save("stale", projectId=pid, baseRevision=1).status_code == 409
+    updated = save("edit", projectId=pid, baseRevision=2, pages=cut["pages"], characters={"旅人": "旧描述"},
+                   sections=[{"endPage": 1, "text": "旅人提着大衣跑进站。"}])
+    assert updated.get_json()["revision"] == 3 and updated.get_json()["config"]["pageCount"] == 3
+    assert updated.get_json()["characters"] == project["characters"]
+    repo.update_project(project_id=pid, base_revision=3, idempotency_key="restore-end",
+                        config=project["config"])
+    reopened = repo.story_source(project_id=pid)
+    assert "大衣" in reopened["content"] and "开走" in reopened["content"]
+    with engine.connect() as connection:
+        assert not connection.execute(select(analysis_heads).where(analysis_heads.c.book_id == book)).first()
+    content = ContentRepository(engine)
+    chapter = content.list_chapters(book)["chapters"][0]
+    content.reorder_pages(chapter_id=chapter["id"], ordered_ids=platform["page_ids"][::-1],
+                          base_revision=chapter["pageOrderRevision"])
+    stale = client.get(url).get_json()
+    assert not stale["ready"] and stale["missing"] == ["originals"]
+    assert stale["project"]["outdatedReading"] == reopened["reading"]
+    with pytest.raises(InsightConflict):
+        repo.story_source(project_id=pid)
+    assert save("wrong-edition", projectId=pid, baseRevision=4).status_code == 409
+    revised = save("checked-edition", projectId=pid, baseRevision=4,
+                   pages=_reading_body(platform)["pages"], sections=[{"endPage": 2, "text": "倒叙，先见车离开再见旅人。"}])
+    assert revised.get_json()["revision"] == 5
+    current = client.get(url).get_json()
+    assert current["ready"] and "outdatedReading" not in current["project"]
+    assert "倒叙" in repo.story_source(project_id=pid)["content"]
+
+
+def test_reading_rechecks_a_shortened_book_without_truncating_a_partial_read(insight_platform):
+    platform = insight_platform
+    engine, book = platform["engine"], platform["book"]["id"]
+    repo, _, upload = _artwork_import_case(platform, reading=True)
+    assert upload("drawing").status_code == 200
+    draft = repo.bootstrap(book_id=book)["project"]
+    pid = draft["projectId"]
+    content = ContentRepository(engine)
+    original = _reading_body(platform)
+    checked = dict(original, projectId=pid, baseRevision=draft["revision"])
+    prefix = dict(checked, pages=original["pages"][:1], sections=original["sections"][:1])
+    with pytest.raises(InsightConflict):
+        repo.save_reading(book_id=book, body=prefix, idempotency_key="short-read")
+    content.delete_page(platform["page_ids"][1])
+    assert repo.bootstrap(book_id=book)["missing"] == ["originals"]
+    with pytest.raises(InsightConflict):
+        repo.save_reading(book_id=book, body=checked, idempotency_key="old-index")
+    new = repo.save_reading(book_id=book, body=prefix, idempotency_key="checked-all")
+    assert new["config"]["sourcePage"] == 1
+    assert new["script"] == draft["script"] and new["pages"] == draft["pages"]
+    assert repo.story_source(project_id=pid)["reading"] == original["sections"][:1]
+    _import_insight_test_page(platform, chapter_id=platform["chapter"]["id"],
+                              logical_path="page-3.png", color=(255, 0, 0), idempotency_key="extra")
+    assert repo.bootstrap(book_id=book)["ready"]
+    restored = repo.save_reading(book_id=book, idempotency_key="expanded",
+                                 body=dict(_reading_body(platform), projectId=pid, baseRevision=new["revision"]))
+    assert restored["config"]["sourcePage"] == 2
+    assert restored["pages"] == draft["pages"]
+    cut = repo.update_project(project_id=pid, base_revision=restored["revision"], idempotency_key="earlier",
+                              config={**restored["config"], "sourcePage": 1})
+    replacement = BytesIO()
+    Image.new("RGB", (64, 64), "blue").save(replacement, "PNG")
+    root = platform["data_root"]
+    ImageImportService(data_root=root, repository=content, storage=AssetStorageService(root, engine)).replace_page_source(
+        page_id=platform["page_ids"][0], base_source_revision=1,
+        upload=BytesIO(replacement.getvalue()), idempotency_key="replacement",
+    )
+    assert repo.bootstrap(book_id=book)["missing"] == ["originals"]
+    truncated = dict(prefix, baseRevision=cut["revision"], pages=_reading_body(platform)["pages"][:1])
+    with pytest.raises(InsightConflict):
+        repo.save_reading(book_id=book, body=truncated, idempotency_key="unverified-tail")
+    edited = dict(_reading_body(platform), projectId=pid, baseRevision=cut["revision"])
+    updated = repo.save_reading(book_id=book, body=edited, idempotency_key="verified-tail")
+    assert updated["config"]["sourcePage"] == 1 and updated["pages"] == draft["pages"]
+
+
+def test_continuation_reading_keeps_user_named_characters_and_explicit_aliases(insight_platform):
+    engine, book = insight_platform["engine"], insight_platform["book"]["id"]
+    repo = ContinuationRepository(engine)
+    body = _reading_body(insight_platform)
+    project = repo.save_reading(book_id=book, body=dict(body, characters={"Rin": "初读"}), idempotency_key="read")
+    pid, role = project["projectId"], project["characters"][0]
+    repo.update_character(character_id=role["characterId"], base_revision=role["revision"],
+                          name="凛", aliases=["Rin", "玲"], enabled=True, payload={"description": "校订"},
+                          idempotency_key="rename")
+    repo.create_form(character_id=role["characterId"], name="校服", payload={}, idempotency_key="form")
+    current = repo.bootstrap(book_id=book)["project"]
+    changes = dict(body, projectId=pid, baseRevision=current["revision"],
+                   characters={"RIN": "旧译名", "玲": "初读错名", "凛": "旧描述", "青木凛": "另一位"})
+    saved = repo.save_reading(book_id=book, body=changes, idempotency_key="reread")
+    assert {c["name"] for c in saved["characters"]} == {"凛", "青木凛"}
+    assert current["characters"][0] in saved["characters"]
+    with engine.connect() as conn:
+        assert conn.scalar(select(continuation_character_forms.c.character_id)) == role["characterId"]
+
+
+def test_analysis_sync_only_targets_the_draft_that_was_opened(insight_platform):
+    engine, book = insight_platform["engine"], insight_platform["book"]["id"]
+    repo = ContinuationRepository(engine)
+    draft = repo.save_reading(book_id=book, body=_reading_body(insight_platform), idempotency_key="read")
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book, "scope": "full"}, idempotency_key="analysis",
+    )
+    assert _run_job(insight_platform, FakeInsightAlgorithms()) == "completed"
+    app = Flask("sync")
+    app.register_blueprint(create_insight_blueprint(engine=engine, data_root=insight_platform["data_root"],
+                                                   profile=LOCAL_PROFILE))
+    client = app.test_client()
+    url = f"/api/v2/insight/books/{book}/continuation/sync-analysis"
+
+    def sync(key, **body):
+        return client.post(url, json=body, headers={"Idempotency-Key": key})
+
+    pid = draft["projectId"]
+    edited = repo.update_project(project_id=pid, base_revision=draft["revision"], idempotency_key="edit",
+                                 config={**draft["config"], "direction": "保留新稿"})
+    assert sync("stale-auto-create").status_code == 409
+    assert sync("other", projectId="other", baseRevision=edited["revision"]).status_code == 409
+    assert sync("earlier", projectId=pid, baseRevision=draft["revision"]).status_code == 409
+    assert repo.bootstrap(book_id=book)["project"]["sourceKind"] == "reading"
+    result = sync("confirmed", projectId=pid, baseRevision=edited["revision"])
+    assert result.status_code == 200
+    assert result.get_json()["config"]["direction"] == "保留新稿"
+    assert sync("confirmed", projectId=pid, baseRevision=edited["revision"]).get_json() == result.get_json()
+    assert sync("confirmed", projectId=pid, baseRevision=1).status_code == 409
+
+
+@pytest.mark.parametrize("problem", ["missing", "stale", "partial"])
+def test_reading_only_offers_a_usable_analysis_snapshot(insight_platform, problem):
+    engine, book = insight_platform["engine"], insight_platform["book"]["id"]
+    repo = ContinuationRepository(engine)
+    draft = repo.save_reading(book_id=book, body=_reading_body(insight_platform), idempotency_key="read")
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book, "scope": "full"}, idempotency_key="analysis",
+    )
+    result = _run_job(insight_platform, FakeInsightAlgorithms(fail_page=2 if problem == "partial" else None))
+    assert result == ("completed_with_errors" if problem == "partial" else "completed")
+    if problem != "partial":
+        with engine.begin() as conn:
+            conn.execute(update(timeline_versions).where(timeline_versions.c.book_id == book).values(
+                **({"is_active": False} if problem == "missing" else {"status": "stale"})))
+    state = repo.bootstrap(book_id=book)
+    assert state["ready"] and state["activeRunId"]
+    assert not state["project"]["canSwitchToAnalysis"]
+    with pytest.raises(InsightConflict):
+        repo.sync_latest(book_id=book, idempotency_key="unavailable",
+                         expected_project_id=draft["projectId"], base_revision=draft["revision"])
+    assert repo.bootstrap(book_id=book)["project"]["sourceKind"] == "reading"
+
+
+def test_continuation_reading_and_official_analysis_do_not_replace_each_other(insight_platform):
+    engine, book = insight_platform["engine"], insight_platform["book"]["id"]
+    repo = ContinuationRepository(engine)
+    body = _reading_body(insight_platform)
+    project = repo.save_reading(book_id=book, body=body, idempotency_key="reading")
+    pid = project["projectId"]
+    repo.update_script(project_id=pid, base_revision=0, content="保留已确认剧本", idempotency_key="script")
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book, "scope": "full"}, idempotency_key="analysis",
+    )
+    assert _run_job(insight_platform, FakeInsightAlgorithms()) == "completed"
+    current = repo.bootstrap(book_id=book)["project"]
+    assert current["sourceKind"] == "reading" and current["canSwitchToAnalysis"]
+    synced = repo.sync_latest(book_id=book, idempotency_key="explicit",
+                              expected_project_id=pid, base_revision=current["revision"])
+    assert synced["sourceKind"] == "analysis" and synced["sourceRunId"]
+    assert synced["script"]["content"] == "保留已确认剧本"
+    assert repo.story_source(project_id=pid)["reading"] == body["sections"]
+    with pytest.raises(InsightConflict):
+        repo.save_reading(book_id=book, body=dict(body, projectId=pid, baseRevision=synced["revision"]),
+                          idempotency_key="protect")
+
+
+def _artwork_import_case(platform, *, reading=False):
     engine, root = platform["engine"], platform["data_root"]
     book = str(platform["book"]["id"])
-    InsightAnalysisCommandService(engine).create_analysis_job(
-        command={"bookId": book, "scope": "full"}, idempotency_key="import-analysis",
-    )
-    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
     repo = ContinuationRepository(engine)
-    project = repo.sync_latest(book_id=book, idempotency_key="sync")
+    if reading:
+        project = repo.save_reading(book_id=book, body=_reading_body(platform), idempotency_key="reading")
+    else:
+        InsightAnalysisCommandService(engine).create_analysis_job(
+            command={"bookId": book, "scope": "full"}, idempotency_key="import-analysis",
+        )
+        assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+        project = repo.sync_latest(book_id=book, idempotency_key="sync")
     pid = project["projectId"]
     script = repo.update_script(project_id=pid, base_revision=0, content="开场", idempotency_key="script")
     line = {"speaker": "", "text": "开场", "direction": "horizontal", "box": [50, 100, 200, 300]}
@@ -6486,13 +6708,14 @@ def test_continuation_service_keeps_a_different_composition_as_a_candidate(story
     assert (asset.width, asset.height) == (48, 64)
 
 
-def test_continuation_swaps_drawing_channels_on_the_same_lettered_page(storyboard_platform):
+@pytest.mark.parametrize("reading", [False, True])
+def test_continuation_swaps_drawing_channels_on_the_same_lettered_page(storyboard_platform, reading):
     from src.backend_v2.insight.continuation_delivery import open_typesetting_chapter
 
     platform = storyboard_platform
     engine, root = platform["engine"], platform["data_root"]
     book = str(platform["book"]["id"])
-    repo, page, upload = _artwork_import_case(platform)
+    repo, page, upload = _artwork_import_case(platform, reading=reading)
     assert upload("original", size=(96, 128)).status_code == 200
     delivery = open_typesetting_chapter(engine, root, book, page_ordinal=1)
     editor = ContentRepository(engine)
@@ -6531,7 +6754,8 @@ def test_continuation_manual_patch_inherits_drawing_without_spending_an_automati
     assert _redraw_generation(repair) == drawing
 
 
-def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard_platform, monkeypatch):
+@pytest.mark.parametrize("reading", [False, True])
+def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard_platform, monkeypatch, reading):
     from src.backend_v2.insight.continuation_delivery import (
         continuation_export_images,
         open_typesetting_chapter,
@@ -6541,12 +6765,15 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     platform = storyboard_platform
     engine = platform["engine"]
     book_id = str(platform["book"]["id"])
-    InsightAnalysisCommandService(engine).create_analysis_job(
-        command={"bookId": book_id, "scope": "full"}, idempotency_key="episode-analysis",
-    )
-    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
     repository = ContinuationRepository(engine)
-    project = repository.sync_latest(book_id=book_id, idempotency_key="episode-sync")
+    if reading:
+        project = repository.save_reading(book_id=book_id, body=_reading_body(platform), idempotency_key="reading")
+    else:
+        InsightAnalysisCommandService(engine).create_analysis_job(
+            command={"bookId": book_id, "scope": "full"}, idempotency_key="episode-analysis",
+        )
+        assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+        project = repository.sync_latest(book_id=book_id, idempotency_key="episode-sync")
     project = repository.update_project(
         project_id=project["projectId"], base_revision=project["revision"],
         config={"pageCount": 6, "styleReferencePages": 1, "direction": "",
@@ -6615,8 +6842,8 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     assert jobs.get_job(accepted["jobIds"][0])["target"] == {"continuationAction": "chapter", "stepCount": 80}
     assert algorithms.script_contexts[0]["sourcePage"] == 1
     assert algorithms.script_contexts[0]["direction"] == ""
-    assert "第 1 页摘要" in algorithms.script_contexts[0]["bookContext"]
-    assert "第 2 页摘要" not in algorithms.script_contexts[0]["bookContext"]
+    assert ("旅人进站" if reading else "第 1 页摘要") in algorithms.script_contexts[0]["bookContext"]
+    assert ("车已经开走" if reading else "第 2 页摘要") not in algorithms.script_contexts[0]["bookContext"]
     source = repository.story_source(project_id=project["projectId"])
     assert source["content"] == algorithms.script_contexts[0]["bookContext"]
     assert [page["pageNumber"] for page in source["pages"]] == [1]
@@ -6712,12 +6939,23 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
     commands.create_script_job(book_id=book_id, idempotency_key="episode-next-script")
     finish()
     assert next_episode["episode"] == 2 and next_episode["projectId"] != current["projectId"]
+    with pytest.raises(InsightConflict, match="话号"):
+        repository.sync_latest(book_id=book_id, expected_project_id=current["projectId"],
+                               base_revision=next_episode["revision"], idempotency_key="earlier-sync")
     assert content.get_chapter_review(delivery["chapterId"])["continuation"] == {
         "sourceBookId": book_id, "projectId": current["projectId"], "episode": 1,
     }
     assert repository.story_source(project_id=next_episode["projectId"])["previousEpisode"] == (
         algorithms.script_contexts[-1]["previousEpisode"]
     )
+    earlier = repository.story_source(project_id=project["projectId"])
+    assert earlier["content"] == source["content"] and "previousEpisode" not in earlier
+    if reading:
+        with pytest.raises(InsightConflict):
+            repository.save_reading(
+                book_id=book_id, body={**_reading_body(platform), "projectId": project["projectId"],
+                                       "baseRevision": next_episode["revision"]}, idempotency_key="earlier-reading",
+            )
     assert next_episode["config"]["direction"] == ""
     with pytest.raises(InsightConflict, match="切换续写草稿"):
         ContinuationCommandService(engine, expected_project_id=current["projectId"]).create_script_job(

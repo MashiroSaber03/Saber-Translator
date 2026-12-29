@@ -235,16 +235,12 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         project.value = data.project
     }
 
-    function applyPreparationResult(result: {
-        ready?: boolean
-        message?: string
-        missing?: string[]
-    }, persistentMessage: boolean = true): void {
-        isDataReady.value = Boolean(result.ready)
+    function applyPreparationResult(result: continuationApi.SyncContinuationResponse): void {
+        isDataReady.value = result.ready
         missingAnalysis.value = result.missing ?? []
 
         if (!result.ready && result.message && !missingAnalysis.value.length) {
-            setMessageState(result.message, 'error', persistentMessage)
+            setMessageState(result.message, 'error', true)
             return
         }
 
@@ -305,7 +301,7 @@ export function useContinuationState(bookId: Ref<string | undefined>): Continuat
         isSyncingAnalysis.value = true
 
         try {
-            const result = await continuationApi.syncContinuationAnalysis(activeBookId)
+            const result = await continuationApi.syncContinuationAnalysis(activeBookId, project.value)
             if (!isCurrentRequest()) {
                 return
             }

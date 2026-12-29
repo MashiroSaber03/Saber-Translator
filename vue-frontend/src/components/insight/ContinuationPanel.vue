@@ -191,7 +191,10 @@
           </UiButton>
         </div>
         <div class="continuation-workbench__script-body">
-          <ProductStatusBanner v-if="missingAnalysisLabels.length" tone="info">
+          <ProductStatusBanner v-if="state.missingAnalysis.value.includes('originals')" tone="info">
+            原稿或页序已变动。请让 Agent 核对原稿并更新工程阅读笔记，已有画稿和剧本仍然保留。
+          </ProductStatusBanner>
+          <ProductStatusBanner v-else-if="missingAnalysisLabels.length" tone="info">
             <div class="continuation-workbench__preparation">
               <div>
                 <strong>先准备原作资料</strong>
@@ -358,13 +361,13 @@
                 </UiButton>
                 <p role="status">{{ analysisSyncStatus }}</p>
                 <UiButton
-                  v-if="!missingAnalysisLabels.length"
+                  v-if="!missingAnalysisLabels.length && (!usesReading || state.project.value?.canSwitchToAnalysis)"
                   variant="secondary"
                   size="sm"
                   :disabled="state.isSyncingAnalysis.value || workInProgress"
                   @click="handleManualSync"
                 >
-                  {{ state.isSyncingAnalysis.value ? '同步中…' : '同步分析数据' }}
+                  {{ state.isSyncingAnalysis.value ? '同步中…' : usesReading ? '改用正式分析' : '同步分析数据' }}
                 </UiButton>
               </section>
               <ContinuationSceneReferences
@@ -815,6 +818,7 @@ const workflowMessageTone = computed<'success' | 'danger' | 'info'>(() => {
   const messageType = state.messageType.value || (state.errorMessage.value ? 'error' : 'success')
   return messageType === 'error' ? 'danger' : messageType || 'info'
 })
+const usesReading = computed(() => state.project.value?.sourceKind === 'reading')
 const analysisSyncStatus = computed(() => {
   if (state.isSyncingAnalysis.value) {
     return '正在同步最新分析数据...'
@@ -822,7 +826,7 @@ const analysisSyncStatus = computed(() => {
   if (!state.isDataReady.value) {
     return workflowMessage.value || '续写前置数据尚未就绪'
   }
-  return '分析数据已就绪'
+  return usesReading.value ? '使用工程阅读笔记' : '分析数据已就绪'
 })
 const missingAnalysisLabels = computed(() => state.missingAnalysis.value.map(
   key => continuationApi.continuationPrerequisiteLabels[key] ?? '原作资料',

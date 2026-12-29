@@ -79,8 +79,8 @@ const completed = {
   target: { continuationAction: 'images' },
 }
 
-function makeDraft() {
-  const project = { projectId: 'project-a', bookId: 'book-1', revision: 3 }
+function makeDraft(sourceKind: 'analysis' | 'reading' = 'analysis') {
+  const project = { projectId: 'project-a', bookId: 'book-1', revision: 3, sourceKind, canSwitchToAnalysis: false }
   return {
     currentProject: () => project,
     project: shallowRef(project),
@@ -163,6 +163,22 @@ describe('continuation workbench draft', () => {
     expect(button(wrapper, '生成续写方案').attributes('disabled')).toBeDefined()
     expect(button(wrapper, '分镜与出图').attributes('disabled')).toBeDefined()
     expect(button(wrapper, '排字与导出').attributes('disabled')).toBeDefined()
+  })
+
+  it('uses reading notes without offering a switch until the source and timeline are usable', async () => {
+    draft = makeDraft('reading')
+    const wrapper = await openDraft('story')
+    expect(wrapper.text()).toContain('使用工程阅读笔记')
+    expect(wrapper.text()).not.toContain('改用正式分析')
+    draft.project.value = { ...draft.project.value, canSwitchToAnalysis: true }
+    await flushPromises()
+    expect(button(wrapper, '改用正式分析').attributes('disabled')).toBeUndefined()
+    draft.isDataReady.value = false
+    draft.missingAnalysis.value = ['originals']
+    await flushPromises()
+    expect(wrapper.text()).toContain('原稿或页序已变动')
+    expect(wrapper.text()).not.toContain('去漫画分析')
+    expect(draft.syncAnalysisData).not.toHaveBeenCalled()
   })
 
   it('keeps an idea locally and lets an unanalyzed book return to analysis', async () => {

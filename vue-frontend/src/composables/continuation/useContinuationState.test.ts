@@ -327,7 +327,7 @@ describe('useContinuationState', () => {
       ready: true,
       message: '续写数据已就绪',
       saved_data: {
-        project: { bookId: 'book-1', revision: 1 },
+        project: { bookId: 'book-1', projectId: 'draft', revision: 1 },
         script: {
           chapter_title: '旧脚本',
           page_count: 2,
@@ -379,7 +379,7 @@ describe('useContinuationState', () => {
     await state.initializeData()
     await state.syncAnalysisData()
 
-    expect(syncContinuationAnalysisMock).toHaveBeenCalledWith('book-1')
+    expect(syncContinuationAnalysisMock).toHaveBeenCalledWith('book-1', ready.saved_data.project)
     expect(state.currentProject().revision).toBe(2)
     expect(state.chapterScript.value?.script_text).toBe('原有内容')
     expect(state.pages.value[0]?.story_text).toBe('原有剧情')

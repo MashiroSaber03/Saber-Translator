@@ -706,13 +706,23 @@ def create_insight_blueprint(
     @blueprint.post("/books/<book_id>/continuation/sync-analysis")
     def sync_continuation_analysis(book_id: str) -> Response:
         idempotency_key = _require_idempotency_key()
-        _json_body(allowed_keys=set())
+        body = _json_body(allowed_keys={"projectId", "baseRevision"})
         return jsonify(
             continuation.sync_latest(
                 idempotency_key=idempotency_key,
                 book_id=book_id,
+                expected_project_id=_required_string(body, "projectId") if body else None,
+                base_revision=_required_integer(body, "baseRevision", minimum=1) if body else None,
             )
         )
+
+    @blueprint.put("/books/<book_id>/continuation/reading")
+    def save_continuation_reading(book_id: str) -> Response:
+        return jsonify(continuation.save_reading(
+            book_id=book_id,
+            body=_json_body(allowed_keys={"projectId", "baseRevision", "pages", "sections", "characters"}),
+            idempotency_key=_require_idempotency_key(),
+        ))
 
     @blueprint.get("/continuation/projects/<project_id>/source")
     def continuation_source(project_id: str) -> Response:

@@ -2721,6 +2721,22 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insight/books/{book_id}/continuation/reading": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put: operations["saveContinuationReading"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/insight/books/{book_id}/continuation/sync-analysis": {
         parameters: {
             query?: never;
@@ -6867,17 +6883,24 @@ export interface components {
             sourcePage?: number;
             editableDialogue?: boolean;
         };
+        /** @description Consecutive reading notes starting at page one, ending at the last supplied original. */
+        ContinuationReading: {
+            endPage: number;
+            text: string;
+        }[];
+        ContinuationOriginals: {
+            pageNumber: number;
+            pageId: components["schemas"]["Uuid"];
+            assetId: components["schemas"]["Uuid"];
+        }[];
         ContinuationSource: {
             projectId: components["schemas"]["Uuid"];
             revision: number;
             bookId: components["schemas"]["Uuid"];
             content: string;
             tokenCount: number;
-            pages: {
-                pageNumber: number;
-                pageId: components["schemas"]["Uuid"];
-                assetId: components["schemas"]["Uuid"];
-            }[];
+            pages: components["schemas"]["ContinuationOriginals"];
+            reading?: components["schemas"]["ContinuationReading"];
             previousEpisode?: {
                 episode: number;
                 ending: {
@@ -6890,6 +6913,12 @@ export interface components {
         ContinuationProject: {
             projectId: components["schemas"]["Uuid"];
             bookId: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            sourceKind?: "analysis" | "reading";
+            /** @description A reading draft can use the current formal analysis and its matching timeline. */
+            canSwitchToAnalysis?: boolean;
+            /** @description Notes for comparison only when the bound originals no longer match the book. */
+            outdatedReading?: components["schemas"]["ContinuationReading"];
             sourceRunId: components["schemas"]["Uuid"] | null;
             revision: number;
             episode: number;
@@ -6910,7 +6939,7 @@ export interface components {
             bookId: components["schemas"]["Uuid"];
             ready: boolean;
             activeRunId: components["schemas"]["Uuid"] | null;
-            missing: ("analysis" | "timeline")[];
+            missing: ("analysis" | "timeline" | "originals")[];
             project: components["schemas"]["ContinuationProject"] | null;
         };
         ContinuationFormList: {
@@ -13022,6 +13051,47 @@ export interface operations {
             409: components["responses"]["Conflict"];
         };
     };
+    saveContinuationReading: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": {
+                    projectId?: components["schemas"]["Uuid"];
+                    baseRevision?: number;
+                    pages: components["schemas"]["ContinuationOriginals"];
+                    sections: components["schemas"]["ContinuationReading"];
+                    /** @description Add missing cast profiles by name. Existing characters and forms are preserved. */
+                    characters?: {
+                        [key: string]: string;
+                    };
+                };
+            };
+        };
+        responses: {
+            /** @description Project bound to the supplied reading of the original pages. Updates require projectId and baseRevision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinuationProject"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
     syncContinuationAnalysis: {
         parameters: {
             query?: never;
@@ -13036,7 +13106,10 @@ export interface operations {
         };
         requestBody: {
             content: {
-                "application/json": components["schemas"]["EmptyCommand"];
+                "application/json": components["schemas"]["EmptyCommand"] | {
+                    projectId: components["schemas"]["Uuid"];
+                    baseRevision: number;
+                };
             };
         };
         responses: {

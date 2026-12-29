@@ -23,6 +23,7 @@ from sqlalchemy.engine import Connection
 from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.serialization import canonical_json as _json
+from src.backend_v2.insight import book_context
 from src.backend_v2.insight.continuation_artwork import (
     artwork_box, enclosing_panel_box, fit_page_image, lettering_lines, omit_panel_from_reference, paste_redraw, redraw_input,
 )
@@ -111,58 +112,159 @@ class ContinuationRepository:
     def bootstrap(self, *, book_id: str) -> dict[str, Any]:
         with self.engine.connect() as connection:
             project = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
-            if project is None:
-                checked_snapshot = self._snapshot_or_none(book_id=book_id)
-                active_run_id = (
-                    checked_snapshot.source_run_id
-                    if checked_snapshot is not None
-                    else None
-                )
-                active_only = True
-                allow_stale = False
-            else:
-                checked_snapshot = self._project_snapshot_or_none(
-                    book_id=book_id,
-                    project=project,
-                )
+            payload = _required_mapping_json(project["payload_json"], "continuation project") if project else {}
+            draft = self._project_dto(connection, project) if project else None
+            if project:
                 active_run_id = connection.execute(
                     select(analysis_heads.c.active_run_id).where(
                         analysis_heads.c.book_id == book_id,
                         analysis_heads.c.page_id.is_(None),
                     )
                 ).scalar_one_or_none()
-                active_only = False
-                allow_stale = True
-            timeline = self._snapshot_timeline(
-                connection,
-                book_id=book_id,
-                fingerprint=(
-                    checked_snapshot.fingerprint if checked_snapshot else None
-                ),
-                active_only=active_only,
-                allow_stale=allow_stale,
-            )
-            missing = _missing_prerequisites(
-                analysis_ready=checked_snapshot is not None,
-                timeline=timeline,
-            )
+            if _uses_reading(payload):
+                originals = original_source_pages(connection, book_id)
+                missing = [] if _reading_matches(payload["reading"], originals) else ["originals"]
+                if missing:
+                    # Let a new session recover the old notes without pairing them with the new pages.
+                    draft["outdatedReading"] = _reading_excerpt(payload)
+                else:
+                    _, timeline = self._sync_source(connection, book_id, payload["sourcePage"])
+                    draft["canSwitchToAnalysis"] = timeline is not None
+            elif project is None:
+                snapshot, timeline = self._sync_source(connection, book_id)
+                active_run_id = snapshot.source_run_id if snapshot else None
+                missing = _missing_prerequisites(analysis_ready=snapshot is not None, timeline=timeline)
+            else:
+                snapshot = self._project_snapshot_or_none(book_id=book_id, payload=payload)
+                timeline = self._snapshot_timeline(
+                    connection, book_id=book_id, fingerprint=snapshot.fingerprint if snapshot else None,
+                    active_only=False, allow_stale=True,
+                )
+                missing = _missing_prerequisites(analysis_ready=snapshot is not None, timeline=timeline)
             return {
                 "bookId": book_id,
                 "ready": not missing,
                 "activeRunId": active_run_id,
                 "missing": missing,
-                "project": (
-                    self._project_dto(connection, project)
-                    if project is not None
-                    else None
-                ),
+                "project": draft,
             }
+
+    @staticmethod
+    def _source_target(connection, book_id, project_id, revision):
+        """An unversioned request may create a draft, never retarget an existing one."""
+        project = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
+        if project is None:
+            if project_id is not None or revision is not None:
+                raise InsightConflict("原续写工程已不存在")
+        elif project_id != project["id"] or type(revision) is not int or revision != project["revision"]:
+            raise InsightConflict("续写工程或话号已变更，请先重新打开并核对最新内容")
+        return project
+
+    @staticmethod
+    def _create_project(connection, book_id, source, now, *, run_id=None):
+        project_id = str(uuid.uuid4())
+        connection.execute(insert(continuation_projects).values(
+            id=project_id, owner_user_id=effective_owner_id(), book_id=book_id,
+            source_run_id=run_id, revision=1, created_at=now, updated_at=now,
+            payload_json=_json({
+                "pageCount": 15, "styleReferencePages": 3, "direction": "", "editableDialogue": True,
+                **source,
+            }),
+        ))
+        return project_id
+
+    @staticmethod
+    def _add_source_characters(connection, project_id, characters):
+        """Seed the cast without replacing user descriptions, aliases or selected appearances."""
+        existing = connection.execute(select(continuation_characters.c.name, continuation_characters.c.aliases_json).where(
+            continuation_characters.c.project_id == project_id,
+        ))
+        names, known_aliases = set(), set()
+        for name, aliases_json in existing:
+            names.add(name.casefold())
+            known_aliases.update(alias.casefold() for alias in _load(aliases_json))
+        for name, profile in characters.items():
+            if name.casefold() in names or name.casefold() in known_aliases:
+                continue
+            aliases = profile.get("aliases", [])
+            if not isinstance(aliases, list) or any(not isinstance(value, str) for value in aliases):
+                raise InsightConflict("timeline character aliases are invalid")
+            if any(alias.casefold() in names for alias in aliases):
+                continue
+            names.add(name.casefold())
+            known_aliases.update(alias.casefold() for alias in aliases)
+            connection.execute(insert(continuation_characters).values(
+                id=str(uuid.uuid4()), project_id=project_id, name=name, aliases_json=_json(aliases),
+                enabled=True, payload_json=_json(profile),
+            ))
+
+    def save_reading(self, *, book_id: str, body: dict[str, Any], idempotency_key: str) -> dict[str, Any]:
+        """Bind notes to the ordered originals without publishing an analysis run or timeline."""
+        sections = _reading_sections(body.get("sections"))
+        characters = {}
+        for name, description in _mapping(body.get("characters", {})).items():
+            name, _ = _normalize_character_identity(name, [])
+            if not isinstance(description, str) or not description.strip():
+                raise ValueError("角色描述不能为空")
+            characters[name] = {"description": description}
+        through = sections[-1]["endPage"]
+        pages = body.get("pages")
+        if not isinstance(pages, list) or len(pages) != through:
+            raise ValueError("阅读笔记必须按顺序覆盖所选原稿，末段页码应与原稿页数一致")
+        now = utcnow()
+        with immediate_transaction(self.engine) as connection:
+            scope = f"PUT:saveContinuationReading:{book_id}"
+            request_hash, replay = _idempotency_replay(
+                connection, scope=scope, key=idempotency_key, payload=body, now=now,
+            )
+            if replay is not None:
+                return replay
+            originals = original_source_pages(connection, book_id)
+            if pages != originals[:through]:
+                raise InsightConflict("原图或页序已变更，请重新读取原稿并核对笔记")
+            reading = {"sections": sections, "fingerprint": _originals_fingerprint(pages)}
+            project = self._source_target(connection, book_id, body.get("projectId"), body.get("baseRevision"))
+            if project is None:
+                project_id = self._create_project(connection, book_id, {"reading": reading, "sourcePage": through}, now)
+            else:
+                project_id = project["id"]
+                payload = _required_mapping_json(project["payload_json"], "continuation project")
+                if not _uses_reading(payload):
+                    raise InsightConflict("该工程已绑定正式分析，不能用阅读笔记覆盖")
+                previous = payload["reading"]
+                old_end = previous["sections"][-1]["endPage"]
+                cutoff = payload["sourcePage"]
+                # A full reread of a shortened book supersedes its old range. A prefix never does.
+                if through < old_end and through < len(originals):
+                    if through != cutoff or not _reading_matches(previous, originals):
+                        raise InsightConflict("本次范围会丢失后段笔记，请先核对完整原稿和承接位置")
+                    tail = [s for s in previous["sections"] if s["endPage"] > through]
+                    reading = {**previous, "sections": sections + tail}
+                if previous != reading:
+                    if cutoff == old_end or cutoff > through:
+                        cutoff = through
+                    if not any(s["endPage"] == cutoff for s in sections):
+                        raise InsightConflict(f"请在第 {cutoff} 页结束一段笔记，保留已选的承接位置")
+                    payload.update(reading=reading, sourcePage=cutoff)
+                    connection.execute(update(continuation_projects).where(continuation_projects.c.id == project_id).values(
+                        payload_json=_json(payload), revision=project["revision"] + 1, updated_at=now,
+                    ))
+            if characters:
+                self._add_source_characters(connection, project_id, characters)
+            result = self._project_dto(connection, self._require_project(connection, project_id))
+            _record_idempotency(
+                connection, scope=scope, key=idempotency_key, request_hash=request_hash, response=result,
+                http_status=200, resource_type="continuation_project", resource_id=project_id, now=now,
+            )
+            return result
 
     def sync_latest(
         self,
         *,
         idempotency_key: str,
         book_id: str,
+        expected_project_id: str | None = None,
+        base_revision: int | None = None,
     ) -> dict[str, Any]:
         now = utcnow()
         with immediate_transaction(self.engine) as connection:
@@ -171,156 +273,37 @@ class ContinuationRepository:
                 connection,
                 scope=scope,
                 key=idempotency_key,
-                payload={},
+                payload={"projectId": expected_project_id, "baseRevision": base_revision} if expected_project_id else {},
                 now=now,
             )
             if replay is not None:
                 return replay
-            try:
-                snapshot = InsightDerivedRepository._snapshot(
-                    connection,
-                    book_id=book_id,
-                )
-            except (InsightConflict, InsightNotFound):
-                snapshot = None
-            timeline = self._snapshot_timeline(
-                connection,
-                book_id=book_id,
-                fingerprint=snapshot.fingerprint if snapshot else None,
-                active_only=True,
-                allow_stale=False,
-            )
-            missing = _missing_prerequisites(
-                analysis_ready=snapshot is not None,
-                timeline=timeline,
-            )
-            if missing:
-                raise InsightConflict(
-                    "continuation prerequisites are missing: "
-                    + ", ".join(missing)
-                )
+            project = self._source_target(connection, book_id, expected_project_id, base_revision)
+            payload = _required_mapping_json(project["payload_json"], "continuation project") if project else {}
+            through = payload["sourcePage"] if _uses_reading(payload) else None
+            snapshot, timeline = self._sync_source(connection, book_id, through)
             if snapshot is None or timeline is None:
-                raise InsightConflict(
-                    "continuation prerequisites changed during synchronization"
-                )
+                raise InsightConflict("当前正式分析或时间线不完整或已过期，请先在漫画分析中核对，原工程已保留")
             run_id = snapshot.source_run_id
-            analysis_inputs = _snapshot_inputs(snapshot)
-            project = connection.execute(latest_continuation(book_id)).mappings().one_or_none()
+            source = {"analysisInputs": _snapshot_inputs(snapshot), "analysisInputFingerprint": snapshot.fingerprint}
             if project is None:
-                project_id = str(uuid.uuid4())
-                connection.execute(
-                    insert(continuation_projects).values(
-                        id=project_id,
-                        owner_user_id=effective_owner_id(),
-                        book_id=book_id,
-                        source_run_id=run_id,
-                        revision=1,
-                        payload_json=_json(
-                            {
-                                "pageCount": 15,
-                                "styleReferencePages": 3,
-                                "direction": "",
-                                "editableDialogue": True,
-                                "analysisInputs": analysis_inputs,
-                                "analysisInputFingerprint": snapshot.fingerprint,
-                            }
-                        ),
-                        created_at=now,
-                        updated_at=now,
-                    )
-                )
+                project_id = self._create_project(connection, book_id, source, now, run_id=run_id)
             else:
                 project_id = str(project["id"])
-                try:
-                    project_payload = _required_mapping_json(
-                        project["payload_json"],
-                        "continuation project",
-                    )
-                    _public_project_config(project_payload)
-                    stored_inputs = _validated_analysis_inputs(
-                        project_payload.get("analysisInputs")
-                    )
-                except (json.JSONDecodeError, TypeError, ValueError) as exc:
-                    raise InsightConflict(
-                        "continuation project schema is invalid; clear the project"
-                    ) from exc
-                stored_fingerprint = project_payload.get(
-                    "analysisInputFingerprint"
-                )
-                if (
-                    not _is_sha256(stored_fingerprint)
-                ):
-                    raise InsightConflict(
-                        "continuation project schema is invalid; clear the project"
-                    )
-                snapshot_changed = (
-                    project["source_run_id"] != run_id
-                    or stored_inputs != analysis_inputs
-                    or stored_fingerprint != snapshot.fingerprint
-                )
-                if snapshot_changed:
-                    project_payload.update(
-                        {
-                            "analysisInputs": analysis_inputs,
-                            "analysisInputFingerprint": snapshot.fingerprint,
-                        }
-                    )
-                    connection.execute(
-                        update(continuation_projects)
-                        .where(continuation_projects.c.id == project_id)
-                        .values(
-                            source_run_id=run_id,
-                            payload_json=_json(project_payload),
-                            revision=int(project["revision"]) + 1,
-                            updated_at=now,
-                        )
-                    )
-            timeline_id = str(timeline["id"])
-            existing_names = set(
-                connection.execute(
-                    select(continuation_characters.c.name).where(
-                        continuation_characters.c.project_id == project_id
-                    )
-                ).scalars()
-            )
-            characters = list(
-                connection.execute(
-                    select(
-                        timeline_characters.c.name,
-                        timeline_characters.c.payload_json,
-                    ).where(
-                        timeline_characters.c.timeline_version_id
-                        == timeline_id
-                    )
-                )
-            )
-            for name, payload in characters:
-                if str(name) in existing_names:
-                    continue
-                loaded = _mapping(_load(payload))
-                aliases = loaded.get("aliases", [])
-                if not isinstance(aliases, list) or any(
-                    not isinstance(value, str) for value in aliases
-                ):
-                    raise InsightConflict(
-                        "timeline character aliases are invalid"
-                    )
-                connection.execute(
-                    insert(continuation_characters).values(
-                        id=str(uuid.uuid4()),
-                        project_id=project_id,
-                        name=str(name),
-                        aliases_json=_json(aliases),
-                        enabled=True,
-                        payload_json=_json(loaded),
-                    )
-                )
-            project = connection.execute(
-                select(continuation_projects).where(
-                    continuation_projects.c.id == project_id
-                )
-            ).mappings().one()
-            response = self._project_dto(connection, project)
+                if project["source_run_id"] != run_id or _project_source(payload) != source:
+                    # An explicit sync switches the source. Keep the previous reading with this project.
+                    payload.update(source)
+                    connection.execute(update(continuation_projects).where(continuation_projects.c.id == project_id).values(
+                        source_run_id=run_id, payload_json=_json(payload),
+                        revision=int(project["revision"]) + 1, updated_at=now,
+                    ))
+            profiles = connection.execute(select(timeline_characters.c.name, timeline_characters.c.payload_json).where(
+                timeline_characters.c.timeline_version_id == timeline["id"],
+            ))
+            self._add_source_characters(connection, project_id, {
+                name: _mapping(_load(profile)) for name, profile in profiles
+            })
+            response = self._project_dto(connection, self._read_project(connection, project_id))
             _record_idempotency(
                 connection,
                 scope=scope,
@@ -371,27 +354,17 @@ class ContinuationRepository:
                     current["payload_json"],
                     "continuation project",
                 )
-                analysis_inputs = _validated_analysis_inputs(
-                    current_payload.get("analysisInputs")
-                )
-                analysis_fingerprint = current_payload.get(
-                    "analysisInputFingerprint"
-                )
-                if not _is_sha256(analysis_fingerprint):
-                    raise ValueError(
-                        "analysisInputFingerprint must be SHA-256"
-                    )
+                normalized.update(_project_source(current_payload))
             except (json.JSONDecodeError, TypeError, ValueError) as exc:
                 raise InsightConflict(
                     "continuation project schema is invalid; clear the project"
                 ) from exc
-            normalized.update(
-                {
-                    "analysisInputs": analysis_inputs,
-                    "analysisInputFingerprint": analysis_fingerprint,
-                }
-            )
-            for field in ("typesettingChapterId", "previousEpisode"):
+            if _uses_reading(current_payload):
+                sections = current_payload["reading"]["sections"]
+                cutoff = normalized.setdefault("sourcePage", sections[-1]["endPage"])
+                if not any(s["endPage"] == cutoff for s in sections):
+                    raise ValueError("承接位置应为阅读笔记的段末；如需从其他页承接，请先按该页拆分笔记")
+            for field in ("typesettingChapterId", "previousEpisode", "reading"):
                 if field in current_payload:
                     normalized[field] = current_payload[field]
             if alternatives is not None:
@@ -1595,19 +1568,26 @@ class ContinuationRepository:
     def story_source(self, *, project_id: str) -> dict[str, Any]:
         """Read the same analysis edition, cutoff and adopted ending as the script job."""
         with self.engine.connect() as connection:
-            project = self._require_project(connection, project_id)
+            project = self._read_project(connection, project_id)
             book_id = project["book_id"]
             originals = original_source_pages(connection, book_id)
-        snapshot = self._project_snapshot_or_none(book_id=book_id, project=project)
-        if snapshot is None:
-            raise InsightConflict("续写工程引用的原作分析已不可用，请核对分析版本")
         payload = _required_mapping_json(project["payload_json"], "continuation project")
         source_page = payload.get("sourcePage")
-        context = _story_context(self.derived, snapshot, source_page, originals)
+        if _uses_reading(payload):
+            context = _reading_context(payload["reading"], source_page, originals)
+        else:
+            snapshot = self._project_snapshot_or_none(book_id=book_id, payload=payload)
+            if snapshot is None:
+                raise InsightConflict("续写工程引用的原作分析已不可用，请核对分析版本")
+            context = _story_context(self.derived, snapshot, source_page, originals)
+        notes = _reading_excerpt(payload)
+        if notes and not _uses_reading(payload) and not _reading_matches(payload["reading"], originals):
+            notes = []
         return {
             "projectId": project_id, "revision": project["revision"],
             "bookId": book_id, "content": context["content"], "tokenCount": context["tokenCount"],
             "pages": originals[:source_page or context["pageCount"]],
+            **({"reading": notes} if notes else {}),
             **({"previousEpisode": payload["previousEpisode"]} if "previousEpisode" in payload else {}),
         }
 
@@ -1686,44 +1666,37 @@ class ContinuationRepository:
                                 resource_id=project_id, now=now)
             return response
 
-    def _snapshot_or_none(
-        self,
-        *,
-        book_id: str,
-    ) -> AnalysisInputSnapshot | None:
+    def _sync_source(self, connection, book_id, through=None):
+        """Check the same published inputs when offering a switch and when committing it."""
         try:
-            return self.derived.snapshot(book_id=book_id)
+            snapshot = self.derived.snapshot_in_transaction(connection, book_id=book_id)
         except (InsightConflict, InsightNotFound):
-            return None
+            return None, None
+        timeline = self._snapshot_timeline(
+            connection, book_id=book_id, fingerprint=snapshot.fingerprint, active_only=True, allow_stale=False,
+        )
+        if through and (len(snapshot.pages) < through or snapshot.pages[through - 1]["pageNumber"] != through
+                        or snapshot.source_run_status == "completed_with_errors"):
+            return snapshot, None
+        return snapshot, timeline
 
     def _project_snapshot_or_none(
         self,
         *,
         book_id: str,
-        project: Mapping[str, Any],
+        payload: Mapping[str, Any],
     ) -> AnalysisInputSnapshot | None:
         try:
-            payload = _required_mapping_json(
-                project["payload_json"],
-                "continuation project",
-            )
             _public_project_config(payload)
-            frozen_inputs = _validated_analysis_inputs(
-                payload.get("analysisInputs")
-            )
+            source = _project_source(payload)
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             raise InsightConflict(
                 "continuation project schema is invalid; clear the project"
             ) from exc
-        expected_fingerprint = payload.get("analysisInputFingerprint")
-        if not _is_sha256(expected_fingerprint):
-            raise InsightConflict(
-                "continuation project schema is invalid; clear the project"
-            )
         try:
             snapshot = self.derived.snapshot(
                 book_id=book_id,
-                frozen_inputs=frozen_inputs,
+                frozen_inputs=source["analysisInputs"],
             )
         except (
             InsightConflict,
@@ -1733,11 +1706,7 @@ class ContinuationRepository:
             ValueError,
         ):
             return None
-        return (
-            snapshot
-            if snapshot.fingerprint == expected_fingerprint
-            else None
-        )
+        return snapshot if snapshot.fingerprint == source["analysisInputFingerprint"] else None
 
     @staticmethod
     def _snapshot_timeline(
@@ -1776,12 +1745,17 @@ class ContinuationRepository:
         return timeline
 
     @staticmethod
-    def _require_project(connection: Connection, project_id: str) -> Mapping[str, Any]:
+    def _read_project(connection: Connection, project_id: str) -> Mapping[str, Any]:
         project = connection.execute(select(continuation_projects).where(
             continuation_projects.c.id == project_id,
         )).mappings().one_or_none()
         if project is None:
             raise InsightNotFound("continuation project not found")
+        return project
+
+    @classmethod
+    def _require_project(cls, connection: Connection, project_id: str) -> Mapping[str, Any]:
+        project = cls._read_project(connection, project_id)
         latest = latest_continuation(project["book_id"]).with_only_columns(continuation_projects.c.id)
         if connection.scalar(latest) != project_id:
             raise InsightConflict("本书已开启下一话，当前修改未保存，请保留修改后重新打开")
@@ -1984,13 +1958,7 @@ class ContinuationRepository:
             )
             public_config = _public_project_config(project_payload)
             style = _style_reference_ids(connection, row["id"], {"projectConfig": public_config, "bookId": row["book_id"]})
-            _validated_analysis_inputs(project_payload.get("analysisInputs"))
-            if not _is_sha256(
-                project_payload.get("analysisInputFingerprint")
-            ):
-                raise ValueError(
-                    "analysisInputFingerprint must be SHA-256"
-                )
+            _project_source(project_payload)
             chapter = typesetting_chapter(connection, project_payload.get("typesettingChapterId"))
             unplaced = unplaced_dialogue_paths(connection, chapter["id"]) if chapter else set()
             page_items = [
@@ -2020,6 +1988,7 @@ class ContinuationRepository:
             "bookId": str(row["book_id"]),
             "episode": int(row["episode"]),
             "sourceRunId": row["source_run_id"],
+            "sourceKind": "reading" if _uses_reading(project_payload) else "analysis",
             "revision": int(row["revision"]),
             "config": public_config,
             "imageSize": _reference_image_size(connection, style) or DEFAULT_GUIDE_SIZE,
@@ -2974,29 +2943,21 @@ class ContinuationCommandService:
                 "continuation project",
             )
             project_config = _public_project_config(project_payload)
-            analysis_inputs = _validated_analysis_inputs(
-                project_payload.get("analysisInputs")
-            )
+            source = _project_source(project_payload)
         except (json.JSONDecodeError, TypeError, ValueError) as exc:
             raise InsightConflict(
                 "continuation project snapshot is invalid; clear the project"
             ) from exc
-        analysis_fingerprint = project_payload.get(
-            "analysisInputFingerprint"
-        )
-        if not _is_sha256(analysis_fingerprint):
-            raise InsightConflict(
-                "continuation project analysis snapshot is invalid; clear the project"
-            )
         with self.engine.connect() as connection:
+            if "reading" in source and not _reading_matches(source["reading"], original_source_pages(connection, book_id)):
+                raise InsightConflict("原图或页序已变更，请核对工程阅读笔记")
             _, fixed_references = _project_reference_catalog(connection, project["id"])
         return {
             "bookId": book_id,
             "sourceRunId": project["source_run_id"],
             "projectRevision": int(project["revision"]),
             "projectConfig": project_config,
-            "analysisInputs": analysis_inputs,
-            "analysisInputFingerprint": analysis_fingerprint,
+            **source,
             "sceneReferences": fixed_references,
             **({"previousEpisode": project_payload["previousEpisode"]} if "previousEpisode" in project_payload else {}),
         }
@@ -4180,9 +4141,7 @@ class ContinuationWorkerService:
 
     def _script_context(self, config: Mapping[str, Any]) -> dict[str, Any]:
         try:
-            frozen_inputs = _validated_analysis_inputs(
-                config.get("analysisInputs")
-            )
+            source = _project_source(config)
             project_config = _validated_project_config(
                 _mapping(config.get("projectConfig"))
             )
@@ -4190,35 +4149,27 @@ class ContinuationWorkerService:
             raise JobConflict(
                 "continuation analysis snapshot is invalid"
             ) from exc
-        result_ids = [value["resultId"] for value in frozen_inputs]
-        fingerprint = config.get("analysisInputFingerprint")
-        if (
-            not isinstance(fingerprint, str)
-            or len(fingerprint) != 64
-            or any(character not in "0123456789abcdef" for character in fingerprint)
-        ):
-            raise JobConflict("continuation analysis snapshot is invalid")
         book_id = config.get("bookId")
         if not isinstance(book_id, str) or not book_id:
             raise JobConflict("continuation bookId is invalid")
-        snapshot = self.derived.snapshot(
-            book_id=book_id,
-            frozen_inputs=frozen_inputs,
-        )
-        if (
-            snapshot.fingerprint != fingerprint
-            or list(snapshot.result_ids) != result_ids
-        ):
-            raise JobConflict("continuation analysis snapshot changed")
         source_page = project_config.get("sourcePage")
         originals = []
-        if source_page is not None:
+        if source_page is not None or "reading" in source:
             with self.engine.connect() as connection:
                 originals = original_source_pages(connection, book_id)
+        if "reading" in source:
+            context = _reading_context(source["reading"], source_page, originals)
+        else:
+            frozen_inputs = source["analysisInputs"]
+            snapshot = self.derived.snapshot(book_id=book_id, frozen_inputs=frozen_inputs)
+            if (snapshot.fingerprint != source["analysisInputFingerprint"]
+                    or list(snapshot.result_ids) != [value["resultId"] for value in frozen_inputs]):
+                raise JobConflict("continuation analysis snapshot changed")
+            context = _story_context(self.derived, snapshot, source_page, originals)
         return {
             "direction": project_config["direction"],
             "pageCount": project_config["pageCount"],
-            "bookContext": _story_context(self.derived, snapshot, source_page, originals)["content"],
+            "bookContext": context["content"],
             **({"sourcePage": source_page} if source_page is not None else {}),
             **({"previousEpisode": config["previousEpisode"]} if "previousEpisode" in config else {}),
             **({"场景和道具": [
@@ -4253,6 +4204,71 @@ def _script_for_page(script: str, ordinal: int) -> str:
     end = headings[index + 1].start() if index + 1 < len(headings) else len(script)
     return "\n\n".join(part for part in (script[:headings[0].start()].strip(),
                                          script[headings[index].start():end].strip()) if part)
+
+
+def _uses_reading(payload):
+    return "reading" in payload and "analysisInputs" not in payload
+
+
+def _reading_sections(value):
+    if not isinstance(value, list) or not value:
+        raise ValueError("sections must contain reading notes")
+    previous = 0
+    for section in value:
+        if not isinstance(section, dict) or set(section) != {"endPage", "text"}:
+            raise ValueError("each section needs endPage and text")
+        if _positive_integer(section["endPage"], "endPage") <= previous:
+            raise ValueError("section endPage must increase")
+        if not isinstance(section["text"], str) or not section["text"].strip():
+            raise ValueError("reading text must not be empty")
+        previous = section["endPage"]
+    return value
+
+
+def _project_source(payload):
+    if _uses_reading(payload):
+        reading = _mapping(payload["reading"])
+        _reading_sections(reading.get("sections"))
+        if not _is_sha256(reading.get("fingerprint")):
+            raise ValueError("invalid reading fingerprint")
+        return {"reading": reading}
+    fingerprint = payload.get("analysisInputFingerprint")
+    if not _is_sha256(fingerprint):
+        raise ValueError("analysisInputFingerprint must be SHA-256")
+    return {"analysisInputs": _validated_analysis_inputs(payload.get("analysisInputs")),
+            "analysisInputFingerprint": fingerprint}
+
+
+def _originals_fingerprint(pages):
+    return sha256(_json(pages).encode("utf-8")).hexdigest()
+
+
+def _reading_matches(reading, originals):
+    through = reading["sections"][-1]["endPage"]
+    return _originals_fingerprint(originals[:through]) == reading["fingerprint"]
+
+
+def _reading_excerpt(payload):
+    cutoff = payload.get("sourcePage")
+    return [s for s in payload.get("reading", {}).get("sections", [])
+            if not cutoff or s["endPage"] <= cutoff]
+
+
+def _reading_context(reading, source_page, originals):
+    if not _reading_matches(reading, originals):
+        raise InsightConflict("阅读笔记对应的原图或页序已变更，请重新核对原稿")
+    through = source_page or reading["sections"][-1]["endPage"]
+    start, parts = 1, []
+    for section in reading["sections"]:
+        end = section["endPage"]
+        if end > through:
+            break
+        parts.append(f"【原作第 {start}–{end} 页】\n{section['text']}")
+        start = end + 1
+    if start != through + 1:
+        raise InsightConflict("承接页与笔记范围不一致，请核对原稿并按承接页拆分笔记")
+    content = "\n\n".join(parts)
+    return {"pageCount": through, "content": content, "tokenCount": book_context.count_tokens(content)}
 
 
 def _story_context(derived, snapshot, source_page, originals):
@@ -4465,7 +4481,7 @@ def _reference_scenes(connection, project_id, config):
     for start, group in scenes.items():
         if not group["cast"]:
             continue
-        if group["outfits"] or start > 1:
+        if "analysisInputs" in config and (group["outfits"] or start > 1):
             if analyses is None:
                 analyses = InsightDerivedRepository._snapshot(
                     connection, book_id=config["bookId"], frozen_inputs=config["analysisInputs"],

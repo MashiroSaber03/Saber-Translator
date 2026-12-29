@@ -24,10 +24,10 @@ export function getV2Continuation(bookId: string): Promise<V2ContinuationState> 
   return apiClient.get(`${ROOT}/books/${encodeURIComponent(bookId)}/continuation`)
 }
 
-export function syncV2Continuation(bookId: string): Promise<V2ContinuationProject> {
+export function syncV2Continuation(bookId: string, draft?: V2ContinuationProject | null): Promise<V2ContinuationProject> {
   return apiClient.post(
     `${ROOT}/books/${encodeURIComponent(bookId)}/continuation/sync-analysis`,
-    {},
+    draft ? { projectId: draft.projectId, baseRevision: draft.revision } : {},
     { headers: { 'Idempotency-Key': newIdempotencyKey() } },
   )
 }

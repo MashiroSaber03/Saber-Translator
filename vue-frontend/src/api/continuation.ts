@@ -296,8 +296,8 @@ export async function prepareContinuation(bookId: string): Promise<ContinuationP
   }
 }
 
-export async function syncContinuationAnalysis(bookId: string): Promise<SyncContinuationResponse> {
-  const project = await syncV2Continuation(bookId)
+export async function syncContinuationAnalysis(bookId: string, draft: V2ContinuationProject | null): Promise<SyncContinuationResponse> {
+  const project = await syncV2Continuation(bookId, draft)
   return {
     ready: true,
     message: '分析数据同步完成',

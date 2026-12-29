@@ -3934,6 +3934,39 @@ paths:
               schema: {$ref: "#/components/schemas/DeletedResult"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /insight/books/{book_id}/continuation/reading:
+    put:
+      tags: [insight]
+      operationId: saveContinuationReading
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [pages, sections]
+              properties:
+                projectId: {$ref: "#/components/schemas/Uuid"}
+                baseRevision: {type: integer, minimum: 1}
+                pages: {$ref: "#/components/schemas/ContinuationOriginals"}
+                sections: {$ref: "#/components/schemas/ContinuationReading"}
+                characters:
+                  description: Add missing cast profiles by name. Existing characters and forms are preserved.
+                  type: object
+                  additionalProperties: {type: string, minLength: 1}
+      responses:
+        "200":
+          description: Project bound to the supplied reading of the original pages. Updates require projectId and baseRevision.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContinuationProject"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /insight/books/{book_id}/continuation/sync-analysis:
     post:
       tags: [insight]
@@ -3945,7 +3978,16 @@ paths:
         required: true
         content:
           application/json:
-            schema: {$ref: "#/components/schemas/EmptyCommand"}
+            schema:
+              description: Send an empty object to create a draft, or identify the open draft and revision to sync.
+              oneOf:
+                - $ref: "#/components/schemas/EmptyCommand"
+                - type: object
+                  additionalProperties: false
+                  required: [projectId, baseRevision]
+                  properties:
+                    projectId: {$ref: "#/components/schemas/Uuid"}
+                    baseRevision: {type: integer, minimum: 1}
       responses:
         "200":
           description: Project synchronized with the active analysis.
@@ -11261,6 +11303,28 @@ components:
         direction: {type: string}
         sourcePage: {type: integer, minimum: 1}
         editableDialogue: {type: boolean}
+    ContinuationReading:
+      type: array
+      minItems: 1
+      description: Consecutive reading notes starting at page one, ending at the last supplied original.
+      items:
+        type: object
+        additionalProperties: false
+        required: [endPage, text]
+        properties:
+          endPage: {type: integer, minimum: 1}
+          text: {type: string, minLength: 1}
+    ContinuationOriginals:
+      type: array
+      minItems: 1
+      items:
+        type: object
+        additionalProperties: false
+        required: [pageNumber, pageId, assetId]
+        properties:
+          pageNumber: {type: integer, minimum: 1}
+          pageId: {$ref: "#/components/schemas/Uuid"}
+          assetId: {$ref: "#/components/schemas/Uuid"}
     ContinuationSource:
       type: object
       additionalProperties: false
@@ -11271,16 +11335,8 @@ components:
         bookId: {$ref: "#/components/schemas/Uuid"}
         content: {type: string}
         tokenCount: {type: integer, minimum: 1}
-        pages:
-          type: array
-          items:
-            type: object
-            additionalProperties: false
-            required: [pageNumber, pageId, assetId]
-            properties:
-              pageNumber: {type: integer, minimum: 1}
-              pageId: {$ref: "#/components/schemas/Uuid"}
-              assetId: {$ref: "#/components/schemas/Uuid"}
+        pages: {$ref: "#/components/schemas/ContinuationOriginals"}
+        reading: {$ref: "#/components/schemas/ContinuationReading"}
         previousEpisode:
           type: object
           required: [episode, ending, script, assetId]
@@ -11308,6 +11364,14 @@ components:
       properties:
         projectId: {$ref: "#/components/schemas/Uuid"}
         bookId: {$ref: "#/components/schemas/Uuid"}
+        sourceKind: {type: string, enum: [analysis, reading]}
+        canSwitchToAnalysis:
+          type: boolean
+          description: A reading draft can use the current formal analysis and its matching timeline.
+        outdatedReading:
+          description: Notes for comparison only when the bound originals no longer match the book.
+          allOf:
+            - $ref: "#/components/schemas/ContinuationReading"
         sourceRunId:
           oneOf:
             - $ref: "#/components/schemas/Uuid"
@@ -11355,7 +11419,7 @@ components:
           type: array
           items:
             type: string
-            enum: [analysis, timeline]
+            enum: [analysis, timeline, originals]
         project:
           oneOf:
             - $ref: "#/components/schemas/ContinuationProject"
