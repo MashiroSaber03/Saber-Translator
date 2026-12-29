@@ -1,30 +1,31 @@
 # 1　创作准备
 
-先核对要续的原作、从哪里接、用户给定的设想、篇幅、语言、交付格式及需要停下来确认的节点。用户只交原稿时，沿用原作读序和表现形式，对白用委托语言。只依据用户提供或授权的资料，不搜索原作后续剧情。
+## 先看做到哪里
 
-已有原书链接或 ID 就直接用，只有书名时用 `books list` 定位。新原稿按[导入说明](../prepare.md#导入)导入文件夹、压缩包或 PDF。用 `chapters list <book_id>`、`chapters pages <chapter_id>` 核对原书章节、页数和顺序，排除同名旧续作和排字副本。续写不用翻译配置、OCR 或去字。
+核对原稿、承接处和本次要交什么。看用户给的故事、剧本、设计稿或已画页，分清哪些已定、哪些可改。尊重指定的人物、造型、页数、语言和表现形式。其余沿用原作读序，默认用委托语言写对白。不另找原作后续。
 
-```sh
-continuation status <book_id>
-```
+- 有书先用 `continuation status <原书ID>` 查工程、话号、资料来源、进度和采用稿。`projectId` 指当前续话，`typesettingChapterId` 指排字副本。按需看[校样](boards.md)或[审稿意见](delivery.md)。只返修、排字或导出，从对应步骤接手。
+- 新稿先看目录和少量代表页，估计工作量、推荐做法。确定方案后再通读和判断剧情。只交文字可直接看原件。要建工程先核对所需接口和全局设置，开工后按[导入说明](../prepare.md#导入)导入新书，核对本书状态。续写不需要 OCR、翻译或去字。
 
-查看 `ready`、`missing`、已有工程和采用页。只写剧本、改字或导出时跳过绘制准备。
+## 确定资料来源
+
+已有工程沿用绑定资料。无工程但 `ready` 为真，直接复用正式分析。缺资料才判断由谁读原作。承接于指定位置时限定阅读范围。
+
+- **你读图**。适合短篇、指定范围或不使用外部服务。占当前会话的看图和上下文额度。阅读笔记随续写工程保存，可供下一话和新会话使用，不改变漫画分析页的记录。
+- **Saber 分析**。适合大量章节、长期复用或还需要时间线与检索的书。原图和分析内容会交给配置的相应服务。全书分析查 `vlm chat embedding`，只补时间线查 `chat`。普通续写不需要重排。
 
 ## 选择绘制方式
 
-用户指定了渠道或模型就按指定执行。未指定时，优先用能接收参考图并返回可读取图片文件的宿主工具。宿主缺少所需能力时用已授权的 Saber 生图服务。指定方式不可用、额度不足或需要新的付费授权时，保留成果，请用户确认后再换。
+只做到文稿或分镜就跳过本节。用户提供画稿可直接入稿，只为缺页或返工选绘制渠道。
 
-宿主绘制前看 `canImportArtwork`。为真且原作资料齐全时，无需配置 Saber 模型。旧 CLI 没有此字段时，用 `ops describe importContinuationPageImage --request-only` 核实。若为假或接口缺失，先告知用户更新并重启当前连接的 Saber 后端，单独更新 Skill 无法导入画稿。等接口可用或用户选定其他渠道后再画。
+- **当前会话绘制**。确认能传参考图、取回本地文件，返修时看能否编辑图片。占用宿主生图额度，按页及重画量考虑预算。自行读图或复用分析并用这条路，无需配置 Saber 模型。
+- **Saber 绘制**。参考和分镜交给所选服务，按其规则计费。带草图、原画或裁片用 `imageEdit`，确实没有图像输入才用 `imageGen`。指定了渠道或模型就沿用，额度不足也不自动换服务。
+- **文字**。对白较多或要改字，建议独立排字。直接画字更容易融入画面，错字要修图。两者可搭配，例如对白可改、手写音效随画。接手先看已有稿。
 
-## 需要 Saber 模型时
+## 只核对本次需要的条件
 
-用 `continuation status <book_id> --settings book-settings.json` 核对本次需要的模型。
+`canSaveReading` 表示能保存阅读笔记，`canImportArtwork` 表示能导入画稿。未建书时按需用 `ops describe saveContinuationReading --request-only` 或 `ops describe importContinuationPageImage --request-only` 核实。缺接口先说明哪一步无法保存，提示更新运行中的 Saber 后端并重启，更新后复查。只换 Skill 不够。
 
-- Saber 绘制。带原画、草图或裁片的绘制与重绘用 `imageEdit`（图生图）。仅在没有任何图像输入时才用 `imageGen`。
-- 新建工程缺资料。原作分析用 `vlm` 读图、`chat` 汇总、`embedding` 建索引。单独补时间线只用 `chat`。
+需要 Saber 模型才查 `models bindings <用途> ... --book <原书ID>`。未导入时看全局，导入后以书籍配置为准。已明确只用宿主时不查外部模型。确认要用却缺绑定时，先[核对模型卡](../connection.md#核对模型卡)。需调整时用 `continuation status <book_id> --settings book-settings.json` 取模板，只改本书对应的 `provider` 和 `onlineModelId`，保留版本和其他项。`settings apply --input book-settings.json` 保存后读回。
 
-按 `settings.selected` 的 `onlineModelId` 对照 `cards` 的能力和密钥状态。单有供应商名不能确认已绑定。缺卡先核对[设置](../connection.md#核对模型卡)。只有一张符合能力且获授权的卡可直接选用，涉及未授权的服务或费用先确认。不试画探测。
-
-`book-settings.json` 仅是本书完整配置的副本。确需切换时只修改对应项，如 `imageEdit` 填入图生图卡的 `{"provider":"供应商","onlineModelId":"卡 ID"}`，保留其余配置和版本。用 `settings apply --input book-settings.json` 保存，换新文件名复查。不要修改全局设置或索要密钥。
-
-进入[读原作](source.md)。
+按[开工前沟通](../../SKILL.md#开工前怎么说)针对这份稿子给一个建议，说明会用谁的额度、资料发往哪里。有实际取舍才列替代做法。确定后按[续写清单](../continuation.md)推进。

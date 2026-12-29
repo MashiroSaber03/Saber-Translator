@@ -2,7 +2,7 @@
 
 ## 从剧本到画格
 
-按场面连着设计几页。关键一刻让读者先看见、跟人物一起发现，还是等反应过后才揭晓？用取景、格与格之间的变化和翻页来安排。连续动作可拆开或只画最传神的一瞬。若按整栏读完再换栏，或靠纵向留白控制节奏，按实际读序编格号，绘制时讲清读法。
+有定稿或草图先按它的读序、分格、动作与对白落到逐格数据，只补缺项。自行创作时按场面连着设计几页。关键一刻让读者先看见、跟人物一起发现，还是等反应过后才揭晓？用取景、格与格之间的变化和翻页来安排。连续动作可拆开或只画最传神的一瞬。若按整栏读完再换栏，或靠纵向留白控制节奏，按实际读序编格号，绘制时讲清读法。
 
 按定稿逐格写分镜。用 `continuation status <book_id>` 取版本。`boards.json` 的三个顶层字段是 `baseRevision`（工程的 `revision`）、`scriptRevision`（剧本修订号）和 `pages`（分镜页数组），可按场面分批保存。
 
@@ -11,7 +11,7 @@
 - `figures` 从远到近，每人写 `character`、`box` 和 `facing`（left、right、front、back）。`dialogue` 按读序，每句写 `speaker`、`text`、`direction`（horizontal 或 vertical）和 `box`。无人或无字时相应数组留空。
 - 格框、人物、对白都用整页 0–1000 的 [左, 上, 右, 下]，对白避开脸和关键动作。配草图独立排字时，画内发言人沿用本格人物名或已绑定的别名。画外声和心声要与画内发言区分，未对应到本格人物的对白留无尾框。
 
-**区分气泡和画面字。** 独立排字时，每条 `dialogue` 都会在草图上占一个气泡。直接落在画面上的标题、拟声字和手写字，把格号、原句和位置记在 `continuityText`，在 `action` 里交代对应的留白和动势。[排字时](lettering.md)从 `panels.md` 取回字稿，用独立文字层补上。
+**区分气泡和画面字。** 独立排字时，每条 `dialogue` 都会在草图上占一个气泡。直接落在画面上的标题、拟声和手写字按用途放。要随画生成，把原句、落点和笔势写在该格 `action`。准备后排，把格号、原句和位置记在 `continuityText`，`action` 只交代留白和动势。[排字时](lettering.md)从 `panels.md` 取回字稿。
 
 ```sh
 ops call createContinuationStoryboards --params '{"project_id":"…"}' --input boards.json
@@ -27,11 +27,11 @@ ops call createContinuationStoryboards --params '{"project_id":"…"}' --input b
 
 **场景和道具。** 需要固定时在同一请求里给出完整 `sceneReferences`。每项写 `kind`（location 或 prop）、`scene`（同名页使用，留空则全话共用）、`name`（说明取什么）和 `assetId`。物品现在何处、在谁手里写进当前格的 `action`。
 
-**人物。** 原作人物按分析资料定位，结合相邻画格认人。对照 `characters` 和 `continuation status` 的 `unlinkedCharacters` 核对称呼，用 `updateContinuationCharacter` 修正别名，需要建档时用 `createContinuationCharacter`。参数见 `ops describe <接口名> --request-only`。本话新登场的人物可直接写入分镜，在 `action` 里交代可见特征，无需借用原作人物的裁片。
+**人物。** 从校样 `project.json` 的 `characters` 查档案，按原页核对姓名与外观。遇到 `unlinkedCharacters` 先看是否只是称呼不同，用 `updateContinuationCharacter` 补别名。需要建档用 `createContinuationCharacter`，在 `payload.description` 里记辨认特征与原页。常驻人物关联造型，方便下次接手。新登场的人物可在 `action` 里交代外观，无需借用原作裁片。
 
 **造型。** 从校样或 `ops call listContinuationForms --params '{"project_id":"…"}'` 查本话已有造型，合适就复用。延续同一场景时，对照承接处核对衣着和随身物。裁片保留可辨认的特征，避开旁人的脸和与当前造型冲突的旧装。换装页写 `"outfitChanges":{"人物名":"新衣的可见特征"}`，后续页沿用到下次变化。
 
-按 `source.json` 中的原图 `width`、`height` 换算像素，依次传左上角 X、Y 和宽、高。打开裁片核对后再绑定。
+用户提供定稿造型图可直接上传。需要原图裁片时，按 `source.json` 中的原图 `width`、`height` 换算像素，依次传左上角 X、Y 和宽、高。打开裁片核对后再绑定。
 
 ```sh
 pages image <原页pageId> source --region X Y W H --output cast.png

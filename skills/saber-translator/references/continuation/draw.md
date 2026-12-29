@@ -1,6 +1,6 @@
 # 5　按分镜绘制
 
-用 `continuation status <book_id>` 核对本话计划、分镜和各页 `active`、`versions`。缺分镜或参考先回[分镜和参考](boards.md)。有画稿先看，能沿用的页不再画。
+用 `continuation status <book_id>` 核对本话计划、分镜和各页 `active`、`versions`。缺分镜或参考先回[分镜和参考](boards.md)。有画稿先看，未入库的按下面的[入稿方法](#导入现成画稿)保存，能沿用的页不再画。
 
 ## 从会影响后页的画面开始
 
@@ -10,9 +10,11 @@
 
 沿用上一步的校样。缺资料时用 `continuation proof <book_id> --pages 2 --with-references --output boards-2` 取对应页。看 `panels.md`、`review.md` 和 `references.md`，按本页需要把草图、代表性原稿、造型或已采用画稿**实际传给工具**，说明各图取什么。
 
-把你读懂的戏转成画面要求。交代画法和读序，让画师知道这一页要让人看懂什么，动作前后谁在哪里、物件如何变化，哪一格靠表情或停顿传达。别假定生图工具读过会话。按 `project.json` 的 `imageSize` 画完整一页，草图的辅助色和编号不入画。独立排字时按句序、位置和声源画空白气泡，画面字留白。含字稿才写入原句。
+把你读懂的戏转成画面要求。交代画法和读序，让画师知道这一页要让人看懂什么，动作前后谁在哪里、物件如何变化，哪一格靠表情或停顿传达。别假定生图工具读过会话。按 `project.json` 的 `imageSize` 画完整一页，草图的辅助色和编号不入画。独立排字时按句序、位置和声源画空白气泡。直接画对白时给出每格原句和归属。按 `action` 区分随画生成的字与预留空间。
 
-用 `continuation status` 中该页的 `id` 和动笔时的页 `revision` 导入工具返回的文件。每次导入直接返回画稿版本。
+## 导入现成画稿
+
+用户给的页和宿主出图共用此入口。按画稿核实 `editableDialogue`，先看分镜和当前版本，已采用的稿子不重复导入。用 `continuation status` 中该页的 `id` 和动笔时的页 `revision` 导入工具返回的文件。每次导入直接返回画稿版本。
 
 ```sh
 ops call importContinuationPageImage --params '{"page_id":"…"}' --input '{"baseRevision":1}' --file "file=page.png"

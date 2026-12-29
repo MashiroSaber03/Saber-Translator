@@ -11,7 +11,7 @@
 | Docker | 沿用相同 Compose 项目及 GPU 覆盖文件。可直连就用宿主客户端。用 `docker compose exec -T saber saber --json status` 时文件路径在容器内，`docker compose cp` 用于传入原稿和取回成品。 |
 | 公网账号 | `saber --server https://<host> auth login <username>`，密码用交互终端或私密 `--password-stdin`。查 `auth whoami` 与 `status`。公网模型密钥和过期租约由浏览器管理。 |
 
-服务不通先核对地址、数据目录和启动状态。确认用户要启动且服务已停止，才用启动器、`saber serve` 或原有的 `docker compose up -d --wait`。不要另开空库。
+服务不通先核对地址、数据目录和启动状态。确认需要启动且服务已停止，才用启动器、`saber serve` 或原有的 `docker compose up -d --wait`。不要另开空库。版本不明时按 `ops describe` 核对本次要用的接口，存储版本号不能代表功能。
 
 ## 查命令或接口
 
@@ -21,27 +21,36 @@ ops describe <operationId> --request-only
 ops call <operationId> --params '{"page_id":"…"}' --input change.json
 ```
 
-- 查快捷命令用 `--help`。查底层接口名先用 `ops list --tag pages` 等按组查，再用返回的 `operationId`。路径和查询参数用 `--params`，版本头可用 `--headers '{"If-Match":7}'`。参数和头也可传 `'@params.json'`、`'@headers.json'`，`--input` 文件名不加 @。上传文件用 `--file FIELD=PATH`。
+- 查快捷命令用 `--help`。查底层接口名先用 `ops list --tag pages` 等按组查，再用返回的 `operationId`。路径和查询参数用 `--params`，版本头可用 `--headers '{"If-Match":7}'`。`--params`、`--headers` 和 `--input` 都可直接传 JSON 文件路径，前两者也接受旧写法 `'@params.json'`。上传文件用 `--file FIELD=PATH`。
 - 查退出码与 `ok`、`data` 或 `error`。后台任务用 `jobs wait <job_id> --brief --timeout 120`，即时操作用 `ops wait <operation_id> --timeout 60`。有多个 ID 就分别跟进。超时按 [recovery.md](recovery.md) 处理。
 
 ## 设备和本地模型
 
-`status` 可查已装模型和调度限制，不能反映剩余显存。确认是本机 NVIDIA 时用 `nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv`。远程看服务端条件，余量未知先顺序跑。
+`status` 的 `installedModels` 是文件状态。看 `profile`、功能权限和调度限制。需要判断大模型资源且确认为本机 NVIDIA 时用 `nvidia-smi --query-gpu=name,memory.total,memory.free --format=csv`。远端或容器以服务端为准。缺显存信息不能据此断定能跑或不能跑。
 
-`models list` 查 ID、大小、`installed` 和下载任务。只在获授权时用 `models install <id> ...` 补缺项。再看 `models list` 中的 `task` 与 `installed`，下载不走 `jobs wait`。OCR、修底选择回 [configuration.md](configuration.md)。
+需要核对指定字体时用 `fonts list --filter "字体名或完整字体ID"`。接手精细编辑可用 `pages layers <page_id> --brief` 实际读取代表页，区分内核缺失和版本冲突。正常途径已验证过就不追加探测。
+
+## 补齐本地模型
+
+1. 缺项或需看进度时用 `models list <id> ...`，不知 ID 再列全部。按 `sizeBytes` 和 `partialBytes` 说明用途、大致下载量及已有替代方式。安装还需要解压空间。公网普通账号请管理员处理。
+2. 获准后只装缺项，`models install <id> ...`。已装但怀疑文件损坏用 `models verify <id> ...`，只校验不下载，不例行扫描整库。
+3. 两者共用服务端的安装任务。用 `models list <id> ...` 跟进 `task.modelIds`、进度及 `results`，不走 `jobs wait`。已有任务先等，别取消他人的下载。完成后确认目标项成功且 `installed` 为真。文件就绪不保证设备能加载。
+4. 中断先查状态，获准的下载可对未完成项用原命令续传。失败先看原因，空间不足先处理空间，来源不可用可按授权换 `--source github` 或 `--source modelscope`。尊重主动取消。只在确认是本次任务且用户要停止时用 `models cancel`。
 
 ## 核对模型卡
 
-用 `settings get` 按域找功能的 `onlineModelId`，在 `online_models.payload.models` 按卡 ID 定位。用 `connection.id` 找凭据摘要，核对 `hasKey` 和版本。同名卡也可能使用不同连接。
+用 `models bindings <用途> ...` 只查需要的绑定。不加范围为全局，翻译可加 `--chapter <书ID> <章节ID>`，分析和绘制可加 `--book <原书ID>`。看 `scope`、卡、`operation`、服务商和 `hasKey`。只有服务商名不代表已绑定在线卡，本地服务和浏览器凭据按实际连接判断。凭据已保存不等于额度、连通性已验证。准备时不发试译或试画。
 
 | 功能 | 所需能力与绑定 |
 | --- | --- |
-| 普通翻译 | `text`、`vision` 或 `translation`。翻译域 `translation.onlineModelId` |
-| 高质量翻译 | `vision`。`hqTranslation.onlineModelId`，保留批大小与提示词 |
-| AI 校对 | `vision`。`proofreading.enabled` 与每轮 `rounds[].onlineModelId` |
-| 生图翻译 | `imageToImage`。`imageTranslation.onlineModelId`，提示词留空时沿用目标语言 |
-| 视觉 OCR 和分析 | 用 `vision`。分析的聊天、向量、重排、文生图和图生图分别检查 |
+| 页面处理 | `local` 看检测、OCR、消字和超分的选择。未指定章节时含新页样式，已有页面用 `pages get` 看实际修底方式 |
+| 翻译 | `translation` 用 text、vision 或 translation。`hqTranslation` 和 `proofreading` 各轮用 vision。`imageTranslation` 用 imageToImage |
+| 在线 OCR | `aiVisionOcr` 用 vision，`baiduOcr` 用 ocr |
+| 分析 | `vlm` 用 vision，`chat` 用 text 或 vision，`embedding` 用 embedding。只在实际使用重排时查 `reranker` 的 rerank |
+| Saber 绘制 | `imageEdit` 用 imageToImage，`imageGen` 用 textToImage |
 | 字体匹配 | `font_matching.payload.provider` 选决策卡或 `valen`。本地配置 `Valen-0.8B` 或 `Valen-2B`，对应 `valen_08b`、`valen_2b`。建档与匹配见 [lettering.md](lettering.md) |
+
+没绑定或需要换卡时，先用 `ops call getSettings --params '{"domains":"online_models"}'` 找同能力的现有卡，按卡 ID 和连接 ID 核对。已有卡只差绑定时，向用户说明可沿用哪张、只需改哪个范围。没有合适的卡再谈换方案或配置新服务。
 
 ## 用户要求新增或切换卡时
 

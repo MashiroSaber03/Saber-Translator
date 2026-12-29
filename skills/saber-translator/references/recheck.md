@@ -1,6 +1,6 @@
 # 6　复审保存后的成品
 
-精修后取整章校样，每轮换新目录。按 `review.md` 首列核对改动页的保存版本。
+整话精修后取全章校样，局部委托只取涉及页。每轮换新目录。按 `review.md` 首列核对改动页的保存版本。
 
 ```sh
 chapters review <chapter_id> --with-bubbles --output review2

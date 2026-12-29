@@ -1,32 +1,31 @@
-# 3　Saber 批量初翻
+# 漫画翻译与精修
 
-整话精翻默认提交一次普通翻译。用户指定高质量翻译时，第一条命令加 `--input '{"config":{"mode":"hq"}}'`，保留已设批大小与相邻页上下文。
+整话精翻默认交付从封面到末页、按原作读序直接阅读的中文版。保留画面比例和构图，中文在原处接替对白、标题、手写字和音效。难以分离的字才就近配译。只有用户要求对照版或改版时，才把原稿缩小另排译栏。
 
-```sh
-jobs submit translate <chapter_id>
-jobs wait <翻译任务ID> --brief --timeout 120
-```
+## 从哪里开始
 
-Saber 完成检测、OCR、翻译、修底、排字和保存。对 `jobIds` 里的任务分别等待，中途查进度用 `jobs status <任务ID> --brief`。整章任务结束后核对 `counts`、失败和跳过页。缺页或超时读 [recovery.md](recovery.md)。缺授权或渠道时报告阻塞，不改成整章去字手译。
+按委托范围和已有成果选入口。不同页可以走不同路径，保留已完成的文字、底图和手工排版。
 
-有临时配置时，任务结束后重读 `chapters info`，确认没有其他改动再按 [本章设置](configuration.md) 恢复原值。
+| 现状 | 接下来做什么 |
+| --- | --- |
+| 新稿、部分页仍需翻译 | [看稿](prepare.md)后选 [Saber 初翻](first-pass.md)或[自己翻译](self-translation.md) |
+| 有整份或部分译稿、干净底图 | [对稿与嵌字](manuscript.md)，只处理用户允许的内容 |
+| 已有带字初稿 | 从[审阅](proofreading.md)开始。用户说已写好意见就[读取反馈](delivery.md#按审稿意见返修) |
+| 只改局部 | 直达[对白排版](revision.md)、[修底](retouching.md)、[字效](lettering.md)或[图层与 PSD](layers.md)，复看改动及受影响处 |
+| 只要[文字稿](self-translation.md#先读懂再落笔)、只审稿或只做[单项任务](first-pass.md#按委托选择的其他任务) | 交付该项结果，不启动后续制作 |
 
-整章译图就绪后取[逐页校样](proofreading.md)。抽查发现的错识、误擦先记页码，结合全章校样决定改法。精翻由你看图校对，无需再跑 AI 校对或并行试多个付费模型。
+## 整话工作清单
 
-## 按委托选择的其他任务
+将本次要做的部分列入工作清单。整话精翻在带字初稿齐备后，统一进行第 4–7 步。混合委托记清每段页码、稿源和修订权限，以免漏页或重做。
 
-用 `jobs submit <种类> <chapter_id> --input request.json`。只做部分页时加 `pageIds`，填真实页面 ID。整章才省略。
-
-| 目的 | 种类 | 请求体示例 |
+| 阶段与操作说明 | 分项待办 | 留给下一步 |
 | --- | --- | --- |
-| 只补未完成页 | `translate` | `{"config":{"mode":"standard","skipCompleted":true}}` |
-| 用设置中的轮次校对现有译稿 | `translate` | `{"config":{"mode":"proofread"}}` |
-| 图生图直接翻译为整图 | `translate` | `{"config":{"mode":"image"}}` |
-| 只检测 | `detect` | `{"pageIds":["…"]}` |
-| 只去字 | `remove-text` | `{"pageIds":["…"]}` |
-| 只超分当前干净图或原图 | `upscale` | `{"pageIds":["…"]}` |
+| 1 [看稿导入](prepare.md) | 看语种、读序和版面 · 核对已有成果、页序和处理范围 | 书和章节 ID、页码与约定 |
+| 2 [检查配置](configuration.md) | 核对目标语、术语以及这部分工作需要的模型和样式 | 本章临时改动和原值 |
+| 3 [制作初稿](first-pass.md) | 按约定制作 · 核对各页及失败项 · 恢复临时设置 | 已保存页、待核处和采用的译名 |
+| 4 [逐页审阅](proofreading.md) | 通读对白 · 对照全章整图和全部近照 | 初审表 |
+| 5 [集中精修](revision.md) | 改核准的译文及排版 · 补漏去误 · 局部修底 · 还原标题、手写字和音效 | 改动页码和保存版本 |
+| 6 [成品复审](recheck.md) | 连读中文和画面 · 复看全章整图和近照 · 返工后再看该页新版 | 复审表，返工页以新表为准 |
+| 7 [导出交付](delivery.md) | 导出复审过的版本 · 核验文件并附审稿链接 | 成品、审稿链接、遗留问题 |
 
-- 翻译、校对、检测和去字默认沿用本章的并行设置。简报的 `progress.executionMode` 显示实际模式。需要临时覆盖时，翻译用 `config.executionMode`，单独去字用顶层 `executionMode`。
-- 普通或高质量翻译需要 2× 底图时，给 `config` 加 `"upscale2x":true`。补翻时 `skipCompleted` 只跳过当前版本已有完整译图的页，全部完成就不用再提交。
-- 多章或多书可用 `createTranslationJobBatch`，传 `config` 和 `chapterIds` 或 `bookIds` 二选一，检查 `skipped`。按页数、批大小和校对轮次控制费用。
-- 仅当用户明确指定你自译时，按原图、`readingOrder` 或默认框序，结合上下页和术语翻译。只要文字稿就交付逐页逐框对照稿，需要写回时读 [revision.md](revision.md)。
+每轮校样里的 `review.md` 是逐页清单。多章依次处理，沿用已确认的称呼和术语。

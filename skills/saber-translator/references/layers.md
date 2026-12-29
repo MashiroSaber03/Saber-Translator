@@ -11,7 +11,7 @@ pages get <page_id> --brief
 pages layers <page_id> --brief
 ```
 
-坐标按原图像素，向右、向下为正。`bounds` 是左、上、宽、高，`coords` 是左、上、右、下。2× 译图上的位移要折回原图尺度。
+坐标按原图像素，向右、向下为正。图层 `bounds` 是左、上、宽、高。普通框用 `chapters revise` 改 `coords`（左、上、右、下），图层试稿移动用 `move`。2× 译图上的位移要折回原图尺度。
 
 **2. 准备修改。** 局部换字看下方示例。字形按 [lettering.md](lettering.md)，修底按 [retouching.md](retouching.md)。修底或大改前先保存检查点。
 
@@ -55,7 +55,7 @@ pages image <page_id> translated --revision <新版本> --output final.png
 | 移动和变换 | `move` 是增量，链接层可能跟随。`transform` 可缩放或旋转。改框宽高用 `coords`。 |
 | 显隐与叠放 | `set` 调整显隐、填充、混合。`reorder` 改图层顺序，只改取文顺序用 `readingOrder`。 |
 | 新建或复制 | `create`、`duplicate` 创建的最近一层在本批可用 `layerId:"last"`。下批重读 ID。`delete` 删除文字层也会删对应框。 |
-| 补画与置入 | `paint` 画到独立像素层。`place` 置入素材，预览和提交传同一张 `--image`。 |
+| 补画与置入 | `paint` 画到独立像素层。`place` 置入素材，`scale` 是 1–400 的百分数，预览和提交传同一张 `--image`。 |
 | 原生命令 | `op:"command"` 的 `layerId` 放在 `params` 外，作用域为 `canvas`、`create` 时省略。字体用 `fontId`。依赖选区的操作在同批先建选区。 |
 | 单项特效 | 用 `pages layers <page_id> --layer <id>` 看 `effects` 和 `visualBounds`。用 `effect` 指定 `index` 和 `kind`，保留其他效果。 |
 

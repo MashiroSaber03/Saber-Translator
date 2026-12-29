@@ -1,5 +1,7 @@
 # 漫画分析
 
+只请你看图解读，可直接看原件或按[读图方法](continuation/source.md#自己读图并保存)取图，交付所需的分析文稿。没有续写委托就不建续写工程。下面用于查询或生成 Saber 的正式分析。
+
 ## 先核对原作和版本
 
 `ops call getInsightBootstrap` 查书籍、页数、`analyzedPageCount`、`activeRun` 和任务。分析直接用漫画原图，无需 OCR、翻译或去字。查看已有资料时不启动新分析。

@@ -1,5 +1,9 @@
 # 3　构思与剧本
 
+## 先接手定稿
+
+用户已有剧本就按原文核对场次、对白归属、页序及可改范围。只委托漫画化时保留剧情和原句，补必要的视觉调度。已有逐页稿只需核对和必要的入库，再接[分镜](boards.md)。只交方案或文字稿，交到要求的深度即可。
+
 ## 选题和篇幅
 
 尊重用户的走向和已有剧本。自由续一话时，按连载正篇选题。先分清上一场是停在半途，还是已经讲完。
@@ -15,7 +19,7 @@
 
 ## 更新配置
 
-用 `continuation status <book_id>` 取 `revision` 和完整 `config`。写 `config.json`，外层为 `baseRevision` 和 `config`。按需改 `pageCount`、`direction`、`styleReferencePages`、`sourcePage`（原书页码）和 `editableDialogue`。新作优先独立排字。接手已有工程时，缩短篇幅会删除超出页数的分镜和画稿，仅在用户明确要求删减时缩短。
+用 `continuation status <book_id>` 取 `revision` 和完整 `config`。写 `config.json`，外层为 `baseRevision` 和 `config`。按需改 `pageCount`、`direction`、`styleReferencePages`、`sourcePage`（原书页码）。按准备时的选择设置 `editableDialogue`，独立排字为 true，直接画字为 false。缩短篇幅会删除超出页数的分镜和画稿，仅在用户明确要求删减时缩短。
 
 ```sh
 ops call updateContinuationProject --params '{"project_id":"…"}' --input config.json --output saved.json
@@ -25,12 +29,12 @@ ops call updateContinuationProject --params '{"project_id":"…"}' --input confi
 
 把剧本写到 `script.md`。开头简记全话要沿用的称呼、关系、场景和表现方式。每页另起一行写「第 N 页」，写出能画出来的动作、说话人、对白原句、字效和必要的衔接。人物的打算、迟疑或反差能从画面读出时，省下解释它们的台词。
 
-接手已有稿，用 `continuation proof <book_id> --output script` 读回 `script.md`，沿稿修订。
+接手工程先用 `continuation proof <book_id> --output script` 读回 `script.md`，沿稿修订。
 
-从承接处连读整话。人物知道这些事吗，会这样做吗？换个人说这句话还一样吗？放下创作说明，读者在哪一格看懂了关键变化？往后若只剩解释，看看人物的下一步行动还能带出什么，或就此收住。对上配置页数后，用 `continuation status` 的 `scriptRevision`（新稿为 0）保存新写或修改的稿子。
+从承接处连读整话。人物知道这些事吗，会这样做吗？换个人说这句话还一样吗？放下创作说明，读者在哪一格看懂了关键变化？往后若只剩解释，看看人物的下一步行动还能带出什么，或就此收住。对上配置页数后，用 `continuation status` 的 `scriptRevision`（新稿为 0）保存新写、首次录入或获准修改的稿子。
 
 ```sh
 continuation save-script <project_id> --revision <scriptRevision> --input script.md
 ```
 
-记下返回的版本，进入[分镜](boards.md)。改整份剧本会使已有分镜过期，局部调整直接改对应分镜或排字。
+记下返回的版本，进入[分镜](boards.md)。重存剧本会使已有分镜过期，局部调整直接改对应分镜或排字。

@@ -1,13 +1,19 @@
-# 1　看稿与导入
+# 1　看稿与准备
 
-用 `status` 核对服务和本地模型。打开封面、几页正文和一处难排画面，辨认语种、读序、正文和装饰字。留意哪些颜色、箭头或位置用来区别人物、说明图片或串联对白。连接或模型有问题读 [connection.md](connection.md)。
+看封面、代表性正文和难排画面，辨认语种、读序、正文与装饰字。留意颜色、箭头和位置怎样区分人物或串联对白。有工程先[核对已有成果](#已有工程与页序)，有译稿先看对应关系和允许润色的范围。
+
+新翻译按[实际配置](configuration.md)、篇幅和能否看清原文推荐做法。用读者的语言讲清差别，例如长篇且服务已配好时可以这样问。
+
+> 这本对白多，我建议用你配好的翻译服务批量出初稿，我再逐页对照精修，速度快些，会用到服务商额度。也可以由我直接看图翻，Saber 去字排版，主要花当前会话额度。你想用哪种？
+
+按实际情况改写。只要文字稿就不用去字。确定开工后沿[精翻清单](translation.md)继续。
 
 ## 导入
 
-每话只导入一份原稿。目录会递归导入图片，工作文件和成品放在原稿目录外。为新委托新建书，不接手同名旧稿。
+需要用 Saber 处理图片或用户要求建工程时才导入。新委托每话只导一份，不接手同名旧稿。目录会递归导入图片，工作文件和成品放在原稿目录外。
 
 ```sh
-books import "原稿目录、PDF 或压缩包" --title "书名" --chapter "篇名"
+books import "单张图片、原稿目录、PDF 或压缩包" --title "书名" --chapter "篇名"
 jobs wait <导入任务ID> --brief --timeout 120
 ```
 
@@ -19,4 +25,6 @@ PDF 可直接导入。原稿有密集小字时，先看一页在默认 144 dpi �
 
 ## 已有工程与页序
 
-接手已有工程按指定 ID，或用 `books list`、`chapters list <book_id>` 定位，保留现有译稿和手工排版。两种来源都用 `chapters pages <chapter_id>` 核对数量、`ordinal` 和 `logicalSourcePath`。分页时用 `ops call listChapterPages --params '{"chapter_id":"…","all":1}'`。新稿进入 [配置](configuration.md)，已有初稿进入 [逐页审阅](proofreading.md)。
+已知书籍时用 `chapters list <book_id>` 找章节，`chapters pages <chapter_id> --brief` 核对页码 `ordinal` 和原文件名 `logicalSourcePath`。长篇用 `--start 21 --limit 10` 分段查，`nextCursor` 之后还有页。页号从 1 开始，任务请求的 `pageIds` 用 `id`。看未翻译的原画用 `chapters review <chapter_id> --source-only --pages 1 2 --output sample`，页码以空格分开。
+
+结合 `detectionState`、`hasClean` 和 `pages get <page_id> --brief` 看已有框、原文和译文。`previewIsClean` 表示预览仍是底图，`ready` 只说明出图完成。核实手工改过、半译或整图翻译的页，划清哪些页能批处理，哪些只补缺项。按[本次入口](translation.md#从哪里开始)接手。

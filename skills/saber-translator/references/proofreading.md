@@ -27,10 +27,12 @@ chapters review <chapter_id> --with-bubbles --output review1
 | 字效 | 按 [标题和拟声字](lettering.md) 比较中文的占位、走势、笔形和光影。原作用颜色、笔迹区分说话人时，译图能否认出 |
 | 画面 | 整页看构图与主次，局部对照人物、纹理、细线和小图案，查误擦、色块遮挡、残笔和接缝 |
 
+照稿嵌字按用户定稿逐句核对，只调整获准项。只审部分页面时也看相邻语境，不顺带重做整章。
+
 需要看细节时，从页码链接的 JSON 取原图坐标，带周围语境放大核实。怀疑初译照抄时，取校样可加 `--check-unchanged` 辅助定位，同形字和标识也可能命中。
 
 ```sh
 pages preview <page_id> --revision <版本> --region X Y W H --compare --output detail.png
 ```
 
-只审稿就交表。精翻时看完全章，按填好的表集中 [改稿](revision.md)。
+只审稿就交表。精翻时看完委托范围，按填好的表集中 [改稿](revision.md)。
