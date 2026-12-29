@@ -438,6 +438,20 @@ def test_continuation_strip_preview_keeps_readable_sections_and_original_offsets
             assert view.getpixel((0, view.height - 1)) == ((255, 255, 255) if bottom > 3750 else (0, 0, 0))
 
 
+def test_continuation_status_detects_old_server_before_drawing(monkeypatch, contract, capsys):
+    paths = dict(contract["paths"])
+    del paths["/insight/continuation/pages/{page_id}/image-versions"]
+
+    def handle(request):
+        assert request.method == "GET" and request.url.path.endswith("/books/book/continuation")
+        return httpx.Response(200, json={"project": None, "ready": True, "missing": []})
+
+    _mock_cli(monkeypatch, {**contract, "paths": paths}, handle)
+    assert main(["--json", "continuation", "status", "book"]) == 0
+    state = json.loads(capsys.readouterr().out)["data"]
+    assert state["ready"] and not state["canImportArtwork"]
+
+
 def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch, contract, tmp_path, capsys):
     profile = {role: {"provider": "configured"} for role in ("chat", "vlm", "embedding", "imageGen", "imageEdit")}
     profile["imageEdit"]["onlineModelId"] = "edit"
@@ -539,6 +553,7 @@ def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_
     capsys.readouterr()
     assert main(["--json", "continuation", "status", "b"]) == 0
     status = json.loads(capsys.readouterr().out)["data"]
+    assert status["canImportArtwork"]
     assert status["typesettingChapterId"] == "lettered"
     assert status["pages"][0]["unlinkedCharacters"] == ["乙"]
     assert status["pages"][0]["needsReference"] == ["丙"]

@@ -7,7 +7,7 @@
 按定稿逐格写分镜。用 `continuation status <book_id>` 取版本。`boards.json` 的三个顶层字段是 `baseRevision`（工程的 `revision`）、`scriptRevision`（剧本修订号）和 `pages`（分镜页数组），可按场面分批保存。
 
 - 每页写 `ordinal`（从 1 起）、`storyText`（本页情节）、`continuityText`（前后衔接）、`characters`（出场者姓名数组）、`scene`、`readingOrder`（rtl 或 ltr）和按阅读顺序排列的 `panels`。`scene` 会交给画师，也决定共用哪些布景和道具参考。按画面实际环境命名，需要不同布景时分开，页内切景在对应格写明。
-- 每格写 `action`、`frame`、`figures`、`dialogue`。画师看到的是每格的 `action`，独立排字时看不到台词原句。把神态、景别、动作和画外发声写在这里。反打时交代镜头朝向和人物身后的景物，连续动作让人看清变化前后的状态。
+- 每格写 `action`、`frame`、`figures`、`dialogue`。把神态、景别、动作和画外发声写入 `action`，让画面不靠台词也能传情。反打时交代镜头朝向和人物身后的景物，连续动作让人看清变化前后的状态。
 - `figures` 从远到近，每人写 `character`、`box` 和 `facing`（left、right、front、back）。`dialogue` 按读序，每句写 `speaker`、`text`、`direction`（horizontal 或 vertical）和 `box`。无人或无字时相应数组留空。
 - 格框、人物、对白都用整页 0–1000 的 [左, 上, 右, 下]，对白避开脸和关键动作。配草图独立排字时，画内发言人沿用本格人物名或已绑定的别名。画外声和心声要与画内发言区分，未对应到本格人物的对白留无尾框。
 

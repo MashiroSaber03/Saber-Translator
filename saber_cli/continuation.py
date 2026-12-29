@@ -34,6 +34,7 @@ def _book_settings(client, book_id, path):
 def status(client, args):
     state = client.call("getContinuationProject", arguments={"book_id": args.book_id})
     project = state.pop("project")
+    state["canImportArtwork"] = "importContinuationPageImage" in client.operations
     if args.settings:
         state["settings"] = _book_settings(client, args.book_id, args.settings.expanduser().absolute())
     if project:
