@@ -18,8 +18,9 @@ import zlib
 from saber_cli import continuation, models
 from saber_cli.client import CommandError, SaberClient, check_output_path, staged_output, staging_directory, usage
 from saber_cli.review import (
-    REVIEW_PATCH_FIELDS, SHEET_HEIGHT, as_rgb, chapter_review, compare_preview, crop_image, download_checkpoint,
-    image_asset, image_status, page_summary, rendered_pixels, revise_chapter, sample_colors, wait_for_image,
+    REVIEW_PATCH_FIELDS, SHEET_HEIGHT, as_rgb, chapter_review, chapter_review_index, compare_preview,
+    crop_image, download_checkpoint, image_asset, image_status, import_text, page_summary, rendered_pixels,
+    revise_chapter, sample_colors, wait_for_image,
 )
 
 
@@ -117,11 +118,19 @@ def _chapter_info(client, args):
             "newPageStyle": settings["text_style_defaults"], "activeJobs": data["activeJobs"]}
 
 
+def _chapter_pages(client, args):
+    query = {"chapter_id": args.chapter_id}
+    if args.start is not None:
+        query["cursor"] = args.start - 1
+    if args.limit is not None:
+        query["limit"] = args.limit
+    return client.call("listChapterPages", arguments=query)
+
+
 def _user_review(client, args):
-    chapter = client.call("getChapterReview", arguments={"chapter_id": args.chapter_id})
+    chapter = chapter_review_index(client, args.chapter_id, [1] if args.action == "link" else None)
     items = chapter.pop("items")
     chapter["url"] = f"{client.origin}/review/{chapter['chapterId']}"
-    chapter["pageCount"] = len(items)
     if args.action == "feedback":
         notes = []
         for item in items:
@@ -188,7 +197,7 @@ def _check_pdf(path, out, longest, expected):
             for index, page in enumerate(pdf, 1):
                 rect = page.rect
                 entry = {"page": index, "widthPt": rect.width, "heightPt": rect.height}
-                # Continuation PDFs use one point per source pixel. Compare the
+                # Original-size PDFs use one point per source pixel. Compare the
                 # rendered page, including later overlays, not just its embedded image.
                 reviewed = expected.get(index)
                 if reviewed and (rect.width, rect.height) == (reviewed["width"], reviewed["height"]):
@@ -430,6 +439,13 @@ def _brief_result(args, result):
         return _job_summary(result)
     if getattr(args, "output", None):
         return result
+    if args.command == "chapters" and args.action == "pages":
+        for page in result["items"]:
+            page["hasClean"] = bool(page.get("cleanUrl"))
+            page["previewIsClean"] = page["hasClean"] and page["cleanUrl"] == page.get("translatedUrl")
+            for key in ("sourceUrl", "thumbnailSourceUrl", "translatedUrl", "cleanUrl", "upscaledUrl"):
+                page.pop(key, None)
+        return result
     if args.action == "get":
         return page_summary(result)
     if args.action == "layers":
@@ -518,7 +534,7 @@ def _export(client: SaberClient, args: argparse.Namespace):
         body["bookIds"] = [args.book_id]
         request = client.call("createBooksExportJob", body=body, key=args.idempotency_key)
     else:
-        body = _input(args.input) if args.input else {**body, "format": fmt}
+        body = {**body, "format": fmt, **(_input(args.input) or {})}
         if fmt not in ("zip", "cbz", "pdf") or body.get("format") != fmt:
             usage("Use a .zip, .cbz or .pdf path matching the requested format.")
         request = client.call("createChapterExportJob", arguments={"chapter_id": args.chapter_id},
@@ -685,7 +701,11 @@ def _parser() -> Parser:
     chapters = group("chapters", "Manage chapters and import images.")
     named(chapters, "list", "listBookChapters", parameters=("book_id",))
     named(chapters, "create", "createChapter", parameters=("book_id",), body="required")
-    named(chapters, "pages", "listChapterPages", parameters=("chapter_id",))
+    pages = named(chapters, "pages", "listChapterPages", parameters=("chapter_id",))
+    pages.add_argument("--start", type=int, help="First one-based page number.")
+    pages.add_argument("--limit", type=int, help="Page count (1–200, default 50).")
+    add_brief(pages)
+    pages.set_defaults(run=_chapter_pages)
     info = chapters.add_parser("info", help="Show translation defaults, chapter settings and active jobs.")
     info.add_argument("book_id")
     info.add_argument("chapter_id")
@@ -699,6 +719,8 @@ def _parser() -> Parser:
     )
     review.add_argument("chapter_id")
     review.add_argument("--pages", nargs="+", type=int, help="One-based page numbers. Defaults to the whole chapter.")
+    review.add_argument("--source-only", action="store_true",
+                        help="Read originals and numbered boxes before lettering, without requiring a translated image.")
     review.add_argument("--with-clean", action="store_true", help="Include the clean background in the middle when available.")
     review.add_argument("--with-bubbles", action="store_true",
                         help="Pair bubbles with size, alignment and center offsets (requires editor access).")
@@ -710,16 +732,26 @@ def _parser() -> Parser:
     review.set_defaults(run=chapter_review)
     revise = chapters.add_parser(
         "revise", help="Apply corrections by page and bubble number from a review.",
-        description='Patch changed fields with updatePageDocument, or use {"op":"delete"} to remove a box. '
+        description='Patch changed fields, use {"op":"delete"} to remove a box or "add":[{"coords":[10,20,90,120],'
+                    '"translatedText":"Text"}] for new boxes. Reorder after saving additions. '
                     f'Fields: {", ".join(REVIEW_PATCH_FIELDS)}. coords = [left, top, right, bottom] in source pixels. '
                     'To set readingOrder, list all remaining numbers from this review, e.g. {"1":{"readingOrder":[1,3,2]}}. '
                     "Each page saves separately. On error check saved pages before retrying.",
     )
     revise.add_argument("chapter_id")
     revise.add_argument("--review", type=Path, required=True, help="Directory produced by chapters review.")
+    revise.add_argument("--fit-new", action="store_true",
+                        help="Use page auto-sizing on the first fill. Skip manual, already lettered or explicitly sized pages.")
     _input_flag(revise, required=True, help_text='JSON file, inline object or - for stdin. Example: {"1":{"2":"Text","3":{"fontSize":24}}}')
-    revise.set_defaults(run=lambda c, a: revise_chapter(c, a.chapter_id, a.review, _input(a.input)))
-    importer = chapters.add_parser("import", help="Import a client-side image directory, PDF or archive.")
+    revise.set_defaults(run=lambda c, a: revise_chapter(c, a.chapter_id, a.review, _input(a.input), fit_new=a.fit_new))
+    text_import = chapters.add_parser("import-text", help="Preview edits to a Saber text export from this chapter.")
+    text_import.add_argument("chapter_id")
+    text_import.add_argument("file", type=Path)
+    text_import.add_argument("--pages", nargs="+", type=int, help="Limit to these current chapter page numbers.")
+    text_import.add_argument("--apply", action="store_true", help="Submit changed pages if the selection has no conflicts.")
+    text_import.add_argument("--idempotency-key")
+    text_import.set_defaults(run=import_text)
+    importer = chapters.add_parser("import", help="Import a local image, folder, PDF or archive.")
     importer.add_argument("chapter_id")
     importer.add_argument("path", type=Path)
     importer.add_argument("--style", help="Use a JSON text style file or - for stdin.")
@@ -866,7 +898,7 @@ def _parser() -> Parser:
     check.add_argument("--output", type=Path, help="Save numbered PNG proofs from a PDF, ZIP or CBZ.")
     check.add_argument("--max-side", type=int, help="Long edge in pixels for proofs (default 1800).")
     check.add_argument("--review", type=Path, help="Compare actual pages with a complete chapters review directory "
-                       "at original RGB resolution (for continuation PDFs and lossless archives).")
+                       "at original RGB resolution (for original-size PDFs and lossless archives).")
     check.set_defaults(run=_check_export)
     chapter = named(exports, "chapter", "createChapterExportJob", parameters=("chapter_id",),
                     body=True, keyed=True, help_text="Submit chapter export, or save a ZIP, CBZ or PDF with --output.")

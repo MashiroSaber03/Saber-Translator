@@ -14,7 +14,7 @@ from saber_cli.client import CommandError, SaberClient, staged_output, staging_d
 TEXT_FIELDS = ("translatedText", "coords", "fontSize", "lineSpacing", "textDirection", "inlineAlign",
                "blockAlign", "textColor", "strokeEnabled", "strokeColor", "strokeWidth")
 OMITTED_DEFAULTS = {"position": {"x": 0, "y": 0}, "rotationAngle": 0}
-REVIEW_PATCH_FIELDS = (*TEXT_FIELDS, "fontId", *OMITTED_DEFAULTS)
+REVIEW_PATCH_FIELDS = ("originalText", *TEXT_FIELDS, "fontId", *OMITTED_DEFAULTS)
 SHEET_HEIGHT = 1600
 
 
@@ -46,7 +46,8 @@ def image_asset(page: dict, kind: str) -> str:
     current = page["renderStatus"] == "ready" and page["renderedRevision"] == page["documentRevision"]
     failed_repair = page["renderStatus"] == "repair_failed" and kind != "source"
     if not url or failed_repair or (kind == "translated" and not current):
-        raise CommandError("image_unavailable", f"No current {kind} image for this page.", details=image_status(page))
+        hint = " To inspect originals before lettering, use chapters review --source-only." if kind == "translated" else ""
+        raise CommandError("image_unavailable", f"No current {kind} image for this page.{hint}", details=image_status(page))
     return url.rsplit("/", 1)[-1]
 
 
@@ -121,7 +122,7 @@ def _lines(document, source_id, bounds):
         if region and region["assetId"] == source_id:
             if region["coords"] != p["coords"] or region["rotationAngle"] != p["rotationAngle"]:
                 row["sourceRegion"] = region
-            if bubble_id in bounds and p["originalText"].strip() and p["translatedText"].strip():
+            if bubble_id in bounds and p["translatedText"].strip():
                 # Compare the rendered layer with the original, even after moving its box.
                 left, top, right, bottom = region["coords"]
                 x, y, w, h = bounds[bubble_id]
@@ -292,6 +293,7 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
     # The original always comes first. PageSummary dimensions are nullable.
     columns = []
     tiles = []
+    rendered = None
     for kind, asset_id in assets.items():
         with asset_image(client, asset_id, output.parent / kind) as image:
             if kind == "source":
@@ -315,7 +317,8 @@ def _pairs(client, ordinal, assets, output, rows, checks, with_bubbles):
     for start in range(0, len(tiles), 8):
         name = f"{ordinal:04d}-bubbles-{len(bubble_sheets) + 1:02d}.png"
         group = [(ordinal, row, views) for row, _, _, views in tiles[start:start + 8]]
-        _save_grid(output / name, group, 2, 576, 306)
+        cols = 2 if rendered else 4
+        _save_grid(output / name, group, cols, 1152 // cols, 306)
         bubble_sheets.append(name)
 
     sheets = save_page_views(columns, output / f"{ordinal:04d}", height)
@@ -329,9 +332,58 @@ def download_checkpoint(client, page_id, output, *, overwrite=False):
     return {**file, "pageId": page_id}
 
 
+def chapter_review_index(client, chapter_id, numbers):
+    query = {"chapter_id": chapter_id}
+    if numbers and "pages" in client.operation("getChapterReview").query_names:
+        query["pages"] = ",".join(map(str, numbers))
+    chapter = client.call("getChapterReview", arguments=query)
+    chapter.setdefault("pageCount", len(chapter["items"]))
+    return chapter
+
+
+def import_text(client, args):
+    """Preview the original Saber document. Apply only changes verified by the existing importer."""
+    target = {"chapter_id": args.chapter_id}
+    preview = client.call("previewChapterTextImport", arguments=target, files={"file": args.file.expanduser()})
+    chapter = chapter_review_index(client, args.chapter_id, args.pages)
+    pages = {i["page"]["id"]: i["page"] for i in chapter["items"]}
+    wanted = set(args.pages or [])
+    changes, conflicts = [], []
+    unchanged = 0
+    for entry in preview["pages"]:
+        page_id = entry["pageId"]
+        page = pages.get(page_id, {})
+        number = page.get("ordinal")
+        if args.pages and number not in wanted:
+            continue
+        wanted.discard(number)
+        issues = entry["issues"]
+        if not issues and not page:
+            issues = ["missing_page"]
+        if entry["changes"] and page.get("isImageTranslation"):
+            issues = ["image_translation"]
+        if issues or entry["status"] != "match":
+            conflicts.append({"page": number, "pageId": page_id, "issues": issues})
+        elif entry["changes"]:
+            changes.append(entry)
+        else:
+            unchanged += 1
+    if wanted:
+        usage(f"No matching file page for current chapter page(s): {sorted(wanted)}.")
+    if args.apply and conflicts:
+        raise CommandError("revision_conflict", "No pages submitted. Review the conflicts or select matching pages.",
+                           details={"conflicts": conflicts})
+    if args.apply and changes:
+        return client.call("commitChapterTextImport", arguments=target, body={"confirmedPages": changes},
+                           key=args.idempotency_key)
+    return {"conflicts": conflicts, "unchanged": unchanged,
+            "changes": [{"page": pages[p["pageId"]]["ordinal"], "count": len(p["changes"]),
+                         "fields": sorted({k for c in p["changes"] for k in c["fields"]})} for p in changes]}
+
+
 def chapter_review(client: SaberClient, args):
     target = args.output.expanduser().absolute()
-    chapter = client.call("getChapterReview", arguments={"chapter_id": args.chapter_id})
+    chapter = chapter_review_index(client, args.chapter_id, args.pages)
     pages = [item["page"] for item in chapter["items"]]
     if args.pages:
         wanted = set(args.pages)
@@ -341,7 +393,9 @@ def chapter_review(client: SaberClient, args):
     if not pages:
         usage("No pages to review.")
     continuation = chapter.get("continuation")
-    if continuation:
+    if args.source_only:
+        columns = ("页与版本", "原图与框号", "读序、分句及待核处")
+    elif continuation:
         columns = ("排字页与版本 · 底图", "底图与成品", "台词与声源", "排版与画面字", "连读与复看")
     else:
         columns = ("页与版本", "原译对照", "完整", "译意", "位置", "字号", "断句", "字效", "画面")
@@ -352,7 +406,7 @@ def chapter_review(client: SaberClient, args):
         checks = _UnchangedSheets(output) if args.check_unchanged else None
         with (output / "dialogue.jsonl").open("w", encoding="utf-8") as dialogue:
             for summary in sorted(pages, key=lambda p: p["ordinal"]):
-                page = wait_for_image(client, summary, "translated")
+                page = summary if args.source_only and not args.with_clean else wait_for_image(client, summary, "translated")
                 doc = client.call("getPageDocument", arguments={"page_id": page["id"]})
                 number = summary["ordinal"]
                 revisions = {page["documentRevision"], doc["documentRevision"]}
@@ -361,7 +415,7 @@ def chapter_review(client: SaberClient, args):
                     # Text from an older editable draft is not part of the raster result.
                     doc = dict(doc, bubbles=[], readingOrder=None)
                 layers = ()
-                if args.with_bubbles and doc["bubbles"]:
+                if args.with_bubbles and doc["bubbles"] and not args.source_only:
                     snapshot = client.call("getPageLayers", arguments={"page_id": page["id"]})
                     revisions.add(snapshot["documentRevision"])
                     layers = snapshot["layers"]
@@ -371,7 +425,7 @@ def chapter_review(client: SaberClient, args):
                 if len(revisions) != 1:
                     raise CommandError("revision_conflict", "Page changed while collecting the review.",
                                        details={"pageId": page["id"], "ordinal": page["ordinal"]})
-                views = ["source", "translated"]
+                views = ["source"] if args.source_only else ["source", "translated"]
                 if args.with_clean and not raster and page.get("cleanUrl"):
                     views.insert(1, "clean")
                 assets = {kind: image_asset(page, kind) for kind in views}
@@ -383,8 +437,9 @@ def chapter_review(client: SaberClient, args):
                 if args.with_bubbles:
                     detail["bubbleSheets"] = details
                     bubble_sheets += len(details)
-                detail.update(page=number, chapterPageCount=len(chapter["items"]),
+                detail.update(page=number, chapterPageCount=chapter["pageCount"],
                               width=width, height=height, views=views, pairs=images, rendered=rendered,
+                              logicalSourcePath=page.get("logicalSourcePath"), pageStyleDefaults=doc.get("pageStyleDefaults"),
                               isImageTranslation=raster,
                               isManuallyAnnotated=doc.get("isManuallyAnnotated", False))
                 filename = f"{number:04d}.json"
@@ -398,8 +453,10 @@ def chapter_review(client: SaberClient, args):
                     label += "（含字画稿）" if continuation else "（生图，无分层工程）"
                 sheet.append(f"| {label} | {' '.join(links)} |" + "   |" * (len(columns) - 2))
                 lines = [[row["n"], row["originalText"], row["translatedText"]] for row in rows]
-                dialogue.write(json.dumps({"page": number, "file": filename, "lines": lines},
-                                          ensure_ascii=False, separators=(",", ":")) + "\n")
+                entry = {"page": number, "file": filename, "lines": lines}
+                if args.source_only:
+                    entry.update(source=page.get("logicalSourcePath"), boxes=[row["coords"] for row in rows])
+                dialogue.write(json.dumps(entry, ensure_ascii=False, separators=(",", ":")) + "\n")
                 pairs += len(images)
                 bubbles += len(rows)
         if checks:
@@ -410,7 +467,7 @@ def chapter_review(client: SaberClient, args):
             "unchangedSheets": checks.files if checks else []}
 
 
-def _reviewed_bubbles(directory: Path, page: dict) -> dict:
+def _reviewed_bubbles(directory: Path, page: dict) -> tuple[dict, dict]:
     number = page["ordinal"]
     path = directory / f"{number:04d}.json"
     try:
@@ -420,29 +477,58 @@ def _reviewed_bubbles(directory: Path, page: dict) -> dict:
         rows = {str(row["n"]): {**OMITTED_DEFAULTS, **row} for row in reviewed["bubbles"]}
         if not all(row.get("bubbleId") for row in rows.values()):
             usage(f"Missing bubble ID in {path.name}. Review this page again.")
-        return rows
+        return reviewed, rows
     except (FileNotFoundError, ValueError, KeyError, TypeError):
         usage(f"Missing or invalid {path.name}. Review this page again.")
 
 
-def revise_chapter(client: SaberClient, chapter_id: str, directory: Path, changes: dict):
+def _addition(page, style, fields, index):
+    from src.core.bubble_geometry import bubble_fields, direction_from_coords, rotated_box_polygon
+
+    if not style:
+        usage("Collect a new review to inherit the page style for added boxes.")
+    if not isinstance(fields, dict) or fields.keys() - REVIEW_PATCH_FIELDS:
+        usage("Each entry in add must be a bubble with coords and supported text fields.")
+    coords = fields.get("coords")
+    if (not isinstance(coords, list) or len(coords) != 4 or not all(type(n) is int for n in coords)
+            or coords[0] >= coords[2] or coords[1] >= coords[3]):
+        usage("New boxes require coords: [left, top, right, bottom] in original pixels.")
+    angle = fields.get("rotationAngle", 0)
+    if not isinstance(angle, (float, int)) or not math.isfinite(angle):
+        usage("rotationAngle must be a finite number.")
+    initial = bubble_fields(style, coords, direction_from_coords(coords), polygon=rotated_box_polygon(coords, angle),
+                            angle=angle, textlines=[], source_asset_id=image_asset(page, "source"))
+    del initial["autoTextDirection"]  # Derived by updatePageDocument.
+    return {"op": "create", "clientMutationId": f"add-{index}", "fields": {**initial, **fields}}
+
+
+def revise_chapter(client: SaberClient, chapter_id: str, directory: Path, changes: dict, *, fit_new=False):
     """Translate reviewed numbers to ordinary versioned page patches."""
     if not changes:
         usage("Supply corrections by page and bubble number.")
     directory = directory.expanduser()
-    chapter = client.call("getChapterReview", arguments={"chapter_id": chapter_id})
+    chapter = chapter_review_index(client, chapter_id, changes)
     by_number = {str(item["page"]["ordinal"]): item["page"] for item in chapter["items"]}
     requests = []
     for number, edits in changes.items():
         page = by_number.get(number)
         if not page or not isinstance(edits, dict) or not edits:
             usage(f"Expected a reviewed page with numbered corrections, got page {number}.")
-        bubbles = _reviewed_bubbles(directory, page)
+        reviewed, bubbles = _reviewed_bubbles(directory, page)
         if page.get("isImageTranslation"):
             usage(f"Page {number} is an image translation. Its text isn't editable as bubbles.")
+        style = reviewed.get("pageStyleDefaults") or {}
+        additions = edits.get("add", [])
+        if not isinstance(additions, list):
+            usage(f"Expected an array of new boxes on page {number}.")
+        if additions and "readingOrder" in edits:
+            usage("New boxes receive their IDs on save. Reorder them using the next review.")
+        # The existing font-size action applies to a whole page, never to a hand-edited or partial draft.
+        fit_page = (fit_new and style.get("autoFontSize") and not reviewed.get("isManuallyAnnotated")
+                    and not any(row["translatedText"] for row in bubbles.values()))
         mutations = []
         for n, patch in edits.items():
-            if n == "readingOrder":
+            if n in {"readingOrder", "add"}:
                 continue
             bubble = bubbles.get(n)
             if not bubble:
@@ -463,7 +549,11 @@ def revise_chapter(client: SaberClient, chapter_id: str, directory: Path, change
             fields = {k: v for k, v in patch.items() if k not in bubble or bubble[k] != v}
             if fields:
                 mutations.append({**target, "op": "patch", "fields": fields})
+        mutations.extend(_addition(page, style, fields, i) for i, fields in enumerate(additions, 1))
         body = {"baseRevision": page["documentRevision"], "mutations": mutations}
+        if (fit_page and any(m.get("fields", {}).get("translatedText") for m in mutations)
+                and not any("fontSize" in f for f in [*edits.values(), *additions] if isinstance(f, dict))):
+            body["propagateStyleFields"] = ["fontSize"]
         if "readingOrder" in edits:
             order = edits["readingOrder"]
             if not isinstance(order, list):

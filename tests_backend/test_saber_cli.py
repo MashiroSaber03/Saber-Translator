@@ -794,6 +794,11 @@ def test_reader_review_link_and_feedback(monkeypatch, contract, capsys):
     def handle(request):
         assert request.method == "GET"
         assert request.url.path == "/api/v2/chapters/c/review"
+        if request.url.params.get("pages") == "1":
+            return httpx.Response(200, json={
+                "bookId": "b", "bookTitle": "书", "chapterId": "c", "chapterTitle": "章",
+                "continuation": origin, "pageCount": 4, "items": [{"page": {"id": "p1", "ordinal": 1}}],
+            })
         return httpx.Response(200, json={
             "bookId": "b", "bookTitle": "书", "chapterId": "c", "chapterTitle": "章",
             "continuation": origin,
@@ -925,6 +930,10 @@ def test_direct_export_follows_its_own_task_and_protects_saved_result(contract, 
         capsys.readouterr()
         assert main(args[:-2] + ["--input", '{"format":"zip","imageFormat":"png","preserveOriginalFilenames":true}']) == 0
         assert json.loads(capsys.readouterr().out)["data"] == {"jobIds": ["accepted"]}
+        assert main([*args[:-1], str(tmp_path / "part.zip"), "--input", '{"pageIds":["p"]}']) == 0
+        assert exports[-1] == {**exports[0], "pageIds": ["p"]}
+        assert main([*args[:-1], str(tmp_path / "wrong.zip"), "--input", '{"format":"pdf"}']) == 2
+        assert len(exports) == 3
 
 
 @pytest.mark.parametrize("scope", ["chapter", "asset"])
@@ -1346,6 +1355,110 @@ def test_image_region_uses_source_coordinates_and_pins_revision(contract, tmp_pa
         assert len(source_requests) == 1
 
 
+def test_source_only_review_and_first_fill_work_without_render_or_ocr(contract, tmp_path, capsys, monkeypatch):
+    from src.backend_v2.storage.defaults import DEFAULT_TEXT_STYLE
+
+    page = dict(id="p", ordinal=87, documentRevision=2, sourceUrl="/assets/source", logicalSourcePath="scan.jpg",
+                renderStatus="not_rendered", translatedUrl=None, renderedRevision=None)
+    bubble = _review_bubble(1)
+    bubble["payload"].update(originalText="", translatedText="")
+    doc = dict(pageId="p", documentRevision=2, bubbles=[bubble],
+               pageStyleDefaults={**DEFAULT_TEXT_STYLE, "autoFontSize": True, "layoutDirection": "auto"})
+    sent = []
+
+    def handle(request):
+        if request.url.path.endswith("/review"):
+            assert request.url.params["pages"] == "87"
+            return httpx.Response(200, json={"items": [{"page": page}], "pageCount": 100})
+        if request.url.path.endswith("/assets/source"):
+            return _png(100, 3200, "orange")
+        assert request.url.path.endswith("/pages/p/document")
+        if request.method == "GET":
+            return httpx.Response(200, json=doc)
+        sent.append(json.loads(request.content))
+        return httpx.Response(200, json={"document": {"documentRevision": 3}})
+
+    _mock_cli(monkeypatch, contract, handle)
+    out = tmp_path / "base"
+    assert main(["--json", "chapters", "review", "c", "--pages", "87", "--source-only", "--with-bubbles",
+                 "--output", str(out)]) == 0
+    result = json.loads(capsys.readouterr().out)["data"]
+    assert result["bubbleSheets"] == 1 and result["pairs"] == 3
+    entry = json.loads((out / "dialogue.jsonl").read_text("utf-8"))
+    assert entry["source"] == "scan.jpg" and entry["boxes"] == [[1, 6, 19, 22]]
+    record = out / "0087.json"
+    review = json.loads(record.read_text("utf-8"))
+    assert review["chapterPageCount"] == 100 and review["views"] == ["source"] and review["rendered"] is None
+    fields = {"originalText": "Yes!", "translatedText": "好！"}
+    edits = {"87": {"1": fields, "add": [{"coords": [10, 65, 60, 78], "translatedText": "嗯"}]}}
+    cmd = ["--json", "chapters", "revise", "c", "--review", str(out), "--fit-new", "--input"]
+    assert main([*cmd, json.dumps(edits)]) == 0
+    assert sent[0]["propagateStyleFields"] == ["fontSize"]
+    first, added = sent[0]["mutations"]
+    assert first["fields"] == fields and first["bubbleId"] == "b1"
+    assert added["op"] == "create" and "autoTextDirection" not in added["fields"]
+    assert added["fields"]["textDirection"] == "horizontal"
+    assert added["fields"]["sourceRegion"]["assetId"] == "source"
+    assert added["fields"]["blockAlign"] == DEFAULT_TEXT_STYLE["blockAlign"]
+    for changes in ({"87": {"1": {**fields, "fontSize": 25}}}, {"87": {"1": {"originalText": "source"}}}):
+        assert main([*cmd, json.dumps(changes)]) == 0
+        assert "propagateStyleFields" not in sent[-1]
+    review["isManuallyAnnotated"] = True
+    record.write_text(json.dumps(review), encoding="utf-8")
+    assert main([*cmd, json.dumps(edits)]) == 0
+    assert "propagateStyleFields" not in sent[-1]
+    assert main([*cmd, '{"87":{"add":[{"coords":[12,2,10,9]}]}}']) == 2
+    assert len(sent) == 4
+
+
+def test_lettered_review_uses_source_region_without_ocr():
+    from saber_cli.review import page_summary
+
+    bubble = _review_bubble(2)
+    bubble["payload"]["originalText"] = ""
+    doc = dict(pageId="p", documentRevision=3, bubbles=[bubble])
+    layers = [dict(bubbleId="b2", visible=True, bounds=[8, 4, 9, 10])]
+    assert page_summary(doc, "a", layers)["bubbles"][0]["centerDelta"] == {"x": 3.5, "y": -5}
+
+
+def test_chapter_text_import_previews_before_writing_and_respects_current_order(contract, tmp_path, capsys, monkeypatch):
+    export = tmp_path / "draft.json"
+    export.write_text("{}", encoding="utf8")
+    edited = {"pageId": "pA", "status": "match", "issues": [], "baseDocumentRevision": 6,
+              "changes": [{"fields": {"translatedText": "新稿"}}]}
+    conflict = {"pageId": "pB", "status": "conflict", "issues": ["revision_conflict"], "changes": []}
+    edited_page = {"id": "pA", "ordinal": 2}
+    submitted = []
+
+    def handle(request):
+        if request.method == "GET":
+            assert request.url.path.endswith("/review")
+            return httpx.Response(200, json={"items": [{"page": {"id": "pB", "ordinal": 1}},
+                                                      {"page": edited_page}]})
+        if request.url.path.endswith("/preview"):
+            assert b'name="file"' in request.content
+            return httpx.Response(200, json={"chapterId": "c", "pages": [edited, conflict]})
+        assert request.url.path.endswith("/commit") and request.headers["Idempotency-Key"]
+        submitted.append(json.loads(request.content))
+        return httpx.Response(202, json={"jobIds": ["j"]})
+
+    _mock_cli(monkeypatch, contract, handle)
+    args = ["--json", "chapters", "import-text", "c", str(export)]
+    assert main(args) == 0
+    result = json.loads(capsys.readouterr().out)["data"]
+    assert result["conflicts"][0]["page"] == 1 and result["changes"][0]["page"] == 2
+    assert main([*args, "--apply"]) == 1
+    assert main([*args, "--apply", "--pages", "3"]) == 2
+    assert not submitted
+    assert main([*args, "--apply", "--pages", "2"]) == 0
+    assert submitted == [{"confirmedPages": [edited]}]
+    capsys.readouterr()
+    edited_page["isImageTranslation"] = True
+    assert main([*args, "--apply", "--pages", "2"]) == 1
+    assert "image_translation" in capsys.readouterr().out
+    assert len(submitted) == 1
+
+
 def test_revise_maps_review_numbers_and_checks_every_page_before_writing(contract, tmp_path, capsys, monkeypatch):
     index = tmp_path / "0001.json"
     index.write_text(json.dumps(dict(page=1, pageId="A", documentRevision=2, bubbles=[
@@ -1385,7 +1498,7 @@ def test_revise_maps_review_numbers_and_checks_every_page_before_writing(contrac
     b.update(isImageTranslation=True)
     apply(edits, 2)
     b.update(isImageTranslation=False)
-    for invalid in ({"1": {"1": {"originalText": "change"}}},
+    for invalid in ({"1": {"1": {"unknown": "change"}}},
                     {"1": {"1": "new"}, "2": {"readingOrder": [2]}},
                     {"1": {"readingOrder": [1, 1]}}, {"1": {"readingOrder": [2]}},
                     {"1": {"readingOrder": "21"}},
