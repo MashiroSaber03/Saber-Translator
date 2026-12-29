@@ -21,6 +21,7 @@ import {
   savePageReadingOrder,
   withDocumentTransportReplay,
 } from '@/services/pageDocumentPersistence'
+import { readingOrderIndices } from '@/utils/bubbleFactory'
 import { deepClone } from '@/utils/deepClone'
 import { applyTextStyle, copiedTextStyle, type TextStyleTemplate } from './textStyleClipboard'
 import { plainRun, formatBubbleText, restoreFontRuns, type FontStyleSnapshot, type RunStylePatch } from './richTextDocument'
@@ -131,19 +132,9 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
   const readingOrderDraft = ref<{ pageId: string; baseRevision: number; ids: string[] } | null>(null)
   const pickedCount = ref(0)
   const readingOrderBusy = ref(false)
-  const orderedBubbleIndices = computed(() => {
-    const indices = bubbles.value.map((_, index) => index)
-    const order = readingOrderDraft.value?.ids ?? currentImage.value?.readingOrder
-    if (!order) return indices
-    const indexById = new Map(bubbles.value.map((bubble, index) => [bubble.backendBubbleId, index]))
-    const ordered = new Set<number>()
-    for (const id of order) {
-      const index = indexById.get(id)
-      if (index !== undefined) ordered.add(index)
-    }
-    indices.forEach(index => ordered.add(index))
-    return [...ordered]
-  })
+  const orderedBubbleIndices = computed(() => readingOrderIndices(
+    bubbles.value, readingOrderDraft.value?.ids ?? currentImage.value?.readingOrder,
+  ))
   const bubbleNumbers = computed(() => {
     const numbers: number[] = []
     orderedBubbleIndices.value.forEach((index, rank) => { numbers[index] = rank + 1 })
@@ -591,8 +582,6 @@ export function useEditWorkspace(emit: EditWorkspaceEmit, ordinaryActive: Readon
   const canReorder = computed(() => (
     !isBusy.value && !brushMode.value && !maskEditor.active.value && !isDrawingMode.value
     && !isDrawingBox.value && !isPickingColor.value && bubbleCount.value > 1
-    && (!!currentImage.value?.readingOrder
-      || bubbles.value.every(bubble => bubble.ocrResult || bubble.originalText.trim()))
   ))
 
   const { colorPickField, isPickingColor, startColorPick, cancelColorPick, pickImageColor } = useImageColorPicker({

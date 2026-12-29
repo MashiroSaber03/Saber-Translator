@@ -125,11 +125,20 @@ class PageSnapshot:
     def source_inputs(self, source_id: str) -> list[dict]:
         return source_bubbles(self.bubbles, source_id, manually_annotated=self.manually_annotated)
 
-    def ordered_bubbles(self, *, use_reading_order: bool) -> list[tuple[str, dict[str, Any]]]:
-        by_id = dict(zip(self.bubble_ids, self.bubbles, strict=True))
+    def ordered_bubbles(
+        self, *, use_reading_order: bool, source_id: str | None = None,
+    ) -> list[tuple[str, dict[str, Any]]]:
+        payloads = self.source_inputs(source_id) if source_id is not None else self.bubbles
+        pairs = zip(self.bubble_ids, payloads, strict=True)
         if use_reading_order and self.reading_order is not None:
+            by_id = dict(pairs)
             return [(bubble_id, by_id[bubble_id]) for bubble_id in self.reading_order]
-        return list(by_id.items())
+        return list(pairs)
+
+    def copy_bubbles_for_update(self) -> tuple[list[dict[str, Any]], dict[str, dict[str, Any]]]:
+        """Index the same copies by ID for writes and by layer order for publication."""
+        layers = [dict(payload) for payload in self.bubbles]
+        return layers, dict(zip(self.bubble_ids, layers, strict=True))
 
 
 class TranslationAlgorithms(Protocol):
@@ -1843,6 +1852,7 @@ class TranslationPipelineService:
                     ),
                 )
             ordered_ids = [bubble["bubbleId"] for bubble in requested_bubbles]
+            original_texts = [bubble["originalText"] for bubble in requested_bubbles]
             after = self._atomic_hook(
                 fence,
                 phase="after",
@@ -1850,10 +1860,7 @@ class TranslationPipelineService:
                 page_id=snapshot.page_id,
                 data={
                     "pageId": snapshot.page_id,
-                    "originalTexts": [
-                        bubble["originalText"]
-                        for bubble in requested_bubbles
-                    ],
+                    "originalTexts": original_texts,
                     "translations": [
                         translated_by_id[bubble_id]
                         for bubble_id in ordered_ids
@@ -1868,30 +1875,13 @@ class TranslationPipelineService:
                 raise JobConflict(
                     "AI translation plugin result count does not match bubbles"
                 )
-            translated_by_id = {
-                bubble_id: plugin_translations[index]
-                for index, bubble_id in enumerate(ordered_ids)
-            }
-            updated = [dict(payload) for payload in snapshot.bubbles]
-            index_by_id = {
-                bubble_id: index
-                for index, bubble_id in enumerate(snapshot.bubble_ids)
-            }
-            for requested in requested_bubbles:
-                bubble_id = requested["bubbleId"]
-                updated[index_by_id[bubble_id]]["translatedText"] = (
-                    translated_by_id[bubble_id]
-                )
+            updated, updated_by_id = snapshot.copy_bubbles_for_update()
+            for bubble_id, text in zip(ordered_ids, plugin_translations, strict=True):
+                updated_by_id[bubble_id]["translatedText"] = text
             constraints = constraints_by_page[snapshot.page_id]
             warnings = _translation_constraint_warnings(
-                [
-                    bubble["originalText"]
-                    for bubble in requested_bubbles
-                ],
-                [
-                    translated_by_id[bubble["bubbleId"]]
-                    for bubble in requested_bubbles
-                ],
+                original_texts,
+                plugin_translations,
                 constraints,
             )
             fingerprint = _batch_input_fingerprint(
@@ -1913,7 +1903,7 @@ class TranslationPipelineService:
                     "mode": mode,
                     "roundIndex": round_index,
                     "rawAssetId": raw_asset_id,
-                    "parsedBubbleCount": len(translated_by_id),
+                    "parsedBubbleCount": len(plugin_translations),
                     "constraintWarnings": warnings,
                     "inputFingerprint": fingerprint,
                 },
@@ -1928,11 +1918,8 @@ class TranslationPipelineService:
             ):
                 _log_translation_pairs(
                     "AI 校对结果" if mode == "proofread" else "高质量翻译结果",
-                    [bubble["originalText"] for bubble in requested_bubbles],
-                    [
-                        translated_by_id[bubble["bubbleId"]]
-                        for bubble in requested_bubbles
-                    ],
+                    original_texts,
+                    plugin_translations,
                 )
                 if warnings:
                     user_log(
@@ -2177,6 +2164,9 @@ class TranslationPipelineService:
         raw_section = config.get("ocr")
         if not isinstance(raw_section, Mapping):
             raise JobConflict("OCR configuration is invalid")
+        requested_bubbles = snapshot.ordered_bubbles(
+            use_reading_order=True, source_id=str(source["id"]),
+        )
         before = self._atomic_hook(
             fence,
             phase="before",
@@ -2185,7 +2175,7 @@ class TranslationPipelineService:
             data={
                 "pageId": page_id,
                 "sourceAssetId": str(source["id"]),
-                "bubbles": snapshot.source_inputs(str(source["id"])),
+                "bubbles": [payload for _, payload in requested_bubbles],
                 "ocrConfig": dict(raw_section),
             },
         )
@@ -2235,10 +2225,11 @@ class TranslationPipelineService:
             after.get("ocrResults"),
             label="OCR plugin details",
         )
-        updated = [dict(payload) for payload in snapshot.bubbles]
-        if len(texts) != len(updated) or len(details) != len(updated):
+        if len(texts) != len(snapshot.bubbles) or len(details) != len(texts):
             raise JobConflict("OCR result count does not match persisted bubbles")
-        for index, payload in enumerate(updated):
+        updated, updated_by_id = snapshot.copy_bubbles_for_update()
+        for index, (bubble_id, _) in enumerate(requested_bubbles):
+            payload = updated_by_id[bubble_id]
             payload["originalText"] = texts[index]
             payload["ocrResult"] = details[index]
         checkpoint = self._publish_bubble_update(
@@ -2380,15 +2371,6 @@ class TranslationPipelineService:
     ) -> Mapping[str, Any]:
         snapshot = self._snapshot(page_id)
         config = self._config(step)
-        all_texts = [
-            _payload_text(
-                payload,
-                "originalText",
-                label="persisted original text",
-            ).strip()
-            for payload in snapshot.bubbles
-        ]
-        texts = [text for text in all_texts if text]
         effective_before = self._effective_constraints(
             step,
             include_current_page=False,
@@ -2401,18 +2383,21 @@ class TranslationPipelineService:
             or baseline_revision < 0
         ):
             raise JobConflict("translation constraint revision is invalid")
-        if not bool(glossary["autoExtractEnabled"]) or not texts:
+        enabled = bool(glossary["autoExtractEnabled"])
+        texts = []
+        if enabled:
+            for _, payload in snapshot.ordered_bubbles(use_reading_order=True):
+                text = _payload_text(payload, "originalText", label="persisted original text").strip()
+                if text:
+                    texts.append(text)
+        if not texts:
             checkpoint = {
                 "baselineRevision": baseline_revision,
                 "candidateCount": 0,
                 "duplicateCount": 0,
                 "addedCount": 0,
                 "delta": [],
-                "skipped": (
-                    "disabled"
-                    if not bool(glossary["autoExtractEnabled"])
-                    else "no_ocr_text"
-                ),
+                "skipped": "no_ocr_text" if enabled else "disabled",
             }
             self.jobs.complete_step(
                 fence,
@@ -2660,13 +2645,12 @@ class TranslationPipelineService:
             raise JobConflict("translation result count does not match bubbles")
         if textbox and len(textbox) != len(snapshot.bubbles):
             raise JobConflict("textbox translation result count does not match bubbles")
-        updated = [dict(payload) for payload in snapshot.bubbles]
         warnings = _translation_constraint_warnings(
             persisted_texts,
             translated,
             constraints,
         )
-        updated_by_id = dict(zip(snapshot.bubble_ids, updated, strict=True))
+        updated, updated_by_id = snapshot.copy_bubbles_for_update()
         for index, (bubble_id, _) in enumerate(requested_bubbles):
             payload = updated_by_id[bubble_id]
             payload["translatedText"] = translated[index]

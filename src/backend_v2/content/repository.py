@@ -2103,7 +2103,7 @@ class ContentRepository:
                 preset_name = layer_style["presetName"]
                 if preset_name is not None and (not isinstance(preset_name, str) or not preset_name.strip()):
                     raise ValueError("layerStyle presetName must be a non-empty string or null")
-        if (
+        order_only = (
             not mutations
             and default_font_id is _MISSING
             and not style_patch
@@ -2111,8 +2111,8 @@ class ContentRepository:
             and user_mask is None
             and not native_edit
             and layer_style is None
-            and reading_order is _MISSING
-        ):
+        )
+        if order_only and reading_order is _MISSING:
             raise ValueError("page document mutation is empty")
         normalized_mutations: list[dict[str, object]] = []
         for mutation in mutations:
@@ -2601,13 +2601,14 @@ class ContentRepository:
             page_values: dict[str, object] = {
                 "document_revision": new_revision,
                 "updated_at": _utcnow(),
-                "is_manually_annotated": True,
             }
             if checkpoint is not None:
                 page_values["detection_state"] = checkpoint.detection_state
                 page_values["is_manually_annotated"] = checkpoint.document["isManuallyAnnotated"]
-            elif mutations:
-                page_values["detection_state"] = "processed"
+            elif not order_only:
+                page_values["is_manually_annotated"] = True
+                if mutations:
+                    page_values["detection_state"] = "processed"
             if default_font_id is not _MISSING:
                 page_values["default_font_id"] = default_font_id
             if style_patch:

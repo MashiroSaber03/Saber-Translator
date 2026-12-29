@@ -72,6 +72,20 @@ export function createBubbleState(overrides?: BubbleStateOverrides): BubbleState
   return cloneBubbleStateFields({ ...DEFAULT_BUBBLE_STATE, ...overrides })
 }
 
+// Keep layer indices stable, including new boxes not yet in the saved order.
+export function readingOrderIndices(bubbles: readonly BubbleState[], order?: readonly string[] | null): number[] {
+  const indices = bubbles.map((_, index) => index)
+  if (!order) return indices
+  const indexById = new Map(bubbles.map((bubble, index) => [bubble.backendBubbleId, index]))
+  const ordered = new Set<number>()
+  for (const id of order) {
+    const index = indexById.get(id)
+    if (index !== undefined) ordered.add(index)
+  }
+  indices.forEach(index => ordered.add(index))
+  return [...ordered]
+}
+
 export function detectTextDirection(coords: BubbleCoords): ResolvedTextDirection {
   const [x1, y1, x2, y2] = coords
   const width = Math.abs(x2 - x1)

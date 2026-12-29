@@ -109,6 +109,22 @@ describe('ImageResultDisplay', () => {
     expect(layerStyles).not.toContain('max-width: 100%')
   })
 
+  it('lists original and translated pairs in reading order without moving layers', async () => {
+    const image = addTestImage(useImageStore(), 'page.png', '/api/v2/assets/source-1', {
+      bubbleStates: ['a', 'b', 'c'].map(id => createBubbleState({
+        backendBubbleId: id, originalText: id, translatedText: id.toUpperCase(),
+      })),
+    })
+    const wrapper = mount(ImageResultDisplay)
+    const items = () => wrapper.getComponent(DetectedTextPanel).props('items')
+    const original = items()
+    expect(original.map(item => item.original)).toEqual(['a', 'b', 'c'])
+    image.readingOrder = ['c', 'a', 'b']
+    await wrapper.vm.$nextTick()
+    expect(items()).toEqual([original[2], original[0], original[1]])
+    expect(image.bubbleStates?.map(b => b.backendBubbleId)).toEqual(['a', 'b', 'c'])
+  })
+
   it('preserves source text and leaves visual wrapping to CSS', () => {
     const text = '这是一段不会被组件擅自插入换行符的长文本。'.repeat(5)
     const wrapper = mount(DetectedTextPanel, {

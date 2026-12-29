@@ -2175,6 +2175,7 @@ def test_page_reading_order_preserves_layer_order_and_tracks_bubble_changes(cont
     saved = patch("read-right-first", 2, readingOrder=order)
     assert saved.status_code == 200
     assert saved.json["document"]["readingOrder"] == order
+    assert saved.json["document"]["isManuallyAnnotated"] is True
     assert saved.json["document"]["documentRevision"] == 3
     assert patch("read-right-first", 2, readingOrder=order).json == saved.json
     assert patch("stale", 2, readingOrder=[first, second, third]).status_code == 409

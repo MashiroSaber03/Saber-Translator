@@ -4906,7 +4906,8 @@ def test_sequential_and_parallel_pipeline_results_are_equivalent(
 
 
 @pytest.mark.parametrize("mode", ("standard", "hq"))
-def test_translation_uses_reading_order_and_commits_to_original_bubbles(translation_platform, mode):
+@pytest.mark.parametrize("reorder", (False, True))
+def test_translation_uses_reading_order_and_commits_to_original_bubbles(translation_platform, mode, reorder):
     from src.core.ocr_types import create_ocr_result
 
     platform = translation_platform
@@ -4924,40 +4925,57 @@ def test_translation_uses_reading_order_and_commits_to_original_bubbles(translat
         ))
     repository = ContentRepository(platform["engine"])
     page_id = platform["page_id"]
-    markers = ("L1", "R1")
-    initial, _ = repository.mutate_page_document(
-        page_id=page_id,
-        base_revision=1,
-        mutations=[
-            {"op": "create", "clientMutationId": marker,
-             "fields": _bubble_fields(coords=[6, y, 50, y + 16], originalText=marker)}
-            for marker, y in zip(markers, (8, 32), strict=True)
-        ],
-        idempotency_key="reading-order-bubbles",
+    constraints = empty_translation_constraints()
+    constraints["glossary"].update(enabled=True, autoExtractEnabled=True)
+    repository.update_constraints(
+        book_id=platform["book"]["id"], base_revision=1, payload=constraints,
     )
-    layer_order = [row["bubbleId"] for row in initial["document"]["bubbles"]]
-    reading_order = layer_order[::-1]
-    repository.mutate_page_document(
-        page_id=page_id, base_revision=2, mutations=[], reading_order=reading_order,
-        idempotency_key="reading-right-first",
-    )
+    markers_by_y = {4: "A", 24: "B", 44: "C"}
+    markers = list(markers_by_y.values())
+    expected = ["C", "A", "B"] if reorder else markers
 
-    class ReadingOrderAlgorithms(DeterministicFakeProvider):
+    class ReadingOrderAlgorithms(ConstraintAwareFakeAlgorithms):
+        def detect(self, image, config):
+            result = super().detect(image, config)
+            result.update(
+                coords=[[6, y, 50, y + 16] for y in markers_by_y],
+                polygons=[[], [], []], angles=[0, 0, 0], auto_directions=["h"] * 3,
+                textlines_per_bubble=[[], [], []],
+            )
+            return result
+
         def ocr(self, _image, payloads, _config):
-            texts = [payload["originalText"] for payload in payloads]
+            texts = [markers_by_y[payload["coords"][1]] for payload in payloads]
+            self.ocr_inputs = texts
             return {"texts": texts, "results": [
                 create_ocr_result(text, "deterministic_fake_ocr").to_dict() for text in texts
             ]}
 
         def colors(self, image, payloads):
+            self.color_inputs = [markers_by_y[payload["coords"][1]] for payload in payloads]
             return super().colors(image, payloads) * len(payloads)
 
         def translate(self, texts, _config, *, mode):
-            assert texts == list(reversed(markers))
+            self.translation_inputs.append(list(texts))
             return {"translated": [f"{text}|standard" for text in texts],
                     "textbox": [f"{text}|textbox" for text in texts]}
 
     algorithms = ReadingOrderAlgorithms()
+    AuxiliaryTranslationCommands(platform["engine"], profile=LOCAL_PROFILE).create_detect_job(
+        chapter_id=platform["chapter"]["id"], page_ids=[page_id], idempotency_key="detect-first",
+    )
+    _run_translation_job(platform, algorithms)
+    initial = repository.get_page_document(page_id)
+    layer_order = [row["bubbleId"] for row in initial["bubbles"]]
+    assert len(layer_order) == 3
+    assert all(not row["payload"]["originalText"] and row["payload"]["ocrResult"] is None
+               for row in initial["bubbles"])
+    reading_order = [layer_order[2], layer_order[0], layer_order[1]] if reorder else None
+    if reorder:
+        repository.mutate_page_document(
+            page_id=page_id, base_revision=initial["documentRevision"], mutations=[],
+            reading_order=reading_order, idempotency_key="reading-before-ocr",
+        )
     accepted = TranslationJobCommandService(platform["engine"], profile=LOCAL_PROFILE).create_chapter_job(
         chapter_id=str(platform["chapter"]["id"]),
         config={"mode": mode, "executionMode": "sequential"},
@@ -4967,15 +4985,22 @@ def test_translation_uses_reading_order_and_commits_to_original_bubbles(translat
     assert _run_translation_job(platform, algorithms) == accepted["jobIds"][0]
     assert JobQueueRepository(platform["engine"]).get_job(accepted["jobIds"][0])["status"] == "completed"
     document = repository.get_page_document(page_id)
-    assert document["readingOrder"] == reading_order
+    assert algorithms.ocr_inputs == expected
+    assert algorithms.color_inputs == markers
+    assert [call["texts"] for call in algorithms.extract_calls] == [expected]
+    assert document.get("readingOrder") == reading_order
+    assert document["isManuallyAnnotated"] is False
     assert [row["bubbleId"] for row in document["bubbles"]] == layer_order
+    assert [row["payload"]["originalText"] for row in document["bubbles"]] == markers
+    assert [row["payload"]["ocrResult"]["text"] for row in document["bubbles"]] == markers
     model = "hq-model" if mode == "hq" else "standard"
     assert [row["payload"]["translatedText"] for row in document["bubbles"]] == [
         f"{marker}|{model}" for marker in markers
     ]
     if mode == "hq":
-        assert algorithms.batch_calls[0]["bubbleIds"] == reading_order
+        assert algorithms.batch_calls[0]["bubbleIds"] == (reading_order or layer_order)
     else:
+        assert algorithms.translation_inputs == [expected]
         assert [row["payload"]["textboxText"] for row in document["bubbles"]] == [
             f"{marker}|textbox" for marker in markers
         ]

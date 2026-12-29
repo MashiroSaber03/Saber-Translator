@@ -43,6 +43,30 @@ async function harness(ordinaryActive = ref(true)) {
   return { editor, wrapper }
 }
 
+it('allows reading order before OCR without changing the layers on cancel', async () => {
+  const { editor, wrapper } = await harness()
+  try {
+    const store = useBubbleStore()
+    store.addBubble([10, 10, 80, 80], { backendBubbleId: 'a' })
+    expect(editor.canReorder.value).toBe(false)
+    store.addBubble([100, 10, 180, 80], { backendBubbleId: 'b' })
+    expect(editor.canReorder.value).toBe(true)
+    await editor.startReadingOrder()
+    editor.selectCanvasBubble(1)
+    expect(editor.bubbleNumbers.value).toEqual([2, 1])
+    editor.cancelReadingOrder()
+    expect(editor.bubbleNumbers.value).toEqual([1, 2])
+    expect(store.bubbles.map(b => b.backendBubbleId)).toEqual(['a', 'b'])
+
+    store.updateBubble(0, { originalText: 'partial' })
+    expect(editor.canReorder.value).toBe(true)
+    editor.maskEditor.active.value = true
+    expect(editor.canReorder.value).toBe(false)
+  } finally {
+    wrapper.unmount()
+  }
+})
+
 describe('repair choices without a selected text box', () => {
   it('realigns the existing transform when panel resizing changes the pixel origin', async () => {
     let notify!: ResizeObserverCallback

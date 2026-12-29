@@ -11,6 +11,7 @@ import {
 import { useImageStore } from '@/stores/imageStore'
 import { useSettingsStore } from '@/stores/settings'
 import { useTaskCenterStore } from '@/stores/taskCenterStore'
+import { readingOrderIndices } from '@/utils/bubbleFactory'
 import { computed, ref } from 'vue'
 
 interface Props {
@@ -98,12 +99,16 @@ const useTextboxPrompt = computed(() => settingsStore.settings.useTextboxPrompt)
 const detectedTexts = computed<DetectedTextItem[]>(() => {
   if (!currentImage.value || currentImage.value.isImageTranslation) return []
 
-  return (currentImage.value.bubbleStates ?? []).map(state => ({
-    original: state.originalText,
-    translated: useTextboxPrompt.value
-      ? state.textboxText || state.translatedText
-      : state.translatedText,
-  }))
+  const states = currentImage.value.bubbleStates ?? []
+  return readingOrderIndices(states, currentImage.value.readingOrder).map(index => {
+    const state = states[index]!
+    return {
+      original: state.originalText,
+      translated: useTextboxPrompt.value
+        ? state.textboxText || state.translatedText
+        : state.translatedText,
+    }
+  })
 })
 
 function toggleImageView(): void {
