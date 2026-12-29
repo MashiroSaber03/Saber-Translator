@@ -6361,6 +6361,169 @@ def test_authored_storyboards_fill_missing_pages_without_replacing_or_regenerati
     assert [p["payload"] for p in after] == [p["payload"] for p in before]
 
 
+def _artwork_import_case(platform):
+    engine, root = platform["engine"], platform["data_root"]
+    book = str(platform["book"]["id"])
+    InsightAnalysisCommandService(engine).create_analysis_job(
+        command={"bookId": book, "scope": "full"}, idempotency_key="import-analysis",
+    )
+    assert _run_job(platform, FakeInsightAlgorithms()) == "completed"
+    repo = ContinuationRepository(engine)
+    project = repo.sync_latest(book_id=book, idempotency_key="sync")
+    pid = project["projectId"]
+    script = repo.update_script(project_id=pid, base_revision=0, content="开场", idempotency_key="script")
+    line = {"speaker": "", "text": "开场", "direction": "horizontal", "box": [50, 100, 200, 300]}
+    repo.create_storyboards(project_id=pid, base_revision=project["revision"], script_revision=script["revision"],
+                            idempotency_key="boards", pages=[{
+                                "ordinal": 1, "characters": [], "readingOrder": "ltr", "storyText": "门开了",
+                                "continuityText": "", "panels": [{"action": "开门", "dialogue": [line]}],
+                            }])
+    page = repo.bootstrap(book_id=book)["project"]["pages"][0]
+    page_id = page["continuationPageId"]
+    app = Flask("import-artwork")
+    app.register_blueprint(create_insight_blueprint(engine=engine, data_root=root, profile=LOCAL_PROFILE))
+    client = app.test_client()
+    url = f"/api/v2/insight/continuation/pages/{page_id}/image-versions"
+
+    def upload(key, color="white", size=(100, 150), **body):
+        data = BytesIO()
+        Image.new("RGB", size, color).save(data, "PNG")
+        data.seek(0)
+        return client.post(url, headers={"Idempotency-Key": key},
+                           data={"file": (data, "page.png"), "baseRevision": page["revision"], **body})
+
+    return repo, page, upload
+
+
+def _draw_service_page(platform, book):
+    engine = platform["engine"]
+    queue = JobQueueRepository(engine)
+    worker = ContinuationWorkerService(data_root=platform["data_root"], engine=engine, jobs=queue,
+                                       algorithms=FakeContinuationAlgorithms())
+    ContinuationCommandService(engine).create_images_job(book_id=book, ordinals=[1], idempotency_key="redraw")
+    fence = queue.claim_next(worker_epoch_id=platform["epoch_id"])
+    while (step := queue.next_step(fence)) is not None:
+        worker.handle(fence, step)
+    assert queue.finish_if_complete(fence) == "completed"
+
+
+def test_continuation_import_page_and_local_edit_without_models(insight_platform, monkeypatch):
+    engine, root = insight_platform["engine"], insight_platform["data_root"]
+    book = str(insight_platform["book"]["id"])
+    repo, page, upload = _artwork_import_case(insight_platform)
+    page_id = page["continuationPageId"]
+    monkeypatch.setattr(SettingsResolver, "resolve_insight", lambda *a, **k: pytest.fail("unexpected model lookup"))
+    first = upload("first")
+    assert first.status_code == 200, first.get_json()
+    assert first.get_json()["version"] == 1
+    assert upload("first").get_json() == first.get_json()
+    assert upload("first", "blue").status_code == 409
+    assert upload("wrong-shape", size=(150, 100)).status_code == 422
+    assert upload("partial", version=1).status_code == 422
+    assert upload("bad-box", version=1, box="[0,0,1001,4]").status_code == 422
+    box = "[200,200,800,800]"
+    assert upload("obsolete", version=2, box=box).status_code == 409
+    patch = upload("patch", "blue", (200, 300), version=1, box=box).get_json()
+    assert patch["version"] == 2
+    storage = AssetStorageService(root, engine)
+    with Image.open(storage.resolve_relative_path(storage.get_record(patch["assetId"]).relative_path)) as merged:
+        assert merged.size == (100, 150)
+        assert merged.getpixel((50, 75))[:3] == (0, 0, 255)
+        left, top, right, bottom = ImageChops.difference(merged.convert("RGB"), Image.new("RGB", merged.size, "white")).getbbox()
+        assert left >= 20 and top >= 30 and right <= 80 and bottom <= 120
+    versions = repo.bootstrap(book_id=book)["project"]["pages"][0]["imageVersions"]
+    assert [(v["version"], v["active"], v["editableDialogue"]) for v in versions] == [(2, False, True), (1, True, True)]
+    with engine.connect() as connection:
+        for layout, generation in connection.execute(select(
+            continuation_image_versions.c.dialogue_layout_json, continuation_image_versions.c.generation_json,
+        ).where(continuation_image_versions.c.continuation_page_id == page_id)):
+            assert json.loads(layout)[0]["text"] == "开场"
+            assert json.loads(generation) == {"readingOrder": "ltr", "dialogueText": "开场"}
+    repo.switch_image_version(continuation_page_id=page_id, version=2, base_revision=page["revision"],
+                              idempotency_key="adopt")
+    assert upload("old", "red").status_code == 409
+    assert upload("first").get_json() == first.get_json()
+    assert repo.bootstrap(book_id=book)["project"]["pages"][0]["imageVersions"][0]["active"]
+    resized = upload("resized", "black", (200, 300), baseRevision=page["revision"] + 1).get_json()
+    record = storage.get_record(resized["assetId"])
+    assert (record.width, record.height) == (100, 150)
+
+
+def test_continuation_switch_during_import_does_not_attach_a_stale_patch(insight_platform, monkeypatch):
+    repo, page, upload = _artwork_import_case(insight_platform)
+    assert upload("first").status_code == upload("candidate", "black").status_code == 200
+    publish = ImageImportService.publish_standalone_image
+
+    def switch_while_saving(self, stream):
+        assets = publish(self, stream)
+        repo.switch_image_version(continuation_page_id=page["continuationPageId"], version=2,
+                                  base_revision=page["revision"], idempotency_key="other-window")
+        return assets
+
+    monkeypatch.setattr(ImageImportService, "publish_standalone_image", switch_while_saving)
+    assert upload("stale", "blue", version=1, box="[0,0,500,500]").status_code == 409
+    book = str(insight_platform["book"]["id"])
+    versions = repo.bootstrap(book_id=book)["project"]["pages"][0]["imageVersions"]
+    assert [(v["version"], v["active"]) for v in versions] == [(2, True), (1, False)]
+
+
+def test_continuation_service_keeps_a_different_composition_as_a_candidate(storyboard_platform):
+    book = str(storyboard_platform["book"]["id"])
+    repo, _, upload = _artwork_import_case(storyboard_platform)
+    assert upload("landscape", size=(120, 80)).status_code == 200
+    _draw_service_page(storyboard_platform, book)
+    candidate, original = repo.bootstrap(book_id=book)["project"]["pages"][0]["imageVersions"]
+    assert original["active"] and not candidate["active"]
+    storage = AssetStorageService(storyboard_platform["data_root"], storyboard_platform["engine"])
+    asset = storage.get_record(candidate["assetId"])
+    assert (asset.width, asset.height) == (48, 64)
+
+
+def test_continuation_swaps_drawing_channels_on_the_same_lettered_page(storyboard_platform):
+    from src.backend_v2.insight.continuation_delivery import open_typesetting_chapter
+
+    platform = storyboard_platform
+    engine, root = platform["engine"], platform["data_root"]
+    book = str(platform["book"]["id"])
+    repo, page, upload = _artwork_import_case(platform)
+    assert upload("original", size=(96, 128)).status_code == 200
+    delivery = open_typesetting_chapter(engine, root, book, page_ordinal=1)
+    editor = ContentRepository(engine)
+    before = editor.get_page_document(delivery["pageId"])
+    saved, _ = editor.mutate_page_document(
+        page_id=delivery["pageId"], base_revision=before["documentRevision"],
+        mutations=[{
+            "op": "patch", "bubbleId": before["bubbles"][0]["bubbleId"], "clientMutationId": "dialogue",
+            "fields": {"translatedText": "开门。", "coords": [12, 12, 72, 50], "fontSize": 14},
+        }],
+        idempotency_key="user-lettering",
+    )
+
+    # The service draws the same aspect ratio at half resolution.
+    _draw_service_page(platform, book)
+    page_id = page["continuationPageId"]
+    repo.switch_image_version(continuation_page_id=page_id, version=2, base_revision=1, idempotency_key="pick")
+    assert open_typesetting_chapter(engine, root, book)["pagesUpdated"] == 1
+    assert upload("touch-up", "green", (192, 256), baseRevision=2, version=2, box="[0,0,500,500]").status_code == 200
+    repo.switch_image_version(continuation_page_id=page_id, version=3, base_revision=2, idempotency_key="pick-patch")
+    assert open_typesetting_chapter(engine, root, book)["pagesUpdated"] == 1
+    after = editor.get_page_document(delivery["pageId"])
+    assert after["bubbles"] == [
+        {**bubble, "updatedRevision": after["documentRevision"]} for bubble in saved["document"]["bubbles"]
+    ]
+    latest, previous, _ = repo.bootstrap(book_id=book)["project"]["pages"][0]["imageVersions"]
+    assert latest["referenceAssetIds"] == previous["referenceAssetIds"]
+    assert latest["guideUrl"] == previous["guideUrl"]
+
+
+def test_continuation_manual_patch_inherits_drawing_without_spending_an_automatic_retry():
+    from src.backend_v2.insight.continuation import _redraw_generation
+
+    drawing = {"readingOrder": "ltr", "dialogueText": "开场", "referenceAssetIds": ["reference"]}
+    repair = dict(drawing, repairOf=1, repairFrom=2, autoRepairRevision=3, repairRegion={"box": [5, 5, 10, 10]})
+    assert _redraw_generation(repair) == drawing
+
+
 def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard_platform, monkeypatch):
     from src.backend_v2.insight.continuation_delivery import (
         continuation_export_images,

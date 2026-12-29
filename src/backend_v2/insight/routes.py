@@ -32,6 +32,7 @@ from src.backend_v2.insight.continuation import (
     ContinuationCommandService,
     ContinuationRepository,
 )
+from src.backend_v2.insight.continuation_artwork import artwork_box
 from src.backend_v2.insight.continuation_delivery import open_typesetting_chapter
 from src.backend_v2.insight.derived import (
     InsightDerivedCommandService,
@@ -1099,6 +1100,20 @@ def create_insight_blueprint(
                 payload=payload,
             )
         )
+
+    @blueprint.post("/continuation/pages/<page_id>/image-versions")
+    def import_continuation_image(page_id: str) -> Response:
+        key = _require_idempotency_key()
+        _validate_multipart_fields(allowed_form_keys={"baseRevision", "box", "version"}, allowed_file_keys={"file"})
+        upload = request.files.get("file")
+        if upload is None:
+            raise ValueError("file is required")
+        return jsonify(continuation.import_page_image(
+            page_id=page_id, base_revision=_multipart_revision(), idempotency_key=key,
+            box=artwork_box(json.loads(request.form["box"])) if "box" in request.form else None,
+            version=_integer_value(request.form["version"], "version", minimum=1) if "version" in request.form else None,
+            importer=image_import, upload=upload.stream, content_checksum=_stream_sha256(upload.stream),
+        ))
 
     @blueprint.post(
         "/continuation/pages/<page_id>/image-versions/<int:version>/activate"

@@ -11,7 +11,7 @@ import json
 from pathlib import Path
 import re
 import tempfile
-from typing import Any, Protocol
+from typing import Any, BinaryIO, Protocol
 import uuid
 import zipfile
 
@@ -21,9 +21,10 @@ from sqlalchemy import Engine, delete, func, insert, literal, select, update
 from sqlalchemy.engine import Connection
 
 from src.backend_v2.auth.ownership import effective_owner_id
+from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.serialization import canonical_json as _json
 from src.backend_v2.insight.continuation_artwork import (
-    artwork_box, enclosing_panel_box, lettering_lines, omit_panel_from_reference, paste_redraw, redraw_input,
+    artwork_box, enclosing_panel_box, fit_page_image, lettering_lines, omit_panel_from_reference, paste_redraw, redraw_input,
 )
 from src.backend_v2.insight.continuation_composition import DEFAULT_GUIDE_SIZE, composition_panels
 from src.shared.continuation_guide import figure_labels, guide_png
@@ -769,6 +770,58 @@ class ContinuationRepository:
                 now=now,
             )
             return response
+
+    def import_page_image(
+        self, *, page_id: str, base_revision: int, upload: BinaryIO, importer: ImageImportService,
+        content_checksum: str, idempotency_key: str, box: list[int] | None, version: int | None,
+    ) -> dict[str, Any]:
+        if (box is None) != (version is None):
+            raise ValueError("局部导入需要同时提供 box 和采用稿 version")
+        command = dict(scope=f"POST:importContinuationPageImage:{page_id}", key=idempotency_key)
+        payload = {"baseRevision": base_revision, "contentChecksum": content_checksum, "box": box, "version": version}
+
+        def current(connection):
+            page = _page_with_artwork(connection, page_id)
+            if page is None or page["revision"] != base_revision:
+                self._raise_page_cas(connection, page_id)
+            return page, self._require_project(connection, page["project_id"])
+
+        # Decode and publish outside the write transaction. Recheck the drawing before attaching it.
+        with self.engine.connect() as connection:
+            _, replay = _idempotency_replay(connection, **command, payload=payload, now=utcnow())
+            if replay is not None:
+                return replay
+            page, project = current(connection)
+            board = _validated_page_payload(_mapping(_load(page["payload_json"])))
+            if board.get("staleReason") or board["status"] != "ready":
+                raise InsightConflict("请先确认本页分镜再导入画稿")
+            if version is not None and page["version"] != version:
+                raise InsightConflict("当前采用的画面已更新，请重新框选")
+            if box is not None:
+                layout = page["dialogue_layout_json"]
+                generation = _redraw_generation(_generation(page))
+            else:
+                editable = _mapping(_load(project["payload_json"])).get("editableDialogue", False)
+                layout = _json(board["lettering"]) if editable and "lettering" in board else None
+                generation = {"readingOrder": board.get("readingOrder", "rtl"), "dialogueText": board["dialogueText"]}
+        path = page["relative_path"]
+        previous = importer.storage.resolve_relative_path(path) if path else None
+        fitted = fit_page_image(upload, previous, box)
+        if fitted is None:
+            raise ValueError("请提供与采用稿同宽高比的完整页面")
+        asset, thumbnail = importer.publish_standalone_image(fitted)
+        with immediate_transaction(self.engine) as connection:
+            now = utcnow()
+            request_hash, replay = _idempotency_replay(connection, **command, payload=payload, now=now)
+            if replay is not None:
+                return replay
+            saved, latest = current(connection)
+            if saved["version"] != page["version"] or latest["revision"] != project["revision"]:
+                raise InsightConflict("续写工程已更新，请核对后再导入")
+            result = _insert_image_version(connection, page_id, asset.id, thumbnail.id, layout, generation)
+            _record_idempotency(connection, **command, request_hash=request_hash, response=result, http_status=200,
+                                resource_type="continuation_page", resource_id=page_id, now=now)
+            return result
 
     def switch_image_version(
         self,
@@ -3513,12 +3566,8 @@ class ContinuationWorkerService:
             if not isinstance(page_id, str) or not page_id:
                 raise JobConflict("continuation target pageId is invalid")
             with self.engine.connect() as connection:
-                current_revision = connection.execute(
-                    select(continuation_pages.c.revision).where(
-                        continuation_pages.c.id == page_id
-                    )
-                ).scalar_one_or_none()
-            image_skipped = current_revision != target_revision
+                current = _page_with_artwork(connection, page_id)
+            image_skipped = current is None or current["revision"] != target_revision
             checkpoint = {}
             generation = None
             expected_size = None
@@ -3598,9 +3647,7 @@ class ContinuationWorkerService:
                             prompt += "第 2 张是同一整页，用来核对其他格中的动作和道具，只输出第 1 张裁片。"
                             reference_paths = [source]
                         prompt += "\n" + redraw["instruction"]
-                    if previous := target.get("sourceGeneration"):
-                        generation = {key: value for key, value in previous.items()
-                                      if key not in {"repairOf", "repairFrom", "autoRepairRevision", "repairRegion"}}
+                    generation = _redraw_generation(target.get("sourceGeneration"))
                 else:
                     if target.get("drawGuide"):
                         width, height = map(int, target["imageSize"].split("x"))
@@ -3678,6 +3725,11 @@ class ContinuationWorkerService:
                             config=self._with_credentials(config, section_names=("imageEdit" if reference_paths else "imageGen",)),
                             size=target.get("imageSize"),
                         )
+                        if current["relative_path"] and not auto_repair:
+                            prior = self.storage.resolve_relative_path(current["relative_path"])
+                            # Keep a different composition as a candidate without stretching or discarding it.
+                            if fitted := fit_page_image(BytesIO(image_bytes), prior):
+                                image_bytes = fitted.read()
                     asset, thumbnail_asset = self._publish_generated_image(image_bytes, expected_size=expected_size)
                 except _QUALITY_MODEL_ERRORS + (UnidentifiedImageError,) as exc:
                     if not auto_repair:
@@ -3728,51 +3780,12 @@ class ContinuationWorkerService:
                     raise JobConflict(
                         "continuation image result is missing before publication"
                     )
-                version = int(
-                    connection.execute(
-                        select(
-                            func.coalesce(
-                                func.max(
-                                    continuation_image_versions.c.version
-                                ),
-                                0,
-                            )
-                            + 1
-                        ).where(
-                            continuation_image_versions.c.continuation_page_id
-                            == page_id
-                        )
-                    ).scalar_one()
-                )
-                already_adopted = connection.execute(
-                    select(continuation_image_versions.c.id).where(
-                        continuation_image_versions.c.continuation_page_id
-                        == page_id,
-                        continuation_image_versions.c.is_active.is_(True),
-                    )
-                ).scalar_one_or_none()
-                connection.execute(
-                    insert(continuation_image_versions).values(
-                        id=str(uuid.uuid4()),
-                        continuation_page_id=page_id,
-                        asset_id=asset.id,
-                        thumbnail_asset_id=thumbnail_asset.id,
-                        version=version,
-                        is_active=already_adopted is None,
-                        dialogue_layout_json=_json(target["lettering"]) if "lettering" in target else None,
-                        generation_json=_json(generation) if generation is not None else None,
-                        created_at=utcnow(),
-                        updated_at=utcnow(),
-                    )
-                )
-                checkpoint.update(
-                    {
-                        "continuationPageId": page_id,
-                        "version": version,
-                        "assetId": asset.id,
-                        "thumbnailAssetId": thumbnail_asset.id,
-                    }
-                )
+                checkpoint.update(_insert_image_version(
+                    connection, page_id, asset.id, thumbnail_asset.id,
+                    _json(target["lettering"]) if "lettering" in target else None,
+                    generation,
+                ))
+                checkpoint["thumbnailAssetId"] = thumbnail_asset.id
                 return True
         elif kind in {"continuation_review_image", "continuation_verify_image"}:
             target = _continuation_job_target(config, step)
@@ -4572,6 +4585,37 @@ def _image_targets(connection, project_id, config, selected=None, *, lettering_b
     if not targets:
         raise InsightConflict("continuation has no pages to illustrate")
     return targets
+
+
+def _page_with_artwork(connection: Connection, page_id: str) -> Mapping[str, Any] | None:
+    pages, versions = continuation_pages, continuation_image_versions
+    return connection.execute(select(
+        pages.c.project_id, pages.c.revision, pages.c.payload_json, versions.c.version,
+        versions.c.dialogue_layout_json, versions.c.generation_json, assets.c.relative_path,
+    ).select_from(pages.outerjoin(
+        versions, (versions.c.continuation_page_id == pages.c.id) & versions.c.is_active.is_(True),
+    ).outerjoin(assets, assets.c.id == versions.c.asset_id)).where(pages.c.id == page_id)).mappings().one_or_none()
+
+
+def _redraw_generation(previous):
+    """Retain the source drawing recipe without claiming another automatic repair."""
+    if previous:
+        return {key: value for key, value in previous.items()
+                if key not in {"repairOf", "repairFrom", "autoRepairRevision", "repairRegion"}}
+
+
+def _insert_image_version(connection, page_id, asset_id, thumbnail_id, layout_json, generation):
+    versions = continuation_image_versions
+    last, adopted = connection.execute(select(func.max(versions.c.version), func.max(versions.c.is_active))
+        .where(versions.c.continuation_page_id == page_id)).one()
+    version = (last or 0) + 1
+    now = utcnow()
+    connection.execute(insert(versions).values(
+        id=str(uuid.uuid4()), continuation_page_id=page_id, version=version, is_active=not adopted,
+        asset_id=asset_id, thumbnail_asset_id=thumbnail_id, dialogue_layout_json=layout_json,
+        generation_json=_json(generation) if generation is not None else None, created_at=now, updated_at=now,
+    ))
+    return {"continuationPageId": page_id, "version": version, "assetId": asset_id}
 
 
 def _activate_image_version(connection: Connection, page_id: str, version_id: str, now: datetime) -> None:

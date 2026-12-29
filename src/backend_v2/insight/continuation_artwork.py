@@ -7,7 +7,7 @@ from collections import Counter
 from collections.abc import Mapping, Sequence
 from io import BytesIO
 from pathlib import Path
-from typing import Any
+from typing import Any, BinaryIO
 
 from PIL import Image, ImageOps
 
@@ -224,22 +224,54 @@ def omit_panel_from_reference(source: Path, box: Sequence[int], reference: Path)
         return bounds
 
 
+def fit_page_image(upload: BinaryIO, previous: Path | None, box: Sequence[int] | None = None) -> BinaryIO | None:
+    """Fit a complete page to the existing canvas, returning None for a different aspect ratio."""
+    try:
+        with Image.open(upload, formats=("PNG", "WEBP", "JPEG")) as raw:
+            if getattr(raw, "is_animated", False):
+                raise ValueError("画稿需要静态图片")
+            image = ImageOps.exif_transpose(raw) if raw.getexif().get(274, 1) != 1 else raw
+            if previous:
+                with Image.open(previous) as source:
+                    width, height = source.size
+                    # Allow one pixel of rounding, never stretch a different composition to fit.
+                    if abs(image.width * height - image.height * width) > max(width, height):
+                        return None
+                    if box:
+                        return BytesIO(_paste_patch(source, box, (0, 0, width, height), image))
+                if image.size != (width, height):
+                    image = image.resize((width, height), Image.Resampling.LANCZOS)
+            if image is raw:
+                upload.seek(0)
+                return upload
+            result = BytesIO()
+            image.convert("RGBA").save(result, "PNG")
+            result.seek(0)
+            return result
+    except OSError as exc:
+        raise ValueError("请上传有效的 PNG、JPEG 或 WebP 画稿") from exc
+
+
 def paste_redraw(source: Path, box: Sequence[int], context: tuple[int, int, int, int], edited: bytes) -> bytes:
+    with Image.open(source) as raw, Image.open(BytesIO(edited)) as redraw:
+        return _paste_patch(ImageOps.exif_transpose(raw), box, context, ImageOps.exif_transpose(redraw))
+
+
+def _paste_patch(base, box, context, redraw) -> bytes:
     import numpy as np
 
-    with Image.open(source) as raw, Image.open(BytesIO(edited)) as redraw:
-        base = ImageOps.exif_transpose(raw).convert("RGBA")
-        size = (context[2] - context[0], context[3] - context[1])
-        rendered = ImageOps.exif_transpose(redraw).convert("RGBA").resize(size, Image.Resampling.LANCZOS)
-        left, top, right, bottom = pixel_box(box, base.size)
-        patch = rendered.crop((left - context[0], top - context[1], right - context[0], bottom - context[1]))
-        feather = min(12, min(patch.size) // 20)
-        mask = None
-        if feather:
-            x, y = (np.minimum(np.arange(length), np.arange(length)[::-1]) for length in patch.size)
-            distance = np.minimum.outer(y, x)
-            mask = Image.fromarray(np.minimum(distance * 255 // feather, 255).astype(np.uint8))
-        base.paste(patch, (left, top), mask)
-        with BytesIO() as result:
-            base.save(result, "PNG")
-            return result.getvalue()
+    base = base.convert("RGBA")
+    size = (context[2] - context[0], context[3] - context[1])
+    rendered = redraw.convert("RGBA").resize(size, Image.Resampling.LANCZOS)
+    left, top, right, bottom = pixel_box(box, base.size)
+    patch = rendered.crop((left - context[0], top - context[1], right - context[0], bottom - context[1]))
+    feather = min(12, min(patch.size) // 20)
+    mask = None
+    if feather:
+        x, y = (np.minimum(np.arange(length), np.arange(length)[::-1]) for length in patch.size)
+        distance = np.minimum.outer(y, x)
+        mask = Image.fromarray(np.minimum(distance * 255 // feather, 255).astype(np.uint8))
+    base.paste(patch, (left, top), mask)
+    with BytesIO() as result:
+        base.save(result, "PNG")
+        return result.getvalue()

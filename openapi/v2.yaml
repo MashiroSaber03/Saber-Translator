@@ -4335,6 +4335,36 @@ paths:
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
         "422": {$ref: "#/components/responses/ValidationError"}
+  /insight/continuation/pages/{page_id}/image-versions:
+    post:
+      tags: [insight]
+      operationId: importContinuationPageImage
+      description: Import a finished page. The first draft is adopted automatically. Later drafts are candidates.
+      parameters:
+        - $ref: "#/components/parameters/PageId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema:
+              type: object
+              additionalProperties: false
+              required: [baseRevision, file]
+              properties:
+                baseRevision: {type: integer, minimum: 1, description: Page revision when drawing started.}
+                file: {type: string, format: binary, description: Complete PNG/JPEG/WebP page even for local edits.}
+                version: {type: integer, minimum: 1, description: Adopted version for a local edit. Only supplied with box.}
+                box: {type: string, description: 'Local edit only. JSON [left,top,right,bottom] in 0–1000 coordinates. Requires version.'}
+      responses:
+        "200":
+          description: Newly recorded page image version.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContinuationImageActivation"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /insight/continuation/pages/{page_id}/image-versions/{version}/activate:
     post:
       tags: [insight]

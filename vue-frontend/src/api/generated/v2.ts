@@ -3000,6 +3000,23 @@ export interface paths {
         patch: operations["updateContinuationPage"];
         trace?: never;
     };
+    "/insight/continuation/pages/{page_id}/image-versions": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** @description Import a finished page. The first draft is adopted automatically. Later drafts are candidates. */
+        post: operations["importContinuationPageImage"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/insight/continuation/pages/{page_id}/image-versions/{version}/activate": {
         parameters: {
             query?: never;
@@ -13617,6 +13634,50 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["ContinuationPage"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    importContinuationPageImage: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                page_id: components["parameters"]["PageId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "multipart/form-data": {
+                    /** @description Page revision when drawing started. */
+                    baseRevision: number;
+                    /**
+                     * Format: binary
+                     * @description Complete PNG/JPEG/WebP page even for local edits.
+                     */
+                    file: string;
+                    /** @description Adopted version for a local edit. Only supplied with box. */
+                    version?: number;
+                    /** @description Local edit only. JSON [left,top,right,bottom] in 0–1000 coordinates. Requires version. */
+                    box?: string;
+                };
+            };
+        };
+        responses: {
+            /** @description Newly recorded page image version. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ContinuationImageActivation"];
                 };
             };
             404: components["responses"]["NotFound"];
