@@ -305,7 +305,8 @@ def test_json_argument_errors_are_machine_readable(capsys):
     assert output["error"]["code"] == "invalid_arguments"
 
 
-def test_call_accepts_utf8_parameter_files_without_shell_json_quoting(contract, monkeypatch, tmp_path, capsys):
+@pytest.mark.parametrize("prefix", ["", "@"])
+def test_call_accepts_utf8_parameter_files_without_shell_json_quoting(contract, monkeypatch, tmp_path, capsys, prefix):
     def handle(request):
         assert request.url.path.endswith("/chapters/c/pages") and request.url.params["all"] == "1"
         return httpx.Response(200, json={"items": []})
@@ -313,7 +314,7 @@ def test_call_accepts_utf8_parameter_files_without_shell_json_quoting(contract, 
     _mock_cli(monkeypatch, contract, handle)
     path = tmp_path / "章节 1.json"
     path.write_text('{"chapter_id":"c","all":1}', encoding="utf-8-sig")
-    args = ["--json", "ops", "call", "listChapterPages", "--params", f"@{path}"]
+    args = ["--json", "ops", "call", "listChapterPages", "--params", f"{prefix}{path}"]
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["data"]["items"] == []
     path.write_text('[]', encoding="utf-8")
@@ -354,6 +355,57 @@ def _mock_cli(monkeypatch, contract, handle):
     monkeypatch.setattr("saber_cli.cli.SaberClient", lambda origin, **kwargs: SaberClient(
         origin, transport=httpx.MockTransport(serve), load_session=False,
     ))
+
+
+def test_continuation_originals_and_reading_need_no_analysis_or_settings(monkeypatch, contract, tmp_path, capsys):
+    from io import BytesIO
+    from PIL import Image
+
+    pages = [{"pageId": f"p{i}", "pageNumber": i, "assetId": f"photo{i}"} for i in (1, 2, 3)]
+    notes = {"sections": [{"endPage": 2, "text": "首格和最后一格照应。"}]}
+
+    def handle(request):
+        path = request.url.path
+        if path.endswith("/books/b/pages"):
+            i = int(request.url.params["cursor"])
+            assert i < 2
+            return httpx.Response(200, json={"items": [
+                {"displayPageNumber": i + 1, "pageId": f"p{i + 1}", "sourceAssetId": f"photo{i + 1}"},
+            ], "nextCursor": i + 1})
+        if path.endswith("/assets/photo2"):
+            # Alternating black and white dots should blend on downsampling, not turn solid black.
+            dots = BytesIO()
+            Image.frombytes("1", (32, 32), b"\xaa" * 128).save(dots, "PNG")
+            return httpx.Response(200, content=dots.getvalue(), headers={"Content-Type": "image/png"})
+        if path.endswith("/projects/pr/source"):
+            return httpx.Response(200, json={
+                "content": "原作", "bookId": "b", "reading": notes["sections"], "pages": pages[:2],
+                "projectId": "pr", "revision": 4, "tokenCount": 5,
+            })
+        assert request.method == "PUT" and path.endswith("/books/b/continuation/reading")
+        data = json.loads(request.content)
+        expected = ({"projectId": "pr", "baseRevision": 4} if "projectId" in data else
+                    {"characters": {"旅人": "第 2 页，持伞。"}})
+        assert data == dict(notes, pages=pages[:2], **expected)
+        return httpx.Response(200, json={"projectId": "pr", "revision": 5 if "projectId" in data else 1,
+                                         "characters": [{"name": "旅人", "characterId": "traveller"}],
+                                         "sourceKind": "reading", "config": {"pageCount": 10}})
+
+    _mock_cli(monkeypatch, contract, handle)
+    cli = ["--json", "continuation"]
+    raw, reread = tmp_path / "raw", tmp_path / "reread"
+    assert main([*cli, "originals", "b", "--through", "2", "--pages", "2", "--max-side", "8", "--output", str(raw)]) == 0
+    assert (raw / "0002.png").is_file() and not (raw / "book.md").exists()
+    with Image.open(raw / "0002.png") as preview:
+        assert 110 < preview.getpixel((4, 4))[0] < 145
+    capsys.readouterr()
+    initial = {**notes, "characters": {"旅人": "第 2 页，持伞。"}}
+    assert main([*cli, "save-reading", "b", "--source", str(raw), "--input", json.dumps(initial)]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["characters"] == {"旅人": "traveller"}
+    assert main([*cli, "source", "pr", "--output", str(reread)]) == 0
+    capsys.readouterr()
+    assert main([*cli, "save-reading", "b", "--source", str(reread), "--input", str(reread / "reading.json")]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["revision"] == 5
 
 
 @pytest.mark.parametrize("limit,expected_size", [(None, (17, 5)), (10, (10, 3))])
@@ -438,9 +490,125 @@ def test_continuation_strip_preview_keeps_readable_sections_and_original_offsets
             assert view.getpixel((0, view.height - 1)) == ((255, 255, 255) if bottom > 3750 else (0, 0, 0))
 
 
-def test_continuation_status_detects_old_server_before_drawing(monkeypatch, contract, capsys):
+def test_book_title_search_uses_the_library_filter(monkeypatch, contract, capsys):
+    def handle(request):
+        assert request.method == "GET"
+        assert request.url.path.endswith("/books") and request.url.params["search"] == "同名 · 续写"
+        return httpx.Response(200, json={"items": []})
+
+    _mock_cli(monkeypatch, contract, handle)
+    assert main(["--json", "books", "list", "--search", "同名 · 续写"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"] == {"items": []}
+
+
+def test_local_settings_for_new_pages_do_not_need_online_models(monkeypatch, contract, capsys):
+    def handle(request):
+        assert request.method == "GET" and request.url.path.endswith("/settings")
+        assert set(request.url.params["domains"].split(",")) == {"translation", "text_style_defaults"}
+        return httpx.Response(200, json={"settings": [
+            {"domain": "translation", "payload": {"ocrEngine": "manga_ocr", "removeTextWithOcr": True,
+                                                   "translatePrompt": "private"}},
+            {"domain": "text_style_defaults", "payload": {"inpaintMethod": "lama_manga", "fontFamily": "demo"}},
+        ]})
+
+    _mock_cli(monkeypatch, contract, handle)
+    assert main(["--json", "models", "bindings", "local"]) == 0
+    result = json.loads(capsys.readouterr().out)["data"]["local"]
+    assert result == {"ocrEngine": "manga_ocr", "removeTextWithOcr": True,
+                      "newPageStyle": {"inpaintMethod": "lama_manga", "fontFamily": "demo"}}
+
+
+def test_model_bindings_follow_chapter_selection_without_exposing_other_cards(monkeypatch, contract, capsys):
+    memory = {"translation": {"provider": "local-card"}, "hqTranslation": {"batchSize": 4},
+              "hybridOcr": {"enabled": False}, "removeTextWithOcr": False}
+    settings = {
+        "settings": [
+            {"domain": "translation", "payload": {
+                "hybridOcr": {"enabled": True, "secondaryEngine": "48px_ocr"}, "removeTextWithOcr": True,
+                "translation": {"onlineModelId": "global-card"},
+                "hqTranslation": {"onlineModelId": "global-card"},
+            }},
+            {"domain": "text_style_defaults", "payload": {"inpaintMethod": "litelama"}},
+            {"domain": "online_models", "payload": {"models": [
+                {"id": "global-card", "modelName": "same", "operation": "vision",
+                 "connection": {"id": "a", "provider": "one"}},
+                {"id": "local-card", "modelName": "same", "operation": "text",
+                 "connection": {"id": "b", "provider": "two", "baseUrl": "private"}},
+                {"id": "unused", "modelName": "private", "operation": "embedding",
+                 "connection": {"id": "c", "provider": "three"}},
+            ]}},
+        ],
+        "credentials": [{"domain": "online_model_connection", "provider": "a", "hasKey": True}],
+    }
+
+    def handle(request):
+        assert request.method == "GET" and request.url.path.endswith("/translation/bootstrap")
+        assert dict(request.url.params) == {"bookId": "b", "chapterId": "c", "pageLimit": "1"}
+        return httpx.Response(200, json={"settings": settings, "chapter": {"settingsMemory": memory}})
+
+    _mock_cli(monkeypatch, contract, handle)
+    args = ["--json", "models", "bindings", "local", "translation", "hqTranslation", "--chapter", "b", "c"]
+    assert main(args) == 0
+    raw = capsys.readouterr().out
+    assert "private" not in raw
+    selected = json.loads(raw)["data"]
+    assert selected["local"]["hybridOcr"] == {"enabled": False, "secondaryEngine": "48px_ocr"}
+    assert not selected["local"]["removeTextWithOcr"]
+    assert "newPageStyle" not in selected["local"]
+    assert selected["translation"] == {"scope": "chapter", "provider": "two", "operation": "text",
+                                       "onlineModelId": "local-card", "model": "same", "hasKey": False}
+    assert selected["hqTranslation"]["scope"] == "global" and selected["hqTranslation"]["hasKey"]
+    memory["translation"] = {"provider": "online"}
+    assert main(args) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["translation"]["onlineModelId"] is None
+
+
+def test_empty_catalog_and_local_provider_are_not_reported_as_bound_cards(monkeypatch, contract, capsys):
+    def handle(request):
+        assert request.method == "GET" and request.url.path.endswith("/settings")
+        assert set(request.url.params["domains"].split(",")) == {"translation", "online_models", "insight"}
+        return httpx.Response(200, json={"bookSettings": [], "credentials": [], "settings": [
+            {"domain": "online_models", "payload": {"models": []}},
+            {"domain": "insight", "payload": {"imageEdit": {"provider": "gpt2api"}}},
+            {"domain": "translation", "payload": {
+                "translation": {"provider": "sakura"},
+                "proofreading": {"enabled": True, "rounds": [{"provider": "online", "prompt": "private"}]},
+            }},
+        ]})
+
+    _mock_cli(monkeypatch, contract, handle)
+    assert main(["--json", "models", "bindings", "translation", "proofreading", "imageEdit"]) == 0
+    selected = json.loads(capsys.readouterr().out)["data"]
+    assert selected["translation"] == {"scope": "global", "provider": "sakura", "onlineModelId": None}
+    assert selected["imageEdit"]["onlineModelId"] is None
+    assert selected["proofreading"]["rounds"] == [{"provider": "online", "onlineModelId": None}]
+
+
+def test_model_install_verification_and_progress_use_existing_installer(monkeypatch, contract, capsys):
+    def handle(request):
+        if request.method == "POST":
+            assert request.url.path.endswith("/system/models/install")
+            assert json.loads(request.content) == {"modelIds": ["manga_ocr"], "verify": True}
+            return httpx.Response(202, json={"status": "running"})
+        assert request.url.path.endswith("/system/models")
+        return httpx.Response(200, json={"task": {"status": "failed", "modelIds": ["manga_ocr"]},
+            "models": [{"id": "manga_ocr", "installed": False, "partialBytes": 12}, {"id": "other"}]})
+
+    _mock_cli(monkeypatch, contract, handle)
+    assert main(["--json", "models", "verify", "manga_ocr"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["status"] == "running"
+    assert main(["--json", "models", "list", "manga_ocr"]) == 0
+    state = json.loads(capsys.readouterr().out)["data"]
+    assert state["models"] == [{"id": "manga_ocr", "installed": False, "partialBytes": 12}]
+    assert state["task"]["status"] == "failed"
+
+
+@pytest.mark.parametrize("can_import", [False, True])
+def test_continuation_status_detects_old_server_before_reading_or_drawing(monkeypatch, contract, capsys, can_import):
     paths = dict(contract["paths"])
-    del paths["/insight/continuation/pages/{page_id}/image-versions"]
+    del paths["/insight/books/{book_id}/continuation/reading"]
+    if not can_import:
+        del paths["/insight/continuation/pages/{page_id}/image-versions"]
 
     def handle(request):
         assert request.method == "GET" and request.url.path.endswith("/books/book/continuation")
@@ -449,7 +617,8 @@ def test_continuation_status_detects_old_server_before_drawing(monkeypatch, cont
     _mock_cli(monkeypatch, {**contract, "paths": paths}, handle)
     assert main(["--json", "continuation", "status", "book"]) == 0
     state = json.loads(capsys.readouterr().out)["data"]
-    assert state["ready"] and not state["canImportArtwork"]
+    assert state["ready"] and not state["canSaveReading"]
+    assert state["canImportArtwork"] is can_import
 
 
 def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch, contract, tmp_path, capsys):
@@ -485,6 +654,11 @@ def test_continuation_status_uses_book_profile_and_keeps_secrets_out(monkeypatch
     assert json.loads(path.read_text("utf-8")) == {"bookSettings": [
         {"bookId": "book", "baseRevision": 3, "domain": "insight", "payload": profile}
     ]}
+    assert main(["--json", "models", "bindings", "imageEdit", "chat", "--book", "book"]) == 0
+    bindings = json.loads(capsys.readouterr().out)["data"]
+    assert set(bindings) == {"imageEdit", "chat"}
+    assert bindings["imageEdit"] == {"scope": "book", **settings["cards"][0]}
+    assert bindings["chat"]["scope"] == "book" and bindings["chat"]["onlineModelId"] is None
 
 
 def test_continuation_saves_utf8_script_with_its_own_revision(monkeypatch, contract, tmp_path, capsys):
@@ -711,17 +885,24 @@ def test_books_import_prepares_images_and_reports_created_ids(contract, tmp_path
     accept = True
     assert main(args) == 0
     assert json.loads(capsys.readouterr().out)["data"] == {"bookId": "b", "chapterId": "c", "jobIds": ["job"]}
+    # Single-page commissions must not pick up siblings in the same folder.
+    (tmp_path / "002.png").write_bytes(_png(12, 18, "blue").content)
+    args[3] = str(tmp_path / "001.png")
+    assert main(args) == 0
+    assert main(["--json", "chapters", "import", "c", args[3]]) == 0
 
 
 @pytest.mark.parametrize("scope", ["book", "chapter"])
 def test_direct_export_follows_its_own_task_and_protects_saved_result(contract, tmp_path, capsys, monkeypatch, scope):
     requests = []
+    exports = []
 
     def handle(request):
         path = request.url.path
         requests.append(path)
         if request.method == "POST":
             body = json.loads(request.content)
+            exports.append(body)
             assert body["imageFormat"] == "png" and body["preserveOriginalFilenames"] is True
             if scope == "book":
                 assert path.endswith("/books/export-jobs") and body["bookIds"] == ["source"]
@@ -1315,6 +1496,15 @@ def test_export_check_reads_until_crc_even_after_the_image_ends(tmp_path, capsys
     archive.write_bytes(archive.read_bytes().replace(b"trailer", b"changed"))
     assert main(["--json", "export", "check", str(archive)]) == 1
     assert json.loads(capsys.readouterr().out)["error"]["code"] == "invalid_export"
+
+
+def test_font_lookup_accepts_page_style_id_and_display_name(contract, monkeypatch, capsys):
+    font = {"id": "font-a", "displayName": "Sans 黑体", "isDefault": True}
+    other = {"id": "font-b", "displayName": "Serif 宋体", "isDefault": False}
+    _mock_cli(monkeypatch, contract, lambda _: httpx.Response(200, json={"items": [font, other]}))
+    for query, expected in [("font-a", [font]), ("sANS", [font]), ("font", []), ("体", [font, other])]:
+        assert main(["--json", "fonts", "list", "--filter", query]) == 0
+        assert json.loads(capsys.readouterr().out)["data"]["items"] == expected
 
 
 def test_font_preview_writes_only_valid_candidates(contract, tmp_path, monkeypatch, capsys):

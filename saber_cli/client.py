@@ -170,6 +170,10 @@ class Operation:
         return {"operationId": self.id, "method": self.method, "path": self.template,
                 "tags": self.contract.get("tags", [])}
 
+    @property
+    def query_names(self) -> set[str]:
+        return {item["name"] for item in self.parameters if item.get("in") == "query"}
+
     def target(self, arguments: dict) -> tuple[str, dict]:
         path = self.template
         names = re.findall(r"\{([^}]+)\}", path)
@@ -179,8 +183,7 @@ class Operation:
                 usage(f"{self.id} requires the path parameter {name}.")
             path = path.replace("{" + name + "}", quote(str(value), safe=""))
         query = {key: value for key, value in arguments.items() if key not in names}
-        allowed = {item["name"] for item in self.parameters if item.get("in") == "query"}
-        if unexpected := sorted(query.keys() - allowed):
+        if unexpected := sorted(query.keys() - self.query_names):
             usage(f"Unknown query parameters for {self.id}: {', '.join(unexpected)}.")
         return path, query
 

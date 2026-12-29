@@ -15,7 +15,7 @@ import time
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
 import zlib
 
-from saber_cli import continuation
+from saber_cli import continuation, models
 from saber_cli.client import CommandError, SaberClient, check_output_path, staged_output, staging_directory, usage
 from saber_cli.review import (
     REVIEW_PATCH_FIELDS, SHEET_HEIGHT, as_rgb, chapter_review, compare_preview, crop_image, download_checkpoint,
@@ -39,23 +39,22 @@ class Parser(argparse.ArgumentParser):
         usage(message)
 
 
-def _object(value: str, label: str) -> dict:
+def _input(source: str | None, label: str = "Input") -> dict | None:
+    if source is None:
+        return None
     try:
-        data = json.loads(value)
+        if source == "-":
+            source = sys.stdin.read()
+        elif not source.lstrip().startswith("{"):
+            source = Path(source).expanduser().read_text("utf-8-sig")
+        data = json.loads(source)
+    except UnicodeDecodeError:
+        usage(f"{label} must be UTF-8.")
     except json.JSONDecodeError as error:
         usage(f"{label} must be a JSON object ({error.msg}).")
     if not isinstance(data, dict):
         usage(f"{label} must be a JSON object.")
     return data
-
-
-def _input(source: str | None) -> dict | None:
-    if source is None:
-        return None
-    if source.lstrip().startswith("{"):
-        return _object(source, "Input")
-    content = sys.stdin.read() if source == "-" else Path(source).expanduser().read_text("utf-8-sig")
-    return _object(content, "Input")
 
 
 def _files(values: list[str]) -> dict[str, Path]:
@@ -88,12 +87,9 @@ def _list_operations(client: SaberClient, args: argparse.Namespace):
 
 
 def _call_operation(client: SaberClient, args: argparse.Namespace):
-    def option(value: str, label: str):
-        return _input(value[1:]) if value.startswith("@") else _object(value, label)
-
-    return client.call(args.operation, arguments=option(args.params, "--params"),
+    return client.call(args.operation, arguments=_input(args.params.removeprefix("@"), "--params"),
                        body=_input(args.input), files=_files(args.file),
-                       headers=option(args.headers, "--headers"),
+                       headers=_input(args.headers.removeprefix("@"), "--headers"),
                        key=args.idempotency_key, output=args.output, overwrite=args.overwrite)
 
 
@@ -108,12 +104,11 @@ def _login(client: SaberClient, args: argparse.Namespace):
 
 
 def _chapter_info(client, args):
-    data = client.call("getTranslationBootstrap", arguments={"bookId": args.book_id, "chapterId": args.chapter_id})
+    data = models.chapter_context(client, args.book_id, args.chapter_id)
     settings = {row["domain"]: row["payload"] for row in data["settings"]["settings"]}
     translation = settings["translation"]
-    defaults = {key: translation[key] for key in (
-        "targetLanguage", "ocrEngine", "paddleOcrVl", "hybridOcr", "aiLineBreaks", "textDetector", "preciseMask", "parallel",
-    )}
+    defaults = {key: translation[key] for key in (*models.PAGE_OPTIONS, "aiLineBreaks", "preciseMask", "parallel")
+                if key in translation}
     for key in ("translation", "hqTranslation"):
         defaults[key] = {name: translation[key].get(name) for name in (
             "onlineModelId", "provider", "modelName", "batchSize",
@@ -143,8 +138,9 @@ def _user_review(client, args):
 
 def _font_list(client, args):
     fonts = client.call("listEditorFonts")["items"]
+    query = args.filter.casefold()
     return {"items": [{key: font[key] for key in ("id", "displayName", "isDefault")}
-                      for font in fonts if args.filter.casefold() in font["displayName"].casefold()]}
+                      for font in fonts if query == font["id"].casefold() or query in font["displayName"].casefold()]}
 
 
 def _font_preview(client, args):
@@ -295,19 +291,23 @@ def _import_chapter(client: SaberClient, args: argparse.Namespace):
             raise
         return {**created, **accepted}
 
-    if source.is_file():
-        return submit(source)
-    if not source.is_dir():
-        usage("The import path must be a local image directory or supported archive.")
-    images = sorted(path for path in source.rglob("*")
-                    if path.suffix.lower() in IMAGE_SUFFIXES and path.is_file() and not path.is_symlink())
-    if not images:
-        usage("The directory contains no supported images.")
+    if source.is_dir():
+        base = source
+        images = sorted(path for path in source.rglob("*")
+                        if path.suffix.lower() in IMAGE_SUFFIXES and path.is_file() and not path.is_symlink())
+        if not images:
+            usage("The directory contains no supported images.")
+    elif source.is_file():
+        if source.suffix.lower() not in IMAGE_SUFFIXES:
+            return submit(source)
+        base, images = source.parent, [source]
+    else:
+        usage("Supply an image, an image directory, a PDF or a supported archive.")
     with staging_directory(Path(gettempdir())) as directory:
         archive = directory / f"{source.name or 'chapter'}.zip"
         with ZipFile(archive, "w", compression=ZIP_STORED) as package:
             for image in images:
-                package.write(image, image.relative_to(source).as_posix())
+                package.write(image, image.relative_to(base).as_posix())
         return submit(archive)
 
 
@@ -623,10 +623,23 @@ def _parser() -> Parser:
     auth.add_parser("logout").set_defaults(run=lambda client, _: client.logout())
     auth.add_parser("whoami").set_defaults(run=lambda client, _: client.request("GET", "/auth/me"))
 
-    models = group("models", "List and install local models.")
-    named(models, "list", "getLocalModels")
-    named(models, "cancel", "cancelLocalModelInstall")
-    install = models.add_parser("install")
+    model_commands = group("models", "Check model bindings and manage local weights.")
+    bindings = model_commands.add_parser("bindings", help="Read selected models without testing any connection.")
+    bindings.add_argument("roles", nargs="+", choices=models.TRANSLATION_ROLES + models.INSIGHT_ROLES)
+    scope = bindings.add_mutually_exclusive_group()
+    scope.add_argument("--book", metavar="BOOK_ID", help="Use this book's analysis and drawing profile.")
+    scope.add_argument("--chapter", nargs=2, metavar=("BOOK_ID", "CHAPTER_ID"), help="Use chapter overrides.")
+    bindings.set_defaults(run=models.bindings)
+    listing = model_commands.add_parser("list", help="Show local model sizes, installation state and current task.")
+    listing.add_argument("model_ids", nargs="*")
+    listing.set_defaults(run=models.local_models)
+    named(model_commands, "cancel", "cancelLocalModelInstall")
+    verify = model_commands.add_parser("verify", help="Check selected local files without downloading or repairing.")
+    verify.add_argument("model_ids", nargs="+")
+    verify.set_defaults(run=lambda client, args: client.call(
+        "installLocalModels", body={"modelIds": args.model_ids, "verify": True},
+    ))
+    install = model_commands.add_parser("install", help="Start or resume an approved model download or repair.")
     install.add_argument("model_ids", nargs="+")
     install.add_argument("--source", default="auto", choices=("auto", "modelscope", "github"))
     def install_models(client, args):
@@ -639,7 +652,7 @@ def _parser() -> Parser:
 
     fonts = group("fonts", "Find editor fonts and preview a completed match.")
     listing = fonts.add_parser("list", help="List font IDs, display names and defaults.")
-    listing.add_argument("--filter", default="", help="Filter by part of the display name.")
+    listing.add_argument("--filter", default="", help="Match the font ID or part of the display name.")
     listing.set_defaults(run=_font_list)
     samples = fonts.add_parser("preview", help="Save matched font samples as PNG files.")
     samples.add_argument("job_id")
@@ -648,9 +661,13 @@ def _parser() -> Parser:
     samples.set_defaults(run=_font_preview)
 
     books = group("books", "Manage the library.")
-    named(books, "list", "listBooks")
+    book_list = books.add_parser("list", help="List books, optionally matching part of a title.")
+    book_list.add_argument("--search")
+    book_list.set_defaults(run=lambda client, args: client.call(
+        "listBooks", arguments={"search": args.search} if args.search else {},
+    ))
     named(books, "create", "createBook", body="required")
-    new_book = books.add_parser("import", help="Create a book and chapter from an image folder, PDF or archive.")
+    new_book = books.add_parser("import", help="Create a book and chapter from an image, folder, PDF or archive.")
     new_book.add_argument("path", type=Path)
     new_book.add_argument("--title", required=True)
     new_book.add_argument("--chapter", required=True, help="Title of the new chapter.")
@@ -815,17 +832,31 @@ def _parser() -> Parser:
     save_script.add_argument("--input", type=Path, required=True)
     save_script.add_argument("--revision", type=int, required=True, help="Reviewed scriptRevision, 0 for a new script.")
     save_script.set_defaults(run=continuation.save_script)
+    originals = stories.add_parser("originals", help="Read the original page index and selected images before analysis.")
+    originals.add_argument("book_id")
+    originals.add_argument("--through", type=int, help="Stop the index at this one-based original page.")
+    originals.set_defaults(run=continuation.source)
+    reading = stories.add_parser("save-reading", help="Bind original reading notes to a continuation project.")
+    reading.add_argument("book_id")
+    reading.add_argument("--source", type=Path, required=True, help="Directory from originals or source.")
+    reading.add_argument("--project-id", help="Existing project when rebinding changed originals.")
+    reading.add_argument("--revision", type=int, help="Reviewed project revision when rebinding.")
+    _input_flag(reading, required=True, help_text="JSON with sections of {endPage, text} and optional characters by name.")
+    reading.set_defaults(run=lambda client, args: continuation.save_reading(
+        client, args, _input(args.input), _input(str(args.source / "source.json"), "Original page index"),
+    ))
     source = stories.add_parser("source", help="Read the project's book context and optionally selected originals.")
     source.add_argument("project_id")
-    source.add_argument("--max-side", type=int, help="Limit overview size in pixels. For previews up to "
-                        f"{SHEET_HEIGHT}px, tall strips also get sections with original y ranges in source.json.")
+    for command in (source, originals):
+        command.add_argument("--max-side", type=int, help="Limit overview size in pixels. For previews up to "
+                             f"{SHEET_HEIGHT}px, tall strips also get sections with original y ranges in source.json.")
     source.set_defaults(run=continuation.source)
     proof = stories.add_parser("proof", help="Save panel scripts, storyboard guides, artwork, edits and a review sheet.")
     proof.add_argument("book_id")
     proof.add_argument("--with-references", action="store_true", help="Include style, scene and selected cast images.")
     proof.add_argument("--versions", type=int, nargs="+", help="Compare candidates with the adopted image.")
     proof.set_defaults(run=continuation.proof)
-    for command in (source, proof):
+    for command in (source, originals, proof):
         command.add_argument("--pages", type=int, nargs="+", help="One-based page numbers in this source or episode.")
         command.add_argument("--output", type=Path, required=True, help="New directory for this snapshot.")
 
@@ -864,8 +895,8 @@ def _parser() -> Parser:
     describe.set_defaults(run=lambda client, args: client.describe(args.operation, request_only=args.request_only))
     call = ops.add_parser("call")
     call.add_argument("operation")
-    call.add_argument("--params", default="{}", help="Path and query parameters as a JSON object or @file.json.")
-    call.add_argument("--headers", default="{}", help="Documented operation headers as a JSON object or @file.json.")
+    call.add_argument("--params", default="{}", help="Path and query parameters as a JSON object, file.json or @file.json.")
+    call.add_argument("--headers", default="{}", help="Documented operation headers as a JSON object, file.json or @file.json.")
     call.add_argument("--file", action="append", default=[], help="Multipart FIELD=PATH. Repeat for more files.")
     call.add_argument("--idempotency-key")
     _input_flag(call)

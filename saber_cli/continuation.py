@@ -3,6 +3,7 @@
 import json
 
 from saber_cli.client import staged_output, usage
+from saber_cli.models import INSIGHT_ROLES, insight_profile, model_cards
 from saber_cli.review import SHEET_HEIGHT, as_rgb, asset_image, page_view_size, save_columns, save_page_views
 
 
@@ -12,32 +13,27 @@ def _write(path, data):
 
 def _book_settings(client, book_id, path):
     settings = client.call("getSettings", arguments={"book_id": book_id, "domains": "insight,online_models"})
-    defaults = {s["domain"]: s["payload"] for s in settings["settings"]}
-    book = next((row for row in settings["bookSettings"] if row["domain"] == "insight"), None)
-    profile = book["payload"] if book else defaults["insight"]
-    edit = {"bookId": book_id, "domain": "insight", "baseRevision": book["revision"] if book else 0,
-            "payload": profile}
+    profile, revision = insight_profile(settings)
+    edit = {"bookId": book_id, "domain": "insight", "baseRevision": revision, "payload": profile}
     with staged_output(path) as out:
         _write(out, {"bookSettings": [edit]})
-    keys = {row["provider"] for row in settings["credentials"]
-            if row["domain"] == "online_model_connection" and row["hasKey"]}
-    cards = [
-        {"onlineModelId": model["id"], "model": model["modelName"], "operation": model["operation"],
-         "provider": model["connection"]["provider"], "hasKey": model["connection"]["id"] in keys}
-        for model in defaults["online_models"]["models"]
-        if model["operation"] in {"vision", "text", "embedding", "textToImage", "imageToImage"}
-    ]
-    return {"scope": "book" if book else "global", "template": str(path), "cards": cards,
-            "selected": {key: profile[key] for key in ("vlm", "chat", "embedding", "imageGen", "imageEdit")}}
+    cards = [c for c in model_cards(settings).values()
+             if c["operation"] in {"vision", "text", "embedding", "rerank", "textToImage", "imageToImage"}]
+    return {"scope": "book" if revision else "global", "template": str(path), "cards": cards,
+            "selected": {key: profile[key] for key in INSIGHT_ROLES if key in profile}}
 
 
 def status(client, args):
     state = client.call("getContinuationProject", arguments={"book_id": args.book_id})
     project = state.pop("project")
     state["canImportArtwork"] = "importContinuationPageImage" in client.operations
+    state["canSaveReading"] = "saveContinuationReading" in client.operations
     if args.settings:
         state["settings"] = _book_settings(client, args.book_id, args.settings.expanduser().absolute())
     if project:
+        state["sourceKind"] = project.get("sourceKind", "analysis")
+        if "canSwitchToAnalysis" in project:
+            state["canSwitchToAnalysis"] = project["canSwitchToAnalysis"]
         state.update({key: project[key] for key in ("projectId", "episode", "sourceRunId", "revision", "config")})
         if "typesettingChapterId" in project:
             state["typesettingChapterId"] = project["typesettingChapterId"]
@@ -86,27 +82,70 @@ def _select(rows, numbers, key):
 
 
 def _save_image(client, asset, path, *, max_side=None):
-    with asset_image(client, asset, path.parent.parent / "image") as image:
+    with asset_image(client, asset, path.parent.parent / "image") as original:
+        # Palette and bilevel images otherwise use nearest-neighbour sampling even for previews.
+        image = as_rgb(original)
         info = {"width": image.width, "height": image.height}
         if max_side:
             w, h = page_view_size(*image.size, max_side)
             if max_side <= SHEET_HEIGHT and h > max(2 * w, SHEET_HEIGHT):
-                # Convert once, otherwise each sheet paste converts the entire strip.
                 strip = image if image.size == (w, h) else image.resize((w, h))
-                info["segments"] = save_page_views([as_rgb(strip)], path, image.height)
+                info["segments"] = save_page_views([strip], path, image.height)
             image.thumbnail((max_side, max_side))
-        as_rgb(image).save(path, "PNG", compress_level=2)
+        image.save(path, "PNG", compress_level=2)
         return info
+
+
+def _originals(client, book_id, through):
+    if through is not None and through < 1:
+        usage("--through must be a positive page number.")
+    pages, cursor = [], 0
+    while cursor is not None:
+        limit = min(200, through - cursor) if through else 200
+        window = client.call("listInsightPages", arguments={"book_id": book_id, "cursor": cursor, "limit": limit})
+        pages.extend({"pageNumber": row["displayPageNumber"], "pageId": row["pageId"], "assetId": row["sourceAssetId"]}
+                     for row in window["items"])
+        if len(pages) == through:
+            break
+        cursor = window["nextCursor"]
+    if not pages or (through and len(pages) < through):
+        usage("No originals found for this range. Check the book and --through.")
+    return {"bookId": book_id, "pages": pages}
+
+
+def save_reading(client, args, notes, source):
+    if "sections" not in notes or set(notes) - {"sections", "characters"}:
+        usage('Supply {"sections":[{"endPage":1,"text":"..."}]} and optionally characters as name to description.')
+    if source.get("bookId") != args.book_id or not source.get("pages"):
+        usage("Expected a source directory from this book.")
+    body = {**notes, "pages": [
+        {key: item.get(key) for key in ("pageNumber", "pageId", "assetId")} for item in source["pages"]
+    ]}
+    if "projectId" in source:
+        if args.project_id or args.revision is not None:
+            usage("The source already includes the reviewed project revision.")
+        body.update(projectId=source["projectId"], baseRevision=source["revision"])
+    elif args.project_id or args.revision is not None:
+        if not args.project_id or not args.revision:
+            usage("For changed originals supply both --project-id and --revision.")
+        body.update(projectId=args.project_id, baseRevision=args.revision)
+    saved = client.call("saveContinuationReading", arguments={"book_id": args.book_id}, body=body)
+    return {**{key: saved[key] for key in ("projectId", "revision", "sourceKind", "config")},
+            "characters": {row["name"]: row["characterId"] for row in saved["characters"]}}
 
 
 def source(client, args):
     if args.max_side is not None and (not args.pages or args.max_side < 1):
         usage("--max-side needs a positive pixel length and --pages.")
-    material = client.call("getContinuationSource", arguments={"project_id": args.project_id})
+    material = (client.call("getContinuationSource", arguments={"project_id": args.project_id})
+                if hasattr(args, "project_id") else _originals(client, args.book_id, args.through))
     target = args.output.expanduser().absolute()
     with staged_output(target) as out:
         out.mkdir()
-        (out / "book.md").write_text(material.pop("content"), encoding="utf-8")
+        if "content" in material:
+            (out / "book.md").write_text(material.pop("content"), encoding="utf-8")
+        if sections := material.pop("reading", None):
+            _write(out / "reading.json", {"sections": sections})
         if ending := material.pop("previousEpisode", None):
             _write(out / "previous.json", ending)
             _save_image(client, ending["assetId"], out / "previous.png")
@@ -116,8 +155,10 @@ def source(client, args):
                     client, page["assetId"], out / f'{page["pageNumber"]:04d}.png', max_side=args.max_side,
                 ))
         _write(out / "source.json", material)
-    return {"directory": str(target), "pages": len(material["pages"]), "tokenCount": material["tokenCount"],
-            "previousEpisode": bool(ending), "revision": material["revision"]}
+    result = {"directory": str(target), "pages": len(material["pages"])}
+    if "revision" in material:
+        result.update(tokenCount=material["tokenCount"], previousEpisode=bool(ending), revision=material["revision"])
+    return result
 
 
 def _references(client, project, pages, out):
