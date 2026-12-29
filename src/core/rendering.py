@@ -1624,8 +1624,9 @@ class _BubbleTextLayer:
     def paste(self, image, xy, mask=None):
         self.add_image(image, xy, composite=False)
 
-    def render(self):
+    def render(self, padding: int):
         left, top, right, bottom = self.bounds or (0, 0, 1, 1)
+        left, top, right, bottom = left - padding, top - padding, right + padding, bottom + padding
         layer = Image.new("RGBA", (right - left, bottom - top), (0, 0, 0, 0))
         try:
             draw = ImageDraw.Draw(layer)
@@ -1697,7 +1698,8 @@ def _render_bubble_text_layer(
             fill=state.text_color,
             stroke_width=0,
         )
-        return draw.render()
+        # 旋转时双三次插值会取相邻两圈像素。保留透明边，避免从裁片边缘重复采样笔画。
+        return draw.render(padding=2 if state.rotation_angle else 0)
     finally:
         draw.close()
 
