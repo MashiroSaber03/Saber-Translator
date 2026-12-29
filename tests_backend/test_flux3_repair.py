@@ -51,23 +51,26 @@ def test_flux3_generates_once_and_pastes_only_the_final_page_mask(monkeypatch):
         assert np.all(actual[expected != 0] == (21, 66, 204))
 
 
-def test_flux3_references_original_and_pastes_into_current_base(monkeypatch):
+@pytest.mark.parametrize("size", [(2, 1), (1, 12), (12, 1), (16, 12)])
+def test_flux3_references_original_and_pastes_into_current_base(monkeypatch, size):
+    target = (size[0] - 1, size[1] - 1)
+
     def generate(image, *, check_active):
         assert image is original
         generated = Image.new("RGB", image.size, "black")
-        generated.putpixel((1, 0), (0, 128, 0))
+        generated.putpixel(target, (0, 128, 0))
         return generated
 
     monkeypatch.setattr(flux3_interface, "generate_flux3_background", generate)
     with (
-        Image.new("RGB", (2, 1), "white") as original,
+        Image.new("RGB", size, "white") as original,
         Image.new("RGB", original.size, "black") as base,
         Image.new("L", original.size) as mask,
     ):
-        mask.putpixel((1, 0), 255)
+        mask.putpixel(target, 255)
         with repair_image(base, mask, "flux3", reference_image=original) as result:
             assert result.getpixel((0, 0)) == (0, 0, 0)
-            assert result.getpixel((1, 0)) == (0, 128, 0)
+            assert result.getpixel(target) == (0, 128, 0)
 
 
 def test_flux3_blends_color_without_reusing_removed_ink(monkeypatch):

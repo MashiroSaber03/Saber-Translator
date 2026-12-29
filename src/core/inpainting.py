@@ -24,7 +24,8 @@ def _paste_generated_background(image, generated, mask, bounds):
     with mask.crop(region) as selection:
         selected = np.asarray(selection)
         known = (selected == 0).astype(np.float32)
-        if not known.any():
+        # A single row or column has no 2-D neighbourhood for the colour correction.
+        if min(known.shape) < 2 or not known.any():
             return Image.composite(generated, image, mask)
         with image.crop(region).convert("RGB") as base, generated.crop(region).convert("RGB") as patch:
             predicted = np.asarray(patch)
