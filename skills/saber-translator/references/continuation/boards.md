@@ -2,7 +2,7 @@
 
 ## 从剧本到画格
 
-按场面连着设计几页。想清读者先看到什么、人物怎样反应、翻页才揭示什么。连续动作可拆开或只画最传神的一瞬。若按整栏读完再换栏，或靠纵向留白控制节奏，按实际读序编格号，在 `artDirection` 里讲清读法。
+按场面连着设计几页。关键一刻让读者先看见、跟人物一起发现，还是等反应过后才揭晓？用取景、格与格之间的变化和翻页来安排。连续动作可拆开或只画最传神的一瞬。若按整栏读完再换栏，或靠纵向留白控制节奏，按实际读序编格号，绘制时讲清读法。
 
 按定稿逐格写分镜。用 `continuation status <book_id>` 取版本。`boards.json` 的三个顶层字段是 `baseRevision`（工程的 `revision`）、`scriptRevision`（剧本修订号）和 `pages`（分镜页数组），可按场面分批保存。
 
@@ -27,7 +27,7 @@ ops call createContinuationStoryboards --params '{"project_id":"…"}' --input b
 
 **场景和道具。** 需要固定时在同一请求里给出完整 `sceneReferences`。每项写 `kind`（location 或 prop）、`scene`（同名页使用，留空则全话共用）、`name`（说明取什么）和 `assetId`。物品现在何处、在谁手里写进当前格的 `action`。
 
-**人物。** 按分析资料定位原页，结合相邻画格认人。核对本话 `characters` 和 `continuation status`。遇到 `unlinkedCharacters` 先检查称呼，必要时用 `updateContinuationCharacter` 修正本话别名和描述，确实缺人才用 `createContinuationCharacter`。参数见 `ops describe <接口名> --request-only`。
+**人物。** 原作人物按分析资料定位，结合相邻画格认人。对照 `characters` 和 `continuation status` 的 `unlinkedCharacters` 核对称呼，用 `updateContinuationCharacter` 修正别名，需要建档时用 `createContinuationCharacter`。参数见 `ops describe <接口名> --request-only`。本话新登场的人物可直接写入分镜，在 `action` 里交代可见特征，无需借用原作人物的裁片。
 
 **造型。** 从校样或 `ops call listContinuationForms --params '{"project_id":"…"}'` 查本话已有造型，合适就复用。延续同一场景时，对照承接处核对衣着和随身物。裁片保留可辨认的特征，避开旁人的脸和与当前造型冲突的旧装。换装页写 `"outfitChanges":{"人物名":"新衣的可见特征"}`，后续页沿用到下次变化。
 
@@ -47,7 +47,7 @@ ops call uploadContinuationFormReference --params '{"form_id":"…"}' --input '{
 continuation proof <book_id> --with-references --output boards
 ```
 
-`continuation status` 的 `needsReference` 列出缺图的人物。从 `references.md` 逐一打开已选图，对照逐格台本 `panels.md` 的换装说明核对造型。
+`continuation status` 的 `needsReference` 提示缺图的人物，按本话需要补图。从 `references.md` 逐一打开已选图，对照逐格台本 `panels.md` 的换装说明核对造型。
 
 对照 `script.md` 和台本，从 `review.md` 打开每页草图。P 是画格，字母对应人物。按格号和句序检查蓝框是否落在预期的画格、人物旁。
 
