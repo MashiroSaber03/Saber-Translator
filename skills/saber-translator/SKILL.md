@@ -14,7 +14,7 @@ description: 使用 Saber CLI 精翻、分析或续写漫画，检查模型配�
 所需的模型服务未绑定时，先[查现成的卡](references/connection.md#核对模型卡)，本地缺模型时先看[下载量和替代选择](references/connection.md#补齐本地模型)。
 
 - **翻译**先分清哪些要翻、哪些只嵌字或修改。只请你看图交[文字稿](references/self-translation.md#先读懂再落笔)，能直接读原稿就不建书。有稿按[现成译稿](references/manuscript.md)接手。其余看[精翻准备](references/prepare.md)，未决定初翻方式时商量用 Saber 批量初翻再精修，还是由你看图翻译、用 Saber 嵌字。
-- **分析**按[分析清单](references/analysis.md)区分临时解读、查已有资料和保存正式分析。完整分析可自己读图或委托 Saber 模型，两者都逐页入库。
+- **分析**按[分析清单](references/analysis.md)区分临时解读、查已有资料和保存正式分析。指定存到 Saber 只说明成果去向。谁来读图还没定、也没委托代选时，先查可用方式，再商量用哪边的额度。
 - **续写**看[创作准备](references/continuation/prepare.md)。先弄清这次写到哪里，再按需商量谁读原作、谁画、怎样做字。剧情自由发挥不等于授权付费。
 - 只接手局部工作，直接看[修改译图](references/translation.md#从哪里开始)、[网页意见](references/delivery.md#按审稿意见返修)或[续作返修与导出](references/continuation/delivery.md)。
 - 单独做[角色工坊](references/studio.md)或[模型管理](references/connection.md)，只读相应指南。
