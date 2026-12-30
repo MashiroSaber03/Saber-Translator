@@ -2,7 +2,7 @@
 
 ## 先定位角色或已有卡
 
-`getStudioIndex` 按 `book_id` 查已有卡。`getStudioCandidates` 核对 `available`、`reason`、姓名、别名和相关页。缺增强时间线先读 [analysis.md](analysis.md)。用户提供现成卡时用 `importStudioDocument`，保留原件。
+`getStudioIndex` 按 `book_id` 查已有卡。`getStudioCandidates` 核对 `available`、`reason`、姓名、别名和相关页。已有增强时间线直接复用（包括 Agent 发布的分析），缺资料先看[漫画分析](analysis.md)。查人和建空稿无需重跑分析，另行生成或聊天才按需核对模型与授权。用户提供现成卡时用 `importStudioDocument`，保留原件。
 
 ## 生成与修改
 

@@ -19,8 +19,7 @@
 
 已有工程沿用绑定资料。无工程但 `ready` 为真，直接复用正式分析。缺资料才判断由谁读原作。承接于指定位置时限定阅读范围。
 
-- **你读图**。适合短篇、指定范围或不使用外部服务。占当前会话的看图和上下文额度。阅读笔记随续写工程保存，可供下一话和新会话使用，不改变漫画分析页的记录。
-- **Saber 分析**。适合大量章节、长期复用或还需要时间线与检索的书。原图和分析内容会交给配置的相应服务。全书分析查 `vlm chat embedding`，只补时间线查 `chat`。普通续写不需要重排。
+需要通读并留存原作，按[漫画分析](../analysis.md)在当前会话读图或委托 Saber 批量分析，两者都可供续写复用。只读到指定位置、无须全书入库或原工程用笔记时，可用[工程阅读笔记](source.md#轻量承接与旧工程笔记)。原作分析、连载笔记和委托费用分开处理。
 
 ## 选择绘制方式
 
@@ -32,7 +31,7 @@
 
 ## 只核对本次需要的条件
 
-`canSaveReading` 表示能保存阅读笔记，`canImportArtwork` 表示能导入画稿。未建书时按需用 `ops describe saveContinuationReading --request-only` 或 `ops describe importContinuationPageImage --request-only` 核实。缺接口先说明哪一步无法保存，提示更新运行中的 Saber 后端并重启，更新后复查。只换 Skill 不够。
+`canSaveReading` 仅表示能保存工程阅读笔记，`canImportArtwork` 表示能导入画稿。未建书时按需用 `ops describe saveContinuationReading --request-only` 或 `ops describe importContinuationPageImage --request-only` 核实。缺接口先说明哪一步无法保存，提示更新运行中的 Saber 后端并重启，更新后复查。只换 Skill 不够。
 
 需要 Saber 模型才查 `models bindings <用途> ... --book <原书ID>`。未导入时看全局，导入后以书籍配置为准。已明确只用宿主时不查外部模型。确认要用却缺绑定时，先[核对模型卡](../connection.md#核对模型卡)。需调整时用 `continuation status <book_id> --settings book-settings.json` 取模板，只改本书对应的 `provider` 和 `onlineModelId`，保留版本和其他项。`settings apply --input book-settings.json` 保存后读回。
 

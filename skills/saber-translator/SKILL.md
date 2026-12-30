@@ -1,6 +1,6 @@
 ---
 name: saber-translator
-description: 使用 Saber CLI 精翻或续写漫画，检查模型配置、接手已有工程、逐页审稿返修并导出成品。也支持漫画分析、角色工坊、去字、超分和 PhotoCraft 精修。
+description: 使用 Saber CLI 精翻、分析或续写漫画，检查模型配置、接手已有工程、逐页审稿返修并导出成品。也支持逐页解读、时间线、角色工坊、去字、超分和 PhotoCraft 精修。
 ---
 
 # 用 Saber 制作漫画
@@ -14,9 +14,10 @@ description: 使用 Saber CLI 精翻或续写漫画，检查模型配置、接�
 所需的模型服务未绑定时，先[查现成的卡](references/connection.md#核对模型卡)，本地缺模型时先看[下载量和替代选择](references/connection.md#补齐本地模型)。
 
 - **翻译**先分清哪些要翻、哪些只嵌字或修改。只请你看图交[文字稿](references/self-translation.md#先读懂再落笔)，能直接读原稿就不建书。有稿按[现成译稿](references/manuscript.md)接手。其余看[精翻准备](references/prepare.md)，未决定初翻方式时商量用 Saber 批量初翻再精修，还是由你看图翻译、用 Saber 嵌字。
+- **分析**按[分析清单](references/analysis.md)区分临时解读、查已有资料和保存正式分析。完整分析可自己读图或委托 Saber 模型，两者都逐页入库。
 - **续写**看[创作准备](references/continuation/prepare.md)。先弄清这次写到哪里，再按需商量谁读原作、谁画、怎样做字。剧情自由发挥不等于授权付费。
 - 只接手局部工作，直接看[修改译图](references/translation.md#从哪里开始)、[网页意见](references/delivery.md#按审稿意见返修)或[续作返修与导出](references/continuation/delivery.md)。
-- 单独做[原作解读或正式分析](references/analysis.md)、[角色工坊](references/studio.md)或[模型管理](references/connection.md)，只读相应指南。
+- 单独做[角色工坊](references/studio.md)或[模型管理](references/connection.md)，只读相应指南。
 
 ## 开工前怎么说
 
@@ -26,7 +27,7 @@ description: 使用 Saber CLI 精翻或续写漫画，检查模型配置、接�
 
 ## 执行和交付
 
-执行时打开[精翻工作清单](references/translation.md)或[续写工作清单](references/continuation.md)。整话任务在会话待办中按需分项，完成后记下下一步要用的结果。没有待办工具在本次委托的工作目录写 `todo.md`。校样里的 `review.md` 用作逐页清单。
+按所选清单执行（[精翻](references/translation.md)、[分析](references/analysis.md)、[续写](references/continuation.md)）。长任务在会话待办中按需分项，完成后记下下一步要用的结果。没有待办工具在本次委托的工作目录写 `todo.md`。校样里的 `review.md` 用作逐页清单。
 
 长任务在有实质进展时简报成果、重要发现和下一步，继续执行。只有用户指定的停点、[无法自行恢复的阻塞](references/recovery.md)或必须改变约定时才再询问。完整审阅、修改和复审后附成品、接手入口和遗留问题。
 

@@ -1,6 +1,6 @@
 # 2　读懂原作与承接位置
 
-按准备时查到的工程状态和已选来源取一条路。只交文字且无需工程，直接看用户给的原稿做下方[创作判断](#带着什么去写)。
+按准备时查到的工程状态和已选来源取一条路。缺完整资料时按[漫画分析](../analysis.md)自己逐页保存或委托 Saber。完成后核对 `continuation status <原书ID>` 再建稿，沿用看过的原图。只交文字且无需工程，直接看用户给的原稿做下方[创作判断](#带着什么去写)。
 
 ## 已有工程或正式分析
 
@@ -12,9 +12,9 @@
 
 短稿按序通读原图，用资料查漏。长书在本地文件中从导读、人物名或事件定位页码，分段读取，连读代表段落及承接处。取原图用 `continuation source <project_id> --pages 1 2 3 --max-side 1000 --output previews`。
 
-## 自己读图并保存
+## 轻量承接与旧工程笔记
 
-按委托范围连续看原图。已有清晰原件可直接看，下方命令不带 `--pages` 和 `--max-side` 只取索引。指定从中间接起时加 `--through N` 截止到那一页。`--pages` 只选这批要看的图，不改变索引范围。
+只需局部承接或沿用旧笔记时使用。只写原作资料，笔记随续写工程保存，不发布到漫画分析页。已有清晰原件可直接看，下方命令不带 `--pages` 和 `--max-side` 只取索引。指定从中间接起时加 `--through N` 截止到那一页。`--pages` 只选这批要看的图，不改变索引范围。
 
 `continuation originals <book_id> --pages 1 2 3 --max-side 1000 --output originals`
 
@@ -27,18 +27,6 @@
 `continuation save-reading <book_id> --source originals --input notes.json` 建稿后记下 `projectId` 和返回的人物 ID。只补缺少的档案，已有角色沿用工作台修改。更正姓名或译名时在[原档案](boards.md#对照原图选参考)保留旧称作别名。沿用看过的图，无需跑分析或生成时间线。
 
 改笔记先用 `continuation source` 读回，以该目录和修改后的 `reading.json` 保存，沿用读取时的版本。若 `missing` 提示 `originals`，从[校样](boards.md#绘制前看图) `project.json` 的 `outdatedReading` 取回旧笔记，仅供核对。原稿有变或扩读时，用 `continuation originals` 重取索引，重新核对后用新目录保存，附 `--project-id <工程ID> --revision <工程版本>`。删页后覆盖当前全稿，仍要从中途接起时在承接页分段。
-
-## 选择 Saber 分析
-
-只在约定由 Saber 补资料时走这里。有部分结果先按[分析指南](../analysis.md)补缺。全新书用下面的命令。
-
-```sh
-ops call createInsightAnalysisJob --input '{"bookId":"…","scope":"full"}'
-jobs wait <job_id> --brief --timeout 180
-ops call getInsightRun --params '{"run_id":"…"}' --output analysis.json
-```
-
-查发布状态、失败页和缺页。全书分析已含分层汇总和时间线，仍只缺时间线才用 `ops call rebuildInsightTimeline --input '{"bookId":"…"}'` 并等待。回到[正式分析](#已有工程或正式分析)建稿。
 
 ## 从原页核实
 
