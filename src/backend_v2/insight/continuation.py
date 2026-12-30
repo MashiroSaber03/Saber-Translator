@@ -69,6 +69,7 @@ from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.storage.schema import (
     NONTERMINAL_JOB_STATUSES,
     analysis_heads,
+    analysis_page_results,
     assets,
     continuation_character_forms,
     continuation_characters,
@@ -1960,8 +1961,9 @@ class ContinuationRepository:
                 "continuation project",
             )
             public_config = _public_project_config(project_payload)
-            style = _style_reference_ids(connection, row["id"], {"projectConfig": public_config, "bookId": row["book_id"]})
-            _project_source(project_payload)
+            style = _style_reference_ids(connection, row["id"], {
+                "projectConfig": public_config, "bookId": row["book_id"], **_project_source(project_payload),
+            })
             chapter = typesetting_chapter(connection, project_payload.get("typesettingChapterId"))
             unplaced = unplaced_dialogue_paths(connection, chapter["id"]) if chapter else set()
             page_items = [
@@ -4430,7 +4432,24 @@ def _project_reference_catalog(connection, project_id):
     return styles, scoped
 
 
-def _style_reference_ids(connection, project_id, config) -> list[str]:
+def _reference_originals(connection, config):
+    """Use the exact artwork bound to the project, not today's page at the same offset."""
+    through = config["projectConfig"].get("sourcePage")
+    if "analysisInputs" not in config:
+        originals = original_source_pages(connection, config["bookId"])
+        if "reading" in config and not _reading_matches(config["reading"], originals):
+            return []
+        return originals[:through]
+    inputs = [p for p in config["analysisInputs"] if through is None or p["pageNumber"] <= through]
+    result = analysis_page_results.c
+    images = dict(connection.execute(select(result.id, result.source_asset_id).where(
+        result.id.in_([p["resultId"] for p in inputs]),
+    )).all())
+    return [{"pageId": p["pageId"], "pageNumber": p["pageNumber"], "assetId": images[p["resultId"]]}
+            for p in inputs if p["resultId"] in images]
+
+
+def _style_reference_ids(connection, project_id, config, originals=None) -> list[str]:
     project_config = config["projectConfig"]
     count = project_config["styleReferencePages"]
     selected = connection.execute(select(continuation_project_reference_assets.c.asset_id).where(
@@ -4439,10 +4458,8 @@ def _style_reference_ids(connection, project_id, config) -> list[str]:
     ).order_by(continuation_project_reference_assets.c.ordinal).limit(count)).scalars().all()
     if len(selected) == count:
         return list(selected)
-    originals = original_source_pages(connection, config["bookId"])
-    through = project_config.get("sourcePage")
-    if through is not None:
-        originals = originals[:through]
+    if originals is None:
+        originals = _reference_originals(connection, config)
     return list(dict.fromkeys([*selected, *(page["assetId"] for page in reversed(originals))]))[:count]
 
 
@@ -4480,7 +4497,8 @@ def _reference_scenes(connection, project_id, config):
                 group["cast"][name] = role["characterId"]
     groups = []
     through = config["projectConfig"].get("sourcePage")
-    style = _style_reference_ids(connection, project_id, config)
+    originals = _reference_originals(connection, config)
+    style = _style_reference_ids(connection, project_id, config, originals)
     analyses = None
     for start, group in scenes.items():
         if not group["cast"]:
@@ -4502,9 +4520,7 @@ def _reference_scenes(connection, project_id, config):
             )
         else:
             numbers = []
-        sources = source_reference_pages(
-            connection, config["bookId"], style, through_page=through, scene_pages=numbers,
-        )
+        sources = source_reference_pages(originals, style, scene_pages=numbers)
         if sources:
             groups.append({
                 "start": start, "cast": group["cast"], "sources": sources,

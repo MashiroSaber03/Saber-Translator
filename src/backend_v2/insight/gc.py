@@ -136,6 +136,15 @@ class InsightReachabilityGarbageCollector:
             .correlate(table)
             .exists()
         )
+        retained = or_(retained_by_run_job, retained_by_job_projection)
+        # Projects consume the pinned context and timeline, not the vector index.
+        if table is not vector_generations:
+            pinned = select(continuation_projects.c.id).where(
+                continuation_projects.c.source_run_id == table.c.run_id,
+            ).correlate(table).exists()
+            if table is analysis_artifacts:
+                pinned = pinned & (table.c.kind == "compressed_context")
+            retained = retained | pinned
         generation_ids = [
             _stored_id(value, f"{table.name} id")
             for value in connection.execute(
@@ -143,7 +152,7 @@ class InsightReachabilityGarbageCollector:
                 .where(
                     table.c.is_active.is_(False),
                     table.c.updated_at <= cutoff,
-                    ~or_(retained_by_run_job, retained_by_job_projection),
+                    ~retained,
                 )
                 .order_by(table.c.updated_at, table.c.id)
                 .limit(self.limit)

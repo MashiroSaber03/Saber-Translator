@@ -65,14 +65,9 @@ def original_source_pages(connection: Connection, book_id: str) -> list[dict[str
 
 
 def source_reference_pages(
-    connection: Connection, book_id: str, selected_assets: Sequence[str],
-    *, through_page: int | None = None, scene_pages: Sequence[int] = (),
+    originals: Sequence[dict[str, Any]], selected_assets: Sequence[str], *, scene_pages: Sequence[int] = (),
 ) -> list[dict[str, Any]]:
-    indexed = {
-        page["pageNumber"]: page
-        for page in original_source_pages(connection, book_id)
-        if through_page is None or page["pageNumber"] <= through_page
-    }
+    indexed = {page["pageNumber"]: page for page in originals}
     if scene_pages:
         return [indexed[number] for number in scene_pages if number in indexed][:SOURCE_PAGE_LIMIT]
     anchors = [number for number, page in indexed.items() if page["assetId"] in selected_assets]
