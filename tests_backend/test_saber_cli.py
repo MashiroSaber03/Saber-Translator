@@ -357,6 +357,42 @@ def _mock_cli(monkeypatch, contract, handle):
     ))
 
 
+def test_analysis_cli_reads_only_selected_material_and_preserves_revisions(monkeypatch, contract, tmp_path, capsys):
+    def handle(request):
+        if request.url.path == "/api/v2/insight/books/b/analysis-draft/recover":
+            assert request.method == "POST" and request.headers["Idempotency-Key"]
+            assert json.loads(request.content) == {"runId": "r", "baseRevision": 2}
+            return httpx.Response(200, json={"runId": "new", "revision": 1, "pendingPages": [9, 10]})
+        assert request.url.path == "/api/v2/insight/books/b/analysis-draft"
+        if request.method == "GET":
+            assert request.url.params["pages"] == "8-9"
+            return httpx.Response(200, json={
+                "pageCount": 2000, "missingPages": [3, 4, 6],
+                "draft": {"pendingPages": [9], "revision": 2, "runId": "r"},
+                "pages": [{"pageNumber": 8, "analysis": {"page_summary": "雨停了"}}, {"pageNumber": 9}],
+            })
+        assert request.headers["Idempotency-Key"]
+        if request.method == "POST":
+            return httpx.Response(200, json={"runId": "r", "revision": 1, "pendingPages": [8, 9]})
+        assert request.method == "PUT" and json.loads(request.content) == batch
+        return httpx.Response(200, json={"revision": 2})
+
+    _mock_cli(monkeypatch, contract, handle)
+    batch = {"runId": "r", "baseRevision": 1, "pages": [{"page_number": 8, "page_summary": "雨停了"}]}
+
+    def run(*args):
+        assert main(["--json", "analysis", *args]) == 0
+        return json.loads(capsys.readouterr().out)["data"]
+
+    assert run("begin", "b")["pendingPages"] == "8-9"
+    assert run("save", "b", "--input", json.dumps(batch))["revision"] == 2
+    work = tmp_path / "resume"
+    result = run("read", "b", "--pages", "8-9", "--text-only", "--output", str(work))
+    assert result["missingPages"] == "3-4, 6" and result["draft"]["pendingPages"] == "9"
+    assert json.loads((work / "pages.json").read_text("utf8"))[0]["analysis"]["page_summary"] == "雨停了"
+    assert run("recover", "b", "--input", '{"runId":"r","baseRevision":2}')["pendingPages"] == "9-10"
+
+
 def test_continuation_originals_and_reading_need_no_analysis_or_settings(monkeypatch, contract, tmp_path, capsys):
     from io import BytesIO
     from PIL import Image

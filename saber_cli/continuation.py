@@ -4,7 +4,7 @@ import json
 
 from saber_cli.client import staged_output, usage
 from saber_cli.models import INSIGHT_ROLES, insight_profile, model_cards
-from saber_cli.review import SHEET_HEIGHT, as_rgb, asset_image, page_view_size, save_columns, save_page_views
+from saber_cli.review import save_asset_view, save_columns
 
 
 def _write(path, data):
@@ -83,21 +83,6 @@ def _select(rows, numbers, key):
     return selected
 
 
-def _save_image(client, asset, path, *, max_side=None):
-    with asset_image(client, asset, path.parent.parent / "image") as original:
-        # Palette and bilevel images otherwise use nearest-neighbour sampling even for previews.
-        image = as_rgb(original)
-        info = {"width": image.width, "height": image.height}
-        if max_side:
-            w, h = page_view_size(*image.size, max_side)
-            if max_side <= SHEET_HEIGHT and h > max(2 * w, SHEET_HEIGHT):
-                strip = image if image.size == (w, h) else image.resize((w, h))
-                info["segments"] = save_page_views([strip], path, image.height)
-            image.thumbnail((max_side, max_side))
-        image.save(path, "PNG", compress_level=2)
-        return info
-
-
 def _originals(client, book_id, through):
     if through is not None and through < 1:
         usage("--through must be a positive page number.")
@@ -150,10 +135,10 @@ def source(client, args):
             _write(out / "reading.json", {"sections": sections})
         if ending := material.pop("previousEpisode", None):
             _write(out / "previous.json", ending)
-            _save_image(client, ending["assetId"], out / "previous.png")
+            save_asset_view(client, ending["assetId"], out / "previous.png")
         if args.pages:
             for page in _select(material["pages"], args.pages, "pageNumber"):
-                page.update(_save_image(
+                page.update(save_asset_view(
                     client, page["assetId"], out / f'{page["pageNumber"]:04d}.png', max_side=args.max_side,
                 ))
         _write(out / "source.json", material)
@@ -169,7 +154,7 @@ def _references(client, project, pages, out):
     def add(label, asset):
         if asset not in assets:
             assets[asset] = f"ref-{len(assets) + 1:02d}.png"
-            _save_image(client, asset, out / assets[asset])
+            save_asset_view(client, asset, out / assets[asset])
         return f"- {label} [{asset}]({assets[asset]})"
 
     lines = [add("画风", asset) for asset in project["styleAssetIds"]]
@@ -228,7 +213,7 @@ def _page_views(client, page, size, versions, out):
     for version in active + [v for v in selected if not v["active"]]:
         number = version["version"]
         path = out / f"{prefix}-v{number}.png"
-        _save_image(client, version["assetId"], path)
+        save_asset_view(client, version["assetId"], path)
         views.append((f'{"采用" if version["active"] else "候选"} v{number}', path))
         if version["active"]:
             adopted = path

@@ -15,7 +15,7 @@ import time
 from zipfile import BadZipFile, ZIP_STORED, ZipFile
 import zlib
 
-from saber_cli import continuation, models
+from saber_cli import analysis, continuation, models
 from saber_cli.client import CommandError, SaberClient, check_output_path, staged_output, staging_directory, usage
 from saber_cli.review import (
     REVIEW_PATCH_FIELDS, SHEET_HEIGHT, as_rgb, chapter_review, chapter_review_index, compare_preview,
@@ -876,6 +876,21 @@ def _parser() -> Parser:
     image.add_argument("--overwrite", action="store_true", help="Allow replacing the output.")
     image.set_defaults(run=_page_image)
     named(pages, "psd", "exportPagePsd", parameters=("page_id",), download=True)
+
+    insight = group("analysis", "Read originals and publish page analyses without model jobs.")
+    for name, op, body in (("status", "getInsightDraft", False), ("begin", "beginInsightDraft", True),
+                           ("recover", "recoverInsightDraft", "required")):
+        command = named(insight, name, op, parameters=("book_id",), body=body, keyed=bool(body))
+        command.set_defaults(run=lambda client, args: analysis.progress(_named(client, args)))
+    read = insight.add_parser("read", help="Save selected originals and their draft or published analysis.")
+    read.add_argument("book_id")
+    read.add_argument("--pages", nargs="+", required=True, help="One-based page numbers or ranges, e.g. 2 5-8.")
+    read.add_argument("--max-side", type=int)
+    read.add_argument("--text-only", action="store_true", help="Save details without downloading images.")
+    read.add_argument("--output", type=Path, required=True)
+    read.set_defaults(run=analysis.read)
+    for name, op in (("save", "saveInsightDraftPages"), ("publish", "publishInsightDraft")):
+        named(insight, name, op, parameters=("book_id",), body="required", keyed=True)
 
     stories = group("continuation", "Read original material, save a script and review storyboard proofs.")
     state = stories.add_parser("status", help="Check analysis, episode, page versions and review status.")

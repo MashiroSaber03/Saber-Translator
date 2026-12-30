@@ -267,6 +267,21 @@ def rendered_pixels(width, height, samples):
     return {"width": width, "height": height, "rgbSha256": sha256(samples).hexdigest()}
 
 
+def save_asset_view(client, asset, path, *, max_side=None):
+    with asset_image(client, asset, path.parent.parent / "image") as original:
+        # Palette and bilevel images otherwise use nearest-neighbour sampling even for previews.
+        image = as_rgb(original)
+        info = {"width": image.width, "height": image.height}
+        if max_side:
+            w, h = page_view_size(*image.size, max_side)
+            if max_side <= SHEET_HEIGHT and h > max(2 * w, SHEET_HEIGHT):
+                strip = image if image.size == (w, h) else image.resize((w, h))
+                info["segments"] = save_page_views([strip], path, image.height)
+            image.thumbnail((max_side, max_side))
+        image.save(path, "PNG", compress_level=2)
+        return info
+
+
 def page_view_size(width, height, max_width):
     w = min(width, max_width)
     return w, max(1, round(height * w / width))

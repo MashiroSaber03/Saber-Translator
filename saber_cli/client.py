@@ -351,7 +351,8 @@ class SaberClient:
         try:
             return self.operations[operation_id]
         except KeyError as error:
-            raise CommandError("operation_unavailable", f"Saber does not expose {operation_id}.") from error
+            raise CommandError("operation_unavailable", f"Saber does not expose {operation_id}. "
+                               "Check the name or update and restart the Saber backend, not just the Skill.") from error
 
     def describe(self, operation_id: str, *, request_only=False) -> dict:
         operation = self.operation(operation_id)
