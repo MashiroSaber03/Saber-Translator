@@ -1246,19 +1246,22 @@ async function handleManualSync() {
 async function requestClear() {
   const context = currentBookContext()
   if (!context || isClearing.value || isGenerating.value || backgroundJob.value) return
+  const project = state.currentProject()
   const confirmed = await confirmProductAction({
     title: '清空续写草稿',
-    message: '将移除本书的续写方案、分镜和已生成的图片。确定清空吗？',
+    message: state.episode.value > 1
+      ? '将删除本话的剧本、分镜和画稿，连载笔记会恢复到上一话结束时的版本。确定清空吗？'
+      : '将删除首话续写工程，包括工程阅读笔记、连载笔记、剧本、分镜和画稿。确定清空吗？',
     confirmText: '清空草稿',
     cancelText: '取消',
     tone: 'danger',
   })
-  if (!confirmed || !isCurrentBookContext(context)) return
+  if (!confirmed || !isCurrentBookContext(context) || state.project.value !== project) return
   isClearing.value = true
   try {
     await stopAutosave()
     if (!isCurrentBookContext(context)) return
-    await continuationApi.clearContinuationData(state.currentProject())
+    await continuationApi.clearContinuationData(project)
     if (!isCurrentBookContext(context)) return
     writeWorkspaceMemory(props.draftStorageKey)
     state.resetState()

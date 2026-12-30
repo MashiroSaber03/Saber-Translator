@@ -517,9 +517,25 @@ describe('continuation workbench draft', () => {
     await button(wrapper, '清空续写草稿').trigger('click')
     await flushPromises()
     expect(api.clearContinuationData).not.toHaveBeenCalled()
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('连载笔记') }))
+    draft.episode.value = 2
     await button(wrapper, '清空续写草稿').trigger('click')
     await flushPromises()
+    expect(confirm).toHaveBeenLastCalledWith(expect.objectContaining({ message: expect.stringContaining('上一话') }))
     expect(api.clearContinuationData).toHaveBeenCalledExactlyOnceWith(draft.currentProject())
     expect(draft.initializeData).toHaveBeenCalledTimes(2)
+  })
+
+  it('does not clear an episode opened while the confirmation was on screen', async () => {
+    draft.chapterScript.value = { ...script }
+    draft.currentProject = () => draft.project.value
+    const wrapper = await openDraft('story')
+    confirm.mockImplementationOnce(async () => {
+      draft.project.value = { ...draft.project.value, projectId: 'next-episode' }
+      return true
+    })
+    await button(wrapper, '清空续写草稿').trigger('click')
+    await flushPromises()
+    expect(api.clearContinuationData).not.toHaveBeenCalled()
   })
 })
