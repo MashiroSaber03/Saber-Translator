@@ -733,6 +733,13 @@ def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_
     assert status["pages"][0]["needsReference"] == ["丙"]
     assert status["pages"][0]["lettering"] == "editable"
     assert status["pages"][0]["active"] == 1 and status["pages"][0]["review"] == []
+    assert main(["--json", "continuation", "status", "b", "--with-notes"]) == 0
+    assert "seriesNotes" not in json.loads(capsys.readouterr().out)["data"]
+    project["seriesNotes"] = "后续设想"
+    assert main(["--json", "continuation", "status", "b"]) == 0
+    assert "seriesNotes" not in json.loads(capsys.readouterr().out)["data"]
+    assert main(["--json", "continuation", "status", "b", "--with-notes"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["seriesNotes"] == "后续设想"
     assert downloads == ["ref"]
     assert main([*args, str(proof), "--pages", "1", "--versions", "2"]) == 0
     assert downloads == ["ref", "first", "new"]
@@ -786,6 +793,31 @@ def test_check_pdf_renders_file_order(tmp_path, capsys):
     assert [(p["width"], p["height"]) for p in small] == [(600, 900), (900, 600)]
     assert small[0]["widthPt"] == result["pages"][0]["widthPt"]
     assert main(["--json", "export", "check", str(path), "--max-side", "900"]) != 0
+
+
+def test_pdf_collection_respects_supplied_order_and_keeps_originals(tmp_path, capsys):
+    import fitz
+
+    first, second, output = [tmp_path / name for name in ("z.pdf", "a.pdf", "合订.pdf")]
+    for path, widths in ((first, [100, 120]), (second, [90])):
+        with fitz.open() as doc:
+            for width in widths:
+                doc.new_page(width=width, height=150).insert_text((10, 25), str(width))
+            doc.save(path)
+    args = ["--json", "export", "merge-pdf", str(first), str(second), "--output"]
+    before = first.read_bytes()
+    assert main([*args, str(output)]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["pageCount"] == 3
+    with fitz.open(output) as doc:
+        assert [(page.rect.width, page.get_text().strip()) for page in doc] == [(100, "100"), (120, "120"), (90, "90")]
+    assert main([*args, str(first), "--overwrite"]) != 0
+    assert first.read_bytes() == before
+    published = output.read_bytes()
+    assert main([*args, str(output)]) != 0
+    assert output.read_bytes() == published
+    second.write_bytes(b"broken pdf")
+    assert main([*args, str(output), "--overwrite"]) != 0
+    assert output.read_bytes() == published
 
 
 def test_reader_review_link_and_feedback(monkeypatch, contract, capsys):

@@ -186,14 +186,38 @@ def _reviewed_images(directory):
     usage("Expected a current chapters review directory. Collect the final chapter again.")
 
 
+def _require_pdf(pdf, path):
+    if not pdf.is_pdf or not len(pdf) or pdf.needs_pass:
+        usage(f"Expected a readable, non-empty PDF: {path}")
+
+
+def _merge_pdf(_, args):
+    import fitz
+
+    target = args.output.expanduser().absolute()
+    sources = [path.expanduser().resolve() for path in args.files]
+    if len(sources) < 2 or target.suffix.lower() != ".pdf" or target.resolve() in sources:
+        usage("Supply at least two PDFs in reading order and a separate --output book.pdf.")
+    with staged_output(target, overwrite=args.overwrite) as out, fitz.open() as book:
+        try:
+            for path in sources:
+                with fitz.open(path) as chapter:
+                    _require_pdf(chapter, path)
+                    book.insert_pdf(chapter)
+            book.save(out)
+            page_count = len(book)
+        except (RuntimeError, ValueError) as exc:
+            raise CommandError("invalid_pdf", f"Could not combine PDFs: {exc}") from exc
+    return {"path": str(target), "pageCount": page_count, "bytes": target.stat().st_size}
+
+
 def _check_pdf(path, out, longest, expected):
     import fitz
 
     pages, matched = [], set()
     try:
         with fitz.open(path) as pdf:
-            if not pdf.is_pdf or not len(pdf) or pdf.needs_pass:
-                usage("Expected a readable, non-empty PDF.")
+            _require_pdf(pdf, path)
             for index, page in enumerate(pdf, 1):
                 rect = page.rect
                 entry = {"page": index, "widthPt": rect.width, "heightPt": rect.height}
@@ -856,6 +880,7 @@ def _parser() -> Parser:
     stories = group("continuation", "Read original material, save a script and review storyboard proofs.")
     state = stories.add_parser("status", help="Check analysis, episode, page versions and review status.")
     state.add_argument("book_id")
+    state.add_argument("--with-notes", action="store_true", help="Include the editorial handoff for this series.")
     state.add_argument("--settings", type=Path, metavar="FILE",
                        help="Show model selections and write a book-only settings template without applying it.")
     state.set_defaults(run=continuation.status)
@@ -893,6 +918,10 @@ def _parser() -> Parser:
         command.add_argument("--output", type=Path, required=True, help="New directory for this snapshot.")
 
     exports = group("export", "Create, download and check chapter exports.")
+    merge = exports.add_parser("merge-pdf", help="Join local chapter PDFs in reading order without rendering again.")
+    merge.add_argument("files", type=Path, nargs="+", metavar="PDF")
+    _output_flags(merge, required=True)
+    merge.set_defaults(run=_merge_pdf)
     check = exports.add_parser("check", help="Read PDF, ZIP or CBZ pages in order, or inspect an image or PSD.")
     check.add_argument("path", type=Path)
     check.add_argument("--output", type=Path, help="Save numbered PNG proofs from a PDF, ZIP or CBZ.")

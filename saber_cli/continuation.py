@@ -32,6 +32,8 @@ def status(client, args):
         state["settings"] = _book_settings(client, args.book_id, args.settings.expanduser().absolute())
     if project:
         state["sourceKind"] = project.get("sourceKind", "analysis")
+        if args.with_notes and "seriesNotes" in project:
+            state["seriesNotes"] = project["seriesNotes"]
         if "canSwitchToAnalysis" in project:
             state["canSwitchToAnalysis"] = project["canSwitchToAnalysis"]
         state.update({key: project[key] for key in ("projectId", "episode", "sourceRunId", "revision", "config")})
