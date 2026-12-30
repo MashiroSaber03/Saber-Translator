@@ -22,6 +22,7 @@ from src.backend_v2.auth.ownership import effective_owner_id
 from src.backend_v2.redaction import redact_sensitive_text
 from src.backend_v2.serialization import canonical_json as _json
 from src.backend_v2.insight import book_context
+from src.backend_v2.insight.commands import validate_insight_models
 from src.backend_v2.insight.page_schema import (
     ALLOWED_IMPORTANCE,
     InvalidPageAnalysis,
@@ -3405,10 +3406,9 @@ class InsightDerivedCommandService:
         elif template != "default":
             raise ValueError(f"{kind} template must be default")
         frozen = self.repository.snapshot(book_id=book_id)
-        config = self.settings.resolve_insight(
-            book_id=book_id, scope="full",
-            model_roles={"vector": ("embedding",), "compressed_context": ()}.get(kind, ("chat",)),
-        )
+        roles = {"vector": ("embedding",), "compressed_context": ()}.get(kind, ("chat",))
+        config = self.settings.resolve_insight(book_id=book_id, scope="full", model_roles=roles)
+        validate_insight_models(config, roles)
         config.update(
             {
                 "bookId": book_id,

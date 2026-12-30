@@ -27,6 +27,7 @@ from sqlalchemy.exc import IntegrityError
 from src.backend_v2.auth.ownership import effective_owner_id, owner_scope
 from src.backend_v2.serialization import canonical_json as _json
 from src.backend_v2.insight.book_context import Section, with_book
+from src.backend_v2.insight.commands import validate_insight_models
 from src.backend_v2.insight.derived import (
     InsightDerivedRepository,
     InsightVectorStore,
@@ -1303,21 +1304,22 @@ class InsightQACommandService:
             "threshold": threshold,
         }
         processed = preprocess_question(question)
-        config = self.settings.resolve_insight(
-            book_id=book_id,
-            scope="qa",
-        )
         snapshot = self.derived.snapshot(book_id=book_id)
         vector_generation = 0
-        if mode == "exact" and _PAGE_REF.search(question):
+        if mode == "global" or _PAGE_REF.search(question):
             options["useReranker"] = False
-        elif mode == "exact":
+        else:
             status = self.derived.vector_status(snapshot)
             if not status["available"]:
                 raise QAConflict(
-                    f"exact QA is unavailable: {status.get('reason')}"
+                    "当前缺少有效的向量索引。可以指定页码提问、使用全局问答，或先重建向量。"
                 )
             vector_generation = status["generation"]
+        # Global context and explicit page citations do not run a vector search.
+        required = ("chat", "embedding") if vector_generation else ("chat",)
+        roles = (*required, "reranker") if options["useReranker"] else required
+        config = self.settings.resolve_insight(book_id=book_id, scope="qa", model_roles=roles)
+        validate_insight_models(config, required)
         variants = [processed["cleanQuery"] or question]
         if options["useReasoning"]:
             variants.extend(processed["reasoningQueries"])
@@ -1354,6 +1356,7 @@ class InsightQACommandService:
     ) -> dict[str, Any]:
         section_names = ["chat"]
         if include_reranker:
+            validate_insight_models(config, ("reranker",))
             section_names.append("reranker")
         try:
             return self.credentials.resolve_credential_sections(

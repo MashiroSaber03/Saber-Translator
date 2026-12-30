@@ -155,7 +155,7 @@ describe('QAPanel vector rebuild task projection', () => {
     expect(insightStore.isLoading).toBe(false)
   })
 
-  it('consumes backend QA readiness and blocks exact questions until vectors are rebuilt', async () => {
+  it('keeps page-specific questions available when semantic search needs an index', async () => {
     getQAStatusMock.mockResolvedValue({
       available: false,
       reason: 'vector_missing',
@@ -175,17 +175,26 @@ describe('QAPanel vector rebuild task projection', () => {
     await flushPromises()
 
     expect(getQAStatusMock).toHaveBeenCalledWith('book-1', 'precise')
-    expect(wrapper.get('.qa-panel__status').text()).toContain('精确问答暂不可用')
+    expect(wrapper.get('.qa-panel__status').text()).toContain('指定页码')
     expect(wrapper.get('.qa-panel__status').text()).toContain('重建向量')
-    expect(
-      wrapper.get('textarea[placeholder="输入你的问题..."]').attributes('disabled')
-    ).toBeDefined()
+    expect(rebuildEmbeddingsMock).not.toHaveBeenCalled()
+    const input = wrapper.get('textarea[placeholder="输入你的问题..."]')
+    expect(input.attributes('disabled')).toBeUndefined()
+    await input.setValue('围巾在哪里？')
+    await wrapper.get('.product-composer__submit').trigger('click')
+    expect(sendChatMock).not.toHaveBeenCalled()
+    expect((input.element as HTMLTextAreaElement).value).toBe('围巾在哪里？')
+    sendChatMock.mockResolvedValue({ answer: '在门厅', mode: 'precise', citations: [] })
+    await input.setValue('第 2 页的围巾在哪里？')
+    await wrapper.get('.product-composer__submit').trigger('click')
+    await flushPromises()
+    expect(sendChatMock).toHaveBeenCalledWith('book-1', '第 2 页的围巾在哪里？', expect.anything())
 
     await wrapper.get('.qa-panel__status button').trigger('click')
     await flushPromises()
 
     expect(rebuildEmbeddingsMock).toHaveBeenCalledWith('book-1')
-    expect(sendChatMock).not.toHaveBeenCalled()
+    expect(sendChatMock).toHaveBeenCalledTimes(1)
   })
 
   it('resumes an already-running rebuild from the global task snapshot on mount', async () => {

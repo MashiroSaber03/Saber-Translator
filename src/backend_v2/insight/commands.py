@@ -36,6 +36,7 @@ from src.backend_v2.storage.schema import (
 from src.shared.ai_providers import (
     CHAT_CAPABILITY,
     EMBEDDING_CAPABILITY,
+    RERANK_CAPABILITY,
     VLM_CAPABILITY,
     get_provider_manifest,
     provider_requires_api_key,
@@ -91,10 +92,11 @@ class InsightAnalysisCommandService:
         self.settings = SettingsResolver(engine)
 
     def analysis_config(self, *, book_id: str, scope: str) -> dict[str, Any]:
+        roles = ("vlm", "chat", "embedding")
         config = self.settings.resolve_insight(
-            book_id=book_id, scope=scope, model_roles=("vlm", "chat", "embedding"),
+            book_id=book_id, scope=scope, model_roles=roles,
         )
-        validate_insight_job_requirements(config, scope=scope)
+        validate_insight_models(config, roles)
         return config
 
     def create_analysis_job(
@@ -477,28 +479,17 @@ def _scope_label(scope: str) -> str:
     }[scope]
 
 
-def validate_insight_job_requirements(
-    config: Mapping[str, Any],
-    *,
-    scope: str,
-) -> None:
-    """Reject incomplete model settings before admitting a durable run."""
-
-    _validate_provider_section(
-        config.get("vlm"),
-        capability=VLM_CAPABILITY,
-        label="漫画分析 VLM",
-    )
-    _validate_provider_section(
-        config.get("chat"),
-        capability=CHAT_CAPABILITY,
-        label="漫画分析 LLM",
-    )
-    _validate_provider_section(
-        config.get("embedding"),
-        capability=EMBEDDING_CAPABILITY,
-        label="漫画分析 Embedding",
-    )
+def validate_insight_models(config: Mapping[str, Any], roles: Sequence[str]) -> None:
+    """Check only the providers this operation is about to use."""
+    providers = {
+        "vlm": (VLM_CAPABILITY, "漫画分析视觉模型"),
+        "chat": (CHAT_CAPABILITY, "漫画分析语言模型"),
+        "embedding": (EMBEDDING_CAPABILITY, "漫画分析向量模型"),
+        "reranker": (RERANK_CAPABILITY, "问答重排序模型"),
+    }
+    for role in roles:
+        capability, label = providers[role]
+        _validate_provider_section(config.get(role), capability=capability, label=label)
 
 
 def _validate_provider_section(
@@ -512,7 +503,7 @@ def _validate_provider_section(
     section = dict(value)
     provider_value = section.get("provider")
     if not isinstance(provider_value, str) or not provider_value.strip():
-        raise ValueError(f"{label} 未选择模型，请先在分析设置中完成配置")
+        raise ValueError(f"尚未选择{label}，请先在分析设置中完成配置")
     provider = provider_value.strip()
     manifest = get_provider_manifest(provider)
     if capability not in manifest.capabilities:

@@ -52,11 +52,15 @@ let pendingStreamRender: {
 
 const qaHistory = computed(() => insightStore.qaHistory)
 const isStreaming = computed(() => insightStore.isStreaming)
+const pagesOnly = computed(
+  () => qaMode.value === 'precise' && qaStatus.value?.repairAction === 'vector_rebuild'
+)
 const qaComposerDisabled = computed(
-  () => isStreaming.value || isQaStatusLoading.value || qaStatus.value?.available !== true
+  () => isStreaming.value || isQaStatusLoading.value || (!qaStatus.value?.available && !pagesOnly.value)
 )
 const qaStatusTitle = computed(() => {
   if (isQaStatusLoading.value) return '正在检查问答依赖'
+  if (pagesOnly.value) return '可指定页码提问'
   return qaMode.value === 'global' ? '全局问答暂不可用' : '精确问答暂不可用'
 })
 const qaStatusMessage = computed(() => {
@@ -64,8 +68,8 @@ const qaStatusMessage = computed(() => {
   const reason = qaStatus.value?.reason
   const messages: Record<string, string> = {
     analysis_missing: '当前书籍还没有可用的分析结果，请先在左侧启动漫画分析。',
-    vector_missing: '精确问答需要先构建向量索引，重建完成后即可提问。',
-    vector_stale: '漫画分析结果已经变化，现有向量索引已过期，请重建后再提问。',
+    vector_missing: '尚未建立向量索引。可用语言模型问“第 2 页发生了什么？”，或切换到全局问答。',
+    vector_stale: '原有索引已过期。可用语言模型问“第 2 页发生了什么？”，或切换到全局问答。',
     status_unavailable: '暂时无法确认问答依赖状态，请稍后重试。',
   }
   return messages[String(reason ?? '')] ?? '当前问答依赖尚未准备完成。'
@@ -93,6 +97,10 @@ async function sendQuestion(): Promise<void> {
   const question = questionInput.value.trim()
   const bookId = insightStore.currentBookId
   if (!question || !bookId || qaComposerDisabled.value) return
+  if (pagesOnly.value && !/第\s*[0-9]+\s*页/.test(question)) {
+    showToast('请在问题中注明页码，例如“第 2 页”。跨页检索需要先重建向量。', 'warning')
+    return
+  }
 
   const requestId = ++chatRequestSequence
   const abortController = new AbortController()

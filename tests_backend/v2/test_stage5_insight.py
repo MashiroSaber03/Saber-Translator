@@ -5770,6 +5770,23 @@ def test_qa_command_rejects_coerced_scalar_options(
         )
 
 
+@pytest.mark.parametrize("command,roles", [
+    ({"mode": "global", "question": "主题是什么？"}, {"chat"}),
+    ({"mode": "exact", "question": "第 2 页发生了什么？"}, {"chat"}),
+    ({"mode": "exact", "question": "围巾", "useReranker": False}, {"chat", "embedding"}),
+    ({"mode": "exact", "question": "围巾"}, {"chat", "embedding", "reranker"}),
+])
+def test_qa_only_resolves_the_models_used_by_its_retrieval_path(insight_platform, command, roles, monkeypatch):
+    qa = InsightQACommandService(insight_platform["engine"])
+    monkeypatch.setattr(qa.derived, "snapshot", lambda **kw: type("Snapshot", (), {
+        "source_run_id": None, "fingerprint": "fingerprint",
+    })())
+    monkeypatch.setattr(qa.derived, "vector_status", lambda frozen: {"available": True, "generation": 1})
+    monkeypatch.setattr(qa.repository, "create_vector_query", lambda **kw: ("request", "token"))
+    handle = qa.create(book_id=insight_platform["book"]["id"], command=command)
+    assert set(handle.config).intersection({"vlm", "chat", "embedding", "reranker", "imageGen", "imageEdit"}) == roles
+
+
 def test_qa_command_has_no_arbitrary_question_or_top_k_limit(
     insight_platform,
     monkeypatch,
@@ -5781,11 +5798,6 @@ def test_qa_command_has_no_arbitrary_question_or_top_k_limit(
         source_run_id = None
         fingerprint = "fingerprint"
 
-    monkeypatch.setattr(
-        service.settings,
-        "resolve_insight",
-        lambda **_kwargs: {},
-    )
     monkeypatch.setattr(
         service.derived,
         "snapshot",
