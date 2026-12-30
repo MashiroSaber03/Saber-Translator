@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import asyncio
 from collections.abc import Iterable, Mapping, Sequence
+from contextlib import nullcontext
 from dataclasses import dataclass
 from datetime import datetime
 import hashlib
@@ -1381,11 +1382,11 @@ class InsightDerivedRepository:
             frozen_inputs=frozen_inputs,
         )
 
-    def snapshot_for_run(self, *, run_id: str) -> AnalysisInputSnapshot:
+    def snapshot_for_run(self, *, run_id: str, connection: Connection | None = None) -> AnalysisInputSnapshot:
         """Read successful new and reused pages for whole-book post-processing."""
 
         source_pointer = page_assets.alias("run_snapshot_source")
-        with self.engine.connect() as connection:
+        with (self.engine.connect() if connection is None else nullcontext(connection)) as connection:
             run = connection.execute(
                 select(
                     analysis_runs.c.book_id,

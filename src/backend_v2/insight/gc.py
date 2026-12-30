@@ -14,6 +14,7 @@ from sqlalchemy.engine import Connection
 from sqlalchemy.sql.elements import ColumnElement
 from sqlalchemy.sql.schema import Table
 
+from src.backend_v2.insight.repository import open_analysis_draft
 from src.backend_v2.storage.database import immediate_transaction
 from src.backend_v2.storage.schema import (
     analysis_artifacts,
@@ -216,6 +217,7 @@ class InsightReachabilityGarbageCollector:
         # the grace window.  They temporarily root their source run, preventing
         # the bounded cleanup from detaching live or freshly-published data.
         return or_(
+            open_analysis_draft(),
             analysis_runs.c.job_id.is_not(None),
             retained_by_job_projection,
             published_head,

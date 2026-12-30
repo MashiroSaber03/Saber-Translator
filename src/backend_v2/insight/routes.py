@@ -26,6 +26,7 @@ from src.backend_v2.api.request_helpers import (
 )
 from src.backend_v2.redaction import redact_sensitive_text
 from src.backend_v2.insight.commands import InsightAnalysisCommandService
+from src.backend_v2.insight.drafts import AnalysisDrafts
 from src.backend_v2.content.image_import import ImageImportService
 from src.backend_v2.content.repository import ContentConflict, ContentLocked, ContentRepository
 from src.backend_v2.insight.continuation import (
@@ -82,6 +83,7 @@ def create_insight_blueprint(
     public_access = PublicUserPolicyAccess(engine, profile)
     repository = InsightRepository(engine)
     commands = InsightAnalysisCommandService(engine)
+    drafts = AnalysisDrafts(engine)
     derived = InsightDerivedRepository(engine)
     derived_commands = InsightDerivedCommandService(engine)
     export_commands = InsightExportCommandService(engine)
@@ -175,6 +177,38 @@ def create_insight_blueprint(
     @blueprint.get("/runs/<run_id>")
     def run_detail(run_id: str) -> Response:
         return jsonify(repository.get_run(run_id))
+
+    @blueprint.get("/books/<book_id>/analysis-draft")
+    def get_analysis_draft(book_id: str) -> Response:
+        return jsonify(drafts.status(book_id, _optional_query_string("pages")))
+
+    @blueprint.post("/books/<book_id>/analysis-draft")
+    def begin_analysis_draft(book_id: str) -> Response:
+        body = _json_body(allowed_keys={"scope", "chapterIds", "pageNumbers"}, optional=True)
+        return jsonify(drafts.write(book_id, "begin", body, _require_idempotency_key()))
+
+    @blueprint.post("/books/<book_id>/analysis-draft/recover")
+    def recover_analysis_draft(book_id: str) -> Response:
+        body = _json_body(allowed_keys={"runId", "baseRevision"})
+        return jsonify(drafts.write(book_id, "recover", body, _require_idempotency_key()))
+
+    @blueprint.put("/books/<book_id>/analysis-draft")
+    def save_analysis_pages(book_id: str) -> Response:
+        body = _json_body(allowed_keys={"runId", "baseRevision", "pages"})
+        return jsonify(drafts.write(book_id, "save", body, _require_idempotency_key()))
+
+    @blueprint.post("/books/<book_id>/analysis-draft/publish")
+    def publish_analysis_draft(book_id: str) -> Response:
+        body = _json_body(allowed_keys={
+            "runId", "baseRevision", "story_summary", "no_spoiler", "events", "characters",
+            "sections", "plot_arcs", "plot_threads",
+        })
+        return jsonify(drafts.write(book_id, "publish", body, _require_idempotency_key()))
+
+    @blueprint.delete("/books/<book_id>/analysis-draft")
+    def discard_analysis_draft(book_id: str) -> Response:
+        body = _json_body(allowed_keys={"runId", "baseRevision"})
+        return jsonify(drafts.write(book_id, "discard", body, _require_idempotency_key()))
 
     @blueprint.post("/analysis-jobs")
     def create_analysis_job():

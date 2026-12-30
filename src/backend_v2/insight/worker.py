@@ -489,7 +489,7 @@ class InsightAnalysisWorkerService:
             )
 
             def publish_failure(connection) -> None:
-                InsightRepository.mark_run_failed(
+                InsightRepository.close_unpublished_run(
                     connection,
                     run_id=run_id,
                 )
@@ -555,7 +555,7 @@ class InsightAnalysisWorkerService:
             )
 
             def publish_failure(connection) -> None:
-                InsightRepository.mark_run_failed(
+                InsightRepository.close_unpublished_run(
                     connection,
                     run_id=run_id,
                 )

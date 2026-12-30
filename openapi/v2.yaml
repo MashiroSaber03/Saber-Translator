@@ -3548,6 +3548,128 @@ paths:
             application/json:
               schema: {$ref: "#/components/schemas/InsightRun"}
         "404": {$ref: "#/components/responses/NotFound"}
+  /insight/books/{book_id}/analysis-draft:
+    get:
+      tags: [insight]
+      operationId: getInsightDraft
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - {name: pages, in: query, schema: {type: string}, description: "One-based page numbers or inclusive ranges, e.g. 2,5-8."}
+      responses:
+        "200":
+          description: Current book coverage, optional draft and selected source pages.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InsightDraftStatus"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+    post:
+      tags: [insight]
+      operationId: beginInsightDraft
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: false
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InsightDraftStart"}
+      responses:
+        "200":
+          description: Start an unpublished analysis without running models.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InsightDraftProgress"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "423": {$ref: "#/components/responses/Locked"}
+    put:
+      tags: [insight]
+      operationId: saveInsightDraftPages
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InsightDraftBatch"}
+      responses:
+        "200":
+          description: Save or correct selected pages in a single draft revision.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InsightDraftProgress"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "423": {$ref: "#/components/responses/Locked"}
+    delete:
+      tags: [insight]
+      operationId: discardInsightDraft
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InsightDraftVersion"}
+      responses:
+        "200":
+          description: Remove only the named unpublished draft.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InsightDraftDiscarded"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+  /insight/books/{book_id}/analysis-draft/recover:
+    post:
+      tags: [insight]
+      operationId: recoverInsightDraft
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InsightDraftVersion"}
+      responses:
+        "200":
+          description: Rebase a draft after source changes, preserving only matching pages and images.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InsightDraftProgress"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "423": {$ref: "#/components/responses/Locked"}
+  /insight/books/{book_id}/analysis-draft/publish:
+    post:
+      tags: [insight]
+      operationId: publishInsightDraft
+      parameters:
+        - $ref: "#/components/parameters/BookId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema: {$ref: "#/components/schemas/InsightDraftPublish"}
+      responses:
+        "200":
+          description: Atomically publish reviewed pages and their source-matched summaries.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/InsightDraftPublished"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
+        "423": {$ref: "#/components/responses/Locked"}
   /insight/analysis-jobs:
     post:
       tags: [insight, jobs]
@@ -10636,6 +10758,142 @@ components:
         warnings:
           type: array
           items: {$ref: "#/components/schemas/InsightPageAnalysisWarning"}
+    InsightPageNumbers:
+      type: array
+      uniqueItems: true
+      items: {type: integer, minimum: 1}
+    InsightMaterialStatus:
+      type: string
+      enum: [missing, ready, degraded, stale]
+    InsightDraftStatus:
+      type: object
+      additionalProperties: false
+      required: [bookId, pageCount, missingPages, movedPages, contextStatus, timelineStatus, vectorStatus]
+      properties:
+        bookId: {$ref: "#/components/schemas/Uuid"}
+        pageCount: {type: integer}
+        activeRunId: {$ref: "#/components/schemas/Uuid"}
+        missingPages: {$ref: "#/components/schemas/InsightPageNumbers"}
+        movedPages: {$ref: "#/components/schemas/InsightPageNumbers"}
+        contextStatus: {$ref: "#/components/schemas/InsightMaterialStatus"}
+        timelineStatus: {$ref: "#/components/schemas/InsightMaterialStatus"}
+        vectorStatus: {$ref: "#/components/schemas/InsightMaterialStatus"}
+        draft: {$ref: "#/components/schemas/InsightDraftProgress"}
+        pages:
+          type: array
+          items:
+            type: object
+            additionalProperties: false
+            required: [pageNumber, pageId, assetId, chapterId]
+            properties:
+              pageNumber: {type: integer, minimum: 1}
+              pageId: {$ref: "#/components/schemas/Uuid"}
+              assetId: {$ref: "#/components/schemas/Uuid"}
+              chapterId: {$ref: "#/components/schemas/Uuid"}
+              analysis: {$ref: "#/components/schemas/InsightPageAnalysis"}
+    InsightDraftStart:
+      type: object
+      additionalProperties: false
+      properties:
+        scope: {type: string, enum: [full, incremental, chapter, page], default: incremental}
+        chapterIds: {type: array, items: {$ref: "#/components/schemas/Uuid"}}
+        pageNumbers: {$ref: "#/components/schemas/InsightPageNumbers"}
+    InsightDraftProgress:
+      type: object
+      additionalProperties: false
+      required: [runId, revision, scope, targetCount, savedCount, reusedCount]
+      properties:
+        runId: {$ref: "#/components/schemas/Uuid"}
+        revision: {type: integer, minimum: 1}
+        scope: {type: string, enum: [full, incremental, chapter, page]}
+        targetCount: {type: integer}
+        savedCount: {type: integer, description: Includes reused pages.}
+        reusedCount: {type: integer}
+        pendingPages: {$ref: "#/components/schemas/InsightPageNumbers"}
+        outdated: {type: boolean}
+    InsightDraftVersion:
+      type: object
+      required: [runId, baseRevision]
+      properties:
+        runId: {$ref: "#/components/schemas/Uuid"}
+        baseRevision: {type: integer, minimum: 1}
+    InsightDraftBatch:
+      allOf:
+        - $ref: "#/components/schemas/InsightDraftVersion"
+        - type: object
+          required: [pages]
+          properties:
+            pages:
+              type: array
+              minItems: 1
+              items:
+                type: object
+                required: [page_number, page_summary]
+                additionalProperties: false
+                properties:
+                  page_number: {type: integer, minimum: 1}
+                  page_summary: {type: string, minLength: 1}
+                  key_events: {type: array, items: {$ref: "#/components/schemas/InsightPageAnalysisEvent"}}
+                  continuity_notes: {type: string}
+                  warnings: {type: array, items: {$ref: "#/components/schemas/InsightPageAnalysisWarning"}}
+    InsightDraftPublish:
+      description: Supply story_summary, events and characters for a complete book. Use only the draft version for partial coverage.
+      allOf:
+        - $ref: "#/components/schemas/InsightDraftVersion"
+        - type: object
+          properties:
+            story_summary: {type: string, minLength: 1}
+            no_spoiler: {type: string, minLength: 1}
+            sections:
+              type: array
+              items:
+                type: object
+                additionalProperties: false
+                required: [endPage, summary]
+                properties:
+                  endPage: {type: integer, minimum: 1}
+                  summary: {type: string, minLength: 1}
+            events:
+              type: array
+              items:
+                type: object
+                required: [summary, page_numbers]
+                properties:
+                  summary: {type: string, minLength: 1}
+                  page_numbers: {$ref: "#/components/schemas/InsightPageNumbers"}
+                  importance: {type: string}
+            characters:
+              type: array
+              items:
+                type: object
+                required: [name, description, first_page, key_moments]
+                properties:
+                  name: {type: string, minLength: 1}
+                  description: {type: string, minLength: 1}
+                  aliases: {type: array, items: {type: string}}
+                  first_page: {type: integer, minimum: 1}
+                  related_page_numbers: {$ref: "#/components/schemas/InsightPageNumbers"}
+                  key_moments: {type: array, items: {$ref: "#/components/schemas/InsightTimelineKeyMoment"}}
+            plot_arcs: {type: array, items: {$ref: "#/components/schemas/InsightTimelinePlotArc"}}
+            plot_threads: {type: array, items: {$ref: "#/components/schemas/InsightTimelinePlotThread"}}
+    InsightDraftDiscarded:
+      type: object
+      required: [discarded]
+      properties:
+        discarded: {$ref: "#/components/schemas/Uuid"}
+    InsightDraftPublished:
+      type: object
+      additionalProperties: false
+      required: [runId, status, successCount, failedCount, missingPageIds, pageCount, wholeBook, timeline]
+      properties:
+        runId: {$ref: "#/components/schemas/Uuid"}
+        status: {type: string, enum: [completed, completed_with_errors]}
+        successCount: {type: integer}
+        failedCount: {type: integer}
+        missingPageIds: {type: array, items: {$ref: "#/components/schemas/Uuid"}}
+        pageCount: {type: integer}
+        wholeBook: {type: boolean}
+        timeline: {type: boolean}
     InsightRunTarget:
       type: object
       additionalProperties: false

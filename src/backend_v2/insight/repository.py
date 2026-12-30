@@ -475,6 +475,15 @@ def mark_book_insight_derived_stale(
     )
 
 
+def open_analysis_draft():
+    """A resumable user draft, unlike a worker run left without its job."""
+    return (
+        (analysis_runs.c.status == "staging")
+        & analysis_runs.c.job_id.is_(None)
+        & func.json_extract(analysis_runs.c.config_json, "$.draftRevision").is_not(None)
+    )
+
+
 class InsightRepository:
     def __init__(self, engine: Engine) -> None:
         self.engine = engine
@@ -484,7 +493,7 @@ class InsightRepository:
         connection: Connection,
         *,
         run_id: str,
-        job_id: str,
+        job_id: str | None,
         book_id: str,
         scope: str,
         config: Mapping[str, Any],
@@ -920,7 +929,7 @@ class InsightRepository:
         scope: str,
         copies: Sequence[Mapping[str, Any]],
     ) -> None:
-        """Copy immutable successes into a retry run with one count refresh."""
+        """Stage validated page results with one count refresh, without switching live heads."""
 
         if not copies:
             return
@@ -1823,11 +1832,13 @@ class InsightRepository:
         }
 
     @staticmethod
-    def mark_run_failed(
+    def close_unpublished_run(
         connection: Connection,
         *,
         run_id: str,
+        cancelled: bool = False,
     ) -> None:
+        terminal = "cancelled" if cancelled else "failed"
         now = utcnow()
         run_status = connection.execute(
             select(analysis_runs.c.status).where(analysis_runs.c.id == run_id)
@@ -1835,7 +1846,7 @@ class InsightRepository:
         if run_status is None:
             raise InsightNotFound("analysis run not found")
         current_status = _required_string(run_status, "analysis run status")
-        if current_status == "failed":
+        if current_status == terminal:
             return
         if current_status != "staging":
             raise InsightConflict("analysis run is no longer staging")
@@ -1875,7 +1886,7 @@ class InsightRepository:
                 analysis_runs.c.status == "staging",
             )
             .values(
-                status="failed",
+                status=terminal,
                 success_count=success_count,
                 failed_count=len(targets) - success_count,
                 updated_at=now,

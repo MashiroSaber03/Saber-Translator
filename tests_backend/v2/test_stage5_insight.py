@@ -1563,11 +1563,11 @@ def test_failed_run_counts_all_unfinished_targets(insight_platform) -> None:
     )
 
     with platform["engine"].begin() as connection:
-        InsightRepository.mark_run_failed(
+        InsightRepository.close_unpublished_run(
             connection,
             run_id=str(accepted["runId"]),
         )
-        InsightRepository.mark_run_failed(
+        InsightRepository.close_unpublished_run(
             connection,
             run_id=str(accepted["runId"]),
         )

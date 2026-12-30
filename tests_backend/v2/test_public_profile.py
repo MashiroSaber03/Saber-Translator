@@ -792,6 +792,42 @@ def test_query_supplied_insight_book_id_cannot_cross_owners(public_platform) -> 
     assert foreign_status.get_json()["error"]["message"] == "book not found"
 
 
+def test_analysis_drafts_and_published_results_are_private_to_their_book(public_platform):
+    app = public_platform["app"]
+    alice, csrf = _login(app, "alice", ALICE_PASSWORD)
+    bob, bob_csrf = _login(app, "bob", BOB_PASSWORD)
+
+    def create(title):
+        headers = {"X-CSRF-Token": csrf, "Idempotency-Key": title}
+        book = alice.post("/api/v2/books", base_url=PUBLIC_BASE, headers=headers, json={"title": title}).get_json()
+        chapter = alice.post(f"/api/v2/books/{book['id']}/chapters", base_url=PUBLIC_BASE,
+                             headers=headers, json={"title": title}).get_json()
+        page = alice.post(f"/api/v2/chapters/{chapter['id']}/pages", base_url=PUBLIC_BASE, headers=headers, data={
+            "file": (BytesIO(_png_bytes()), "page.png"), "logicalPath": "page.png",
+            "textStyle": json.dumps(DEFAULT_TEXT_STYLE),
+        }).get_json()["page"]
+        return f"/api/v2/insight/books/{book['id']}/analysis-draft", page["id"]
+
+    path, page = create("first")
+    other, other_page = create("second")
+    headers = {"X-CSRF-Token": csrf, "Idempotency-Key": "create"}
+    run = alice.post(path, base_url=PUBLIC_BASE, headers=headers, json={}).get_json()
+    batch = {"runId": run["runId"], "baseRevision": 1, "pages": [{"page_number": 1, "page_summary": "私有内容"}]}
+    assert alice.put(other, base_url=PUBLIC_BASE, headers=headers, json=batch).status_code == 409
+    assert alice.put(path, base_url=PUBLIC_BASE, headers=headers, json=batch).status_code == 200
+    preview = f"/api/v2/insight/pages/{other_page}?runId={run['runId']}"
+    assert alice.get(preview, base_url=PUBLIC_BASE).status_code == 404
+    assert bob.delete(path, base_url=PUBLIC_BASE, headers={**headers, "X-CSRF-Token": bob_csrf},
+                      json={"runId": run["runId"], "baseRevision": 2}).status_code == 404
+    for target in (path + "?pages=1", f"/api/v2/insight/runs/{run['runId']}"):
+        assert bob.get(target, base_url=PUBLIC_BASE).status_code == 404
+    assert alice.post(path + "/publish", base_url=PUBLIC_BASE, headers=headers, json={
+        "runId": run["runId"], "baseRevision": 2, "story_summary": "单页画集", "events": [], "characters": [],
+    }).status_code == 200
+    assert alice.get(f"/api/v2/insight/pages/{page}", base_url=PUBLIC_BASE).status_code == 200
+    assert bob.get(f"/api/v2/insight/pages/{page}", base_url=PUBLIC_BASE).status_code == 404
+
+
 def test_page_document_cannot_reference_another_users_uploaded_font(
     public_platform,
 ) -> None:

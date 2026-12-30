@@ -84,6 +84,18 @@ class FrozenTarget:
             "page_number": self.page_number,
         }
 
+    def copy_result(self, result: Mapping[str, Any] | None) -> dict[str, Any] | None:
+        """Carry text across editions only for the same page and image, never by ordinal."""
+        if (result is None or result["page_id_snapshot"] != self.page_id
+                or result["source_checksum"] != self.source_checksum):
+            return None
+        payload = json.loads(result["payload_json"])
+        payload.update(source_asset_id=self.source_asset_id, page_number_snapshot=self.page_number)
+        return {
+            "page_id": self.page_id, "source_asset_id": self.source_asset_id,
+            "source_checksum": self.source_checksum, "page_number": self.page_number, "payload": payload,
+        }
+
 
 class InsightAnalysisCommandService:
     def __init__(self, engine: Engine) -> None:
@@ -268,17 +280,10 @@ class InsightAnalysisCommandService:
             if target.page_id in selected_ids:
                 targets.append(target)
                 continue
-            result = active.get(target.page_id)
-            if result is None or result["source_checksum"] != target.source_checksum:
-                continue
-            payload = json.loads(result["payload_json"])
-            payload.update(source_asset_id=target.source_asset_id, page_number_snapshot=target.page_number)
-            copies.append({
-                "page_id": target.page_id, "source_asset_id": target.source_asset_id,
-                "source_checksum": target.source_checksum, "page_number": target.page_number,
-                "payload": payload,
-            })
-            targets.append(target)
+            copy = target.copy_result(active.get(target.page_id))
+            if copy is not None:
+                copies.append(copy)
+                targets.append(target)
         return targets, copies
 
     def _resolve_targets(

@@ -2490,6 +2490,54 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/insight/books/{book_id}/analysis-draft": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get: operations["getInsightDraft"];
+        put: operations["saveInsightDraftPages"];
+        post: operations["beginInsightDraft"];
+        delete: operations["discardInsightDraft"];
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insight/books/{book_id}/analysis-draft/recover": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["recoverInsightDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/insight/books/{book_id}/analysis-draft/publish": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post: operations["publishInsightDraft"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/insight/analysis-jobs": {
         parameters: {
             query?: never;
@@ -6498,6 +6546,99 @@ export interface components {
             key_events: components["schemas"]["InsightPageAnalysisEvent"][];
             continuity_notes: string;
             warnings: components["schemas"]["InsightPageAnalysisWarning"][];
+        };
+        InsightPageNumbers: number[];
+        /** @enum {string} */
+        InsightMaterialStatus: "missing" | "ready" | "degraded" | "stale";
+        InsightDraftStatus: {
+            bookId: components["schemas"]["Uuid"];
+            pageCount: number;
+            activeRunId?: components["schemas"]["Uuid"];
+            missingPages: components["schemas"]["InsightPageNumbers"];
+            movedPages: components["schemas"]["InsightPageNumbers"];
+            contextStatus: components["schemas"]["InsightMaterialStatus"];
+            timelineStatus: components["schemas"]["InsightMaterialStatus"];
+            vectorStatus: components["schemas"]["InsightMaterialStatus"];
+            draft?: components["schemas"]["InsightDraftProgress"];
+            pages?: {
+                pageNumber: number;
+                pageId: components["schemas"]["Uuid"];
+                assetId: components["schemas"]["Uuid"];
+                chapterId: components["schemas"]["Uuid"];
+                analysis?: components["schemas"]["InsightPageAnalysis"];
+            }[];
+        };
+        InsightDraftStart: {
+            /**
+             * @default incremental
+             * @enum {string}
+             */
+            scope: "full" | "incremental" | "chapter" | "page";
+            chapterIds?: components["schemas"]["Uuid"][];
+            pageNumbers?: components["schemas"]["InsightPageNumbers"];
+        };
+        InsightDraftProgress: {
+            runId: components["schemas"]["Uuid"];
+            revision: number;
+            /** @enum {string} */
+            scope: "full" | "incremental" | "chapter" | "page";
+            targetCount: number;
+            /** @description Includes reused pages. */
+            savedCount: number;
+            reusedCount: number;
+            pendingPages?: components["schemas"]["InsightPageNumbers"];
+            outdated?: boolean;
+        };
+        InsightDraftVersion: {
+            runId: components["schemas"]["Uuid"];
+            baseRevision: number;
+        };
+        InsightDraftBatch: components["schemas"]["InsightDraftVersion"] & {
+            pages: {
+                page_number: number;
+                page_summary: string;
+                key_events?: components["schemas"]["InsightPageAnalysisEvent"][];
+                continuity_notes?: string;
+                warnings?: components["schemas"]["InsightPageAnalysisWarning"][];
+            }[];
+        };
+        /** @description Supply story_summary, events and characters for a complete book. Use only the draft version for partial coverage. */
+        InsightDraftPublish: components["schemas"]["InsightDraftVersion"] & {
+            story_summary?: string;
+            no_spoiler?: string;
+            sections?: {
+                endPage: number;
+                summary: string;
+            }[];
+            events?: {
+                summary: string;
+                page_numbers: components["schemas"]["InsightPageNumbers"];
+                importance?: string;
+            }[];
+            characters?: {
+                name: string;
+                description: string;
+                aliases?: string[];
+                first_page: number;
+                related_page_numbers?: components["schemas"]["InsightPageNumbers"];
+                key_moments: components["schemas"]["InsightTimelineKeyMoment"][];
+            }[];
+            plot_arcs?: components["schemas"]["InsightTimelinePlotArc"][];
+            plot_threads?: components["schemas"]["InsightTimelinePlotThread"][];
+        };
+        InsightDraftDiscarded: {
+            discarded: components["schemas"]["Uuid"];
+        };
+        InsightDraftPublished: {
+            runId: components["schemas"]["Uuid"];
+            /** @enum {string} */
+            status: "completed" | "completed_with_errors";
+            successCount: number;
+            failedCount: number;
+            missingPageIds: components["schemas"]["Uuid"][];
+            pageCount: number;
+            wholeBook: boolean;
+            timeline: boolean;
         };
         InsightRunTarget: {
             pageId: components["schemas"]["Uuid"];
@@ -12492,6 +12633,198 @@ export interface operations {
                 };
             };
             404: components["responses"]["NotFound"];
+        };
+    };
+    getInsightDraft: {
+        parameters: {
+            query?: {
+                /** @description One-based page numbers or inclusive ranges, e.g. 2,5-8. */
+                pages?: string;
+            };
+            header?: never;
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Current book coverage, optional draft and selected source pages. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightDraftStatus"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    saveInsightDraftPages: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsightDraftBatch"];
+            };
+        };
+        responses: {
+            /** @description Save or correct selected pages in a single draft revision. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightDraftProgress"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+            423: components["responses"]["Locked"];
+        };
+    };
+    beginInsightDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody?: {
+            content: {
+                "application/json": components["schemas"]["InsightDraftStart"];
+            };
+        };
+        responses: {
+            /** @description Start an unpublished analysis without running models. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightDraftProgress"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+            423: components["responses"]["Locked"];
+        };
+    };
+    discardInsightDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsightDraftVersion"];
+            };
+        };
+        responses: {
+            /** @description Remove only the named unpublished draft. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightDraftDiscarded"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+        };
+    };
+    recoverInsightDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsightDraftVersion"];
+            };
+        };
+        responses: {
+            /** @description Rebase a draft after source changes, preserving only matching pages and images. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightDraftProgress"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+            423: components["responses"]["Locked"];
+        };
+    };
+    publishInsightDraft: {
+        parameters: {
+            query?: never;
+            header: {
+                /** @description Stable key for this normalized command and target scope. */
+                "Idempotency-Key": components["parameters"]["IdempotencyKey"];
+            };
+            path: {
+                book_id: components["parameters"]["BookId"];
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["InsightDraftPublish"];
+            };
+        };
+        responses: {
+            /** @description Atomically publish reviewed pages and their source-matched summaries. */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["InsightDraftPublished"];
+                };
+            };
+            404: components["responses"]["NotFound"];
+            409: components["responses"]["Conflict"];
+            422: components["responses"]["ValidationError"];
+            423: components["responses"]["Locked"];
         };
     };
     createInsightAnalysisJob: {
