@@ -11379,6 +11379,9 @@ components:
         revision: {type: integer, minimum: 1}
         episode: {type: integer, minimum: 1}
         config: {$ref: "#/components/schemas/ContinuationProjectConfig"}
+        seriesNotes:
+          type: string
+          description: Editorial handoff inherited by the next episode, separate from the source and generation prompts.
         imageSize: {type: string, enum: [1024x1536, 1536x1024, 1024x1024]}
         typesettingChapterId: {$ref: "#/components/schemas/Uuid"}
         script:
@@ -11440,6 +11443,9 @@ components:
       properties:
         baseRevision: {type: integer, minimum: 1}
         config: {$ref: "#/components/schemas/ContinuationProjectConfig"}
+        seriesNotes:
+          type: string
+          description: Replace the editorial handoff. Omit to preserve it or send an empty string to clear it.
         scriptAlternatives:
           type: array
           items: {$ref: "#/components/schemas/ContinuationScriptAlternative"}

@@ -325,13 +325,15 @@ class ContinuationRepository:
         base_revision: int,
         config: Mapping[str, Any],
         script_alternatives: object = None,
+        series_notes: str | None = None,
     ) -> dict[str, Any]:
         base_revision = _positive_integer(base_revision, "baseRevision")
         normalized = _validated_project_config(config)
-        alternatives = (
-            _validated_script_alternatives(script_alternatives)
-            if script_alternatives is not None else None
-        )
+        edits = {}
+        if script_alternatives is not None:
+            edits["scriptAlternatives"] = _validated_script_alternatives(script_alternatives)
+        if series_notes is not None:
+            edits["seriesNotes"] = series_notes
         now = utcnow()
         with immediate_transaction(self.engine) as connection:
             scope = f"PATCH:updateContinuationProject:{project_id}"
@@ -339,11 +341,7 @@ class ContinuationRepository:
                 connection,
                 scope=scope,
                 key=idempotency_key,
-                payload={
-                    "baseRevision": base_revision,
-                    "config": normalized,
-                    **({"scriptAlternatives": alternatives} if alternatives is not None else {}),
-                },
+                payload={"baseRevision": base_revision, "config": normalized, **edits},
                 now=now,
             )
             if replay is not None:
@@ -364,13 +362,11 @@ class ContinuationRepository:
                 cutoff = normalized.setdefault("sourcePage", sections[-1]["endPage"])
                 if not any(s["endPage"] == cutoff for s in sections):
                     raise ValueError("承接位置应为阅读笔记的段末；如需从其他页承接，请先按该页拆分笔记")
-            for field in ("typesettingChapterId", "previousEpisode", "reading"):
+            # Keep editorial notes out of source material, scripts and generation prompts.
+            for field in ("typesettingChapterId", "previousEpisode", "reading", "scriptAlternatives", "seriesNotes"):
                 if field in current_payload:
                     normalized[field] = current_payload[field]
-            if alternatives is not None:
-                normalized["scriptAlternatives"] = alternatives
-            elif "scriptAlternatives" in current_payload:
-                normalized["scriptAlternatives"] = current_payload["scriptAlternatives"]
+            normalized.update(edits)
             changed = connection.execute(
                 update(continuation_projects)
                 .where(
@@ -1544,6 +1540,13 @@ class ContinuationRepository:
                     payload = _required_mapping_json(project["payload_json"], "continuation project")
                     for key in ("scriptAlternatives", "typesettingChapterId"):
                         payload.pop(key, None)
+                    # Discard the cleared episode's ending along with its pages.
+                    payload["seriesNotes"] = connection.scalar(
+                        select(func.json_extract(continuation_projects.c.payload_json, "$.seriesNotes")).where(
+                            continuation_projects.c.book_id == book_id,
+                            continuation_projects.c.episode == project["episode"] - 1,
+                        )
+                    ) or ""
                     connection.execute(update(continuation_projects).where(continuation_projects.c.id == project_id)
                                        .values(payload_json=_json(payload), revision=project["revision"] + 1, updated_at=now))
             _record_idempotency(
@@ -1995,6 +1998,7 @@ class ContinuationRepository:
             "styleAssetIds": style,
             **({"typesettingChapterId": chapter["id"]} if chapter else {}),
             "scriptAlternatives": project_payload.get("scriptAlternatives", []),
+            "seriesNotes": project_payload.get("seriesNotes", ""),
             "script": (
                 {
                     "scriptId": str(script["id"]),

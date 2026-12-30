@@ -731,12 +731,14 @@ def create_insight_blueprint(
     @blueprint.patch("/continuation/projects/<project_id>")
     def update_continuation_project(project_id: str) -> Response:
         idempotency_key = _require_idempotency_key()
-        body = _json_body(allowed_keys={"baseRevision", "config", "scriptAlternatives"})
+        body = _json_body(allowed_keys={"baseRevision", "config", "scriptAlternatives", "seriesNotes"})
         config = body.get("config")
         if not isinstance(config, dict):
             raise ValueError("config must be an object")
         if "scriptAlternatives" in body and not isinstance(body["scriptAlternatives"], list):
             raise ValueError("scriptAlternatives must be an array")
+        if "seriesNotes" in body and not isinstance(body["seriesNotes"], str):
+            raise ValueError("seriesNotes must be a string")
         return jsonify(
             continuation.update_project(
                 idempotency_key=idempotency_key,
@@ -748,6 +750,7 @@ def create_insight_blueprint(
                 ),
                 config=config,
                 script_alternatives=body.get("scriptAlternatives"),
+                series_notes=body.get("seriesNotes"),
             )
         )
 

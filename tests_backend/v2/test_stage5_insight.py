@@ -6529,7 +6529,7 @@ def test_analysis_sync_only_targets_the_draft_that_was_opened(insight_platform):
 
     pid = draft["projectId"]
     edited = repo.update_project(project_id=pid, base_revision=draft["revision"], idempotency_key="edit",
-                                 config={**draft["config"], "direction": "保留新稿"})
+                                 config={**draft["config"], "direction": "保留新稿"}, series_notes="后续待定")
     assert sync("stale-auto-create").status_code == 409
     assert sync("other", projectId="other", baseRevision=edited["revision"]).status_code == 409
     assert sync("earlier", projectId=pid, baseRevision=draft["revision"]).status_code == 409
@@ -6537,6 +6537,7 @@ def test_analysis_sync_only_targets_the_draft_that_was_opened(insight_platform):
     result = sync("confirmed", projectId=pid, baseRevision=edited["revision"])
     assert result.status_code == 200
     assert result.get_json()["config"]["direction"] == "保留新稿"
+    assert result.get_json()["seriesNotes"] == "后续待定"
     assert sync("confirmed", projectId=pid, baseRevision=edited["revision"]).get_json() == result.get_json()
     assert sync("confirmed", projectId=pid, baseRevision=1).status_code == 409
 
@@ -6622,6 +6623,69 @@ def _artwork_import_case(platform, *, reading=False):
                            data={"file": (data, "page.png"), "baseRevision": page["revision"], **body})
 
     return repo, page, upload
+
+
+def test_series_notes_are_an_independent_versioned_project_edit(insight_platform):
+    repo, _, _ = _artwork_import_case(insight_platform, reading=True)
+    book = str(insight_platform["book"]["id"])
+    original = repo.bootstrap(book_id=book)["project"]
+    assert original["seriesNotes"] == ""
+    pid = original["projectId"]
+    app = Flask("series-notes")
+    app.register_blueprint(create_insight_blueprint(
+        engine=repo.engine, data_root=insight_platform["data_root"], profile=LOCAL_PROFILE,
+    ))
+    client = app.test_client()
+
+    def save(key, project, **changes):
+        return client.patch(
+            f"/api/v2/insight/continuation/projects/{pid}",
+            headers={"Idempotency-Key": key},
+            json={"baseRevision": project["revision"], "config": project["config"], **changes},
+        )
+
+    note = "已定：只写到开门。\n设想：下次可能来访。"
+    assert save("bad", original, seriesNotes=[]).status_code == 422
+    stored = save("note", original, seriesNotes=note).get_json()
+    assert stored["seriesNotes"] == note
+    assert save("note", original, seriesNotes=note).get_json() == stored
+    assert save("note", original, seriesNotes="改写").status_code == 409
+    assert save("stale", original, seriesNotes="改写").status_code == 409
+    # Existing clients send only the current episode's settings.
+    saved = save("old-client", stored).get_json()
+    assert repo.bootstrap(book_id=book)["project"]["seriesNotes"] == note
+    assert saved["pages"] == original["pages"] and saved["script"] == original["script"]
+    assert note not in repo.story_source(project_id=pid)["content"]
+    with pytest.raises(InsightConflict, match="采用"):
+        repo.start_next_episode(book_id=book, base_revision=saved["revision"], idempotency_key="too-early")
+    assert save("clear", saved, seriesNotes="").get_json()["seriesNotes"] == ""
+
+
+def test_reset_restores_the_last_published_episode_notes(insight_platform):
+    repo, _, upload = _artwork_import_case(insight_platform, reading=True)
+    book = str(insight_platform["book"]["id"])
+    draft = repo.bootstrap(book_id=book)["project"]
+    first = repo.update_project(
+        project_id=draft["projectId"], base_revision=draft["revision"], idempotency_key="initial-note",
+        config={**draft["config"], "pageCount": 1}, series_notes="上话停在门口",
+    )
+    reading = _reading_body(insight_platform)
+    reading["sections"][-1]["text"] = "修正后的原作内容"
+    saved = repo.save_reading(book_id=book, idempotency_key="reread", body={
+        **reading, "projectId": first["projectId"], "baseRevision": first["revision"],
+    })
+    assert saved["seriesNotes"] == first["seriesNotes"]
+    assert upload("drawing").status_code == 200
+    second = repo.start_next_episode(book_id=book, base_revision=saved["revision"], idempotency_key="next")
+    edited = repo.update_project(
+        project_id=second["projectId"], base_revision=second["revision"], idempotency_key="edit-note",
+        config=second["config"], series_notes="本话已开门",
+    )
+    repo.clear(book_id=book, expected_project_id=second["projectId"], base_revision=edited["revision"],
+               idempotency_key="clear-draft")
+    reset = repo.bootstrap(book_id=book)["project"]
+    assert reset["episode"] == 2 and reset["seriesNotes"] == first["seriesNotes"]
+    assert repo.story_source(project_id=reset["projectId"])["reading"] == reading["sections"]
 
 
 def _draw_service_page(platform, book):
@@ -6778,7 +6842,7 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
         project_id=project["projectId"], base_revision=project["revision"],
         config={"pageCount": 6, "styleReferencePages": 1, "direction": "",
                 "sourcePage": 1, "editableDialogue": True},
-        idempotency_key="episode-config",
+        idempotency_key="episode-config", series_notes="尚未发生的设想",
     )
     repository.create_character(
         project_id=project["projectId"], name="中野三玖", aliases=["三玖"], enabled=True,
@@ -6957,6 +7021,8 @@ def test_continuation_chapter_reuses_steps_and_carries_adopted_ending(storyboard
                                        "baseRevision": next_episode["revision"]}, idempotency_key="earlier-reading",
             )
     assert next_episode["config"]["direction"] == ""
+    assert next_episode["seriesNotes"] == "尚未发生的设想"
+    assert "尚未发生的设想" not in json.dumps(algorithms.script_contexts, ensure_ascii=False)
     with pytest.raises(InsightConflict, match="切换续写草稿"):
         ContinuationCommandService(engine, expected_project_id=current["projectId"]).create_script_job(
             book_id=book_id, idempotency_key="stale-job",

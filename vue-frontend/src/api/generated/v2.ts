@@ -6923,6 +6923,8 @@ export interface components {
             revision: number;
             episode: number;
             config: components["schemas"]["ContinuationProjectConfig"];
+            /** @description Editorial handoff inherited by the next episode, separate from the source and generation prompts. */
+            seriesNotes?: string;
             /** @enum {string} */
             imageSize?: "1024x1536" | "1536x1024" | "1024x1024";
             typesettingChapterId?: components["schemas"]["Uuid"];
@@ -6949,6 +6951,8 @@ export interface components {
         ContinuationProjectUpdateCommand: {
             baseRevision: number;
             config: components["schemas"]["ContinuationProjectConfig"];
+            /** @description Replace the editorial handoff. Omit to preserve it or send an empty string to clear it. */
+            seriesNotes?: string;
             scriptAlternatives?: components["schemas"]["ContinuationScriptAlternative"][];
         };
         ContinuationScriptAlternative: {
