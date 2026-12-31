@@ -14,6 +14,7 @@ from src.interfaces.paddle_ocr_onnx_interface import PaddleOCRHandlerONNX
 from src.interfaces.paddleocr_vl_interface import (
     PaddleOCRVLHandler,
     _StopOnRepeatedTail,
+    _clean_ocr_text,
 )
 from src.shared import constants
 from src.shared.model_catalog import MODELS_BY_ID
@@ -26,9 +27,9 @@ from src.shared.paddleocr_vl import (
 def test_paddle_model_versions_are_explicitly_pinned() -> None:
     assert constants.PADDLE_OCR_VERSION == "PP-OCRv6"
     assert constants.PADDLE_OCR_MODEL_TIER == "medium"
-    assert constants.PADDLEOCR_VL_VERSION == "PaddleOCR-VL-1.6"
+    assert constants.PADDLEOCR_VL_VERSION == "PaddleOCR-VL-1.8"
     assert MODELS_BY_ID["paddle_ocr"].directory == "paddle_ocr_onnx_v6"
-    assert MODELS_BY_ID["paddleocr_vl"].directory == "paddleocr_vl_1_6"
+    assert MODELS_BY_ID["paddleocr_vl"].directory == "paddleocr_vl_1_8"
 
 
 def test_ppocrv6_parses_rapidocr_v3_output_and_passes_bgr() -> None:
@@ -787,3 +788,33 @@ def test_paddleocr_vl_initializes_with_native_transformers_5_api(monkeypatch) ->
     assert handler.model is model
     assert model.moved_to == "cpu"
     assert model.eval_called is True
+
+
+def test_paddleocr_vl_strips_html_ruby_and_normalizes_halfwidth_dots() -> None:
+    assert (
+        _clean_ocr_text(" これ<ruby>演習<rt>えんしゅう</rt></ruby>じゃなくて<ruby>尋問<rt>じんもん</rt></ruby>だかあ‼ ")
+        == "これ演習じゃなくて尋問だかあ‼"
+    )
+    assert _clean_ocr_text("<ruby>漢字<rp>(</rp><rt>かんじ</rt><rp>)</rp></ruby>") == "漢字"
+    assert _clean_ocr_text("<ruby>三上\n<rt>みかみ</rt></ruby>さん") == "三上\nさん"
+    assert _clean_ocr_text("むむむ\uff65\uff65\uff65") == "むむむ…"
+    assert _clean_ocr_text("むむむ...") == "むむむ..."
+    assert _clean_ocr_text("戦略・戦史") == "戦略・戦史"
+
+
+def test_paddleocr_vl_generate_cleans_ruby_tags_end_to_end() -> None:
+    class _RubyProcessor(_FakeProcessor):
+        def decode(self, tokens, **kwargs):
+            self.decoded_tokens = tokens.tolist()
+            return " <ruby>瑞希<rt>みずき</rt></ruby>さん\uff65\uff65\uff65 "
+
+    handler = PaddleOCRVLHandler()
+    handler.initialized = True
+    handler.device = "cpu"
+    handler.processor = _RubyProcessor()
+    handler.model = _FakeModel()
+
+    with Image.new("RGB", (16, 16), "white") as image:
+        result = handler.recognize_text(image, [(0, 0, 16, 16)], "japanese")
+
+    assert result == ["瑞希さん…"]

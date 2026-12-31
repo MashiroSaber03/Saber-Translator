@@ -159,7 +159,7 @@ PADDLE_OCR_VERSION = 'PP-OCRv6'
 PADDLE_OCR_MODEL_TIER = 'medium'
 
 OCR_ENGINE_PADDLEOCR_VL = 'paddleocr_vl'
-PADDLEOCR_VL_VERSION = 'PaddleOCR-VL-1.6'
+PADDLEOCR_VL_VERSION = 'PaddleOCR-VL-1.8'
 
 # CTD 配置
 # 边缘距离比例阈值：当一个文本行与多个邻居连接时，如果到某个邻居的距离

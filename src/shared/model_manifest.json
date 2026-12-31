@@ -258,70 +258,70 @@
     },
     {
       "id": "paddleocr_vl",
-      "label": "PaddleOCR-VL-1.6",
-      "description": "PaddleOCR-VL-1.6 视觉语言识别模型",
-      "directory": "paddleocr_vl_1_6",
+      "label": "PaddleOCR-VL-1.8",
+      "description": "PaddleOCR-VL-1.8 视觉语言识别模型",
+      "directory": "paddleocr_vl_1_8",
       "files": [
         {
-          "path": "paddleocr_vl_1_6/config.json",
-          "size": 1649,
-          "sha256": "fcb3c44bcf675ff3a6433722c8e05a9c377cc113cdf16093db04f1fd43cf5ba3"
+          "path": "paddleocr_vl_1_8/config.json",
+          "size": 1716,
+          "sha256": "eae1d4b481045d8edf95a01e4c5cf6c7a405ddb0d73e01d9043f5712dfdedbf8"
         },
         {
-          "path": "paddleocr_vl_1_6/generation_config.json",
+          "path": "paddleocr_vl_1_8/generation_config.json",
           "size": 133,
-          "sha256": "3d1ef4abaf88801de46c711cea9e4bea8d6f9d2e2efb484cc0a4b90e18e33855"
+          "sha256": "f688e88f7f102d267e2d4b774b521f019f92ad279ad4b9cfbf7d1fd9f6abd28c"
         },
         {
-          "path": "paddleocr_vl_1_6/model.safetensors",
+          "path": "paddleocr_vl_1_8/model.safetensors",
           "size": 1917255968,
-          "sha256": "85a479d506a11e724e7285d395c551be69f41dbc16b6342d3cacfb189aed71db"
+          "sha256": "f81de9c1db9fa5efcc0e7b330ae139303293706c071bbaeea2b0e8cd21c66b61"
         },
         {
-          "path": "paddleocr_vl_1_6/preprocessor_config.json",
-          "size": 467,
-          "sha256": "3dcf5707f28f2571f6c87a344d177474a5139d5f9575935f4be187a947a6907e"
+          "path": "paddleocr_vl_1_8/preprocessor_config.json",
+          "size": 492,
+          "sha256": "b7d35a7c00dd4fee2dc0da3cbf392940402f05c9df5c25afd3af0506581e32a6"
         },
         {
-          "path": "paddleocr_vl_1_6/processor_config.json",
-          "size": 48,
-          "sha256": "1e2481a3f42dba5a46f76cf251441ab2ab907bc9594cedf045c5a2b45fdbed64"
+          "path": "paddleocr_vl_1_8/processor_config.json",
+          "size": 51,
+          "sha256": "87f4b179cd1db61323db53fa5d6450da686f294d0c16ef8d50300cd9f441ccef"
         },
         {
-          "path": "paddleocr_vl_1_6/added_tokens.json",
-          "size": 25381,
-          "sha256": "f59f889088e0fe21c523e7cf121bb6dca3b0bb148cb7159fbb4572c74dfc5644"
+          "path": "paddleocr_vl_1_8/added_tokens.json",
+          "size": 25435,
+          "sha256": "d6c4f5455c5a5f4fe27fc12fcb48e1823829ace3cf43c64fd9f08199e0c91a73"
         },
         {
-          "path": "paddleocr_vl_1_6/special_tokens_map.json",
-          "size": 1151,
-          "sha256": "d3a125c03103deb2acaf7730791bdbbf196f620e5a2213b664511ff9b4b25bab"
+          "path": "paddleocr_vl_1_8/special_tokens_map.json",
+          "size": 1152,
+          "sha256": "215bf3a1b155fafe3497f8790bedf280af92d29c2f0286c2f87a5c78baff8f7c"
         },
         {
-          "path": "paddleocr_vl_1_6/tokenizer.json",
+          "path": "paddleocr_vl_1_8/tokenizer.json",
           "size": 11189060,
           "sha256": "c8a215a59183d0d0781adc33bacd3ce6162716f7fd568fb30234a74d69803a7d"
         },
         {
-          "path": "paddleocr_vl_1_6/tokenizer.model",
+          "path": "paddleocr_vl_1_8/tokenizer.model",
           "size": 1614363,
           "sha256": "34ef7db83df785924fb83d7b887b6e822a031c56e15cff40aaf9b982988180df"
         },
         {
-          "path": "paddleocr_vl_1_6/tokenizer_config.json",
-          "size": 186859,
-          "sha256": "07bad5971e224bfd6d2b4b1a839c6ce950abcc0c1d1adfb60ca79f87509d86e5"
+          "path": "paddleocr_vl_1_8/tokenizer_config.json",
+          "size": 186948,
+          "sha256": "60a639c9e6933f4b4f14fa53a57bc15eb3d14ea6909637577582c27975d37c23"
         },
         {
-          "path": "paddleocr_vl_1_6/chat_template.jinja",
+          "path": "paddleocr_vl_1_8/chat_template.jinja",
           "size": 1474,
           "sha256": "2f27812dab7f333e471884e0c803d807f11953d5453140dfb1aaba234f872bc8"
         }
       ],
       "archive": {
         "path": "paddleocr_vl/paddleocr_vl.zip",
-        "size": 1930278193,
-        "sha256": "d49401a4ef9b11e3e00fe64d28d12e7de7707c98530651b1ca9eaa0f5bac9430"
+        "size": 1930278432,
+        "sha256": "5d0967aba19bca540f456631d5f8d58484c151aeb960fd28158ee5226f714f05"
       }
     },
     {
