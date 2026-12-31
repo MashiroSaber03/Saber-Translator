@@ -16,7 +16,7 @@ export check final.zip
 
 ## 对照委托核验
 
-ZIP、CBZ 用 `export check` 逐页解码，核对 `count`、`pages` 中的文件名、页序与尺寸，包括封面、留白页。PDF 用 `export check final.pdf --output printed` 按文件顺序渲染，核对页数、页序、纸张尺寸和小字清晰度。最后又改图就用新文件名重导并复查。
+ZIP、CBZ 用 `export check` 逐页解码，核对 `count`、`pages` 中的文件名、页序与尺寸，包括封面、留白页。PDF 用 `export check final.pdf --output printed` 按文件顺序渲染，核对页数、页序、纸张尺寸。打开导出画面，按实际阅读大小看小字、画面密集或改动大的代表页，不重复审同版全章。又改图就复看改页，用新文件名重导并复查。
 
 整章原尺寸 PDF、无损 ZIP 或 CBZ 用 `export check` 加 `--review` 和当前整章校样目录逐页比对像素。若返工后只有分散的新版校样，重新取齐全章供比对，未变页沿用原审阅结论。`differentPages` 非空先查版本、页序及输出尺寸。单图用 `export check out.png` 查格式和尺寸，打开成图对照本页最终校样。
 
