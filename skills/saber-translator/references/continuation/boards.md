@@ -2,6 +2,8 @@
 
 ## 从剧本到画格
 
+先从剧本挑出影响后页的主要人物，查已有造型和代表原页。连载时把可复用的原作裁片[绑定到造型](#对照原图选参考)，随话核对变化。人物在长图里太小或多人混杂，裁到看清脸型、发束、眼神和标志物；需要时另取身形、表情或服饰。分清「这个人长什么样」和「这一场穿什么」，旧装不符就只取脸。
+
 有定稿或草图先按它的读序、分格、动作与对白落到逐格数据，只补缺项。自行创作时按场面连着设计几页。跨话的戏把上话末页和本话开场放在一起看。关键一刻让读者先看见、跟人物一起发现，还是等反应过后才揭晓？用取景、格与格之间的变化和翻页来安排。连续动作可拆开或只画最传神的一瞬。若按整栏读完再换栏，或靠纵向留白控制节奏，按实际读序编格号，绘制时讲清读法。
 
 按定稿逐格写分镜。用 `continuation status <book_id>` 取版本。`boards.json` 的三个顶层字段是 `baseRevision`（工程的 `revision`）、`scriptRevision`（剧本修订号）和 `pages`（分镜页数组），可按场面分批保存。
@@ -29,7 +31,7 @@ ops call createContinuationStoryboards --params '{"project_id":"…"}' --input b
 
 **人物。** 从校样 `project.json` 的 `characters` 查档案，按原页核对姓名与外观。遇到 `unlinkedCharacters` 先看是否只是称呼不同，用 `updateContinuationCharacter` 补别名。需要建档用 `createContinuationCharacter`，在 `payload.description` 里记辨认特征与原页。常驻人物关联造型，方便下次接手。新登场的人物可在 `action` 里交代外观，无需借用原作裁片。
 
-**造型。** 从校样或 `ops call listContinuationForms --params '{"project_id":"…"}'` 查本话已有造型，合适就复用。延续同一场景时，对照承接处核对衣着和随身物。裁片保留可辨认的特征，避开旁人的脸和与当前造型冲突的旧装。换装页写 `"outfitChanges":{"人物名":"新衣的可见特征"}`，后续页沿用到下次变化。
+**造型。** 从校样或 `ops call listContinuationForms --params '{"project_id":"…"}'` 查本话已有造型，合适就复用。换装页写 `"outfitChanges":{"人物名":"新衣的可见特征"}`，后续页沿用到下次变化。
 
 用户提供定稿造型图可直接上传。需要原图裁片时，按 `source.json` 中的原图 `width`、`height` 换算像素，依次传左上角 X、Y 和宽、高。打开裁片核对后再绑定。
 
@@ -47,11 +49,9 @@ ops call uploadContinuationFormReference --params '{"form_id":"…"}' --input '{
 continuation proof <book_id> --with-references --output boards
 ```
 
-`continuation status` 的 `needsReference` 提示缺图的人物，按本话需要补图。从 `references.md` 逐一打开已选图，对照逐格台本 `panels.md` 的换装说明核对造型。
+从 `review.md` 逐页打开草图与对应参考（旧版见 `references.md`）。校样缺项或 `continuation status` 提示 `needsReference` 时，主要人物回查补图，新人物或客串可用设计说明。标有「核对换装」时，以 `panels.md` 中该人物最近一次换装为准，旧图仍可参考长相。
 
-对照 `script.md` 和台本，从 `review.md` 打开每页草图。P 是画格，字母对应人物。按格号和句序检查蓝框是否落在预期的画格、人物旁。
-
-顺着视线读，能否看出动作变化、分清说话人、在恰当的时机看到重点？相似构图可用于停顿和对比，若只剩轮流说话，回看原作怎样画类似的戏。核对带框对白和画面字各有去处。
+对照台本连读草图，P 是画格，字母对应人物。核实随身物、动作衔接、蓝框归属和画面字去处。读者能否分清说话人，在恰当的时机看到重点？相似构图可用于停顿和对比，若只剩轮流说话，回看原作怎样画类似的戏。
 
 ## 按页保存
 
