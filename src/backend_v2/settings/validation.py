@@ -849,7 +849,7 @@ def _validate_provider_parameters(
             raise ValueError("无效的字体匹配配置")
         if provider == "valen":
             if result["customBaseUrl"] or result["modelName"] not in {"", *VALEN_IDS}:
-                raise ValueError("请选择旧 Valen-0.8B 或 Valen-2B")
+                raise ValueError("请选择支持的本地 Valen 模型")
         return result
     if domain in {"web_import_firecrawl", "web_import_http"}:
         expected_provider = "firecrawl" if domain == "web_import_firecrawl" else "headers"

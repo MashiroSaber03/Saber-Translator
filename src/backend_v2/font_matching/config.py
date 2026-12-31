@@ -11,8 +11,21 @@ ONLINE_PROVIDERS = {
     "jev": ("https://api.typesafe.ai/v1", "jev-1.14.0"),
     GEMINI_DECISIONS: ("https://generativelanguage.googleapis.com/v1beta", "gemini-decision-1"),
 }
-VALEN_IDS = {"Valen-0.8B": "valen_08b", "Valen-2B": "valen_2b"}
+VALEN_IDS = {
+    "Valen-0.8B": "valen_08b",
+    "Valen-2B": "valen_2b",
+    "Valen-Decision-1.5-4B-Q8": "valen_1_5_4b_q8",
+}
+VALEN_SHARED_STATE_MODELS = frozenset({"Valen-Decision-1.5-4B-Q8"})
 PROVIDERS = frozenset((*ONLINE_PROVIDERS, "valen"))
+
+
+def valen_supports_shared_state(model: str) -> bool:
+    return model in VALEN_SHARED_STATE_MODELS
+
+
+def valen_protocol(model: str) -> str:
+    return "valen-1.5-gguf-shared-v1" if valen_supports_shared_state(model) else "valen-native-single-v1"
 
 
 def model_supported(provider: str, model: str) -> bool:

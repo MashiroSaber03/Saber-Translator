@@ -153,6 +153,31 @@ describe('settings provider select contracts', () => {
     wrapper.unmount()
   })
 
+  it('offers Valen-Decision-1.5-4B-Q8 as a local font matching option', () => {
+    const settings = useSettingsStore()
+    const wrapper = mount(FontMatchingSettings, {
+      ...globalMountOptions(pinia),
+      props: { active: true, saving: true },
+    })
+    const picker = wrapper.getComponent(OnlineModelSelect)
+    expect(picker.props('localOptions')).toContainEqual({
+      value: 'Valen-Decision-1.5-4B-Q8',
+      label: 'Valen-Decision-1.5-4B-Q8',
+    })
+    expect(picker.props('localModelKeys')).toMatchObject({
+      'Valen-Decision-1.5-4B-Q8': 'valen_1_5_4b_q8',
+    })
+
+    picker.vm.$emit('local', 'Valen-Decision-1.5-4B-Q8')
+
+    expect(settings.fontMatchingProvider).toBe('valen')
+    expect(settings.providerConfigs.fontMatching.valen).toEqual({
+      modelName: 'Valen-Decision-1.5-4B-Q8',
+      customBaseUrl: '',
+    })
+    wrapper.unmount()
+  })
+
   it('offers a dedicated Gemini Decisions card with the Google endpoint and model prefilled', async () => {
     const options = globalMountOptions(pinia)
     const wrapper = mount(OnlineModelEditor, {

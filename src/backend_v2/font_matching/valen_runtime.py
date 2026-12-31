@@ -14,7 +14,7 @@ import threading
 import time
 
 from src.backend_v2.checksums import sha256_file
-from src.backend_v2.font_matching.config import VALEN_IDS
+from src.backend_v2.font_matching.config import VALEN_IDS, valen_protocol, valen_supports_shared_state
 from src.backend_v2.font_matching.decisions import Decision, DecisionError, decode_response
 from src.backend_v2.local_runtime import application_command, owned_process
 from src.shared.model_catalog import MODELS_BY_ID, installed_root, models_root
@@ -66,6 +66,8 @@ class ValenDecisions:
     def __init__(self, model: str, check: Callable[[], None], *, scratch: Path,
                  session: ValenSession | None = None) -> None:
         self.model = model
+        self.protocol = valen_protocol(model)
+        self.single_question = not valen_supports_shared_state(model)
         self.check = check
         self.root = models_root()
         self.scratch = scratch
@@ -101,7 +103,7 @@ class ValenDecisions:
             lock.acquire()
         except DataRootAlreadyLocked:
             raise DecisionError("另一个 Saber 实例正在使用 Valen，请稍后重试") from None
-        weight_bytes = sum(file.size for file in model.files if file.path.endswith(".safetensors"))
+        weight_bytes = sum(file.size for file in model.files if file.path.endswith((".safetensors", ".gguf")))
         # Do not forward public broker credentials, provider keys or PYTHONPATH.
         allowed = {
             "systemroot", "windir", "path", "temp", "tmp", "home", "userprofile",
@@ -167,20 +169,25 @@ class ValenDecisions:
             return reply
 
     def score(self, views, questions, context, check) -> Decision:
-        # The scheduler splits Valen into native single-question requests so
-        # cancellation, usage and the displayed counts describe actual calls.
-        question, = questions
+        # Legacy Valen runs one question per forward pass; Valen 1.5 batches
+        # image-free attribute questions over shared state while keeping
+        # candidate specimen comparisons isolated.
+        if self.single_question and len(questions) != 1:
+            raise DecisionError(f"{self.model} 每次只能处理一个评分问题")
+        candidate_images = [q.image for q in questions if q.image is not None]
+        if candidate_images and len(questions) != 1:
+            raise DecisionError("Valen 每次只能比较一款候选字体")
         check()
         content = [{"type": "text", "text": context}]
-        for index, image in enumerate((*views, question.image)):
-            if image is not None:
-                path = self.images / f"{index}.png"
-                path.write_bytes(image)
-                content.append({"type": "image_url", "image_url": {"url": str(path)}})
+        for index, image in enumerate((*views, *candidate_images)):
+            path = self.images / f"{index}.png"
+            path.write_bytes(image)
+            content.append({"type": "image_url", "image_url": {"url": str(path)}})
         request = {
             "state": {"messages": [{"role": "user", "content": content}]},
             "questions": {
-                question.name: {"type": "score", "instructions": question.instruction, "criteria": question.levels},
+                question.name: {"type": "score", "instructions": question.instruction, "criteria": question.levels}
+                for question in questions
             },
         }
         try:

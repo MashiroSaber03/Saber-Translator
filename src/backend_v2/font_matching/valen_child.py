@@ -8,14 +8,24 @@ import sys
 import threading
 
 
+from pathlib import Path
+
+
 def load_model(directory, weight_bytes):
     import torch
-    import transformers
-    from transformers import AutoModel, AutoProcessor
 
     torch.set_num_threads(min(4, os.cpu_count() or 1))
     torch.set_float32_matmul_precision("highest")
     torch.backends.cudnn.allow_tf32 = False
+
+    from src.backend_v2.font_matching.valen_gguf import is_gguf_valen_dir, load_gguf_model
+
+    model_path = Path(directory)
+    if is_gguf_valen_dir(model_path):
+        return load_gguf_model(model_path, weight_bytes)
+
+    import transformers
+    from transformers import AutoModel, AutoProcessor
     requested = os.environ.get("SABER_VALEN_DEVICE", "auto")
     if requested == "auto":
         if (torch.cuda.is_available() and torch.cuda.is_bf16_supported()

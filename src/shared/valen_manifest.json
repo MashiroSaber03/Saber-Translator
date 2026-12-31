@@ -212,5 +212,40 @@
         "sha256": "e98f1901ac6f0adff67b1d540bfa0c36ac1a0cf59eb72ed78146ef89aafa1182"
       }
     ]
+  },
+  {
+    "id": "valen_1_5_4b_q8",
+    "label": "Valen-Decision-1.5-4B-Q8",
+    "description": "字体匹配专用的新版 Valen-Decision-1.5（4B Q8_0 GGUF 量化），精度更高且支持多题同批评分",
+    "directory": "Valen-Decision-1.5-4B-GGUF",
+    "repository": "Valen-Team/Valen-Decision-1.5-4B-GGUF",
+    "revision": "6931fb55e35972c7ee1bf6525983fbd93444a3ff",
+    "archive": {
+      "path": "valen_1_5_4b_q8/valen_1_5_4b_q8.zip",
+      "size": 5848618052,
+      "sha256": "215198f9d082aeb619d8ea722b8136a993bb439fb95ca365f60b989d5bab507b"
+    },
+    "githubParts": [
+      {"path": "valen_1_5_4b_q8.zip.001", "size": 1992294400, "sha256": "3e5f8def3c9320a5a9546ff56dba8209e3b6ce957d076f1e2d2b0046e72124c4"},
+      {"path": "valen_1_5_4b_q8.zip.002", "size": 1992294400, "sha256": "9e57256713617401e9032a8137e5fda8faecdeed2e3ab76768292e2c29c89c8d"},
+      {"path": "valen_1_5_4b_q8.zip.003", "size": 1864029252, "sha256": "8c8db173bb60f3748bba7b9f1246c61fddeb71a5fe5b87d6a9967b0517bc14d5"}
+    ],
+    "archiveDocs": [
+      {"path": "Valen-Decision-1.5-4B-GGUF/README.md", "size": 14877, "sha256": "04b509089379206b028adb75d45adf39da6be9f2578a909497095a30224c0186"},
+      {"path": "Valen-Decision-1.5-4B-GGUF/MANIFEST.json", "size": 5581, "sha256": "3662fc6fb47d6352fe0ee92bb15ca048f778e538944b00bda8853ebaea2755b8"},
+      {"path": "Valen-Decision-1.5-4B-GGUF/SHA256SUMS", "size": 454, "sha256": "246e2261f73a0a4b17a5f7ceece0a5e9024fdba169a55904325f13119b9ec05c"}
+    ],
+    "files": [
+      {
+        "path": "Valen-Decision-1.5-4B-GGUF/Valen-Decision-1.5-4B-Q8_0.gguf",
+        "size": 4514520928,
+        "sha256": "0b9a789f9477cbd1a11150f0b6d584743e44165a2ab7c4ec44c4107f1640e05f"
+      },
+      {
+        "path": "Valen-Decision-1.5-4B-GGUF/vision-native-limits-F32.gguf",
+        "size": 1334075104,
+        "sha256": "0334f15885a1a9463eca9577312f411eac48c970250ce0b7e42aed20a6006b85"
+      }
+    ]
   }
 ]
