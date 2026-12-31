@@ -215,7 +215,9 @@ const visitedTabs = ref<Set<SettingsTabId>>(new Set(['ocr']))
 const contentReady = ref(false)
 const { isSaving: globalSaving, saveStatus, hasUnsavedChanges, persistChanges } = useSettingsAutoSave({
   source: () => [settingsStore.settings, settingsStore.textStyleDefaults,
-    settingsStore.exportPreferences, settingsStore.providerConfigs, settingsStore.fontMatchingProvider],
+    settingsStore.exportPreferences, settingsStore.providerConfigs,
+    settingsStore.fontMatchingProvider, settingsStore.fontMatchingOcrEngine,
+    settingsStore.fontMatchingPreferredFontIds],
   ready: () => isOpen.value && contentReady.value,
   save: async () => {
     if (!(await settingsStore.saveToBackend())) {

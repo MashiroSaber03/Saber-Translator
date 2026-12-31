@@ -153,6 +153,57 @@ describe('settings provider select contracts', () => {
     wrapper.unmount()
   })
 
+  it('allows selecting a local OCR engine for open-set font matching', async () => {
+    const settings = useSettingsStore()
+    const wrapper = mount(FontMatchingSettings, {
+      ...globalMountOptions(pinia),
+      props: { active: true, saving: true },
+    })
+
+    const select = wrapper.findAllComponents(UiSelect).find(
+      comp => comp.find('#fontMatchOcrEngine').exists(),
+    )
+    expect(select).toBeDefined()
+    expect(select!.props('modelValue')).toBe('none')
+    expect(select!.props('options')).toContainEqual(
+      expect.objectContaining({ value: 'paddleocr_vl' }),
+    )
+    select!.vm.$emit('change', 'paddleocr_vl')
+    await flushPromises()
+    expect(settings.fontMatchingOcrEngine).toBe('paddleocr_vl')
+    wrapper.unmount()
+  })
+
+  it('allows adding and removing preferred canonical fonts', async () => {
+    const settings = useSettingsStore()
+    settings.hydrateResourceCatalogs([
+      { id: 'hei-med', displayName: '[toolbox]黑体-简繁-Medium(v2.4)', isDefault: false, isBuiltin: false },
+      { id: 'song-med', displayName: '[toolbox]宋体-简繁-Medium(v2.4)', isDefault: false, isBuiltin: false },
+    ], [])
+    const wrapper = mount(FontMatchingSettings, {
+      ...globalMountOptions(pinia),
+      props: { active: true, saving: true },
+    })
+
+    const combobox = wrapper.findAllComponents(UiCombobox).find(
+      comp => comp.find('#fontMatchPreferredFontAdd').exists(),
+    )
+    expect(combobox).toBeDefined()
+    expect(combobox!.props('options')).toHaveLength(2)
+
+    combobox!.vm.$emit('change', 'hei-med')
+    await flushPromises()
+    expect(settings.fontMatchingPreferredFontIds).toEqual(['hei-med'])
+    expect(wrapper.text()).toContain('[toolbox]黑体-简繁-Medium(v2.4)')
+    expect(combobox!.props('options')).toHaveLength(1)
+
+    const removeBtn = wrapper.find('button[aria-label="移除 [toolbox]黑体-简繁-Medium(v2.4)"]')
+    expect(removeBtn.exists()).toBe(true)
+    await removeBtn.trigger('click')
+    await flushPromises()
+    expect(settings.fontMatchingPreferredFontIds).toEqual([])
+    wrapper.unmount()
+  })
   it('offers a dedicated Gemini Decisions card with the Google endpoint and model prefilled', async () => {
     const options = globalMountOptions(pinia)
     const wrapper = mount(OnlineModelEditor, {

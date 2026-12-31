@@ -246,6 +246,8 @@ export const useSettingsStore = defineStore('settings', () => {
   const { theme, effectiveTheme, setTheme, toggleTheme, loadThemeFromStorage } = themePreference
   const providerConfigs = ref<ProviderConfigsCache>(emptyProviderConfigs())
   const fontMatchingProvider = ref('')
+  const fontMatchingOcrEngine = ref('none')
+  const fontMatchingPreferredFontIds = ref<string[]>([])
   const credentialSummaries = ref<V2CredentialSummary[]>([])
   const fontCatalog = ref<V2Font[]>([])
   const promptCatalog = ref<V2Prompt[]>([])
@@ -354,11 +356,31 @@ export const useSettingsStore = defineStore('settings', () => {
     )
     const fontMatchingEntry = document.settings.find(row => row.domain === 'font_matching')
     fontMatchingProvider.value = String(fontMatchingEntry?.payload.provider ?? '')
+    const rawFontOcr = fontMatchingEntry?.payload.ocrEngine
+    fontMatchingOcrEngine.value = typeof rawFontOcr === 'string' ? rawFontOcr : 'none'
+    const rawPreferredFonts = fontMatchingEntry?.payload.preferredFontIds
+    const parsedPreferredFonts: string[] = []
+    if (Array.isArray(rawPreferredFonts)) {
+      const seenPreferred = new Set<string>()
+      for (const item of rawPreferredFonts) {
+        if (typeof item === 'string') {
+          const fid = item.trim()
+          if (fid && !seenPreferred.has(fid)) {
+            seenPreferred.add(fid)
+            parsedPreferredFonts.push(fid)
+          }
+        }
+      }
+    }
+    fontMatchingPreferredFontIds.value = parsedPreferredFonts
     fontMatchingRevision = fontMatchingEntry?.revision ?? 0
     const fontModelId = fontMatchingEntry?.payload.onlineModelId
-    savedPayloads.set('font_matching', { provider: modelSelectionValue({
+    const savedFontPayload: Record<string, unknown> = { provider: modelSelectionValue({
       provider: fontMatchingProvider.value, onlineModelId: typeof fontModelId === 'string' ? fontModelId : undefined,
-    }) })
+    }) }
+    if (typeof rawFontOcr === 'string') savedFontPayload.ocrEngine = rawFontOcr
+    if (Array.isArray(rawPreferredFonts)) savedFontPayload.preferredFontIds = parsedPreferredFonts
+    savedPayloads.set('font_matching', savedFontPayload)
     if (!translationEntry) {
       throw new Error('后端翻译设置缺失')
     }
@@ -771,10 +793,22 @@ export const useSettingsStore = defineStore('settings', () => {
         },
         {
           domain: 'font_matching',
-          payload: { provider: modelSelectionValue({
-            provider: fontMatchingProvider.value,
-            onlineModelId: providerConfigs.value.fontMatching[fontMatchingProvider.value]?.onlineModelId,
-          }) },
+          payload: (() => {
+            const payload: Record<string, unknown> = {
+              provider: modelSelectionValue({
+                provider: fontMatchingProvider.value,
+                onlineModelId: providerConfigs.value.fontMatching[fontMatchingProvider.value]?.onlineModelId,
+              }),
+            }
+            const prev = savedPayloads.get('font_matching')
+            if (fontMatchingOcrEngine.value !== 'none' || (prev && 'ocrEngine' in prev)) {
+              payload.ocrEngine = fontMatchingOcrEngine.value
+            }
+            if (fontMatchingPreferredFontIds.value.length > 0 || (prev && 'preferredFontIds' in prev)) {
+              payload.preferredFontIds = [...fontMatchingPreferredFontIds.value]
+            }
+            return payload
+          })(),
           baseRevision: fontMatchingRevision,
         },
       ].filter(row => !sameSettingValue(row.payload, savedPayloads.get(row.domain))),
@@ -901,6 +935,8 @@ export const useSettingsStore = defineStore('settings', () => {
     textStyleDefaults,
     providerConfigs,
     fontMatchingProvider,
+    fontMatchingOcrEngine,
+    fontMatchingPreferredFontIds,
     getModelOptions,
     credentialSummaries,
     fontCatalog,

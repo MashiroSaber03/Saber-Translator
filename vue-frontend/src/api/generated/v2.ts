@@ -4591,6 +4591,7 @@ export interface components {
             message?: string;
             provider?: string;
             model?: string;
+            ocrEngine?: string;
             onlineModelId?: string | null;
             serviceHost?: string | null;
             profiles?: components["schemas"]["FontProfileCoverage"];

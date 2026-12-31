@@ -28,6 +28,9 @@ const {
         fontSize: 16,
       },
       providerConfigs: {},
+      fontMatchingProvider: 'valen',
+      fontMatchingOcrEngine: 'none',
+      fontMatchingPreferredFontIds: [] as string[],
     },
     runtimeStoreState: {
       capabilities: { profile: 'local', features: { plugins: true } },
@@ -49,6 +52,25 @@ vi.mock('@/stores/settings', async () => {
   settingsStoreState.settings = reactive(settingsStoreState.settings)
   settingsStoreState.textStyleDefaults = reactive(settingsStoreState.textStyleDefaults)
   settingsStoreState.providerConfigs = reactive(settingsStoreState.providerConfigs)
+  const fontMatchingState = reactive({
+    provider: settingsStoreState.fontMatchingProvider,
+    ocrEngine: settingsStoreState.fontMatchingOcrEngine,
+    preferredFontIds: settingsStoreState.fontMatchingPreferredFontIds,
+  })
+  Object.defineProperties(settingsStoreState, {
+    fontMatchingProvider: {
+      get: () => fontMatchingState.provider,
+      set: (value: string) => { fontMatchingState.provider = value },
+    },
+    fontMatchingOcrEngine: {
+      get: () => fontMatchingState.ocrEngine,
+      set: (value: string) => { fontMatchingState.ocrEngine = value },
+    },
+    fontMatchingPreferredFontIds: {
+      get: () => fontMatchingState.preferredFontIds,
+      set: (value: string[]) => { fontMatchingState.preferredFontIds = value },
+    },
+  })
   return {
     useSettingsStore: () => ({
       backendError: null,
@@ -56,6 +78,9 @@ vi.mock('@/stores/settings', async () => {
       settings: settingsStoreState.settings,
       textStyleDefaults: settingsStoreState.textStyleDefaults,
       providerConfigs: settingsStoreState.providerConfigs,
+      get fontMatchingProvider() { return fontMatchingState.provider },
+      get fontMatchingOcrEngine() { return fontMatchingState.ocrEngine },
+      get fontMatchingPreferredFontIds() { return fontMatchingState.preferredFontIds },
       loadFromBackend: loadFromBackendMock,
       saveToBackend: saveToBackendMock,
     }),
@@ -191,6 +216,9 @@ describe('SettingsModal', () => {
     runtimeStoreState.capabilities.profile = 'local'
     settingsStoreState.settings.textStyle.fontSize = 16
     settingsStoreState.textStyleDefaults.fontSize = 16
+    settingsStoreState.fontMatchingProvider = 'valen'
+    settingsStoreState.fontMatchingOcrEngine = 'none'
+    settingsStoreState.fontMatchingPreferredFontIds = []
   })
 
   it('automatically saves a settings change without a save button', async () => {
@@ -213,6 +241,24 @@ describe('SettingsModal', () => {
       await vi.advanceTimersByTimeAsync(450)
       await flushPromises()
 
+      expect(saveToBackendMock).toHaveBeenCalledTimes(1)
+      expect(wrapper.text()).toContain('已保存')
+    } finally {
+      vi.useRealTimers()
+    }
+  })
+
+  it('auto-saves when fontMatchingPreferredFontIds changes', async () => {
+    vi.useFakeTimers()
+    try {
+      const wrapper = mount(SettingsModal, {
+        props: { modelValue: true },
+      })
+      await flushPromises()
+      settingsStoreState.fontMatchingPreferredFontIds = ['font-hei-1']
+      await wrapper.vm.$nextTick()
+      await vi.advanceTimersByTimeAsync(450)
+      await flushPromises()
       expect(saveToBackendMock).toHaveBeenCalledTimes(1)
       expect(wrapper.text()).toContain('已保存')
     } finally {
@@ -602,6 +648,17 @@ describe('SettingsModal', () => {
     modal.vm.$emit('close')
     await flushPromises()
     expect(wrapper.emitted('update:modelValue')).toContainEqual([false])
+  })
+
+  it('auto-saves when fontMatchingOcrEngine changes', async () => {
+    const wrapper = mount(SettingsModal, { props: { modelValue: true } })
+    await flushPromises()
+    const before = saveToBackendMock.mock.calls.length
+    settingsStoreState.fontMatchingOcrEngine = 'paddleocr_vl'
+    await flushPromises()
+    await wrapper.findAll('button').find(button => button.text() === '完成')!.trigger('click')
+    await flushPromises()
+    expect(saveToBackendMock).toHaveBeenCalledTimes(before + 1)
   })
 
 })

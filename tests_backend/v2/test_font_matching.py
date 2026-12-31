@@ -355,7 +355,7 @@ def test_image_match_job_freezes_settings_and_owner_and_uses_worker(small_font_b
     checkpoint = detail["items"][0]["steps"][0]["checkpoint"]
     assert len(checkpoint["order"]) == min(5,outcome["result"]["validCandidateCount"])
     assert checkpoint["stages"]["overall"]["usage"]["input_tokens"] == 25
-    assert outcome["result"]["candidateIds"] == checkpoint["order"][:3]
+    assert outcome["result"]["candidateIds"] == checkpoint["order"][:5]
     assert "test-only-credential" not in json.dumps(detail)
     service.settings.save_transaction_idempotent(
         idempotency_key="reset-settings", request_body={},
