@@ -23,7 +23,17 @@ from src.backend_v2.api.request_helpers import (
 )
 from src.backend_v2.auth.credential_broker import BROKER_TOKEN_ENV, credential_reference
 from src.backend_v2.auth.ownership import effective_owner_id
-from src.backend_v2.font_matching.config import CACHE_DIRECTORY, DOMAIN, VALEN_IDS, endpoint, model_supported
+from src.backend_v2.font_matching.config import (
+    CACHE_DIRECTORY,
+    DEFAULT_OCR_ASSIST_ENGINE,
+    DOMAIN,
+    MAX_PREFERRED_FONT_IDS,
+    OCR_ASSIST_ENGINES,
+    OCR_ASSIST_MODEL_IDS,
+    VALEN_IDS,
+    endpoint,
+    model_supported,
+)
 from src.backend_v2.font_matching.decisions import DecisionError, OnlineDecisions
 from src.backend_v2.font_matching.images import (
     MAX_UPLOAD_BYTES,
@@ -98,11 +108,35 @@ class FontMatching:
         self.jobs = JobQueueRepository(engine)
 
     def configuration(self) -> dict:
-        document = self.settings.load(domains=(DOMAIN,), runtime=True)
-        selected = next(iter(document["settings"]), None)
+        document = self.settings.load(domains=(DOMAIN, "translation"), runtime=True)
+        selected = next((row for row in document["settings"] if row["domain"] == DOMAIN), None)
         if not selected or not selected["payload"].get("provider"):
             raise ValueError("请先选择本地 Valen 或在线决策模型")
         provider = selected["payload"]["provider"]
+        ocr_engine = selected["payload"].get("ocrEngine", DEFAULT_OCR_ASSIST_ENGINE)
+        if not isinstance(ocr_engine, str) or ocr_engine not in OCR_ASSIST_ENGINES:
+            raise ValueError("无效的字体匹配 OCR 引擎")
+        if ocr_engine != "none" and not model_available(OCR_ASSIST_MODEL_IDS[ocr_engine]):
+            raise ValueError("所选字体匹配 OCR 模型尚未安装，请前往设置 → 更多 → 模型管理安装，或改选其他 OCR 引擎")
+        raw_preferred = selected["payload"].get("preferredFontIds", [])
+        if not isinstance(raw_preferred, list):
+            raise ValueError("无效的首选主力字族设置")
+        preferred_font_ids: list[str] = []
+        seen_preferred: set[str] = set()
+        for item in raw_preferred:
+            if not isinstance(item, str):
+                raise ValueError("无效的首选主力字族设置")
+            fid = item.strip()
+            if fid and fid not in seen_preferred:
+                seen_preferred.add(fid)
+                preferred_font_ids.append(fid)
+            if len(preferred_font_ids) >= MAX_PREFERRED_FONT_IDS:
+                break
+        translation_entry = next((row for row in document["settings"] if row["domain"] == "translation"), None)
+        ocr_language = (
+            ((translation_entry["payload"] if translation_entry else {}).get("paddleOcrVl") or {}).get("sourceLanguage")
+            or "japanese"
+        )
         selector = selected["payload"].get("onlineModelId", provider)
         config = next(
             (
@@ -116,7 +150,13 @@ class FontMatching:
         model = payload.get("modelName", "").strip()
         if not model_supported(provider, model):
             raise ValueError("请选择支持图片评分的决策模型")
-        result = {"provider": provider, "model": model}
+        result = {
+            "provider": provider,
+            "model": model,
+            "ocrEngine": ocr_engine,
+            "ocrLanguage": ocr_language,
+            "preferredFontIds": preferred_font_ids,
+        }
         if provider == "valen":
             if not model_available(VALEN_IDS[model]):
                 raise ValueError("所选 Valen 权重尚未安装，请前往设置 → 更多 → 模型管理")
@@ -157,6 +197,7 @@ class FontMatching:
             "ready": True,
             "provider": config["provider"],
             "model": config["model"],
+            "ocrEngine": config["ocrEngine"],
             "onlineModelId": config.get("onlineModelId"),
             "serviceHost": urlsplit(config["baseUrl"]).hostname if "baseUrl" in config else None,
             "profiles": {**catalog.status(), "active": active},
@@ -166,6 +207,9 @@ class FontMatching:
     def _spec(catalog: Catalog, action: str, *, reference=None, retry_of_job_id=None, **params) -> JobSpec:
         config = catalog.archive.config
         credential = config.get("credentialVersionId")
+        uses_local_model = config["provider"] == "valen" or (
+            action == "match" and config.get("ocrEngine", DEFAULT_OCR_ASSIST_ENGINE) != "none"
+        )
         return JobSpec(
             kind=DOMAIN,
             config={
@@ -178,7 +222,7 @@ class FontMatching:
             items=(
                 JobItemSpec(
                     page_id=None,
-                    step_kinds=(LOCAL_STEP if config["provider"] == "valen" else ONLINE_STEP,),
+                    step_kinds=(LOCAL_STEP if uses_local_model else ONLINE_STEP,),
                     asset_inputs={"reference": reference} if reference else None,
                 ),
             ),
@@ -347,7 +391,16 @@ class FontMatching:
             if config.get("archive") != catalog.archive.key:
                 raise DecisionError("字体匹配算法或模型版本已更新，请从设置中建立档案后重新匹配")
             evidence["candidateCount"] = len(catalog.names)
-            evaluation = Evaluation(self._adapter(selected, check), catalog, check, progress, evidence)
+            evaluation = Evaluation(
+                self._adapter(selected, check),
+                catalog,
+                check,
+                progress,
+                evidence,
+                ocr_engine=selected.get("ocrEngine", DEFAULT_OCR_ASSIST_ENGINE),
+                ocr_language=selected.get("ocrLanguage", "japanese"),
+                preferred_font_ids=selected.get("preferredFontIds") or (),
+            )
             if config["action"] == "profiles":
                 if catalog.archive.version.get("generation") not in {
                     config["generation"],

@@ -11,7 +11,7 @@ import UiIcon from '@/components/ui/UiIcon.vue'
 import FontBuildProgress from './FontBuildProgress.vue'
 import { automaticReference } from './sourceRegion'
 import { useFontComparison } from './useFontComparison'
-import { modelLabel, useFontProfiles } from './useFontProfiles'
+import { matchSummaryLabel, modelLabel, useFontProfiles } from './useFontProfiles'
 
 const props = defineProps<{
   target: 'bubble' | 'page' | 'defaults'
@@ -74,7 +74,8 @@ const referenceLabel = computed(() => {
 // Do not let late results follow the selection, page or saved model to a new target.
 watch(() => JSON.stringify([
   page.value?.id, url.value, primary.value, selectedIndices.value, props.selectedText,
-  settings.fontMatchingProvider, settings.providerConfigs.fontMatching[settings.fontMatchingProvider],
+  settings.fontMatchingProvider, settings.fontMatchingOcrEngine, settings.fontMatchingPreferredFontIds,
+  settings.providerConfigs.fontMatching[settings.fontMatchingProvider],
   targetBubbles.value.map(b => [b.backendBubbleId ?? b.clientMutationId, b.translatedText, b.fontFamily, b.sourceRegion]),
 ]), () => emit('close'), { flush: 'sync' })
 
@@ -214,7 +215,7 @@ async function retry() {
       </div>
       <UiButton size="xs" :disabled="managing" @click="modify">修改</UiButton>
     </div>
-    <p v-if="config?.ready" class="match-hint">{{ modelLabel(config) }}{{ config.serviceHost ? ' · 仅发送选区裁图和字体样张' : ' · 本地' }}</p>
+    <p v-if="config?.ready" class="match-hint">{{ matchSummaryLabel(config) }}</p>
     <FontBuildProgress v-if="task" :task="task" :disabled="managing" @control="control" />
     <div v-else-if="busy && !candidates.length" class="match-head">
       <span role="status">{{ progress }}</span>

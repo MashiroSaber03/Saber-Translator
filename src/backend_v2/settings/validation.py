@@ -8,7 +8,14 @@ import re
 from typing import Any, Mapping
 
 from src.backend_v2.content.page_style import validate_text_style_payload
-from src.backend_v2.font_matching.config import DOMAIN as FONT_MATCHING, ONLINE_PROVIDERS, PROVIDERS, VALEN_IDS
+from src.backend_v2.font_matching.config import (
+    DOMAIN as FONT_MATCHING,
+    MAX_PREFERRED_FONT_IDS,
+    OCR_ASSIST_ENGINES,
+    ONLINE_PROVIDERS,
+    PROVIDERS,
+    VALEN_IDS,
+)
 from src.backend_v2.settings.online_models import (
     CREDENTIAL_DOMAIN as ONLINE_CONNECTION,
     DOMAIN as ONLINE_MODELS,
@@ -807,11 +814,35 @@ def validate_setting_payload(
     elif domain == "insight":
         _validate_insight(result)
     elif domain == FONT_MATCHING:
-        _exact_keys(result, {"provider"}, domain)
+        if "provider" not in result:
+            raise ValueError("缺少字体匹配服务商")
+        extra_keys = set(result) - {"provider", "ocrEngine", "preferredFontIds"}
+        if extra_keys:
+            raise ValueError(f"unsupported keys in {domain}: {sorted(extra_keys)}")
         if not isinstance(result["provider"], str) or (
             result["provider"] not in {*PROVIDERS, ONLINE_SLOT} and not is_card_id(result["provider"])
         ):
             raise ValueError("无效的字体匹配服务商")
+        if "ocrEngine" in result and (
+            not isinstance(result["ocrEngine"], str) or result["ocrEngine"] not in OCR_ASSIST_ENGINES
+        ):
+            raise ValueError("无效的字体匹配 OCR 引擎")
+        if "preferredFontIds" in result:
+            raw_ids = result["preferredFontIds"]
+            if not isinstance(raw_ids, list) or len(raw_ids) > MAX_PREFERRED_FONT_IDS:
+                raise ValueError("首选主力字族设置格式无效")
+            normalized_ids: list[str] = []
+            seen_ids: set[str] = set()
+            for item in raw_ids:
+                if not isinstance(item, str):
+                    raise ValueError("首选主力字族设置格式无效")
+                fid = item.strip()
+                if not (1 <= len(fid) <= 128):
+                    raise ValueError("首选主力字族设置格式无效")
+                if fid not in seen_ids:
+                    seen_ids.add(fid)
+                    normalized_ids.append(fid)
+            result["preferredFontIds"] = normalized_ids
     elif domain == "text_style_defaults":
         font_id, style = validate_text_style_payload(result)
         result = {**style, "fontFamily": font_id}

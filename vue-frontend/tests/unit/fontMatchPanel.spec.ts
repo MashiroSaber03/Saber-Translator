@@ -243,6 +243,38 @@ describe('user-triggered match panel', () => {
     expect(api.startFontMatch).not.toHaveBeenCalled()
   })
 
+  it('shows compact model + OCR subtitle and renders 5 candidate choices', async () => {
+    const fiveItems = [
+      { fontId: 'f1', name: '黑体-Medium', png: '1' },
+      { fontId: 'f2', name: '黑体-DemiBold', png: '2' },
+      { fontId: 'f3', name: 'msgothic', png: '3' },
+      { fontId: 'f4', name: '思源黑体', png: '4' },
+      { fontId: 'f5', name: '汉仪旗黑', png: '5' },
+    ]
+    api.getFontMatchConfiguration.mockResolvedValue({
+      ready: true,
+      provider: 'valen',
+      model: 'Valen-0.8B',
+      ocrEngine: 'paddleocr_vl',
+      serviceHost: null,
+      profiles,
+    })
+    api.getFontMatch.mockResolvedValue({
+      status: 'completed',
+      result: { revision: 'r1', candidateIds: fiveItems.map(i => i.fontId), validCandidateCount: 257 },
+    })
+    api.previewMatchedFonts.mockResolvedValue({ items: fiveItems })
+    create()
+    await trigger('匹配')
+    expect(dialog().textContent).toContain('Valen 0.8B + PaddleOCR-VL · 本地')
+    const rows = dialog().querySelectorAll<HTMLButtonElement>('[aria-pressed]')
+    expect(rows).toHaveLength(5)
+    expect(rows[0]!.getAttribute('aria-pressed')).toBe('true')
+    await trigger('汉仪旗黑')
+    await trigger('应用字体')
+    expect(controls.apply).toHaveBeenCalledWith('f5')
+  })
+
   it('requires an explicit screen region and releases the capture immediately', async () => {
     const stop = vi.fn()
     const capture = vi.fn().mockResolvedValue({ getTracks: () => [{ stop }] })

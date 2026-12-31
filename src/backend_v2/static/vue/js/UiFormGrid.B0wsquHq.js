@@ -1,0 +1,1 @@
+import{_ as r}from"./index.CrWyc5Sq.js";import{o as e,f as s,g as t}from"./vue-vendor.jhaPdn0j.js";const c={},a={class:"ui-form-grid"};function n(o,_){return e(),s("div",a,[t(o.$slots,"default")])}const f=r(c,[["render",n],["__scopeId","data-v-9c0830d0"]]);export{f as U};

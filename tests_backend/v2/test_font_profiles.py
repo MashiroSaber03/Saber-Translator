@@ -117,7 +117,7 @@ def test_native_dual_profiles_and_top_five_review(tmp_path, monkeypatch, provide
         assert stats["requestCount"] == 4 and stats["cachedProfiles"] == size
         assert [len(r["questions"]) for r in sent] == [9, 7, n, n]
         assert set(matched["order"]) == set(matched["shortlist"]) and len(matched["order"]) == n
-        assert matched["candidateIds"] == matched["order"][:3]
+        assert matched["candidateIds"] == matched["order"][:5]
         if provider == "openai":
             assert media(sent[0]) == list(reference_views(image)) and media(sent[1]) == [strokes.detail_card(image)]
             ref = strokes.reference_data(image)

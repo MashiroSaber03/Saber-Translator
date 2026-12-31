@@ -39,6 +39,29 @@ export function modelLabel(config: FontMatchConfiguration) {
   return [label, config.model, config.serviceHost].filter(Boolean).join(' · ')
 }
 
+const SHORT_VALEN_NAMES: Record<string, string> = {
+  'Valen-0.8B': 'Valen 0.8B',
+  'Valen-2B': 'Valen 2B',
+}
+
+const SHORT_OCR_NAMES: Record<string, string> = {
+  paddleocr_vl: 'PaddleOCR-VL',
+  manga_ocr: 'MangaOCR',
+  '48px_ocr': '48px OCR',
+  paddle_ocr: 'PP-OCRv6',
+}
+
+export function matchSummaryLabel(config: FontMatchConfiguration): string {
+  const shortModel = (!config.serviceHost && config.model && SHORT_VALEN_NAMES[config.model])
+    ? SHORT_VALEN_NAMES[config.model]
+    : modelLabel(config)
+  const ocrLabel = config.ocrEngine && config.ocrEngine !== 'none'
+    ? (SHORT_OCR_NAMES[config.ocrEngine] ?? config.ocrEngine)
+    : ''
+  const base = ocrLabel ? `${shortModel} + ${ocrLabel}` : shortModel
+  return `${base} · ${config.serviceHost ? '仅发送选区裁图和字体样张' : '本地'}`
+}
+
 export function useFontProfiles(onBuilt?: (config: FontMatchConfiguration) => void) {
   const config = shallowRef<FontMatchConfiguration>()
   const coverage = computed(() => config.value?.profiles)

@@ -6,23 +6,65 @@ import base64
 from contextlib import ExitStack
 from itertools import batched
 import time
+from typing import Sequence
 
 from src.backend_v2.font_matching import rubrics as rubric
+from src.backend_v2.font_matching.config import CANDIDATE_COUNT, DEFAULT_OCR_ASSIST_ENGINE
 from src.backend_v2.font_matching.decisions import DecisionError, InvalidScore, Question, native_score
 from src.backend_v2.font_matching.images import UnsupportedSample, cache_key, font_key, read_reference
 from src.backend_v2.font_matching.profiles import STAGES, Catalog
 
 
 class Evaluation:
-    def __init__(self, adapter, catalog: Catalog, check, progress, evidence: dict):
+    def __init__(
+        self,
+        adapter,
+        catalog: Catalog,
+        check,
+        progress,
+        evidence: dict,
+        *,
+        ocr_engine: str = DEFAULT_OCR_ASSIST_ENGINE,
+        ocr_language: str = "japanese",
+        preferred_font_ids: Sequence[str] = (),
+    ):
         self.adapter = adapter
         self.catalog = catalog
         self.archive = catalog.archive
         self.check = check
         self.progress = progress
         self.evidence = evidence
+        self.ocr_engine = ocr_engine or DEFAULT_OCR_ASSIST_ENGINE
+        self.ocr_language = ocr_language or "japanese"
+        self.preferred_font_ids = tuple(preferred_font_ids or ())
         self.evidence.update(stages={}, questionCount=0, requestCount=0, cachedProfiles=len(catalog.ready))
         self.actual = self.archive.version.get("actual")
+
+    def _preferred_family_groups(self, library: dict) -> tuple[list[tuple[str, list[str]]], dict[str, list[str]]]:
+        if not self.preferred_font_ids:
+            return [], {}
+        from src.backend_v2.font_matching import glyph_match
+
+        by_family: dict[str, list[str]] = {}
+        fam_keys: dict[str, str] = {}
+        for fid in library:
+            path = self.catalog.paths.get(fid)
+            fam = glyph_match.font_family_name(path) if path is not None else None
+            key = fam or fid
+            fam_keys[fid] = key
+            by_family.setdefault(key, []).append(fid)
+        all_family_map = {fid: by_family[key] for fid, key in fam_keys.items()}
+        groups: list[tuple[str, list[str]]] = []
+        seen_keys: set[str] = set()
+        for pid in self.preferred_font_ids:
+            if pid not in fam_keys:
+                continue
+            key = fam_keys[pid]
+            if key in seen_keys:
+                continue
+            seen_keys.add(key)
+            groups.append((key, by_family[key]))
+        return groups, all_family_map
 
     def _open(self, stack, done=0, total=1):
         start = time.monotonic()
@@ -147,6 +189,36 @@ class Evaluation:
             self.progress(stage, len(result), len(images))
         return result
 
+    def _review_shortlist(self, strokes, image, ref, library, selection):
+        ids = selection[0]
+        self.progress("shortlist", len(ids), len(library))
+        reference = strokes.sheet(image, ref["height"])
+        samples, reduced = {}, {}
+        for fid in ids:
+            self.check()
+            views = self.archive.specimens(
+                self.catalog.keys[fid],
+                self.catalog.paths[fid],
+                images=True,
+                check=self.check,
+                publish=lambda save: self.progress("shortlist", len(ids), len(library), publish=save),
+            )["images"]
+            samples[fid] = base64.b64decode(views[0])
+            d = read_reference(base64.b64decode(views[-1]))
+            reduced[fid] = strokes.matched_sample(ref["height"], d, library[fid]["optics"][3]["native"])
+        whole = self._review(
+            "whole",
+            ref["views"],
+            samples,
+            rubric.COMPARE_CONTEXT,
+            rubric.COMPARE_INSTRUCTION,
+            rubric.COMPARE_LEVELS,
+        )
+        matched = self._review(
+            "matched", [reference], reduced, rubric.MATCH_CONTEXT, rubric.MATCH_INSTRUCTION, rubric.MATCH_LEVELS
+        )
+        return whole, matched
+
     def match(self, image):
         from src.backend_v2.font_matching import ranking, strokes
 
@@ -167,47 +239,140 @@ class Evaluation:
         if not library:
             raise DecisionError("当前没有可匹配的档案，请先建档")
         self.evidence["cachedProfiles"] = len(library)
+
+        family_groups, all_family_map = self._preferred_family_groups(library)
+        always_fine_ids = [fid for _, members in family_groups for fid in members]
+
+        if self.ocr_engine == "none":
+            with ExitStack() as stack:
+                self._open(stack)
+                self.progress("reference", 0, 2)
+                base = self._ask("overall", ref["views"], rubric.ATTRIBUTE_QUESTIONS, rubric.ATTRIBUTE_CONTEXT)
+                self.progress("reference", 1, 2)
+                detail = self._ask("detail", [ref["card"]], rubric.DETAIL_QUESTIONS, rubric.DETAIL_CONTEXT)
+                selection = ranking.shortlist(ref, base, detail, library)
+                whole, matched = self._review_shortlist(strokes, image, ref, library, selection)
+            ordered = ranking.finalize(selection, whole, matched)
+            if family_groups:
+                ordered, snap_info = ranking.snap_to_preferred_families(
+                    ordered, library, family_groups, all_family_map, limit=CANDIDATE_COUNT
+                )
+                if snap_info is not None:
+                    self.evidence["preferredFamilySnap"] = snap_info
+            return {
+                "action": "match",
+                "method": "dual",
+                "fontId": ordered[0],
+                "candidateIds": ordered[:CANDIDATE_COUNT],
+                "shortlist": selection[0],
+                "order": ordered,
+                "revision": self.catalog.revision,
+                "validCandidateCount": len(library),
+            }
+
+        from src.backend_v2.font_matching import glyph_match
+
+        ocr_start = time.monotonic()
+        ocr_text = glyph_match.read_reference_text(image, self.ocr_engine, language=self.ocr_language)
+        ocr_seconds = round(time.monotonic() - ocr_start, 3)
+        report = glyph_match.match_library_glyphs(
+            image,
+            ref["height"],
+            {fid: self.catalog.paths[fid] for fid in library},
+            ocr_text=ocr_text,
+            always_fine_ids=always_fine_ids,
+            check=self.check,
+        )
+        direct_hit = bool(report.ordered) and (
+            (report.top1_score >= 0.76 and report.matched_chars >= 4)
+            or (report.antique_detected and report.top1_score >= 0.68 and report.matched_kanji >= 2)
+        )
+        hybrid_hit = bool(report.ordered) and report.top1_score >= 0.52 and report.matched_chars >= 2
+        mode = "glyph_direct" if direct_hit else "glyph_hybrid" if hybrid_hit else "valen_fallback"
+        self.evidence["glyphMatch"] = {
+            "mode": mode,
+            "ocrEngine": self.ocr_engine,
+            "ocrLanguage": self.ocr_language,
+            "ocrText": ocr_text,
+            "ocrSeconds": ocr_seconds,
+            "glyphSeconds": report.elapsed_seconds,
+            "evaluatedFonts": report.evaluated_fonts,
+            "matchedChars": report.matched_chars,
+            "matchedKanji": report.matched_kanji,
+            "antiqueDetected": report.antique_detected,
+            "haloExtracted": report.halo_extracted,
+            "top1Score": report.top1_score,
+            "top2Score": report.top2_score,
+            "probe": report.probe,
+            "top5": [
+                {"fontId": fid, "score": report.scores[fid], **report.details.get(fid, {})}
+                for fid in report.ordered[:5]
+            ],
+        }
+
+        if direct_hit:
+            ordered = list(report.ordered)
+            if family_groups:
+                ordered, snap_info = ranking.snap_to_preferred_families(
+                    ordered,
+                    library,
+                    family_groups,
+                    all_family_map,
+                    glyph_scores=report.scores,
+                    top1_glyph_score=report.top1_score,
+                    max_glyph_gap=0.12 if report.matched_kanji >= 4 else 0.22,
+                    limit=CANDIDATE_COUNT,
+                )
+                if snap_info is not None:
+                    self.evidence["preferredFamilySnap"] = snap_info
+            else:
+                ordered = ordered[:CANDIDATE_COUNT]
+            self.progress("shortlist", len(ordered), len(library))
+            return {
+                "action": "match",
+                "method": "dual",
+                "fontId": ordered[0],
+                "candidateIds": ordered[:CANDIDATE_COUNT],
+                "shortlist": ordered[:CANDIDATE_COUNT],
+                "order": ordered,
+                "revision": self.catalog.revision,
+                "validCandidateCount": len(library),
+            }
+
         with ExitStack() as stack:
             self._open(stack)
             self.progress("reference", 0, 2)
             base = self._ask("overall", ref["views"], rubric.ATTRIBUTE_QUESTIONS, rubric.ATTRIBUTE_CONTEXT)
             self.progress("reference", 1, 2)
             detail = self._ask("detail", [ref["card"]], rubric.DETAIL_QUESTIONS, rubric.DETAIL_CONTEXT)
-            selection = ranking.shortlist(ref, base, detail, library)
-            ids = selection[0]
-            self.progress("shortlist", len(ids), len(library))
-            reference = strokes.sheet(image, ref["height"])
-            samples, reduced = {}, {}
-            for fid in ids:
-                self.check()
-                views = self.archive.specimens(
-                    self.catalog.keys[fid],
-                    self.catalog.paths[fid],
-                    images=True,
-                    check=self.check,
-                    publish=lambda save: self.progress("shortlist", len(ids), len(library), publish=save),
-                )["images"]
-                samples[fid] = base64.b64decode(views[0])
-                d = read_reference(base64.b64decode(views[-1]))
-                reduced[fid] = strokes.matched_sample(ref["height"], d, library[fid]["optics"][3]["native"])
-            whole = self._review(
-                "whole",
-                ref["views"],
-                samples,
-                rubric.COMPARE_CONTEXT,
-                rubric.COMPARE_INSTRUCTION,
-                rubric.COMPARE_LEVELS,
+            selection = ranking.shortlist_hybrid(
+                ref, base, detail, library, report.scores if hybrid_hit else None
             )
-            matched = self._review(
-                "matched", [reference], reduced, rubric.MATCH_CONTEXT, rubric.MATCH_INSTRUCTION, rubric.MATCH_LEVELS
+            whole, matched = self._review_shortlist(strokes, image, ref, library, selection)
+        ordered = (
+            ranking.finalize_hybrid(selection, whole, matched, report.scores, report.top1_score)
+            if hybrid_hit
+            else ranking.finalize(selection, whole, matched)
+        )
+        if family_groups:
+            ordered, snap_info = ranking.snap_to_preferred_families(
+                ordered,
+                library,
+                family_groups,
+                all_family_map,
+                glyph_scores=report.scores if hybrid_hit else None,
+                top1_glyph_score=report.top1_score if hybrid_hit else 0.0,
+                max_glyph_gap=0.22,
+                limit=CANDIDATE_COUNT,
             )
-        ordered = ranking.finalize(selection, whole, matched)
+            if snap_info is not None:
+                self.evidence["preferredFamilySnap"] = snap_info
         return {
             "action": "match",
             "method": "dual",
             "fontId": ordered[0],
-            "candidateIds": ordered[:3],
-            "shortlist": ids,
+            "candidateIds": ordered[:CANDIDATE_COUNT],
+            "shortlist": selection[0],
             "order": ordered,
             "revision": self.catalog.revision,
             "validCandidateCount": len(library),

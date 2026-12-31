@@ -7075,6 +7075,7 @@ components:
         message: {type: string}
         provider: {type: string}
         model: {type: string}
+        ocrEngine: {type: string}
         onlineModelId: {type: [string, "null"]}
         serviceHost: {type: [string, "null"]}
         profiles: {$ref: "#/components/schemas/FontProfileCoverage"}
@@ -7102,7 +7103,7 @@ components:
             method: {type: string, enum: [m7, style_only, dual]}
             candidateIds:
               type: array
-              maxItems: 3
+              maxItems: 5
               items: {$ref: "#/components/schemas/Uuid"}
             revision: {type: string}
             questionCount: {type: integer, minimum: 0}

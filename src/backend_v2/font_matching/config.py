@@ -13,6 +13,16 @@ ONLINE_PROVIDERS = {
 }
 VALEN_IDS = {"Valen-0.8B": "valen_08b", "Valen-2B": "valen_2b"}
 PROVIDERS = frozenset((*ONLINE_PROVIDERS, "valen"))
+OCR_ASSIST_ENGINES = frozenset({"none", "paddleocr_vl", "manga_ocr", "48px_ocr", "paddle_ocr"})
+OCR_ASSIST_MODEL_IDS = {
+    "paddleocr_vl": "paddleocr_vl",
+    "manga_ocr": "manga_ocr",
+    "48px_ocr": "ocr_48px",
+    "paddle_ocr": "paddle_ocr",
+}
+DEFAULT_OCR_ASSIST_ENGINE = "none"
+CANDIDATE_COUNT = 5
+MAX_PREFERRED_FONT_IDS = 8
 
 
 def model_supported(provider: str, model: str) -> bool:

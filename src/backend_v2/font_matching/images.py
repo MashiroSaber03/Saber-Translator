@@ -139,12 +139,61 @@ def _face(binary: bytes, size: int):
         raise UnsupportedSample("无法渲染此字款") from exc
 
 
+# Typographic equivalents that Saber's renderer expands or substitutes cleanly.
+# Used only in preview() when the exact codepoint is absent from a font's cmap
+# while its Chinese/constituent equivalent is genuinely present in that same font.
+_PREVIEW_EQUIVALENTS: dict[str, tuple[str, ...]] = {
+    "\u30fb": ("\u00b7",),            # ・ -> ·
+    "\u203c": ("!!", "！！"),          # ‼ -> !! / ！！
+    "\u2049": ("!?", "！？"),          # ⁉ -> !? / ！？
+    "\u2047": ("??", "？？"),          # ⁇ -> ?? / ？？
+    "\u2048": ("?!", "？！"),          # ⁈ -> ?! / ？！
+    "\u301c": ("\uff5e", "~"),        # 〜 -> ～ / ~
+    "\u2015": ("\u2014", "-"),        # ― -> — / -
+    "\u2500": ("\u2014", "-"),        # ─ -> — / -
+    "\u2013": ("\u2014", "-"),        # – -> — / -
+    "\u2012": ("\u2014", "-"),        # ‒ -> — / -
+    "\u22ef": ("\u2026",),            # ⋯ -> …
+    "\u2022": ("\u00b7", "\u30fb"),   # • -> · / ・
+}
+
+
+def _supports_char(font, cmap, char: str) -> bool:
+    return cmap.get(ord(char)) not in (None, ".notdef") and bool(font.getmask(char).getbbox())
+
+
 def _missing(font, cmap, text):
     return [
         char
         for char in dict.fromkeys(text)
-        if not char.isspace() and (cmap.get(ord(char)) in (None, ".notdef") or not font.getmask(char).getbbox())
+        if not char.isspace() and not _supports_char(font, cmap, char)
     ]
+
+
+def _resolve_preview_text(font, cmap, text: str) -> tuple[str, list[str]]:
+    resolved: list[str] = []
+    missing: list[str] = []
+    seen_missing: set[str] = set()
+    cache: dict[str, str | None] = {}
+    for char in text:
+        if char in cache:
+            replacement = cache[char]
+        elif char.isspace() or _supports_char(font, cmap, char):
+            replacement = char
+            cache[char] = replacement
+        else:
+            replacement = None
+            for candidate in _PREVIEW_EQUIVALENTS.get(char, ()):
+                if all(_supports_char(font, cmap, r) for r in candidate):
+                    replacement = candidate
+                    break
+            cache[char] = replacement
+        if replacement is not None:
+            resolved.append(replacement)
+        elif char not in seen_missing:
+            seen_missing.add(char)
+            missing.append(char)
+    return "".join(resolved), missing
 
 
 def specimens(path: Path) -> list[Image.Image | None]:
@@ -180,11 +229,11 @@ def preview(path: Path, text: str) -> tuple[bytes | None, str]:
     data, cmap = _font_file(path)
     font = _face(data, 52)
     text = text.strip() or "明月山川春雨星空"
-    missing = _missing(font, cmap, text)
+    resolved, missing = _resolve_preview_text(font, cmap, text)
     if missing:
         return None, "".join(missing[:6])
     # Show the same legible excerpt while checking coverage of the entire target.
-    sample = " ".join(text.splitlines()[0].split())[:12]
+    sample = " ".join(resolved.splitlines()[0].split())[:12]
     left, top, right, bottom = font.getbbox(sample)
     if not (0 < right - left <= 2048 and 0 < bottom - top <= 512):
         raise UnsupportedSample("无法预览该文字")

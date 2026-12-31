@@ -1,14 +1,22 @@
 <script setup lang="ts">
 import OnlineModelSelect from './OnlineModelSelect.vue'
 import { onlineModelProvider, onlineSelection, type OnlineModelChoice } from '@/config/onlineModels'
+import { listV2Fonts } from '@/api/v2/settings'
 import { computed, watch, ref } from 'vue'
 import FontBuildProgress from '@/components/font-matching/FontBuildProgress.vue'
 import { modelLabel, useFontProfiles } from '@/components/font-matching/useFontProfiles'
 import UiButton from '@/components/ui/UiButton.vue'
+import UiCombobox from '@/components/ui/UiCombobox.vue'
+import UiField from '@/components/ui/UiField.vue'
+import UiIcon from '@/components/ui/UiIcon.vue'
+import UiIconButton from '@/components/ui/UiIconButton.vue'
 import UiProgressBar from '@/components/ui/UiProgressBar.vue'
+import UiSelect from '@/components/ui/UiSelect.vue'
 import ProductFormSection from '@/components/product/ProductFormSection.vue'
 import { useSettingsStore } from '@/stores/settings'
 import { VALEN_MODEL_KEYS } from '@/utils/localModelAvailability'
+
+const MAX_PREFERRED_FONTS = 8
 
 const props = defineProps<{ active: boolean; saving: boolean }>()
 const emit = defineEmits<{ openModels: [tab: 'more' | 'online-models'] }>()
@@ -16,6 +24,13 @@ const settings = useSettingsStore()
 const provider = computed(() => settings.fontMatchingProvider)
 const config = computed(() => settings.providerConfigs.fontMatching[provider.value] ?? {})
 const localOptions = Object.keys(VALEN_MODEL_KEYS).map(model => ({ value: model, label: model }))
+const ocrAssistOptions = [
+  { value: 'none', label: '关闭（仅使用决策模型）' },
+  { value: 'paddleocr_vl', label: 'PaddleOCR-VL（推荐，多语言）' },
+  { value: 'manga_ocr', label: 'MangaOCR（日语专用，轻量）' },
+  { value: '48px_ocr', label: '48px OCR' },
+  { value: 'paddle_ocr', label: 'PaddleOCR PP-OCRv6（多语言）' },
+]
 
 const { config: saved, coverage, task, busy, error, refresh, disconnect, manage, control } = useFontProfiles()
 const more = ref(false)
@@ -28,12 +43,67 @@ const actionLabel = computed(() => {
   return '更新档案'
 })
 
-watch(() => [props.active, props.saving, provider.value, config.value.modelName, config.value.onlineModelId],
+const selectedPreferredFonts = computed(() => {
+  const byId = new Map(settings.fontCatalog.map(font => [font.id, font.displayName]))
+  return settings.fontMatchingPreferredFontIds.map(id => ({
+    id,
+    label: byId.get(id) ?? id,
+  }))
+})
+
+const availablePreferredFontOptions = computed(() => {
+  const chosen = new Set(settings.fontMatchingPreferredFontIds)
+  return settings.fontCatalog
+    .filter(font => !chosen.has(font.id))
+    .map(font => ({ value: font.id, label: font.displayName }))
+})
+
+async function loadFontsIfNeeded(): Promise<void> {
+  if (settings.fontCatalog.length > 0) return
+  try {
+    const fonts = await listV2Fonts()
+    settings.hydrateResourceCatalogs(fonts, settings.promptCatalog)
+  } catch {
+    // Ignore transient load failures; selected IDs stay visible and editable.
+  }
+}
+
+watch(() => props.active, active => {
+  if (active) void loadFontsIfNeeded()
+}, { immediate: true })
+
+watch(
+  () => [
+    props.active,
+    props.saving,
+    provider.value,
+    config.value.modelName,
+    config.value.onlineModelId,
+    settings.fontMatchingOcrEngine,
+    JSON.stringify(settings.fontMatchingPreferredFontIds),
+  ],
   () => {
     more.value = false
     if (props.active && !props.saving) void refresh()
     else disconnect()
-  }, { immediate: true })
+  },
+  { immediate: true },
+)
+
+function addPreferredFont(value: string | number): void {
+  const id = String(value).trim()
+  if (!id || settings.fontMatchingPreferredFontIds.length >= MAX_PREFERRED_FONTS) return
+  if (settings.fontMatchingPreferredFontIds.includes(id)) return
+  settings.fontMatchingPreferredFontIds = [...settings.fontMatchingPreferredFontIds, id]
+}
+
+function removePreferredFont(id: string): void {
+  settings.fontMatchingPreferredFontIds = settings.fontMatchingPreferredFontIds.filter(item => item !== id)
+}
+
+function selectOcrEngine(value: string | number): void {
+  settings.fontMatchingOcrEngine = String(value)
+}
 
 function selectLocal(modelName: string): void {
   settings.providerConfigs.fontMatching.valen = { modelName, customBaseUrl: '' }
@@ -58,6 +128,55 @@ function selectOnlineModel(model: OnlineModelChoice): void {
       :local-options="localOptions" :local-model-keys="VALEN_MODEL_KEYS"
       @select="selectOnlineModel" @local="selectLocal"
     />
+    <UiField
+      variant="settings"
+      label="同字形比对 OCR"
+      control-id="fontMatchOcrEngine"
+      hint="先用本地 OCR 读字并用本机字库实时叠图比对，自动识别日漫混排体；缺字或花字时自动回退决策模型"
+    >
+      <UiSelect
+        id="fontMatchOcrEngine"
+        :model-value="settings.fontMatchingOcrEngine"
+        :options="ocrAssistOptions"
+        @change="selectOcrEngine"
+      />
+    </UiField>
+    <UiField
+      variant="settings"
+      label="首选主力字族"
+      control-id="fontMatchPreferredFontAdd"
+      hint="命中同类风格（如标黑、标宋）时优先归并至所选字族并保留对应字重，不干扰特色字体；任选字族内一款字重即可涵盖全套字重（最多 8 项）"
+    >
+      <div class="preferred-fonts">
+        <div v-if="selectedPreferredFonts.length" class="preferred-fonts__list" role="list" aria-label="已选首选主力字族">
+          <span
+            v-for="item in selectedPreferredFonts"
+            :key="item.id"
+            class="preferred-fonts__chip"
+            role="listitem"
+          >
+            <span class="preferred-fonts__name" :title="item.label">{{ item.label }}</span>
+            <UiIconButton
+              size="xs"
+              variant="plain"
+              :label="'移除 ' + item.label"
+              @click="removePreferredFont(item.id)"
+            >
+              <UiIcon name="x" size="14" />
+            </UiIconButton>
+          </span>
+        </div>
+        <UiCombobox
+          input-id="fontMatchPreferredFontAdd"
+          aria-label="添加首选主力字族"
+          :model-value="''"
+          :options="availablePreferredFontOptions"
+          placeholder="添加首选主力字族（如黑体-简繁、宋体-简繁）..."
+          :disabled="settings.fontMatchingPreferredFontIds.length >= MAX_PREFERRED_FONTS || !availablePreferredFontOptions.length"
+          @change="addPreferredFont"
+        />
+      </div>
+    </UiField>
   </ProductFormSection>
 
   <ProductFormSection class="font-matching-section">
@@ -124,6 +243,28 @@ function selectOnlineModel(model: OnlineModelChoice): void {
   --product-form-section-title-margin-bottom: 10px;
 }
 .font-profiles { display: grid; gap: 10px; font-size: 14px; }
+.preferred-fonts { display: grid; gap: 8px; }
+.preferred-fonts__list { display: flex; flex-wrap: wrap; gap: 6px; }
+
+.preferred-fonts__chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 4px;
+  max-width: 100%;
+  padding: 2px 4px 2px 10px;
+  border: 1px solid var(--color-border-muted);
+  border-radius: 999px;
+  background: var(--color-surface-subtle);
+  color: var(--color-text-default);
+  font-size: 12px;
+  line-height: 1.4;
+}
+
+.preferred-fonts__name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
 .font-profiles__line, .font-profiles__buttons { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
 .font-profiles__line { justify-content: space-between; overflow-wrap: anywhere; }
 .font-profiles__hint { margin: 0; color: var(--color-text-supporting); font-size: 13px; line-height: 1.6; }
