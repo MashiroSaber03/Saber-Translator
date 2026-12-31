@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import logging
+import re
 from typing import List, Tuple
 
 import cv2
@@ -27,6 +28,18 @@ PADDLEOCR_VL_MAX_NEW_TOKENS = 512
 _REPEATED_TAIL_TOKENS = 96
 _MAX_REPEAT_PERIOD = 16
 _MAX_SINGLE_LINE_THICKNESS = 192
+_RUBY_TAG_RE = re.compile(r"<ruby>(.*?)</ruby>", re.DOTALL)
+_RUBY_ANNOTATION_RE = re.compile(r"<r[tp]>.*?</r[tp]>", re.DOTALL)
+_HALFWIDTH_DOTS_RE = re.compile(r"\uff65{2,}")
+
+
+def _clean_ocr_text(text: str) -> str:
+    """Strip HTML ruby furigana tags and normalize halfwidth dot ellipses emitted by PaddleOCR-VL-1.8."""
+    cleaned = _RUBY_TAG_RE.sub(
+        lambda match: _RUBY_ANNOTATION_RE.sub("", match.group(1)),
+        text,
+    )
+    return _HALFWIDTH_DOTS_RE.sub("…", cleaned).strip()
 
 
 def _dot_leader(image: Image.Image) -> str | None:
@@ -226,9 +239,11 @@ class PaddleOCRVLHandler:
             eos_ids = (eos,) if isinstance(eos, int) else (eos or ())
             if generated_ids[-1].item() not in eos_ids:
                 return None
-        return self.processor.decode(
-            generated_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False,
-        ).strip()
+        return _clean_ocr_text(
+            self.processor.decode(
+                generated_ids, skip_special_tokens=True, clean_up_tokenization_spaces=False,
+            )
+        )
 
     def _recognize_single(self, image: Image.Image, prompt: str, line_count: int = 0) -> str:
         try:

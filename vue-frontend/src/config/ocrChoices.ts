@@ -1,7 +1,7 @@
 export const allOcrEngineOptions = [
   { label: 'MangaOCR (日语专用)', value: 'manga_ocr' },
   { label: 'PaddleOCR PP-OCRv6 Medium (多语言)', value: 'paddle_ocr' },
-  { label: 'PaddleOCR-VL 1.6', value: 'paddleocr_vl' },
+  { label: 'PaddleOCR-VL 1.8', value: 'paddleocr_vl' },
   { label: '百度OCR', value: 'baidu_ocr' },
   { label: '48px OCR', value: '48px_ocr' },
   { label: 'AI视觉OCR', value: 'ai_vision' },

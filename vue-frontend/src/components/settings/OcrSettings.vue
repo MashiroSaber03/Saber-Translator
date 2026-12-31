@@ -53,7 +53,7 @@
       </UiFormGrid>
     </ProductFormSection>
     <ProductFormSection v-show="settings.ocrEngine === 'paddleocr_vl'">
-      <template #title>PaddleOCR-VL 1.6 设置</template>
+      <template #title>PaddleOCR-VL 1.8 设置</template>
       <UiField
         variant="settings"
         label="源语言"

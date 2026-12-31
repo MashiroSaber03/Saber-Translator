@@ -56,7 +56,7 @@ Saber-Translator 提供了一站式的漫画翻译与管理解决方案，集成
 <tr>
 <td><b>📝 OCR 识别</b></td>
 <td>多引擎多语言文字识别</td>
-<td>MangaOCR (日语) / 48px OCR / PP-OCRv6 Medium / PaddleOCR-VL 1.6 / 百度OCR / AI视觉OCR；支持 MangaOCR 与 48px 混合识别</td>
+<td>MangaOCR (日语) / 48px OCR / PP-OCRv6 Medium / PaddleOCR-VL 1.8 / 百度OCR / AI视觉OCR；支持 MangaOCR 与 48px 混合识别</td>
 </tr>
 <tr>
 <td><b>🌐 AI 翻译</b></td>
