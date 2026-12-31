@@ -713,6 +713,37 @@ def test_continuation_saves_utf8_script_with_its_own_revision(monkeypatch, contr
     assert json.loads(capsys.readouterr().out)["data"] == {"projectId": "p", "scriptRevision": 4}
 
 
+def test_continuation_sheet_local_crops_order_and_protection(tmp_path, capsys, monkeypatch):
+    from PIL import Image
+
+    monkeypatch.setattr("saber_cli.cli.SaberClient", lambda *a, **kw: pytest.fail("Local sheet opened a client"))
+    source = tmp_path / "参考 图.png"
+    with Image.new("RGBA", (120, 80), "red") as image:
+        image.paste("blue", (60, 0, 90, 80))
+        image.paste((0, 0, 0, 0), (90, 0, 120, 80))
+        image.save(source)
+    before = source.read_bytes()
+    out = tmp_path / "sheet.png"
+    base = ["--json", "continuation", "sheet", "--output", str(out), "--tile", str(source)]
+    for bad in (["1", "2"], ["--tile", str(source), "50", "0", "80", "60"], ["--columns", "0"]):
+        assert main(base + bad) == 2
+        assert json.loads(capsys.readouterr().out)["error"]["code"] == "invalid_arguments"
+        assert not out.exists()
+    assert main(base + ["60", "0", "60", "80", "--tile", str(source), "--tile", str(source), "0", "0", "60", "80"]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["columns"] == 2
+    with Image.open(out) as sheet:
+        assert sheet.size == (1024, 1024)
+        assert sheet.getpixel((160, 256)) == (0, 0, 255)
+        assert sheet.getpixel((355, 256)) == (255, 255, 255)
+        assert sheet.getpixel((256, 768)) == (255, 0, 0)
+        assert sheet.getpixel((768, 768)) == sheet.getpixel((10, 256)) == (255, 255, 255)
+    assert main(base) == 2
+    assert "already exists" in json.loads(capsys.readouterr().out)["error"]["message"]
+    assert main(["--json", "continuation", "sheet", "--tile", str(source), "--output", str(source)]) == 2
+    assert "already exists" in json.loads(capsys.readouterr().out)["error"]["message"]
+    assert source.read_bytes() == before
+
+
 def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_path, capsys):
     from PIL import Image
     from src.shared.continuation_guide import guide_png
@@ -808,10 +839,11 @@ def test_continuation_version_detail_keeps_context_and_ignores_whole_page_change
         assert not _redraw_detail(left, right, tmp_path / "whole.png")
 
 
-def test_check_pdf_renders_file_order(tmp_path, capsys):
+def test_check_pdf_renders_file_order(tmp_path, capsys, monkeypatch):
     import fitz
     from PIL import Image
 
+    monkeypatch.setenv("SABER_SERVER", "offline")
     path = tmp_path / "chapter.pdf"
     with fitz.open() as doc:
         doc.new_page(width=200, height=300)
@@ -831,9 +863,10 @@ def test_check_pdf_renders_file_order(tmp_path, capsys):
     assert main(["--json", "export", "check", str(path), "--max-side", "900"]) != 0
 
 
-def test_pdf_collection_respects_supplied_order_and_keeps_originals(tmp_path, capsys):
+def test_pdf_collection_respects_supplied_order_and_keeps_originals(tmp_path, capsys, monkeypatch):
     import fitz
 
+    monkeypatch.setenv("SABER_SERVER", "offline")
     first, second, output = [tmp_path / name for name in ("z.pdf", "a.pdf", "合订.pdf")]
     for path, widths in ((first, [100, 120]), (second, [90])):
         with fitz.open() as doc:

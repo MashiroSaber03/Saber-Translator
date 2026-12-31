@@ -137,6 +137,37 @@ def page_summary(document, source_id=None, layers=()):
             "defaultFontId": document.get("defaultFontId"), "bubbles": list(_lines(document, source_id, bounds))}
 
 
+def _fit_tile(width, height, side):
+    scale = side / max(width, height)
+    return max(1, round(width * scale)), max(1, round(height * scale))
+
+
+def reference_sheet(_client, args):
+    """Use explicit crops from the viewed files, independent of page and storyboard coordinates."""
+    from PIL import Image, ImageOps
+
+    count = len(args.tile)
+    columns = args.columns if args.columns is not None else math.ceil(math.sqrt(count))
+    if not 1 <= columns <= count:
+        usage("Use between one and the number of tiles for --columns.")
+    side = 512
+    size = (columns * side, math.ceil(count / columns) * side)
+    target = args.output.expanduser().absolute()
+    with staged_output(target) as result, Image.new("RGB", size, "white") as sheet:
+        for i, (path, *values) in enumerate(args.tile):
+            if values and (len(values) != 4 or not all(v.isdecimal() for v in values)):
+                usage("Use --tile FILE [X Y WIDTH HEIGHT] in local pixels.")
+            with Image.open(Path(path).expanduser()) as original:
+                ImageOps.exif_transpose(original, in_place=True)
+                crop = original.crop(_image_box(original, original.size, map(int, values))) if values else original
+                tile = crop.convert("RGBA").resize(_fit_tile(*crop.size, side - 8), Image.Resampling.LANCZOS)
+                x = i % columns * side + (side - tile.width) // 2
+                y = i // columns * side + (side - tile.height) // 2
+                sheet.paste(tile, (x, y), tile)
+        sheet.save(result, "PNG", compress_level=2)
+    return {"path": str(target), "tiles": count, "columns": columns, "width": size[0], "height": size[1]}
+
+
 def _save_grid(path, tiles, columns, width, height):
     from PIL import Image, ImageDraw
 
@@ -221,9 +252,7 @@ def _bubble_tiles(rows, width, height):
         region = _bubble_region(row, width, height)
         rw, rh = region[2:]
         if min(rw, rh) > 0:
-            scale = 276 / max(rw, rh)
-            size = max(1, round(rw * scale)), max(1, round(rh * scale))
-            yield row, region, size, []
+            yield row, region, _fit_tile(rw, rh, 276), []
 
 
 def as_rgb(image):

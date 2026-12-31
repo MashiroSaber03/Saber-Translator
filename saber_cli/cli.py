@@ -20,7 +20,7 @@ from saber_cli.client import CommandError, SaberClient, check_output_path, stage
 from saber_cli.review import (
     REVIEW_PATCH_FIELDS, SHEET_HEIGHT, as_rgb, chapter_review, chapter_review_index, compare_preview,
     crop_image, download_checkpoint, image_asset, image_status, import_text, page_summary, rendered_pixels,
-    revise_chapter, sample_colors, wait_for_image,
+    reference_sheet, revise_chapter, sample_colors, wait_for_image,
 )
 
 
@@ -923,6 +923,12 @@ def _parser() -> Parser:
         command.add_argument("--max-side", type=int, help="Limit overview size in pixels. For previews up to "
                              f"{SHEET_HEIGHT}px, tall strips also get sections with original y ranges in source.json.")
     source.set_defaults(run=continuation.source)
+    sheet = stories.add_parser("sheet", help="Compare local references and artwork or group crops for drawing.")
+    sheet.add_argument("--tile", action="append", nargs="+", required=True, metavar="FILE",
+                       help="Repeat in reading order. Optionally follow each path with pixel X Y WIDTH HEIGHT.")
+    sheet.add_argument("--columns", type=int, help="Number of images per row.")
+    sheet.add_argument("--output", type=Path, required=True, help="New PNG file.")
+    sheet.set_defaults(run=reference_sheet, local=True)
     proof = stories.add_parser("proof", help="Save panel scripts, storyboard guides, artwork, edits and a review sheet.")
     proof.add_argument("book_id")
     proof.add_argument("--with-references", action="store_true", help="Include style, scene and selected cast images.")
@@ -936,14 +942,14 @@ def _parser() -> Parser:
     merge = exports.add_parser("merge-pdf", help="Join local chapter PDFs in reading order without rendering again.")
     merge.add_argument("files", type=Path, nargs="+", metavar="PDF")
     _output_flags(merge, required=True)
-    merge.set_defaults(run=_merge_pdf)
+    merge.set_defaults(run=_merge_pdf, local=True)
     check = exports.add_parser("check", help="Read PDF, ZIP or CBZ pages in order, or inspect an image or PSD.")
     check.add_argument("path", type=Path)
     check.add_argument("--output", type=Path, help="Save numbered PNG proofs from a PDF, ZIP or CBZ.")
     check.add_argument("--max-side", type=int, help="Long edge in pixels for proofs (default 1800).")
     check.add_argument("--review", type=Path, help="Compare actual pages with a complete chapters review directory "
                        "at original RGB resolution (for original-size PDFs and lossless archives).")
-    check.set_defaults(run=_check_export)
+    check.set_defaults(run=_check_export, local=True)
     chapter = named(exports, "chapter", "createChapterExportJob", parameters=("chapter_id",),
                     body=True, keyed=True, help_text="Submit chapter export, or save a ZIP, CBZ or PDF with --output.")
     asset = named(exports, "asset", "getImmutableAsset", parameters=("asset_id",), download=True)
@@ -992,7 +998,9 @@ def main(argv: list[str] | None = None) -> int:
         if args.command == "serve":
             return _serve(args)
         signing_in = args.command == "auth" and args.action == "login"
-        with SaberClient(args.server, load_session=not signing_in) as client:
+        session = (nullcontext() if getattr(args, "local", False)
+                   else SaberClient(args.server, load_session=not signing_in))
+        with session as client:
             result = args.run(client, args)
             if getattr(args, "brief", False):
                 result = _brief_result(args, result)
