@@ -6,7 +6,7 @@
 
 - 已有 `draft` 先核对委托范围、`runId`、`revision`、`pendingPages`。若 `outdated`，先[恢复](#冲突或中断)。否则[按页取文](reading.md#按需取页)，接着做未完成部分。
 - 无草稿时 `analysis begin <book_id>` 按当前页序复用有效页，只补缺失或换图的页。重排或删页后核对衔接、页码引用与总结。若要纠正原有页，加 `--input '{"scope":"page","pageNumbers":[3,5]}'` 或 `--input '{"scope":"chapter","chapterIds":["…"]}'`。明确全量重做才用 `{"scope":"full"}`。
-- 保存到草稿不改变在用版本。`savedCount` 含 `reusedCount`，`pendingPages` 才是剩余范围。每次写入用对应稿的 `runId` 和刚取得的 `revision` 作为 `baseRevision`。
+- `savedCount` 已含 `reusedCount`，剩余范围看 `pendingPages`。写入用本草稿的 `runId` 和刚取得的 `revision`（填入 `baseRevision`）。连续保存可直接沿用上批回执。存稿不改变正式版。
 
 ## 逐页记录，批量保存
 

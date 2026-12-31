@@ -1,6 +1,6 @@
 # 5　按分镜绘制
 
-用 `continuation status <book_id>` 核对本话计划、分镜和各页 `active`、`versions`。缺分镜或参考先回[分镜和参考](boards.md)。有画稿先看，未入库的按下面的[入稿方法](#导入现成画稿)保存，能沿用的页不再画。
+按当前校样核对本话计划、分镜和已采用画稿，接手或有变更时用 `continuation status <book_id>` 查 `board`、`active` 和 `versions`。缺分镜或参考先回[分镜和参考](boards.md)。已有稿先看，未入库的按[入稿方法](#导入现成画稿)保存，能沿用的页不再画。
 
 ## 从会影响后页的画面开始
 
