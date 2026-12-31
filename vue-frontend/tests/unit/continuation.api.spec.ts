@@ -200,6 +200,26 @@ describe('continuation v2 api facade', () => {
     })
   })
 
+  it('uses the same form as the drawing job while a new sheet is pending or inherited', async () => {
+    const { getCharacters, loadMoreAvailableCharacterForms, prepareContinuation } = await import('@/api/continuation')
+    const current = (await prepareContinuation(project.bookId)).saved_data.project!
+    const pending = { ...form, imageVersions: [
+      { version: 1, adopted: false, assetId: 'pending', assetUrl: '/pending', thumbnailUrl: '/pending-small' },
+    ] }
+    getMock.mockResolvedValueOnce({ items: [pending], nextCursor: null })
+    const cards = await getCharacters(current)
+    expect(cards.items[0]?.forms[0]?.reference_image).toBe(form.referenceAssetUrl)
+
+    const inherited = { items: [{ ...pending, adoptedAssetId: 'inherited' }], nextCursor: null }
+    getMock.mockResolvedValueOnce(inherited).mockResolvedValueOnce(inherited)
+    const character = (await getCharacters(current)).items[0]
+    expect(character?.reference_image).toBe('/api/v2/assets/inherited')
+    expect(character?.forms[0]?.reference_image).toBe('/api/v2/assets/inherited')
+    expect((await loadMoreAvailableCharacterForms(current, 0)).character_forms[0]).toMatchObject({
+      token: 'inherited', path: '/api/v2/assets/inherited',
+    })
+  })
+
   it('preserves an existing image while exposing script-invalidated pages as stale', async () => {
     const staleState = {
       ...state,

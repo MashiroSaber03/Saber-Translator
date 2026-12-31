@@ -4371,6 +4371,27 @@ paths:
               schema: {$ref: "#/components/schemas/ContinuationForm"}
         "404": {$ref: "#/components/responses/NotFound"}
         "409": {$ref: "#/components/responses/Conflict"}
+  /insight/continuation/forms/{form_id}/image-versions:
+    post:
+      tags: [insight]
+      operationId: importContinuationFormImage
+      parameters:
+        - $ref: "#/components/parameters/FormId"
+        - $ref: "#/components/parameters/IdempotencyKey"
+      requestBody:
+        required: true
+        content:
+          multipart/form-data:
+            schema: {$ref: "#/components/schemas/ContinuationReferenceUploadCommand"}
+      responses:
+        "200":
+          description: Character sheet added as a candidate. The original reference and adopted image are unchanged.
+          content:
+            application/json:
+              schema: {$ref: "#/components/schemas/ContinuationForm"}
+        "404": {$ref: "#/components/responses/NotFound"}
+        "409": {$ref: "#/components/responses/Conflict"}
+        "422": {$ref: "#/components/responses/ValidationError"}
   /insight/continuation/forms/{form_id}/image-versions/{version}/adopt:
     post:
       tags: [insight]

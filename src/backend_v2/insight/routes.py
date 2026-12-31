@@ -946,6 +946,13 @@ def create_insight_blueprint(
 
     @blueprint.post("/continuation/forms/<form_id>/reference")
     def upload_continuation_reference(form_id: str) -> Response:
+        return _upload_form_image(form_id, as_version=False)
+
+    @blueprint.post("/continuation/forms/<form_id>/image-versions")
+    def import_continuation_form_image(form_id: str) -> Response:
+        return _upload_form_image(form_id, as_version=True)
+
+    def _upload_form_image(form_id: str, *, as_version: bool) -> Response:
         idempotency_key = _require_idempotency_key()
         _validate_multipart_fields(
             allowed_form_keys={"baseRevision"},
@@ -961,6 +968,7 @@ def create_insight_blueprint(
             form_id=form_id,
             base_revision=base_revision,
             content_checksum=content_checksum,
+            as_version=as_version,
         )
         if replay is not None:
             return jsonify(replay)
@@ -975,6 +983,7 @@ def create_insight_blueprint(
                 asset_id=source.id,
                 thumbnail_asset_id=thumbnail.id,
                 content_checksum=content_checksum,
+                as_version=as_version,
             )
         )
 

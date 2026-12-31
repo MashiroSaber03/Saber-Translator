@@ -259,6 +259,22 @@ describe('continuation character controls', () => {
     expect(wrapper.emitted('toggle-enabled')).toEqual([[false]])
   })
 
+  it('keeps the adopted sheet separate from the replaceable source', async () => {
+    const form = {
+      form_id: 'form_1', form_name: '常服', description: '', reference_image: '/chosen.png',
+      snapshot: { adoptedAssetId: 'chosen', referenceAssetId: null },
+    }
+    const wrapper = mount(FormTile, {
+      props: { form, characterName: 'Saber', formImageUrl: form.reference_image },
+    })
+    expect(wrapper.get('img').attributes('src')).toBe('/chosen.png')
+    expect(wrapper.find('button[aria-label*="删除 Saber 常服 参考"]').exists()).toBe(false)
+    expect(wrapper.text()).toContain('上传底图')
+    await wrapper.setProps({ form: { ...form, snapshot: { ...form.snapshot, referenceAssetId: 'base' } } })
+    expect(wrapper.find('button[aria-label="删除 Saber 常服 参考底图"]').exists()).toBe(true)
+    expect(wrapper.text()).toContain('更换底图')
+  })
+
   it('uses product card, action rows, and chip contracts for form tiles', () => {
     const wrapper = mount(FormTile, {
       props: {

@@ -18,11 +18,11 @@
       <ProductFileDropzone
         :input-id="`formTileUpload-${form.form_id}`"
         class="form-tile__upload-overlay"
-        :label="`上传 ${characterName} ${form.form_name} 参考图`"
+        :label="`上传 ${characterName} ${form.form_name} ${sourceLabel}`"
         accept=".png,.jpg,.jpeg,.webp,.gif,.bmp,.tif,.tiff"
         @select="handleUpload"
       >
-        <span class="form-tile__upload-text">{{ form.reference_image ? '更换图片' : '上传图片' }}</span>
+        <span class="form-tile__upload-text">{{ uploadText }}</span>
       </ProductFileDropzone>
     </div>
 
@@ -54,7 +54,7 @@
         <UiIconButton variant="primary" :label="`生成 ${characterName} ${form.form_name} 三视图`" @click="$emit('generate-orthographic')">
           <UiIcon name="palette" size="16" />
         </UiIconButton>
-        <UiIconButton v-if="form.reference_image" variant="danger" :label="`删除 ${characterName} ${form.form_name} 参考图`" @click="$emit('delete-image')">
+        <UiIconButton v-if="hasSource" variant="danger" :label="`删除 ${characterName} ${form.form_name} ${sourceLabel}`" @click="$emit('delete-image')">
           <UiIcon name="trash" size="16" />
         </UiIconButton>
       </ProductActionRow>
@@ -105,6 +105,14 @@ const disabledStatusChips = computed(() => props.form.enabled === false
   ? [{ id: 'disabled', label: '已禁用', tone: 'warning' as const }]
   : [])
 
+const adopted = computed(() => !!props.form.snapshot?.adoptedAssetId)
+const hasSource = computed(() => adopted.value ? !!props.form.snapshot.referenceAssetId : !!props.form.reference_image)
+const sourceLabel = computed(() => adopted.value ? '参考底图' : '参考图')
+const uploadText = computed(() => {
+  const action = hasSource.value ? '更换' : '上传'
+  return adopted.value ? `${action}底图，保留采用稿` : `${action}图片`
+})
+
 function handleUpload(files: File[]) {
   const file = files[0]
   if (!file) return
@@ -150,7 +158,7 @@ function handleUpload(files: File[]) {
 .form-tile__image {
   width: 100%;
   height: 100%;
-  object-fit: cover;
+  object-fit: contain;
 }
 
 .form-tile__image-empty-state {

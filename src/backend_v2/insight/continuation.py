@@ -64,7 +64,7 @@ from src.backend_v2.jobs.repository import (
 )
 from src.backend_v2.settings.resolver import SettingsResolver
 from src.backend_v2.storage.assets import AssetStorageService
-from src.backend_v2.storage.database import immediate_transaction
+from src.backend_v2.storage.database import immediate_transaction, read_transaction
 from src.backend_v2.storage.platform_repositories import SettingsRepository
 from src.backend_v2.storage.schema import (
     NONTERMINAL_JOB_STATUSES,
@@ -1206,6 +1206,7 @@ class ContinuationRepository:
         asset_id: str | None,
         thumbnail_asset_id: str | None,
         content_checksum: str | None = None,
+        as_version: bool = False,
     ) -> dict[str, Any]:
         base_revision = _positive_integer(base_revision, "baseRevision")
         if (asset_id is None) != (thumbnail_asset_id is None):
@@ -1213,6 +1214,8 @@ class ContinuationRepository:
                 "reference asset and thumbnail must be set together"
             )
         uploading = asset_id is not None
+        if as_version and not uploading:
+            raise ValueError("a character sheet requires an image")
         if uploading:
             if (
                 not isinstance(content_checksum, str)
@@ -1228,7 +1231,7 @@ class ContinuationRepository:
         now = utcnow()
         with immediate_transaction(self.engine) as connection:
             scope = (
-                f"POST:uploadContinuationReference:{form_id}"
+                _form_upload_scope(form_id, as_version)
                 if uploading
                 else f"DELETE:deleteContinuationReference:{form_id}"
             )
@@ -1269,22 +1272,21 @@ class ContinuationRepository:
                 if existing_assets != {asset_id, thumbnail_asset_id}:
                     raise InsightNotFound("reference asset not found")
             self._require_character_project(connection, form_id=form_id)
+            fields = {} if as_version else {
+                "reference_asset_id": asset_id, "reference_thumbnail_asset_id": thumbnail_asset_id,
+            }
             changed = connection.execute(
                 update(continuation_character_forms)
                 .where(
                     continuation_character_forms.c.id == form_id,
-                    continuation_character_forms.c.revision
-                    == base_revision,
+                    continuation_character_forms.c.revision == base_revision,
                 )
-                .values(
-                    reference_asset_id=asset_id,
-                    reference_thumbnail_asset_id=thumbnail_asset_id,
-                    revision=base_revision + 1,
-                    updated_at=now,
-                )
+                .values(**fields, revision=base_revision + 1, updated_at=now)
             )
             if changed.rowcount != 1:
                 raise InsightConflict("角色造型已更新，请重新打开角色档案")
+            if as_version:
+                _insert_form_image_version(connection, form_id, asset_id, thumbnail_asset_id)
             row = connection.execute(
                 select(continuation_character_forms).where(
                     continuation_character_forms.c.id == form_id
@@ -1312,6 +1314,7 @@ class ContinuationRepository:
         form_id: str,
         base_revision: int,
         content_checksum: str,
+        as_version: bool = False,
     ) -> dict[str, Any] | None:
         base_revision = _positive_integer(base_revision, "baseRevision")
         if (
@@ -1323,10 +1326,10 @@ class ContinuationRepository:
             )
         ):
             raise ValueError("reference content checksum must be SHA-256")
-        with self.engine.connect() as connection:
+        with read_transaction(self.engine) as connection:
             _, replay = _idempotency_replay(
                 connection,
-                scope=f"POST:uploadContinuationReference:{form_id}",
+                scope=_form_upload_scope(form_id, as_version),
                 key=idempotency_key,
                 payload={
                     "baseRevision": base_revision,
@@ -1334,6 +1337,13 @@ class ContinuationRepository:
                 },
                 now=utcnow(),
             )
+            if replay is None:
+                self._require_character_project(connection, form_id=form_id)
+                revision = connection.scalar(select(continuation_character_forms.c.revision).where(
+                    continuation_character_forms.c.id == form_id,
+                ))
+                if revision != base_revision:
+                    raise InsightConflict("角色造型已更新，请重新打开角色档案")
             return replay
 
     def list_forms(
@@ -1352,7 +1362,7 @@ class ContinuationRepository:
             or not 1 <= limit <= 200
         ):
             raise ValueError("invalid continuation form pagination")
-        with self.engine.connect() as connection:
+        with read_transaction(self.engine) as connection:
             rows = list(
                 connection.execute(
                     select(continuation_character_forms)
@@ -1439,11 +1449,11 @@ class ContinuationRepository:
             )
             if replay is not None:
                 return replay
+            versions = continuation_form_image_versions
             target = connection.execute(
-                select(continuation_form_image_versions).where(
-                    continuation_form_image_versions.c.form_id == form_id,
-                    continuation_form_image_versions.c.version == version,
-                )
+                select(versions, continuation_character_forms.c.adopted_asset_id)
+                .join(continuation_character_forms)
+                .where(versions.c.form_id == form_id, versions.c.version == version)
             ).mappings().one_or_none()
             if target is None:
                 raise InsightNotFound(
@@ -1465,18 +1475,17 @@ class ContinuationRepository:
             )
             if changed.rowcount != 1:
                 raise InsightConflict("角色造型已更新，请重新打开角色档案")
-            connection.execute(
-                update(continuation_form_image_versions)
-                .where(
-                    continuation_form_image_versions.c.form_id == form_id
-                )
+            previous = target["adopted_asset_id"]
+            cleared = connection.execute(
+                update(versions)
+                .where(versions.c.form_id == form_id, versions.c.is_adopted.is_(True))
                 .values(is_adopted=False, updated_at=now)
             )
+            # Older episodes inherited just an asset ID. Keep it selectable after the switch.
+            if previous and not cleared.rowcount and previous != target["asset_id"]:
+                _insert_form_image_version(connection, form_id, previous, previous)
             connection.execute(
-                update(continuation_form_image_versions)
-                .where(
-                    continuation_form_image_versions.c.id == target["id"]
-                )
+                update(versions).where(versions.c.id == target["id"])
                 .values(is_adopted=True, updated_at=now)
             )
             response = {
@@ -3440,7 +3449,7 @@ class ContinuationWorkerService:
                 )
             prompt = (
                 "生成同一角色同一形态的正面、侧面、背面三视图角色设定图。"
-                "保持服装、发型、配色和比例一致，使用干净背景。\n"
+                "保持服装、发型、配色和比例一致，表情和站姿自然放松，使用干净背景。\n"
                 f"角色：{character_name}\n"
                 f"形态：{form_name}\n"
                 f"设定：{_json(dict(form_payload))}"
@@ -3470,34 +3479,7 @@ class ContinuationWorkerService:
                     raise JobConflict(
                         "character form changed before sheet publication"
                     )
-                version = int(
-                    connection.execute(
-                        select(
-                            func.coalesce(
-                                func.max(
-                                    continuation_form_image_versions.c.version
-                                ),
-                                0,
-                            )
-                            + 1
-                        ).where(
-                            continuation_form_image_versions.c.form_id
-                            == form_id
-                        )
-                    ).scalar_one()
-                )
-                connection.execute(
-                    insert(continuation_form_image_versions).values(
-                        id=str(uuid.uuid4()),
-                        form_id=form_id,
-                        asset_id=asset.id,
-                        thumbnail_asset_id=thumbnail_asset.id,
-                        version=version,
-                        is_adopted=False,
-                        created_at=utcnow(),
-                        updated_at=utcnow(),
-                    )
-                )
+                version = _insert_form_image_version(connection, form_id, asset.id, thumbnail_asset.id)
                 checkpoint.update(
                     {
                         "formId": form_id,
@@ -4362,7 +4344,7 @@ def _continuation_image_prompt(
         )
         lines.append(
             f"参考图用途（按输入顺序）：{purpose}。"
-            "画风参考不照搬对白、分格和人物。"
+            "画风参考不照搬对白、分格和人物。造型图用来认人，神态和动作按当前画格来。"
         )
     if outfits:
         lines.append(
@@ -4638,6 +4620,24 @@ def _redraw_generation(previous):
     if previous:
         return {key: value for key, value in previous.items()
                 if key not in {"repairOf", "repairFrom", "autoRepairRevision", "repairRegion"}}
+
+
+def _form_upload_scope(form_id: str, as_version: bool) -> str:
+    operation = "importContinuationFormImage" if as_version else "uploadContinuationReference"
+    return f"POST:{operation}:{form_id}"
+
+
+def _insert_form_image_version(connection, form_id, asset_id, thumbnail_id, *, adopted=False):
+    versions = continuation_form_image_versions
+    version = connection.scalar(select(func.coalesce(func.max(versions.c.version), 0) + 1).where(
+        versions.c.form_id == form_id,
+    ))
+    now = utcnow()
+    connection.execute(insert(versions).values(
+        id=str(uuid.uuid4()), form_id=form_id, asset_id=asset_id, thumbnail_asset_id=thumbnail_id,
+        version=version, is_adopted=adopted, created_at=now, updated_at=now,
+    ))
+    return version
 
 
 def _insert_image_version(connection, page_id, asset_id, thumbnail_id, layout_json, generation):
@@ -5355,7 +5355,10 @@ def _inherit_character_forms(connection, previous_id, new_id, adopted_pages, now
             id=person_id, project_id=new_id, name=person["name"], aliases_json=person["aliases_json"],
             enabled=person["enabled"], payload_json=person["payload_json"], created_at=now, updated_at=now,
         ))
-        forms = connection.execute(select(continuation_character_forms).where(
+        versions = continuation_form_image_versions
+        forms = connection.execute(select(continuation_character_forms, versions.c.thumbnail_asset_id).outerjoin(
+            versions, (versions.c.form_id == continuation_character_forms.c.id) & versions.c.is_adopted.is_(True),
+        ).where(
             continuation_character_forms.c.character_id == person["id"],
         ).order_by(continuation_character_forms.c.created_at, continuation_character_forms.c.id)).mappings().all()
         for form in forms:
@@ -5363,11 +5366,18 @@ def _inherit_character_forms(connection, previous_id, new_id, adopted_pages, now
             payload.pop("sceneStart", None)
             if person["id"] in chosen:
                 payload["preferred"] = chosen[person["id"]] == form["id"]
+            form_id = str(uuid.uuid4())
             connection.execute(insert(continuation_character_forms).values(
-                id=str(uuid.uuid4()), character_id=person_id, name=form["name"],
+                id=form_id, character_id=person_id, name=form["name"],
                 reference_asset_id=form["reference_asset_id"], reference_thumbnail_asset_id=form["reference_thumbnail_asset_id"],
                 adopted_asset_id=form["adopted_asset_id"], payload_json=_json(payload), created_at=now, updated_at=now,
             ))
+            # Carry one reversible choice, not the previous episode's candidate history.
+            if form["adopted_asset_id"]:
+                _insert_form_image_version(
+                    connection, form_id, form["adopted_asset_id"],
+                    form["thumbnail_asset_id"] or form["adopted_asset_id"], adopted=True,
+                )
 
 
 def _character_dto(row: Mapping[str, Any]) -> dict[str, Any]:

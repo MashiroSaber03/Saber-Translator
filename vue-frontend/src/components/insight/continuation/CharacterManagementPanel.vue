@@ -377,16 +377,18 @@ async function handleDeleteFormImage(formId: string) {
   const key = `delete-form-image:${formId}`
   if (!beginAction(key)) return
   try {
-  const confirmed = await confirmProductAction({
-    title: '删除形态参考图',
-    message: '确定要删除形态参考图吗？',
-    confirmText: '删除',
-    cancelText: '取消',
-    tone: 'danger',
-  })
-  if (!confirmed || props.bookId !== bookId) return
+    const form = getSelectedCharacterData()?.forms.find(item => item.form_id === formId)
+    const adopted = form?.snapshot?.adoptedAssetId
+    const confirmed = await confirmProductAction({
+      title: adopted ? '删除参考底图' : '删除形态参考图',
+      message: adopted ? '只删除这套造型的参考底图，保留当前采用的设定图和历史版本。确定删除吗？' : '确定要删除形态参考图吗？',
+      confirmText: '删除',
+      cancelText: '取消',
+      tone: 'danger',
+    })
+    if (!confirmed || props.bookId !== bookId) return
 
-  await charMgmt.deleteFormImage(characterName, formId)
+    await charMgmt.deleteFormImage(characterName, formId)
   } finally {
     endAction(key)
   }
@@ -438,7 +440,8 @@ async function handleGenerateOrtho(sourceImage: File) {
     const form = state.characters.value
       .find(character => character.name === characterName)
       ?.forms.find(item => item.form_id === formId)
-    orthoResultImagePath.value = form?.reference_image || null
+    const assetId = job.items[0]?.steps[0]?.checkpoint?.assetId
+    orthoResultImagePath.value = form?.snapshot.imageVersions.find(item => item.assetId === assetId)?.assetUrl ?? null
     if (!orthoResultImagePath.value) {
       throw new Error('任务完成但未找到生成结果')
     }

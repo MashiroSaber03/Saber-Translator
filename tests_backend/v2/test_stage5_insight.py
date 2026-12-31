@@ -5394,6 +5394,8 @@ def test_continuation_character_forms_and_sheet_are_versioned(
         item for item in listed_forms if item["formId"] == form["formId"]
     )
     assert generated["imageVersions"][0]["thumbnailUrl"]
+    sheet_step = queue.get_job(accepted["jobIds"][0])["items"][0]["steps"][0]
+    assert sheet_step["checkpoint"]["assetId"] == generated["imageVersions"][0]["assetId"]
     adopted = repository.adopt_form_image(
         idempotency_key="continuation-form-adopt-image",
         form_id=form["formId"],
@@ -6710,6 +6712,125 @@ def _draw_service_page(platform, book):
     while (step := queue.next_step(fence)) is not None:
         worker.handle(fence, step)
     assert queue.finish_if_complete(fence) == "completed"
+
+
+@pytest.fixture()
+def form_import_case(insight_platform, monkeypatch):
+    platform = insight_platform
+    book = str(platform["book"]["id"])
+    repo, _, upload_page = _artwork_import_case(platform, reading=True)
+    monkeypatch.setattr(SettingsResolver, "resolve_insight", lambda *a, **k: pytest.fail("unexpected model lookup"))
+    project = repo.bootstrap(book_id=book)["project"]
+    person = repo.create_character(project_id=project["projectId"], name="访客", aliases=[], enabled=True,
+                                   payload={}, idempotency_key="guest")
+    form = repo.create_form(character_id=person["characterId"], name="便装", payload={}, idempotency_key="casual")
+    app = Flask("form-import")
+    app.register_blueprint(create_insight_blueprint(
+        engine=platform["engine"], data_root=platform["data_root"], profile=LOCAL_PROFILE,
+    ))
+    client = app.test_client()
+    url = f"/api/v2/insight/continuation/forms/{form['formId']}"
+
+    def send(key, revision, color, path="image-versions"):
+        file = BytesIO()
+        Image.new("RGB", (48, 32), color).save(file, "PNG")
+        file.seek(0)
+        return client.post(f"{url}/{path}", headers={"Idempotency-Key": key},
+                           data={"baseRevision": revision, "file": (file, "sheet.png")})
+
+    def adopt(version, revision):
+        return client.post(f"{url}/image-versions/{version}/adopt", headers={"Idempotency-Key": f"adopt-{revision}"},
+                           json={"baseRevision": revision}).get_json()
+
+    return repo, project, upload_page, send, adopt
+
+
+@pytest.mark.parametrize("legacy", [False, True])
+def test_import_form_sheet_keeps_source_and_adoption_without_models(form_import_case, legacy):
+    repo, project, upload_page, send, adopt = form_import_case
+    book = project["bookId"]
+    source = send("source", 1, "red", "reference").get_json()
+    first = send("first", 2, "green")
+    assert first.status_code == 200, first.get_json()
+    saved = first.get_json()
+    assert saved["revision"] == 3 and saved["referenceAssetId"] == source["referenceAssetId"]
+    assert saved["adoptedAssetId"] is None and not saved["imageVersions"][0]["adopted"]
+    assert send("first", 2, "green").get_json() == saved
+    assert send("first", 2, "blue").status_code == 409
+    assert send("stale", 2, "blue").status_code == 409
+    adopted = adopt(1, 3)
+    newer = send("second", 4, "blue").get_json()
+    assert newer["referenceAssetId"] == source["referenceAssetId"]
+    assert newer["adoptedAssetId"] == adopted["assetId"] == saved["imageVersions"][0]["assetId"]
+    assert [(v["version"], v["adopted"]) for v in newer["imageVersions"]] == [(2, False), (1, True)]
+    expected = saved["imageVersions"][0] | {"adopted": True}
+    if legacy:
+        # Before versioned inheritance, only the adopted asset was copied into a new episode.
+        versions = continuation_form_image_versions
+        with repo.engine.begin() as connection:
+            connection.execute(delete(versions).where(versions.c.form_id == saved["formId"], versions.c.is_adopted))
+        newer["imageVersions"].pop()
+        expected["thumbnailUrl"] = expected["assetUrl"]
+    assert upload_page("page").status_code == 200
+    current = repo.bootstrap(book_id=book)["project"]
+    repo.update_project(project_id=current["projectId"], base_revision=current["revision"],
+                        config={**current["config"], "pageCount": 1}, idempotency_key="one")
+    current = repo.bootstrap(book_id=book)["project"]
+    following = repo.start_next_episode(book_id=book, base_revision=current["revision"], idempotency_key="following")
+    inherited, = repo.list_forms(project_id=following["projectId"])["items"]
+    assert inherited["adoptedAssetId"] == adopted["assetId"]
+    assert inherited["imageVersions"] == [expected]
+    assert repo.list_forms(project_id=project["projectId"])["items"] == [newer]
+
+
+def test_switch_sheet_preserves_legacy_choice(form_import_case):
+    repo, project, _, send, adopt = form_import_case
+    old = send("old", 1, "green").get_json()
+    original = adopt(1, 2)["assetId"]
+    with repo.engine.begin() as connection:
+        versions = continuation_form_image_versions
+        connection.execute(delete(versions).where(versions.c.form_id == old["formId"]))
+    candidate = send("new", 3, "blue").get_json()["imageVersions"][0]
+    assert adopt(candidate["version"], 4)["assetId"] == candidate["assetId"]
+    form, = repo.list_forms(project_id=project["projectId"])["items"]
+    saved, = [v for v in form["imageVersions"] if not v["adopted"]]
+    assert adopt(saved["version"], form["revision"])["assetId"] == original
+
+
+def test_form_import_replays_concurrent_retry(form_import_case, monkeypatch):
+    from src.backend_v2.insight import continuation
+
+    repo, project, _, send, _ = form_import_case
+    probe = continuation._idempotency_replay
+    replies = []
+
+    def finish_first_request(connection, **kwargs):
+        result = probe(connection, **kwargs)
+        monkeypatch.setattr(continuation, "_idempotency_replay", probe)
+        replies.append(send("same", 1, "green").get_json())
+        return result
+
+    monkeypatch.setattr(continuation, "_idempotency_replay", finish_first_request)
+    retry = send("same", 1, "green")
+    assert retry.status_code == 200
+    assert [retry.get_json()] == replies == repo.list_forms(project_id=project["projectId"])["items"]
+
+
+def test_form_list_uses_one_snapshot_during_adoption(form_import_case):
+    repo, project, _, send, adopt = form_import_case
+    previous = send("first", 1, "green").get_json()
+
+    def adopt_before_loading_versions(_conn, statement, *_args):
+        if getattr(statement, "is_select", False) and continuation_form_image_versions in statement.get_final_froms():
+            adopt(1, 2)
+
+    event.listen(repo.engine, "before_execute", adopt_before_loading_versions)
+    try:
+        assert repo.list_forms(project_id=project["projectId"])["items"] == [previous]
+    finally:
+        event.remove(repo.engine, "before_execute", adopt_before_loading_versions)
+    current, = repo.list_forms(project_id=project["projectId"])["items"]
+    assert current["adoptedAssetId"] == previous["imageVersions"][0]["assetId"]
 
 
 def test_continuation_import_page_and_local_edit_without_models(insight_platform, monkeypatch):

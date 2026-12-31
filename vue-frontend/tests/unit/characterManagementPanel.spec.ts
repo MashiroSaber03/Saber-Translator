@@ -58,6 +58,7 @@ const characterDetailPanelStub = defineComponent({
 })
 
 import CharacterManagementPanel from '@/components/insight/continuation/CharacterManagementPanel.vue'
+import OrthographicDialog from '@/components/insight/continuation/OrthographicDialog.vue'
 import ProductChipList from '@/components/product/ProductChipList.vue'
 import ProductRecordCard from '@/components/product/ProductRecordCard.vue'
 import ProductSectionHeader from '@/components/product/ProductSectionHeader.vue'
@@ -131,6 +132,37 @@ describe('CharacterManagementPanel', () => {
 
     expect(tile.attributes('aria-pressed')).toBe('true')
     expect(wrapper.find('.detail-name').text()).toBe('主角')
+  })
+
+  it('previews the completed job even when another sheet was imported before refresh', async () => {
+    const state = { ...createState(), initializeData: vi.fn().mockResolvedValue(undefined) }
+    Object.assign(state.characters.value[0].forms[0], {
+      snapshot: { imageVersions: [
+        { assetId: 'other', assetUrl: '/other.png' },
+        { assetId: 'mine', assetUrl: '/mine.png' },
+      ] },
+    })
+    waitForJobMock.mockResolvedValueOnce({
+      status: 'completed',
+      counts: { total: 1, completed: 1, failed: 0, cancelled: 0, skipped: 0 },
+      failedItems: [],
+      items: [{ steps: [{ checkpoint: { assetId: 'mine' } }] }],
+    })
+    const wrapper = mount(CharacterManagementPanel, {
+      props: {
+        bookId: 'book-1',
+        characterManagement: { generateOrtho: vi.fn().mockResolvedValue('job-1') },
+        state,
+      },
+      global: { stubs: { CharacterDetailPanel: characterDetailPanelStub, OrthographicDialog: true } },
+    })
+    await wrapper.find('.character-management-panel__tile').trigger('click')
+    wrapper.getComponent(characterDetailPanelStub).vm.$emit('generate-orthographic', 'form-1', '常服')
+    await flushPromises()
+    const dialog = wrapper.getComponent(OrthographicDialog)
+    dialog.vm.$emit('generate', new File(['image'], 'source.png'))
+    await flushPromises()
+    expect(dialog.props('resultImagePath')).toBe('/mine.png')
   })
 
   it('uses product chips for character tile status metadata', () => {

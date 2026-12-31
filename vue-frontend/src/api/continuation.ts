@@ -248,15 +248,23 @@ function characterFor(project: V2ContinuationProject, name: string): V2Continuat
   return character
 }
 
+function formReference(form: V2ContinuationForm) {
+  if (form.adoptedAssetId) {
+    // Older episodes inherited the adopted asset without its version row.
+    const adopted = form.imageVersions.find(version => version.assetId === form.adoptedAssetId)
+    const url = adopted?.assetUrl ?? `/api/v2/assets/${form.adoptedAssetId}`
+    return { id: form.adoptedAssetId, url, thumbnail: adopted?.thumbnailUrl ?? url }
+  }
+  return { id: form.referenceAssetId, url: form.referenceAssetUrl, thumbnail: form.referenceThumbnailUrl }
+}
+
 function mapForm(form: V2ContinuationForm): CharacterForm {
-  const adopted = form.imageVersions.find(version => version.adopted)
-  const latestGenerated = form.imageVersions[0]
   return {
     snapshot: form,
     form_id: form.formId,
     form_name: form.name,
     description: String(form.payload.description ?? ''),
-    reference_image: adopted?.assetUrl ?? latestGenerated?.assetUrl ?? form.referenceAssetUrl ?? '',
+    reference_image: formReference(form).url ?? '',
     enabled: form.payload.enabled !== false,
   }
 }
@@ -266,18 +274,13 @@ function mapCharacter(
   forms: V2ContinuationForm[]
 ): CharacterProfile {
   const characterForms = forms.filter(form => form.characterId === character.characterId)
-  const reference = characterForms
-    .map(
-      form =>
-        form.imageVersions.find(version => version.adopted)?.assetUrl ?? form.referenceAssetUrl
-    )
-    .find(Boolean)
+  const mapped = characterForms.map(mapForm)
   return {
     name: character.name,
     aliases: character.aliases,
     description: String(character.payload.description ?? ''),
-    forms: characterForms.map(mapForm),
-    reference_image: String(reference ?? ''),
+    forms: mapped,
+    reference_image: mapped.find(form => form.reference_image)?.reference_image ?? '',
     enabled: character.enabled,
   }
 }
@@ -582,12 +585,11 @@ function mapAvailableCharacterForms(
   forms: V2ContinuationForm[],
 ): CharacterFormInfo[] {
   return forms.flatMap(form => {
-      const image = form.imageVersions.find(version => version.adopted)
-      const path = image?.thumbnailUrl ?? form.referenceThumbnailUrl
+      const { id, thumbnail: path } = formReference(form)
       return path
         ? [
             {
-              token: image?.assetId ?? form.referenceAssetId ?? '',
+              token: id ?? '',
               character_name:
                 project.characters.find(character => character.characterId === form.characterId)
                   ?.name ?? '',
