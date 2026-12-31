@@ -775,11 +775,20 @@ def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_
         return _png(12, 18, "red" if asset == "first" else "blue")
 
     _mock_cli(monkeypatch, contract, handle)
+    project["sceneReferences"] = [
+        {"scene": "门外", "kind": "location", "name": "路灯", "assetId": "outside"},
+        {"scene": "窗边", "kind": "location", "name": "窗台", "assetId": "ref"},
+        {"scene": "", "kind": "prop", "name": "怀表", "assetId": "ref"},
+    ]
     intro, proof = tmp_path / "boards", tmp_path / "proof"
     args = ["--json", "continuation", "proof", "b", "--output"]
     assert main([*args, str(intro), "--with-references"]) == 0
     assert downloads == ["ref"]
     refs = (intro / "references.md").read_text("utf-8")
+    row = (intro / "review.md").read_text("utf-8").splitlines()[-1]
+    assert "窗台" in row and "怀表" in row and "路灯" not in row + refs
+    assert "甲 · 正装](ref-01.png)" in row and "乙 · 未关联人物档案" in row and "丙 · 未选造型" in row
+    assert "核对换装" in row
     assert "正装" in refs and "乙 · 未关联人物档案" in refs and "丙 · 未选造型" in refs
     assert (intro / "0001-guide.png").read_bytes() == guide_png(panels, (1024, 1536))
     assert (intro / "panels.md").read_text("utf-8").splitlines() == [
@@ -817,6 +826,58 @@ def test_continuation_proof_before_and_after_drawing(monkeypatch, contract, tmp_
     assert "当前草图 A=甲" in sheet and "采用 v1" in sheet and "候选 v2" in sheet
     assert main([*args, str(proof)]) != 0
     assert (proof / "review.md").read_text("utf-8") == sheet
+
+
+def test_continuation_proof_selected_pages_keep_prior_clothing_and_only_matching_images(
+    monkeypatch, contract, tmp_path, capsys,
+):
+    def board(n, scene, outfit=None):
+        panel = {"action": f"动作{n}", "frame": [10, 10, 990, 990], "figures": [], "dialogue": []}
+        payload = {"scene": scene, "panels": [panel]}
+        if outfit:
+            payload["outfitChanges"] = {"小林": outfit}
+        return {"ordinal": n, "revision": 1, "payload": payload, "imageVersions": []}
+
+    project = {
+        "projectId": "pr", "revision": 1, "imageSize": "1024x1536", "script": None,
+        "pages": [board(1, "Hall", "穿外套"), board(2, "HALL"), board(3, "Park"), board(4, "屋内", "换睡衣")],
+        "styleAssetIds": ["ink"],
+        "sceneReferences": [
+            {"scene": "hall", "kind": "location", "name": "东|西", "assetId": "hall"},
+            {"scene": "Park", "kind": "location", "name": "长椅", "assetId": "park"},
+            {"scene": "", "kind": "prop", "name": "伞", "assetId": "shared"},
+            {"scene": "屋内", "kind": "prop", "name": "台灯", "assetId": "lamp"},
+        ],
+    }
+    downloads = []
+
+    def handle(request):
+        assert request.method == "GET"
+        if request.url.path.endswith("/continuation"):
+            return httpx.Response(200, json={"project": project})
+        downloads.append(request.url.path.split("/")[-1])
+        return _png(12, 18, "red")
+
+    _mock_cli(monkeypatch, contract, handle)
+    out = tmp_path / "selected"
+    assert main(["--json", "continuation", "proof", "b", "--pages", "2", "3",
+                 "--with-references", "--output", str(out)]) == 0
+    assert json.loads(capsys.readouterr().out)["data"]["references"] == 4
+    assert sorted(downloads) == ["hall", "ink", "park", "shared"]
+    hall, park = (out / "review.md").read_text("utf-8").splitlines()[2:]
+    assert r"东\|西" in hall and "长椅" not in hall and "长椅" in park and "东" not in park
+    assert all("伞" in row and "画风" in row for row in (hall, park))
+    panels = (out / "panels.md").read_text("utf-8")
+    assert "小林：穿外套" in panels and "睡衣" not in panels
+    assert "动作1" not in panels and "动作2" in panels and "动作3" in panels and "动作4" not in panels
+    assert not (out / "0001.json").exists()
+
+    project["pages"] = []
+    downloads.clear()
+    inherited = tmp_path / "next"
+    assert main(["--json", "continuation", "proof", "b", "--with-references", "--output", str(inherited)]) == 0
+    assert sorted(downloads) == ["hall", "ink", "lamp", "park", "shared"]
+    assert "台灯" in (inherited / "references.md").read_text("utf-8")
 
 
 def test_continuation_version_detail_keeps_context_and_ignores_whole_page_changes(tmp_path):

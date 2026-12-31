@@ -148,29 +148,46 @@ def source(client, args):
     return result
 
 
+def _proof_links(links):
+    return " · ".join(links).replace("|", "\\|").replace("\n", " ")
+
+
 def _references(client, project, pages, out):
     assets = {}
+    by_page = {}
+    lines = []
 
     def add(label, asset):
         if asset not in assets:
             assets[asset] = f"ref-{len(assets) + 1:02d}.png"
             save_asset_view(client, asset, out / assets[asset])
-        return f"- {label} [{asset}]({assets[asset]})"
+        lines.append(f"- {label} [{asset}]({assets[asset]})")
+        return f"[{label}]({assets[asset]})"
 
-    lines = [add("画风", asset) for asset in project["styleAssetIds"]]
+    styles = [add("画风", asset) for asset in project["styleAssetIds"]]
+    scenes = {page["payload"].get("scene", "").casefold() for page in pages}
+    fixed = []
     for ref in project.get("sceneReferences", []):
-        lines.append(add(f'{ref["kind"]} {ref["name"]} · {ref["scene"] or "通用"}', ref["assetId"]))
+        scene = ref["scene"].casefold()
+        # A new episode can inherit references before it has any storyboards.
+        if not pages or not scene or scene in scenes:
+            fixed.append((scene, add(f'{ref["kind"]} {ref["name"]} · {ref["scene"] or "通用"}', ref["assetId"])))
     for page in pages:
+        scene = page["payload"].get("scene", "").casefold()
+        links = [*styles, *(link for key, link in fixed if not key or key == scene)]
         for role in page.get("castReferences", []):
             form = next((f for f in role["forms"] if f["formId"] == role["activeFormId"]), None)
             label = f'第 {page["ordinal"]} 页 · {role["name"]}'
             if form:
-                lines.append(add(f'{label} · {form["name"]}', form["assetId"]))
+                link = add(f'{label} · {form["name"]}', form["assetId"])
+                links.append(link + ("（核对换装）" if role.get("needsReference") else ""))
             else:
                 reason = "未选造型" if role["characterId"] else "未关联人物档案"
                 lines.append(f"- {label} · {reason}")
+                links.append(f'{role["name"]} · {reason}')
+        by_page[page["ordinal"]] = _proof_links(links)
     (out / "references.md").write_text("\n".join(lines) + "\n", encoding="utf-8")
-    return len(assets)
+    return len(assets), by_page
 
 
 def _redraw_detail(original, candidate, output):
@@ -230,19 +247,26 @@ def _page_views(client, page, size, versions, out):
                                             color="#e8e8e8"))
         save_columns(columns, out / f"{prefix}-compare.png")
         links.insert(0, f"[对照]({prefix}-compare.png)")
-    return " · ".join(links).replace("|", "\\|").replace("\n", " ")
+    return _proof_links(links)
 
 
-def _panel_script(pages):
+def _panel_script(pages, selected):
     lines = []
+    through = max(selected, default=0)
     for page in pages:
+        ordinal = page["ordinal"]
+        if ordinal > through:
+            break
         payload = page["payload"]
-        if not (panels := payload.get("panels")):
+        changes = [f"换装 · {name}：{outfit}" for name, outfit in payload.get("outfitChanges", {}).items()]
+        if ordinal not in selected or not (panels := payload.get("panels")):
+            # Earlier costume changes still apply when a proof starts mid-scene.
+            lines.extend(f"第 {ordinal} 页 · {change}" for change in changes)
             continue
-        lines.append(f'## 第 {page["ordinal"]} 页 {payload.get("scene", "")}'.rstrip())
+        lines.append(f'## 第 {ordinal} 页 {payload.get("scene", "")}'.rstrip())
         if continuity := payload.get("continuityText"):
             lines.append(continuity)
-        lines.extend(f"换装 · {name}：{outfit}" for name, outfit in payload.get("outfitChanges", {}).items())
+        lines.extend(changes)
         lines.append("")
         for i, panel in enumerate(panels, 1):
             lines.append(f'- P{i} {panel["action"]}')
@@ -261,19 +285,24 @@ def proof(client, args):
     target = args.output.expanduser().absolute()
     size = tuple(map(int, project["imageSize"].split("x")))
     headings = ["页与分镜版本", "图稿（从左到右）", "人物、动作与画面", "读序与声源", "前后页衔接", "取舍与复看"]
+    if args.with_references:
+        headings.insert(2, "本页参考与缺项")
     sheet = ["| " + " | ".join(headings) + " |", "|" + " --- |" * len(headings)]
     with staged_output(target) as out:
         out.mkdir()
         _write(out / "project.json", {**project, "pages": pages})
         if script := project["script"]:
             (out / "script.md").write_text(script["content"], encoding="utf-8")
-        if panel_script := _panel_script(pages):
+        if panel_script := _panel_script(project["pages"], {page["ordinal"] for page in pages}):
             (out / "panels.md").write_text(panel_script, encoding="utf-8")
-        count = _references(client, project, pages, out) if args.with_references else 0
+        count, references = _references(client, project, pages, out) if args.with_references else (0, {})
         for page in pages:
             views = _page_views(client, page, size, args.versions, out)
             label = f'[{page["ordinal"]}]({page["ordinal"]:04d}.json) r{page["revision"]}'
-            sheet.append(f"| {label} | {views} |" + "   |" * (len(headings) - 2))
+            cells = [label, views]
+            if args.with_references:
+                cells.append(references[page["ordinal"]])
+            sheet.append("| " + " | ".join(cells) + " |" + "   |" * (len(headings) - len(cells)))
         (out / "review.md").write_text("\n".join(sheet) + "\n", encoding="utf-8")
     return {"directory": str(target), "projectId": project["projectId"], "revision": project["revision"],
             "pages": len(pages), "reviewSheet": "review.md", "references": count,
