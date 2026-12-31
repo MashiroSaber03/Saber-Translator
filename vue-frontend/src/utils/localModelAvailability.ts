@@ -7,7 +7,7 @@ export const UPSCALE_MODEL_OPTIONS = [
 export type UpscaleModelId = typeof UPSCALE_MODEL_OPTIONS[number]['value']
 export const DEFAULT_UPSCALE_MODEL_ID: UpscaleModelId = 'waifu2x_art_scan'
 
-export type ManagedModelKey = PublicModelKey | 'valen_08b' | 'valen_2b' | UpscaleModelId
+export type ManagedModelKey = PublicModelKey | 'valen_08b' | 'valen_2b' | 'valen_1_5_4b_q8' | UpscaleModelId
 export type ManagedModelKeys = Partial<Record<string, ManagedModelKey>>
 
 export const OCR_MODEL_KEYS: Partial<Record<string, PublicModelKey>> = {
@@ -24,6 +24,7 @@ export const INPAINT_MODEL_KEYS: Partial<Record<string, PublicModelKey>> = {
 export const VALEN_MODEL_KEYS = {
   'Valen-0.8B': 'valen_08b',
   'Valen-2B': 'valen_2b',
+  'Valen-Decision-1.5-4B-Q8': 'valen_1_5_4b_q8',
 } as const satisfies ManagedModelKeys
 
 export const UPSCALE_MODEL_KEYS = Object.fromEntries(

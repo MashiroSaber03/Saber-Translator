@@ -48,7 +48,7 @@ ops call <operationId> --params '{"page_id":"…"}' --input change.json
 | 在线 OCR | `aiVisionOcr` 用 vision，`baiduOcr` 用 ocr |
 | 分析 | `vlm` 用 vision，`chat` 用 text 或 vision，`embedding` 用 embedding。只在实际使用重排时查 `reranker` 的 rerank |
 | Saber 绘制 | `imageEdit` 用 imageToImage，`imageGen` 用 textToImage |
-| 字体匹配 | `font_matching.payload.provider` 选决策卡或 `valen`。本地配置 `Valen-0.8B` 或 `Valen-2B`，对应 `valen_08b`、`valen_2b`。建档与匹配见 [lettering.md](lettering.md) |
+| 字体匹配 | `font_matching.payload.provider` 选决策卡或 `valen`。本地配置 `Valen-0.8B`、`Valen-2B` 或 `Valen-Decision-1.5-4B-Q8`，对应 `valen_08b`、`valen_2b`、`valen_1_5_4b_q8`。建档与匹配见 [lettering.md](lettering.md) |
 
 没绑定或需要换卡时，先用 `ops call getSettings --params '{"domains":"online_models"}'` 找同能力的现有卡，按卡 ID 和连接 ID 核对。已有卡只差绑定时，向用户说明可沿用哪张、只需改哪个范围。没有合适的卡再谈换方案或配置新服务。
 

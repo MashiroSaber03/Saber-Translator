@@ -391,6 +391,24 @@ def test_valen_runs_single_native_questions_for_both_sizes(tmp_path, model_name)
     assert all(size == 1 for _, size in model.seen)
 
 
+def test_valen_15_batches_shared_state_attributes_and_isolates_candidate_reviews(tmp_path):
+    paths = _test_library()
+    config = {"provider": "valen", "model": "Valen-Decision-1.5-4B-Q8"}
+    model = ContractModel()
+    model.model, model.provider, model.batch_size, model.single_question = config["model"], "valen", 1, False
+    catalog = _catalog(tmp_path, config, paths)
+    assert catalog.status()["estimatedRequests"] == len(paths) * 4
+    Evaluation(model, catalog, lambda: None, _progress, {}).build(catalog.targets("update"), "gen")
+    assert [size for _, size in model.seen] == [9, 7, 9, 7] * len(paths)
+    model.seen.clear()
+    stats = {}
+    service = Evaluation(model, _catalog(tmp_path, config, paths), lambda: None, _progress, stats)
+    service.match(_sample(paths["3"]))
+    assert stats["questionCount"] == 26
+    assert stats["requestCount"] == len(model.seen) == 12
+    assert [size for _, size in model.seen] == [9, 7] + [1] * 10
+
+
 def test_valen_session_reuses_single_worker_only_until_cancel_switch_or_timeout(tmp_path, monkeypatch):
     session = valen_runtime.ValenSession()
     started = []

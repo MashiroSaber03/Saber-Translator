@@ -9,7 +9,7 @@ from pathlib import Path
 import time
 
 from src.backend_v2.auth.ownership import effective_owner_id
-from src.backend_v2.font_matching.config import VALEN_IDS
+from src.backend_v2.font_matching.config import VALEN_IDS, valen_protocol, valen_supports_shared_state
 from src.backend_v2.font_matching.decisions import DecisionError, native_score, protocol_version
 from src.backend_v2.font_matching.images import UnsupportedSample, cache_key, font_key, png, reference_views, specimens
 from src.backend_v2.font_matching.rubrics import ATTRIBUTE_QUESTIONS, DETAIL_QUESTIONS, PROFILE_VERSION
@@ -27,7 +27,7 @@ _ALIAS_MAX_AGE = 7 * 86400
 def model_key(config: dict) -> str:
     provider, model = config["provider"], config["model"]
     if provider == "valen":
-        protocol = (ValenDecisions.protocol, MODELS_BY_ID[VALEN_IDS[model]].revision)
+        protocol = (valen_protocol(model), MODELS_BY_ID[VALEN_IDS[model]].revision)
     else:
         protocol = (protocol_version(provider), config["baseUrl"])
     return cache_key(provider, model, protocol, PROFILE_VERSION)
@@ -187,9 +187,11 @@ class Catalog:
                 else:
                     self.pending.append(fid)
                 remaining = STAGES[len(answers) :]
-                self.remaining[key] = (
-                    sum(map(len, remaining)) if archive.config["provider"] == "valen" else len(remaining)
+                single_question = (
+                    archive.config["provider"] == "valen"
+                    and not valen_supports_shared_state(archive.config["model"])
                 )
+                self.remaining[key] = sum(map(len, remaining)) if single_question else len(remaining)
         self.updated_at = max(timestamps.values(), default=None)
         self.token = cache_key(archive.config, archive.key, self.keys)
         self.revision = cache_key(self.token, archive.version, timestamps)

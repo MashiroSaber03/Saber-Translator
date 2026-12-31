@@ -215,10 +215,26 @@ def test_reference_trimming_keeps_faint_ink_and_rejects_uniform_background():
     assert cropped.width < image.width and cropped.height < image.height
 
 
-@pytest.mark.parametrize("model_name", ["Valen-0.8B", "Valen-2B"])
-def test_valen_starts_with_the_saber_executable_and_existing_weights(tmp_path, monkeypatch, model_name):
-    model = SimpleNamespace(directory=model_name, revision="pinned", files=())
-    (tmp_path / model.directory).mkdir()
+@pytest.mark.parametrize(("model_name", "expected_protocol"), [
+    ("Valen-0.8B", "valen-native-single-v1"),
+    ("Valen-2B", "valen-native-single-v1"),
+    ("Valen-Decision-1.5-4B-Q8", "valen-1.5-gguf-shared-v1"),
+])
+def test_valen_starts_with_the_saber_executable_and_existing_weights(tmp_path, monkeypatch, model_name, expected_protocol):
+    import hashlib
+    from src.shared.model_catalog import ModelFile
+
+    filename = "weights.gguf" if "1.5" in model_name else "model.safetensors"
+    target_dir = tmp_path / model_name
+    target_dir.mkdir()
+    weight_bytes = b"x" * 123
+    (target_dir / filename).write_bytes(weight_bytes)
+    model = SimpleNamespace(
+        directory=model_name,
+        revision="pinned",
+        optional=True,
+        files=(ModelFile(f"{model_name}/{filename}", len(weight_bytes), hashlib.sha256(weight_bytes).hexdigest()),),
+    )
     monkeypatch.setitem(valen_runtime.MODELS_BY_ID, valen_runtime.VALEN_IDS[model_name], model)
     monkeypatch.setenv("SABER_MODELS_DIR", str(tmp_path))
     monkeypatch.setattr(valen_runtime, "application_command", lambda: ["Saber-Translator.exe"])
@@ -226,14 +242,14 @@ def test_valen_starts_with_the_saber_executable_and_existing_weights(tmp_path, m
     @contextmanager
     def child(command, *, env, **_streams):
         assert command == ["Saber-Translator.exe", "--role", "valen", "--valen-model-dir",
-                           str(tmp_path / model.directory), "--valen-weight-bytes", "0"]
+                           str((tmp_path / model.directory).resolve()), "--valen-weight-bytes", "123"]
         assert env["HF_HUB_OFFLINE"] == "1"
         ready = {"transformers": "5.17.0", "device": "cpu", "precision": "float32", "torch": "2.11.0+cpu"}
         yield SimpleNamespace(stdin=StringIO(), stdout=StringIO(json.dumps(ready) + "\n"), wait=lambda **_: 0)
 
     monkeypatch.setattr(valen_runtime, "owned_process", child)
     with valen_runtime.ValenDecisions(model_name, lambda: None, scratch=tmp_path).open() as adapter:
-        assert adapter.cache_identity == ("pinned", "valen-native-single-v1", "5.17.0", "cpu", "float32", "2.11.0+cpu")
+        assert adapter.cache_identity == ("pinned", expected_protocol, "5.17.0", "cpu", "float32", "2.11.0+cpu")
 
 def test_reference_views_preserve_direction_and_fixed_sample_is_vertical(tmp_path, small_font_bundle):
     from src.backend_v2.storage.font_files import bundled_font_files

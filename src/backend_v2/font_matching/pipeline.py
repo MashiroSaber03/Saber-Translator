@@ -36,9 +36,10 @@ class Evaluation:
     def _ask(self, stage, views, questions, context):
         data = self.evidence["stages"].setdefault(stage, {"requests": 0, "questions": 0, "seconds": 0.0, "usage": {}})
         answers = {}
-        # Valen's native predict takes a single question. Attribute questions
-        # share images on the online APIs; only candidates use their image limit.
-        groups = batched(questions, 1) if self.adapter.provider == "valen" else (questions,)
+        # Legacy Valen takes a single question. Valen 1.5 and online APIs share
+        # state images across attribute questions; candidate reviews use batch_size=1.
+        single_question = getattr(self.adapter, "single_question", self.adapter.provider == "valen")
+        groups = batched(questions, 1) if single_question else (questions,)
         for group in groups:
             self.check()
             self.evidence["requestCount"] += 1
