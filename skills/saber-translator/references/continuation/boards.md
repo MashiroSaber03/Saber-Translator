@@ -4,7 +4,7 @@
 
 先从剧本挑出影响后页的主要人物，查已有造型和代表原页。把「长什么样」和「这一场穿什么」落实到[人物与造型](#对照原图选参考)，把「此刻怎么演」留给分镜。性格能解释他为什么这样做，不必写成每次出场都一样的神态。
 
-有定稿或草图先按它的读序、分格、动作与对白落到逐格数据，只补缺项。自行创作时按场面连着设计几页。跨话的戏把上话末页和本话开场放在一起看。关键一刻让读者先看见、跟人物一起发现，还是等反应过后才揭晓？用取景、格与格之间的变化和翻页来安排。连续动作可拆开或只画最传神的一瞬。若按整栏读完再换栏，或靠纵向留白控制节奏，按实际读序编格号，绘制时讲清读法。
+接手定稿或草图，沿用读序、分格、动作与对白，只补缺项。自行设计时，上一话末页用来接动作，手边放一段[原作正文](source.md#带着什么去写)看它怎么分格。挑本场最要紧的一来一回，照原作的读法把视线走一遍，再定格框。谁同框接戏、哪里插入反应，大小与留白随这场戏变。画格按实际读序编号。整栏读完再换栏、跨页或纵向停顿，绘制时交代读法。
 
 按定稿逐格写分镜。用 `continuation status <book_id>` 取版本。`boards.json` 的三个顶层字段是 `baseRevision`（工程的 `revision`）、`scriptRevision`（剧本修订号）和 `pages`（分镜页数组），可按场面分批保存。
 
@@ -23,7 +23,9 @@ ops call createContinuationStoryboards --params '{"project_id":"…"}' --input b
 
 ## 对照原图选参考
 
-**画风。** 第一张画风参考决定横、竖或方形画幅，选符合本话版式的正文页。再按需补足不同景别和画法，留意抢眼的旁人、旧装和布景可能被带入。把[工程配置](story.md#更新配置)里的 `styleReferencePages` 调成实选数量，缺额会从承接处往前自动补。
+**先备好交给画师的图。** 要贴原作，从刚才看的原作正文里选画风和人物原画。再看缺哪处新造型、动作或布景，才从续稿补。原创人物用定稿设定。让这组实图跟分镜一起去[绘制](draw.md)，新场面按需换图。
+
+**画风。** 第一张决定横、竖或方形画幅。把[工程配置](story.md#更新配置)里的 `styleReferencePages` 调成实选数量，缺额会从承接处往前补，混合书里可能补到续稿。
 
 用 `ops call updateContinuationReferences --params '{"project_id":"…"}' --input refs.json --output refs-saved.json` 保存工程 `baseRevision` 和按优先顺序排列的原页 `assetIds`。
 
@@ -33,9 +35,9 @@ ops call createContinuationStoryboards --params '{"project_id":"…"}' --input b
 
 **造型。** 从校样或 `ops call listContinuationForms --params '{"project_id":"…"}'` 查本话已有造型，合适就复用。换装页写 `"outfitChanges":{"人物名":"新衣的可见特征"}`，后续页沿用到下次变化。
 
-**选长期参考。** 优先用用户定稿或清楚的原作裁片。长图、多人图裁到看清脸型、眉眼、发束和标志物，旧装不符只取脸。若只看得到一次特殊动作或表情，找另一场能补足的角度或状态，用 [`continuation sheet`](review.md#人物对照) 合在一起。同一格放大两次仍只说明一种画法。
+**打开实际要用的图。** 优先用用户定稿或原画。拿掉名字和对白，凭这张图能画出他平常的脸吗？从发顶看到下巴，留意发束走向、脸侧轮廓、眼睑怎么压住虹膜。小脸、气泡遮挡、特殊透视或变形看不清的，换个场面补。旧装只取脸，体型和衣饰另找。已有造型也要看裁完的内容。本地原稿也能用 [`continuation sheet`](review.md#人物对照) 直接裁片。拼图选能互补的角度，缩小后再看清晰度。
 
-原图裁片按 `source.json` 的原图 `width`、`height` 换算像素，依次传左上角 X、Y 和宽、高。打开核对后再绑定。
+原图裁片按 `source.json` 的原图 `width`、`height` 换算像素，依次传左上角 X、Y 和宽、高。先核实裁出的文件，再绑定。
 
 ```sh
 pages image <原页pageId> source --region X Y W H --output cast.png
@@ -67,9 +69,9 @@ ops call adoptContinuationFormImageVersion --params '{"form_id":"…","version":
 continuation proof <book_id> --with-references --output boards
 ```
 
-从 `review.md` 逐页打开草图与对应参考（旧版见 `references.md`）。校样缺项或 `continuation status` 提示 `needsReference` 时，主要人物回查补图，新人物或客串可用设计说明。标有「核对换装」时，以 `panels.md` 中该人物最近一次换装为准，旧图仍可参考长相。
+从 `review.md` 逐页打开草图与对应参考（旧版见 `references.md`）。校样优先给采用的设定图。需对照造型底图时，从 `listContinuationForms` 取 `referenceAssetId`，用 `export asset <asset_id> --output original.png` 取回，核实它来自哪里。校样缺项或 `continuation status` 提示 `needsReference` 时，主要人物回查补图，新人物或客串可用设计说明。标有「核对换装」时，以 `panels.md` 中该人物最近一次换装为准，旧图仍可参考长相。
 
-对照台本连读草图，P 是画格，字母对应人物。核实随身物、动作衔接、蓝框归属和画面字去处。读者能否分清说话人，在恰当的时机看到重点？相似构图可用于停顿和对比，若只剩轮流说话，回看原作怎样画类似的戏。
+对照选中的原页连读这段草图。P 是画格，字母对应人物。核实随身物、动作、站位、蓝框归属和画面字去处。切到另一处靠什么认出时间和地点？同时发生的变化若挤在一格里读不出先后，可拆开或换视角。相似构图能做停顿和对比。若不同的戏也读成同一拍，看看哪里少了交流或反应。
 
 ## 按页保存
 
